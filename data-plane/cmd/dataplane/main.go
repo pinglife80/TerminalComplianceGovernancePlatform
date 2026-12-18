@@ -16,18 +16,23 @@ import (
 
 	"github.com/tcgp/data-plane/internal/config"
 	"github.com/tcgp/data-plane/internal/detection"
+	"github.com/tcgp/data-plane/internal/enforcement"
 	"github.com/tcgp/data-plane/internal/health"
 	"github.com/tcgp/data-plane/internal/identity"
 	"github.com/tcgp/data-plane/internal/ingest"
 	"github.com/tcgp/data-plane/internal/ingest/httppull"
 	"github.com/tcgp/data-plane/internal/ingest/syslog"
 	"github.com/tcgp/data-plane/internal/journey"
+	"github.com/tcgp/data-plane/internal/metrics"
 	"github.com/tcgp/data-plane/internal/normalize"
+	"github.com/tcgp/data-plane/internal/observability"
 	"github.com/tcgp/data-plane/internal/pipeline"
 )
 
 func main() {
 	cfg := config.Load()
+	logger := observability.NewLogger(os.Stdout, "data-plane")
+	enforcementStats := enforcement.NewStats()
 	processor, detectionStats, closeSink, err := buildProcessor(cfg)
 	if err != nil {
 		log.Fatalf("build ingest pipeline: %v", err)
@@ -58,6 +63,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/health", health.NewHandler(cfg.RegionID, cfg.Version))
 	mux.Handle("/api/v1/ingest/stats", ingest.NewStatsHandler(processor.Stats(), processor.DeadLetters()))
+	mux.Handle("/api/v1/enforcement/stats", enforcement.NewStatsHandler(enforcementStats))
+	mux.Handle("/api/v1/metrics", metrics.NewHandler(processor.Stats(), detectionStats, enforcementStats))
 	if detectionStats != nil {
 		mux.Handle("/api/v1/detection/stats", detection.NewStatsHandler(detectionStats))
 	}
@@ -73,12 +80,13 @@ func main() {
 			ControlPlaneURL: cfg.Demo.ControlPlaneURL,
 			MaxAttempts:     3,
 			BaseBackoff:     time.Millisecond,
+			Stats:           enforcementStats,
 		}))
 		log.Printf("demo journey endpoint enabled, control-plane=%s", cfg.Demo.ControlPlaneURL)
 	}
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           mux,
+		Handler:           observability.Middleware(logger, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

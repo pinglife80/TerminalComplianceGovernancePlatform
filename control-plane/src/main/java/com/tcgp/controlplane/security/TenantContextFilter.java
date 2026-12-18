@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -33,12 +34,17 @@ public class TenantContextFilter extends OncePerRequestFilter {
     public static final String HEADER_USER = "X-User-Id";
     public static final String HEADER_ROLES = "X-Roles";
     public static final String HEADER_REQUEST_ID = "X-Request-Id";
+    public static final String HEADER_TRACE_PARENT = "traceparent";
+    public static final String HEADER_TRACE_ID = "X-Trace-Id";
 
     static final String CODE_CONTEXT_REQUIRED = "TENANT_CONTEXT_REQUIRED";
     static final String CODE_CONTEXT_INVALID = "TENANT_CONTEXT_INVALID";
     static final String CODE_ROLE_INVALID = "ROLE_INVALID";
 
     private static final String DEFAULT_USER = "dev-user";
+    private static final Pattern TRACE_ID_PATTERN = Pattern.compile("[0-9a-f]{32}");
+    private static final Pattern SPAN_ID_PATTERN = Pattern.compile("[0-9a-f]{16}");
+    private static final Pattern ZERO_TRACE_ID_PATTERN = Pattern.compile("0{32}");
 
     private final ObjectMapper objectMapper;
 
@@ -60,9 +66,14 @@ public class TenantContextFilter extends OncePerRequestFilter {
             HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String requestId = firstNonBlank(request.getHeader(HEADER_REQUEST_ID));
+        String traceId = resolveTraceId(request);
+        if (traceId != null) {
+            requestId = traceId;
+        }
         if (requestId == null) {
             requestId = UUID.randomUUID().toString();
         }
+        response.setHeader(HEADER_TRACE_ID, requestId);
 
         String tenantRaw = firstNonBlank(request.getHeader(HEADER_TENANT));
         if (tenantRaw == null) {
@@ -145,6 +156,33 @@ public class TenantContextFilter extends OncePerRequestFilter {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         ApiError error = new ApiError(code, message, details, requestId, false, Instant.now());
         objectMapper.writeValue(response.getWriter(), error);
+    }
+
+    /**
+     * 依次从 W3C traceparent 与 X-Trace-Id 提取 trace_id；非法值忽略，由请求号兜底。
+     */
+    static String resolveTraceId(HttpServletRequest request) {
+        String traceParent = firstNonBlank(request.getHeader(HEADER_TRACE_PARENT));
+        if (traceParent != null) {
+            String[] parts = traceParent.split("-");
+            if (parts.length == 4
+                    && "00".equals(parts[0])
+                    && validTraceId(parts[1])
+                    && SPAN_ID_PATTERN.matcher(parts[2]).matches()) {
+                return parts[1];
+            }
+        }
+        String traceId = firstNonBlank(request.getHeader(HEADER_TRACE_ID));
+        if (traceId != null && validTraceId(traceId)) {
+            return traceId;
+        }
+        return null;
+    }
+
+    private static boolean validTraceId(String value) {
+        return value != null
+                && TRACE_ID_PATTERN.matcher(value).matches()
+                && !ZERO_TRACE_ID_PATTERN.matcher(value).matches();
     }
 
     private static UUID parseUuid(String raw) {

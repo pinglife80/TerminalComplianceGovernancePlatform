@@ -1,5 +1,6 @@
 package com.tcgp.controlplane.audit;
 
+import com.tcgp.controlplane.security.L3Redactor;
 import com.tcgp.controlplane.security.Role;
 import java.time.Instant;
 import java.util.Set;
@@ -26,6 +27,11 @@ public record AuditEvent(
 
     public AuditEvent {
         roles = roles == null ? Set.of() : Set.copyOf(roles);
+        resource = L3Redactor.redact(resource);
+        beforeState = L3Redactor.redact(beforeState);
+        afterState = L3Redactor.redact(afterState);
+        reason = L3Redactor.redact(reason);
+        userAgent = L3Redactor.redact(userAgent);
     }
 
     /**

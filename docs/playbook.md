@@ -64,7 +64,7 @@
 
 | # | 问题 | 本项目答案 |
 |---|---|---|
-| 1 | 语言与框架 | 前端 React 18 + TypeScript + Ant Design 5；控制面 Java 17 + Spring Boot 3.1；数据面 Go 1.22；算法 Python 3.11 |
+| 1 | 语言与框架 | 前端 React 18 + TypeScript + Ant Design 5；控制面 Java 17 + Spring Boot 3.1；数据面 Go 1.26；算法 Python 3.11 |
 | 2 | 包管理器 | 前端 `pnpm`；控制面 Maven Wrapper；数据面 Go modules；算法 `uv` |
 | 3 | 仓库形态 | monorepo |
 | 4 | 是否有外部用户 | 有：安全运营、审计、区域运维、依赖方，因此定为 **L3** |
@@ -189,7 +189,7 @@ pre-commit --version
 | `CHANGELOG.md` | 自动生成，禁止手写 |
 | `frontend/` | React 18 + TS + AntD 5 门户 |
 | `control-plane/` | Java 17 + Spring Boot 3.1 控制面 |
-| `data-plane/` | Go 1.22 数据面 |
+| `data-plane/` | Go 1.26 数据面 |
 | `algorithm/` | Python 3.11 算法服务 |
 | `contracts/openapi/` | REST 契约 |
 | `contracts/proto/` | gRPC 契约 |
@@ -1089,7 +1089,7 @@ jobs:
       - if: steps.filter.outputs.data == 'true'
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.26'
           cache-dependency-path: data-plane/go.sum
       - if: steps.filter.outputs.data == 'true'
         working-directory: data-plane
@@ -1549,7 +1549,7 @@ Closes #
 - 等级：L3
 - 前端：React 18 + TypeScript + Ant Design 5，pnpm
 - 控制面：Java 17 + Spring Boot 3.1，Maven Wrapper
-- 数据面：Go 1.22
+- 数据面：Go 1.26
 - 算法：Python 3.11，uv
 - 仓库形态：monorepo
 - 部署产物：中心/区域镜像 + Helm Chart

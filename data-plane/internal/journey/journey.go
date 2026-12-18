@@ -19,6 +19,7 @@ import (
 	"github.com/tcgp/data-plane/internal/enforcement"
 	"github.com/tcgp/data-plane/internal/identity"
 	"github.com/tcgp/data-plane/internal/ingest"
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 // Failure 是演示旅程可注入的失败类型。
@@ -46,6 +47,8 @@ type Options struct {
 	Now             func() time.Time
 	MaxAttempts     int
 	BaseBackoff     time.Duration
+	TraceID         string
+	Stats           *enforcement.Stats
 }
 
 // Step 是旅程单个步骤的结构化结果。
@@ -62,6 +65,7 @@ type Report struct {
 	TenantID     string              `json:"tenant_id"`
 	RegionID     string              `json:"region_id"`
 	EventID      string              `json:"event_id"`
+	TraceID      string              `json:"trace_id"`
 	ResultID     string              `json:"result_id"`
 	RuleID       string              `json:"rule_id"`
 	RiskLevel    detection.RiskLevel `json:"risk_level"`
@@ -102,10 +106,16 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 		options.BaseBackoff = time.Millisecond
 	}
 
+	traceID := options.TraceID
+	if !observability.ValidTraceID(traceID) {
+		traceID = observability.NewTraceID()
+	}
+	options.TraceID = traceID
 	report := Report{
 		Case:     string(failure),
 		TenantID: options.TenantID,
 		RegionID: options.RegionID,
+		TraceID:  traceID,
 		Steps:    make([]Step, 0, 6),
 	}
 	if report.Case == "" {
@@ -133,6 +143,7 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 		SourceType: ingest.SourceTypeHTTPPull,
 		Time:       now.UTC(),
 		IngestTime: now.UTC(),
+		TraceID:    traceID,
 		Source:     "e2e",
 		DeviceKeys: []ingest.DeviceKey{{Type: identity.KeyTypeMAC, Value: "00:11:22:33:44:55", Priority: 1}},
 		Fields: map[string]any{
@@ -194,6 +205,7 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 		Target:       demoBlockTarget,
 		RuleVersion:  violation.RuleVersion,
 		RequestedAt:  now.UTC(),
+		TraceID:      traceID,
 	}
 	report.CommandID = commandID
 
@@ -202,6 +214,7 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 		enforcement.WithBaseBackoff(options.BaseBackoff),
 		enforcement.WithSleeper(func(context.Context, time.Duration) error { return nil }),
 		enforcement.WithJitter(func(delay time.Duration) time.Duration { return delay }),
+		enforcement.WithStats(options.Stats),
 	)
 	if _, err := orchestrator.Submit(action); err != nil {
 		return Report{}, fmt.Errorf("journey: submit action: %w", err)
@@ -361,7 +374,12 @@ func doJSON(
 	request.Header.Set("X-Region-Id", options.RegionID)
 	request.Header.Set("X-Roles", roles)
 	request.Header.Set("X-User-Id", user)
-	request.Header.Set("X-Request-Id", fmt.Sprintf("e2e-%d", time.Now().UnixNano()))
+	traceID := options.TraceID
+	if !observability.ValidTraceID(traceID) {
+		traceID = observability.NewTraceID()
+	}
+	observability.InjectHTTP(request.Header, traceID)
+	request.Header.Set("X-Request-Id", traceID)
 	response, err := options.HTTPClient.Do(request)
 	if err != nil {
 		return err

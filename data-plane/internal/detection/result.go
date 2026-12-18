@@ -15,6 +15,7 @@ type Result struct {
 	RegionID        string    `json:"region_id"`
 	DeviceIDHash    string    `json:"device_id_hash"`
 	EventID         string    `json:"event_id"`
+	TraceID         string    `json:"trace_id,omitempty"`
 	RuleID          string    `json:"rule_id"`
 	RuleVersion     string    `json:"rule_version"`
 	Verdict         Verdict   `json:"verdict"`

@@ -111,12 +111,12 @@ func (e *Engine) Evaluate(ctx context.Context, event ingest.NormalizedEvent) ([]
 			outcome = rule.when.evaluate(evalCtx)
 		}
 		results = append(results, buildResult(e.tenantID, e.regionID, deviceHash, event.EventID,
-			rule, outcome, evaluatedAt))
+			event.TraceID, rule, outcome, evaluatedAt))
 	}
 	return results, nil
 }
 
-func buildResult(tenantID, regionID, deviceHash, eventID string, rule *CompiledRule,
+func buildResult(tenantID, regionID, deviceHash, eventID, traceID string, rule *CompiledRule,
 	outcome evaluation, evaluatedAt time.Time,
 ) Result {
 	verdict := VerdictUnknown
@@ -139,6 +139,7 @@ func buildResult(tenantID, regionID, deviceHash, eventID string, rule *CompiledR
 		RegionID:        regionID,
 		DeviceIDHash:    deviceHash,
 		EventID:         eventID,
+		TraceID:         traceID,
 		RuleID:          rule.ID,
 		RuleVersion:     version,
 		Verdict:         verdict,

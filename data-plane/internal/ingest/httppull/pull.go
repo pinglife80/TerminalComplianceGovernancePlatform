@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tcgp/data-plane/internal/ingest"
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 const defaultMaxBodyBytes = 4 << 20
@@ -100,6 +101,11 @@ func (s *Source) PullOnce(ctx context.Context) (int, error) {
 	for key, value := range s.Headers {
 		request.Header.Set(key, value)
 	}
+	traceID := observability.TraceID(ctx)
+	if traceID == "" {
+		traceID = observability.NewTraceID()
+	}
+	observability.InjectHTTP(request.Header, traceID)
 	client := s.Client
 	if client == nil {
 		client = NewClient(10 * time.Second)
@@ -116,10 +122,10 @@ func (s *Source) PullOnce(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return s.dispatch(ctx, body)
+	return s.dispatch(ctx, body, traceID)
 }
 
-func (s *Source) dispatch(ctx context.Context, body []byte) (int, error) {
+func (s *Source) dispatch(ctx context.Context, body []byte, traceID string) (int, error) {
 	delivered := 0
 	for _, record := range splitRecords(body) {
 		if len(bytes.TrimSpace(record)) == 0 {
@@ -131,6 +137,7 @@ func (s *Source) dispatch(ctx context.Context, body []byte) (int, error) {
 			SourceType: ingest.SourceTypeHTTPPull,
 			Protocol:   "http",
 			ReceivedAt: s.now(),
+			TraceID:    traceID,
 			Payload:    record,
 		}
 		if _, err := s.Handler.Handle(ctx, raw); err != nil {

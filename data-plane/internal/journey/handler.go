@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 // NewHandler 暴露演示旅程 HTTP 端点，仅在 DEMO_MODE 开启时注册。
@@ -24,6 +26,7 @@ func NewHandler(options Options) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
+		options.TraceID = observability.TraceID(ctx)
 		report, err := Run(ctx, options, failure)
 		w.Header().Set("Content-Type", "application/json")
 		if err != nil {

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 // CommandEventType 是 action.command.v1 事件的 CloudEvents type。
@@ -58,6 +60,7 @@ type Action struct {
 	RuleVersion    string     `json:"rule_version"`
 	RequestedAt    time.Time  `json:"requested_at"`
 	IdempotencyKey string     `json:"idempotency_key"`
+	TraceID        string     `json:"trace_id,omitempty"`
 }
 
 // CommandEvent 是 action.command.v1 的 CloudEvents 信封。
@@ -75,6 +78,9 @@ type CommandEvent struct {
 
 // NewCommandEvent 将处置动作包装为 action.command.v1 事件。
 func NewCommandEvent(action Action, traceParent string) CommandEvent {
+	if traceParent == "" && action.TraceID != "" {
+		traceParent = observability.TraceParent(action.TraceID)
+	}
 	return CommandEvent{
 		SpecVersion:     "1.0",
 		ID:              action.CommandID,

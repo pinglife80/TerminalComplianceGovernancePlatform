@@ -27,6 +27,7 @@ type CloudEventData struct {
 	TenantID        string    `json:"tenant_id"`
 	RegionID        string    `json:"region_id"`
 	DeviceIDHash    string    `json:"device_id_hash"`
+	TraceID         string    `json:"trace_id,omitempty"`
 	Verdict         Verdict   `json:"verdict"`
 	RiskLevel       RiskLevel `json:"risk_level"`
 	RuleID          string    `json:"rule_id"`
@@ -82,6 +83,7 @@ func NewCloudEvent(result Result) CloudEvent {
 			TenantID:        result.TenantID,
 			RegionID:        result.RegionID,
 			DeviceIDHash:    result.DeviceIDHash,
+			TraceID:         result.TraceID,
 			Verdict:         result.Verdict,
 			RiskLevel:       result.RiskLevel,
 			RuleID:          result.RuleID,

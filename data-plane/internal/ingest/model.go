@@ -18,6 +18,7 @@ type RawEvent struct {
 	SourceType string            `json:"source_type"`
 	Protocol   string            `json:"protocol"`
 	ReceivedAt time.Time         `json:"received_at"`
+	TraceID    string            `json:"trace_id,omitempty"`
 	Payload    []byte            `json:"payload"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 }
@@ -44,6 +45,7 @@ type NormalizedEvent struct {
 	SourceType string         `json:"source_type"`
 	Time       time.Time      `json:"time"`
 	IngestTime time.Time      `json:"ingest_time"`
+	TraceID    string         `json:"trace_id,omitempty"`
 	Source     string         `json:"source"`
 	DeviceKeys []DeviceKey    `json:"device_candidate_keys"`
 	Fields     map[string]any `json:"fields,omitempty"`

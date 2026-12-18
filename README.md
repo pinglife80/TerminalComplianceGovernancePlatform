@@ -7,7 +7,7 @@
 - 项目等级：L3
 - 前端：React 18 + TypeScript + Ant Design 5，pnpm
 - 控制面：Java 17 + Spring Boot 3.1，Maven
-- 数据面：Go 1.22
+- 数据面：Go 1.26
 - 算法：Python 3.11，uv
 - 编排：Kubernetes 1.26+ / K3s，Helm
 - 默认分支：`main`；仓库可见性：public（脱敏要求与可见性无关）
