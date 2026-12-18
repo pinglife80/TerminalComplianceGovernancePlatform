@@ -39,10 +39,14 @@ public class GlobalExceptionHandler {
                 context != null ? context.roles() : java.util.Set.of(),
                 "access",
                 ex.permission().id(),
+                null,
+                null,
                 "DENY",
                 ex.reason(),
                 requestId,
-                request.getHeader(HttpHeaders.USER_AGENT),
+                context != null
+                        ? context.userAgent()
+                        : request.getHeader(HttpHeaders.USER_AGENT),
                 Instant.now()));
 
         ApiError error = new ApiError(

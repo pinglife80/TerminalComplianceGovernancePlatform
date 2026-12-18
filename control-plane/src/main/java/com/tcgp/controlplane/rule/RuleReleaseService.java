@@ -64,7 +64,8 @@ public class RuleReleaseService {
         if (latest != null && latest.contentFingerprint().equals(fingerprint)) {
             if (latest.status() == RuleReleaseStatus.VALIDATED && hasApproval(request)) {
                 RuleRelease approved = update(latest, RuleReleaseStatus.DISTRIBUTING, context.userId());
-                audit(context, "rule.release.approve", "rule:" + ruleId, "APPROVE",
+                audit(context, "rule.release.approve", "rule:" + ruleId,
+                        releaseState(latest), releaseState(approved), "APPROVE",
                         "releaseId=" + latest.releaseId() + ",approvalId=" + request.approvalId());
                 return approved;
             }
@@ -97,6 +98,8 @@ public class RuleReleaseService {
         history.add(release);
         releasesById.put(release.releaseId(), release);
         audit(context, "rule.release.publish", "rule:" + ruleId,
+                latest == null ? "absent" : releaseState(latest),
+                releaseState(release),
                 approved ? "PUBLISH" : "PENDING_APPROVAL",
                 "ruleVersion=" + published.version() + ",desiredVersion=" + desiredVersion
                         + ",requiresApproval=" + requiresApproval);
@@ -119,7 +122,8 @@ public class RuleReleaseService {
         }
         RuleRelease approved =
                 update(release, RuleReleaseStatus.DISTRIBUTING, context.userId());
-        audit(context, "rule.release.approve", "rule:" + release.ruleId(), "APPROVE",
+        audit(context, "rule.release.approve", "rule:" + release.ruleId(),
+                releaseState(release), releaseState(approved), "APPROVE",
                 "releaseId=" + release.releaseId() + ",ruleVersion=" + release.ruleVersion());
         return approved;
     }
@@ -157,7 +161,8 @@ public class RuleReleaseService {
             RuleRelease failed = isDesired(current.status())
                     ? update(current, RuleReleaseStatus.FAILED, current.approvedBy())
                     : current;
-            audit(context, "rule.release.ack", "rule:" + request.ruleId(), "FAIL",
+            audit(context, "rule.release.ack", "rule:" + request.ruleId(),
+                    releaseState(current), releaseState(failed), "FAIL",
                     "ruleVersion=" + request.actualVersion() + ",desiredVersion=" + current.desiredVersion());
             return failed;
         }
@@ -170,11 +175,13 @@ public class RuleReleaseService {
             RuleRelease active = current.status() == RuleReleaseStatus.ACTIVE
                     ? current
                     : update(current, RuleReleaseStatus.ACTIVE, current.approvedBy());
-            audit(context, "rule.release.ack", "rule:" + request.ruleId(), "ACK",
+            audit(context, "rule.release.ack", "rule:" + request.ruleId(),
+                    releaseState(current), releaseState(active), "ACK",
                     "ruleVersion=" + request.actualVersion() + ",desiredVersion=" + current.desiredVersion());
             return active;
         }
-        audit(context, "rule.release.ack", "rule:" + request.ruleId(), "OUT_OF_SYNC",
+        audit(context, "rule.release.ack", "rule:" + request.ruleId(),
+                releaseState(current), releaseState(current), "OUT_OF_SYNC",
                 "actualVersion=" + request.actualVersion() + ",desiredRuleVersion=" + current.ruleVersion());
         return current;
     }
@@ -234,7 +241,8 @@ public class RuleReleaseService {
                 target.dsl());
         history.add(release);
         releasesById.put(release.releaseId(), release);
-        audit(context, "rule.release.rollback", "rule:" + request.ruleId(), "ROLLBACK",
+        audit(context, "rule.release.rollback", "rule:" + request.ruleId(),
+                releaseState(current), releaseState(release), "ROLLBACK",
                 "from=" + current.ruleVersion() + ",to=" + target.version()
                         + ",desiredVersion=" + desiredVersion);
         return release;
@@ -341,7 +349,13 @@ public class RuleReleaseService {
     }
 
     private void audit(
-            TenantContext context, String action, String resource, String decision, String reason) {
+            TenantContext context,
+            String action,
+            String resource,
+            String beforeState,
+            String afterState,
+            String decision,
+            String reason) {
         auditSink.record(new AuditEvent(
                 context.tenantId(),
                 context.regionId(),
@@ -349,11 +363,19 @@ public class RuleReleaseService {
                 context.roles(),
                 action,
                 resource,
+                beforeState,
+                afterState,
                 decision,
                 reason,
                 context.requestId(),
-                null,
+                context.userAgent(),
                 Instant.now()));
+    }
+
+    private static String releaseState(RuleRelease release) {
+        return "ruleVersion=" + release.ruleVersion()
+                + ",desiredVersion=" + release.desiredVersion()
+                + ",status=" + release.status();
     }
 
     private static boolean hasApproval(PublishRequest request) {
