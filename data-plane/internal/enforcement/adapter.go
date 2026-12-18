@@ -127,11 +127,29 @@ type DeviceCapability struct {
 	Readback    bool         `json:"readback"`
 }
 
+// NormalizeAction 补齐 command_id、requested_at 与幂等键。
+// 编排层与适配器共同使用该函数，保证同一动作重复提交得到同一指令。
+func NormalizeAction(action Action, now time.Time) Action {
+	if action.CommandID == "" {
+		action.CommandID = CommandID(action.DeviceIDHash, action.ActionType, action.Target, action.RuleVersion)
+	}
+	if action.RequestedAt.IsZero() {
+		action.RequestedAt = now
+	}
+	if action.IdempotencyKey == "" {
+		action.IdempotencyKey = action.CommandID
+	}
+	return action
+}
+
 // Adapter 是设备执行器 SPI 的最小集合；模拟器与 M2 真实适配器共同实现。
 type Adapter interface {
 	Capability(deviceIDHash string) DeviceCapability
 	Apply(ctx context.Context, action Action) (ExecutionResult, error)
 	Readback(ctx context.Context, deviceIDHash string) ([]ACLEntry, error)
+	// Rollback 按快照恢复设备状态；snapshot 为 nil 时按动作逆操作回滚。
+	// 回滚必须幂等，重复调用不得产生额外副作用。
+	Rollback(ctx context.Context, action Action, snapshot []ACLEntry) error
 }
 
 func copyActionTypes(types []ActionType) []ActionType {

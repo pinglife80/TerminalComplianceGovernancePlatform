@@ -202,16 +202,61 @@ func (s *Simulator) State(deviceIDHash string) []ACLEntry {
 }
 
 func (s *Simulator) normalize(action Action) Action {
-	if action.CommandID == "" {
-		action.CommandID = CommandID(action.DeviceIDHash, action.ActionType, action.Target, action.RuleVersion)
+	return NormalizeAction(action, s.now())
+}
+
+// Rollback 将设备状态恢复到下发前的快照；snapshot 为 nil 时按动作逆操作
+// 移除已下发项。回滚幂等，并清除该 command_id 的幂等缓存。
+func (s *Simulator) Rollback(ctx context.Context, action Action, snapshot []ACLEntry) error {
+	action = s.normalize(action)
+	if action.DeviceIDHash == "" {
+		return actionError("device_id_hash is required")
 	}
-	if action.RequestedAt.IsZero() {
-		action.RequestedAt = s.now()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w: %v", ErrConnectTimeout, err)
 	}
-	if action.IdempotencyKey == "" {
-		action.IdempotencyKey = action.CommandID
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fault := s.takeFaultLocked(action.DeviceIDHash); fault != FaultNone {
+		return faultError(fault)
 	}
-	return action
+
+	if snapshot != nil {
+		s.state[action.DeviceIDHash] = sortedEntries(snapshot)
+	} else {
+		desired, err := DesiredState(action)
+		if err != nil {
+			return err
+		}
+		remaining := make([]ACLEntry, 0, len(s.state[action.DeviceIDHash]))
+		for _, existing := range s.state[action.DeviceIDHash] {
+			if !containsEntry(desired, existing) {
+				remaining = append(remaining, existing)
+			}
+		}
+		s.state[action.DeviceIDHash] = remaining
+	}
+	delete(s.applied, action.CommandID)
+	return nil
+}
+
+// DesiredState 返回动作对应的期望 ACL 配置，供编排层回读比对。
+func DesiredState(action Action) ([]ACLEntry, error) {
+	entry, err := desiredEntry(action)
+	if err != nil {
+		return nil, err
+	}
+	return []ACLEntry{entry}, nil
+}
+
+func containsEntry(entries []ACLEntry, target ACLEntry) bool {
+	for _, entry := range entries {
+		if entry == target {
+			return true
+		}
+	}
+	return false
 }
 
 func desiredEntry(action Action) (ACLEntry, error) {
