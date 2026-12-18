@@ -4,9 +4,14 @@ role: control-plane # control-plane | data-plane
 replicaCount: 1
 
 image:
-  repository: ghcr.io/example/tcgp-control-plane
+  repository: ghcr.io/pinglife80/tcgp-control-plane
   tag: "0.1.0"
   pullPolicy: IfNotPresent
+
+# 区域数据面可用同一 Chart 覆盖：
+# --set role=data-plane
+# --set image.repository=ghcr.io/pinglife80/tcgp-data-plane
+# --set service.port=8081
 
 service:
   type: ClusterIP
