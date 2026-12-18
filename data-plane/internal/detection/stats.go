@@ -10,6 +10,9 @@ import (
 
 const latencyWindow = 4096
 
+// latencyBucketBounds 是 Prometheus 直方图的固定上界（秒），标签基数固定。
+var latencyBucketBounds = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
+
 // Stats 记录检测评估计数与延迟分布；标签基数固定，满足可观测性规范。
 type Stats struct {
 	mu                  sync.Mutex
@@ -22,6 +25,9 @@ type Stats struct {
 	latencies           []time.Duration
 	next                int
 	count               int
+	bucketCounts        []uint64
+	latencySum          time.Duration
+	latencyCount        uint64
 }
 
 type StatsSnapshot struct {
@@ -42,7 +48,11 @@ func NewStats(budget time.Duration) *Stats {
 	if budget <= 0 {
 		budget = 100 * time.Millisecond
 	}
-	return &Stats{budget: budget, latencies: make([]time.Duration, latencyWindow)}
+	return &Stats{
+		budget:       budget,
+		latencies:    make([]time.Duration, latencyWindow),
+		bucketCounts: make([]uint64, len(latencyBucketBounds)),
+	}
 }
 
 func (s *Stats) MarkEvaluated()         { s.mu.Lock(); s.eventsEvaluated++; s.mu.Unlock() }
@@ -60,6 +70,24 @@ func (s *Stats) Observe(elapsed time.Duration) {
 	if s.count < latencyWindow {
 		s.count++
 	}
+	s.latencyCount++
+	s.latencySum += elapsed
+	seconds := elapsed.Seconds()
+	for index, bound := range latencyBucketBounds {
+		if seconds <= bound {
+			s.bucketCounts[index]++
+		}
+	}
+}
+
+// LatencyHistogram 返回累计桶计数、观测总时长与总次数，供 Prometheus 文本导出。
+// 桶计数在进程内单调递增，不受滑动窗口回绕影响。
+func (s *Stats) LatencyHistogram() (bounds []float64, counts []uint64, sumSeconds float64, count uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	bounds = append([]float64(nil), latencyBucketBounds...)
+	counts = append([]uint64(nil), s.bucketCounts...)
+	return bounds, counts, s.latencySum.Seconds(), s.latencyCount
 }
 
 func (s *Stats) Snapshot() StatsSnapshot {

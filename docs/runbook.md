@@ -44,6 +44,7 @@ make smoke
 - 数据面 `GET /api/v1/metrics`：`throughput`（received/emitted/dead_lettered/rate_limited/backpressured/sink_errors）、`detection_latency`（events_evaluated/results_produced/p50_ms/p95_ms/p99_ms/within_budget）、`enforcement`（total/succeeded/failed/rolled_back/success_rate/reconciliation_differences）。
 - 数据面 `GET /api/v1/enforcement/stats`：仅执行与对账明细。
 - 控制面 `GET /api/v1/metrics`：`rulesTotal` 与 `reconciliationDiff`，需租户/区域上下文与 `RULE_READ` 权限。
+- Prometheus 文本指标：数据面 `GET /metrics`、控制面业务指标 `GET /api/v1/metrics:prometheus`（需租户/区域上下文与 `RULE_READ`）、控制面运行时指标 `GET /actuator/prometheus`。
 - 追踪：入口读取 W3C `traceparent` 或 `X-Trace-Id`，非法值忽略并由请求号兜底；控制面响应回写 `X-Trace-Id`，日志 MDC 字段 `traceId` 可关联。
 
 ```bash
@@ -57,6 +58,33 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 `make smoke` 在健康检查后执行 E2E 旅程，覆盖未授权 USB 接入的检测、阻断、回读与审计可见；并注入设备拒绝、回读不一致两类失败。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。
 
 算法：`cd algorithm && uv run pytest`。
+
+**可观测栈（可选 profile）**
+
+```bash
+docker compose -f deploy/compose/docker-compose.dev.yml --profile observability up -d
+```
+
+| 组件 | 地址 | 说明 |
+|---|---|---|
+| Prometheus | http://localhost:19090 | 抓取配置 `deploy/observability/prometheus/prometheus.yml`，告警规则 `alerts.yml` |
+| Alertmanager | http://localhost:19093 | 本地仅演示路由与静默，不配置外部告警通道 |
+| Grafana | http://localhost:13000 | 匿名管理员登录，预置 `TCGP 核心 SLO` 看板 |
+
+抓取任务：`data-plane`（`/metrics`）、`control-plane-runtime`（`/actuator/prometheus`）、`control-plane-business`（`/api/v1/metrics:prometheus`，携带演示租户/区域请求头）。生产按租户/区域拆分 `control-plane-business` 抓取任务，禁止跨域聚合。
+
+指标映射：
+
+| 指标 | 类型 | 来源 | 用途 |
+|---|---|---|---|
+| `ingest_events_total{stage}` | counter | 数据面 | 采集吞吐、死信、限流与背压 |
+| `detection_latency_seconds` | histogram | 数据面 | 检测 P95 时延（`histogram_quantile(0.95, ...)`） |
+| `enforcement_commands_total{outcome}` | counter | 数据面 | 处置成功/失败/回滚计数 |
+| `enforcement_success_rate` | gauge | 数据面 | 进程内累计处置成功率 |
+| `enforcement_reconciliation_differences_total` | counter | 数据面 | 回读对账差异累计 |
+| `tcgp_rules_total` | gauge | 控制面 | 当前租户/区域期望规则数 |
+| `tcgp_reconciliation_diff` | gauge | 控制面 | 区域同步滞后（期望与实际差异数） |
+| `up{job}` / `http_server_requests_seconds` | gauge/histogram | Prometheus 抓取 / Actuator | 接口可用性与 HTTP 时延 |
 
 ## 2. 健康检查
 
@@ -184,6 +212,44 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 | 中心不可达 | 控制面健康、数据库连接 | 区域按最后已知配置运行，禁止手工修改本地策略 |
 | 审计链断裂 | 链域与序号连续性 | 立即冻结相关审计写入，按规范重建并记录事件 |
 
+### 5.1 SLO 告警处置与静默
+
+告警入口：Prometheus `http://localhost:19090/alerts`、Alertmanager `http://localhost:19093`、Grafana `http://localhost:13000`。规则文件 `deploy/observability/prometheus/alerts.yml`，每条告警均需按下表动作处置。
+
+| 告警 | 触发条件 | 级别 | 处置 |
+|---|---|---|---|
+| `DataPlaneDown` | `up{job="data-plane"} == 0` 持续 2 分钟 | critical | 查看容器状态与日志，恢复后确认 `up=1` 且 `/api/v1/health` 为 UP |
+| `ControlPlaneDown` | 控制面抓取失败持续 2 分钟 | critical | 检查控制面健康、数据库连接与规则下发链路 |
+| `ApiAvailabilityDegraded` / `ApiAvailabilityCritical` | 5 分钟可用性低于 99.9% / 99.5% | warning / critical | 先查 `up` 与错误率，再按 §4 回滚最近变更 |
+| `DetectionLatencyP95Warning` / `Critical` | 检测 P95 > 5s / > 10s | warning / critical | 检查规则复杂度与下游写入，必要时按 §4.1 回滚规则 |
+| `EnforcementSuccessRateWarning` / `Critical` | 近 5 分钟处置成功率 < 99% / < 95% | warning / critical | 检查回读结果与设备可达性，触发补偿回滚，禁止重复下发同一 `command_id` |
+| `RegionSyncLagWarning` / `Critical` | `tcgp_reconciliation_diff > 0` 持续 5 / 30 分钟 | warning / critical | 检查区域在线状态与 ACK，按期望版本重推，30 分钟未收敛升级 |
+
+静默流程：
+
+1. 在 Alertmanager 打开 `Silences` → `New Silence`，按 `alertname` 与 `severity` 匹配，填写持续时间、变更单号与原因。
+2. 也可通过 API 创建静默（时间使用 RFC3339）：
+
+```bash
+curl -sS -X POST http://localhost:19093/api/v2/silences \
+  -H 'Content-Type: application/json' \
+  -d '{"matchers":[{"name":"alertname","value":"RegionSyncLagWarning","isRegex":false}],"startsAt":"2026-12-19T00:00:00Z","endsAt":"2026-12-19T02:00:00Z","createdBy":"ops","comment":"CHG-2026-001 区域维护"}'
+```
+
+3. 静默只允许覆盖已知维护窗口，禁止长期静默 P0/P1；恢复后删除静默并确认告警转为 resolved。
+
+本地验证一次告警：
+
+```bash
+docker compose -f deploy/compose/docker-compose.dev.yml --profile observability up -d
+docker compose -f deploy/compose/docker-compose.dev.yml stop data-plane
+sleep 150
+curl -sS http://localhost:19090/api/v1/alerts | jq '.data.alerts[] | select(.state=="firing")'
+docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
+```
+
+预期 `DataPlaneDown` 进入 firing，恢复数据面后约 2 分钟内转为 resolved。
+
 ## 6. 值班与升级
 
 - 一级响应：平台告警自动创建 Issue 并标注 `p:0`。
@@ -195,7 +261,7 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 
 - D1 已确认（ADR-0005）；真实集群、命名空间与云厂商信息在采购落地后补充。
 - 生产域名、证书轮换周期与值班表未在 M1 完成，新期限 M2 第 2 周，跟踪 [#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)。
-- Prometheus/Grafana 与 SLO 告警尚未接入，新期限 M2 第 1 周，跟踪 [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)。
+- Prometheus/Grafana 与 SLO 告警已在本地 compose `observability` profile 落地；生产 APM、外部告警通道与 Helm ServiceMonitor 待采购或 M2 集群落地后补充。
 
 ## 8. 项目看板
 

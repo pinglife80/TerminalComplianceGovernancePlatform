@@ -1,0 +1,99 @@
+groups:
+  - name: tcgp-availability
+    rules:
+      - alert: DataPlaneDown
+        expr: up{job="data-plane"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: 区域数据面不可用
+          description: 数据面指标抓取失败超过 2 分钟，检测与处置链路可能中断。
+      - alert: ControlPlaneDown
+        expr: up{job=~"control-plane-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: 控制面不可用
+          description: 控制面指标抓取失败超过 2 分钟，规则下发与对账可能中断。
+      - alert: ApiAvailabilityDegraded
+        expr: avg_over_time(up{job=~"data-plane|control-plane-runtime"}[5m]) < 0.999
+        for: 10m
+        labels:
+          severity: warning
+          category: availability
+        annotations:
+          summary: 核心 API 可用性低于 99.9%
+          description: 5 分钟窗口可用性低于 99.9%，接近 99.95% 的 SLO 错误预算。
+      - alert: ApiAvailabilityCritical
+        expr: avg_over_time(up{job=~"data-plane|control-plane-runtime"}[5m]) < 0.995
+        for: 5m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: 核心 API 可用性低于 99.5%
+          description: 5 分钟窗口可用性低于 99.5%，错误预算快速消耗。
+
+  - name: tcgp-detection
+    rules:
+      - alert: DetectionLatencyP95Warning
+        expr: histogram_quantile(0.95, sum by (le) (rate(detection_latency_seconds_bucket[5m]))) > 5
+        for: 10m
+        labels:
+          severity: warning
+          category: detection
+        annotations:
+          summary: 检测 P95 时延超过 5s
+          description: 检测 P95 时延达到 SLO 目标的 50%，需检查规则复杂度与下游写入。
+      - alert: DetectionLatencyP95Critical
+        expr: histogram_quantile(0.95, sum by (le) (rate(detection_latency_seconds_bucket[5m]))) > 10
+        for: 5m
+        labels:
+          severity: critical
+          category: detection
+        annotations:
+          summary: 检测 P95 时延超过 10s
+          description: 检测 P95 时延已超出 SLO 目标，按 runbook 降级或回滚规则。
+
+  - name: tcgp-enforcement
+    rules:
+      - alert: EnforcementSuccessRateWarning
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[5m])) / sum(rate(enforcement_commands_total[5m])) < 0.99
+        for: 10m
+        labels:
+          severity: warning
+          category: enforcement
+        annotations:
+          summary: 处置成功率低于 99%
+          description: 近 5 分钟处置成功率低于 99%，检查设备可达性与回读结果。
+      - alert: EnforcementSuccessRateCritical
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[5m])) / sum(rate(enforcement_commands_total[5m])) < 0.95
+        for: 5m
+        labels:
+          severity: critical
+          category: enforcement
+        annotations:
+          summary: 处置成功率低于 95%
+          description: 处置链路显著失败，按 runbook 触发补偿回滚并升级处理。
+      - alert: RegionSyncLagWarning
+        expr: tcgp_reconciliation_diff > 0
+        for: 5m
+        labels:
+          severity: warning
+          category: region-sync
+        annotations:
+          summary: 区域对账存在未收敛差异
+          description: 区域期望版本与实际版本连续 5 分钟不一致，检查区域在线状态与 ACK。
+      - alert: RegionSyncLagCritical
+        expr: tcgp_reconciliation_diff > 0
+        for: 30m
+        labels:
+          severity: critical
+          category: region-sync
+        annotations:
+          summary: 区域同步滞后超过 30 分钟
+          description: 对账差异持续 30 分钟未收敛，区域可能离线或拒绝下发，按 runbook 升级。
