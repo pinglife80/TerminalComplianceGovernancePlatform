@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M1-001 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 里程碑 | M1：单区域合规阻断闭环 |
 | 目标 | 1 区域 / 1 租户 / 1 模拟厂商，打通“采集 → 标准化 → 检测 → 处置 → 回读 → 审计” |
 | 依赖决策 | D1–D8，未关闭项按《决策清单》默认口径执行 |
@@ -11,13 +11,22 @@
 
 ## 1. 里程碑验收标准
 
-- [ ] 模拟终端产生违规事件后，10 秒内生成检测结果（本地环境放宽口径需记录）。
-- [ ] 检测结果触发 1 条内置规则的阻断指令，`command_id` 幂等。
-- [ ] 模拟适配器执行后回读成功；失败路径触发补偿并提供告警。
+> 验收日期：2026-12-19；验收基线：`main@794668c`；演示与实测数据见第 6 节。
+
+- [x] 模拟终端产生违规事件后，10 秒内生成检测结果（本地环境放宽口径需记录）。
+  - 证据：E2E `happy` 用例端到端 `duration_ms=12`（重复执行首轮 79ms），远低于 10 秒；检测链路单测覆盖 `DETECTION_P95_BUDGET=100ms`（见 [runbook](runbook.md) §2 与第 6 节）。
+- [x] 检测结果触发 1 条内置规则的阻断指令，`command_id` 幂等。
+  - 证据：E2E `happy` 用例 `state=SUCCEEDED`；幂等与状态机测试见 [PR #75](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/75)、检测结果契约见 [PR #71](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/71)。
+- [x] 模拟适配器执行后回读成功；失败路径触发补偿并提供告警。
+  - 证据：`happy` 回读 `MATCHED`；`command-rejected` 为 `FAILED`、`readback-mismatch` 为 `ROLLED_BACK`；实现见 [PR #74](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/74) 与 [PR #75](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/75)。
 - [ ] 关键操作（规则发布、处置下发、明文查看）可在审计页查询，哈希链校验通过。
-- [ ] 租户/区域越权用例全部被拒绝；L3 字段默认脱敏。
-- [ ] `make verify` 与 CI 的 `verify`、`secret-scan` 全绿。
-- [ ] 演示脚本可重复执行，输出 M1 验收记录。
+  - 部分达成：审计查询与链校验 API 已实现并通过 E2E（[PR #73](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/73)、[PR #78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78)），第 6 节实测 `valid=true`、链长 12；门户审计页未纳入 M1-15 范围，登记为改进项 [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79)。
+- [x] 租户/区域越权用例全部被拒绝；L3 字段默认脱敏。
+  - 证据：[PR #69](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/69) 隔离与 RBAC；[PR #78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78) 三出口脱敏；CI `isolation-redaction` 作业通过。
+- [x] `make verify` 与 CI 的 `verify`、`secret-scan` 全绿。
+  - 证据：[PR #78 checks](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78/checks)；本地 `make verify` 结果见第 6 节。
+- [x] 演示脚本可重复执行，输出 M1 验收记录。
+  - 证据：第 6 节连续两轮 `make smoke` 结果一致；脚本见 `tests/e2e/smoke.sh`、`tests/e2e/journey.sh`。
 
 **M1 不做**：多区域联邦查询、真实厂商全覆盖、行为基线、报表订阅、正式等保测评。
 
@@ -336,11 +345,11 @@
 
 **验收标准**
 
-- [ ] 本文档第 1 节验收标准逐项勾选并附证据链接。
-- [ ] 更新 `docs/runbook.md` 与 `docs/metrics.md` 的实际命令与指标。
-- [ ] 关闭可关闭的 D1–D8，未关闭项写明原因与新期限。
-- [ ] 复盘输出 1–3 条改进项并建 Issue。
-- [ ] 发布 M1 版本 tag 与演示记录。
+- [x] 本文档第 1 节验收标准逐项勾选并附证据链接。
+- [x] 更新 `docs/runbook.md` 与 `docs/metrics.md` 的实际命令与指标。
+- [x] 关闭可关闭的 D1–D8，未关闭项写明原因与新期限。
+- [x] 复盘输出 1–3 条改进项并建 Issue。
+- [ ] 发布 M1 版本 tag 与演示记录（演示记录已完成，tag 待负责人确认）。
 
 ## 4. 标签与字段映射
 
@@ -359,3 +368,87 @@
 2. 每条 Issue 进入 Ready 前核对 DoR：验收标准可验证、写明不做范围、涉及决策的加 `status:needs-decision`。
 3. 分支命名使用 `feat/<issue>-<描述>`，例如 `feat/12-rule-dsl-validator`。
 4. 每个 Issue 一个 PR，PR 描述引用 Issue 并附验收证据；合并后由关键字自动关闭 Issue。
+
+## 6. M1 验收与演示记录（2026-12-19）
+
+### 6.1 环境与基线
+
+| 项 | 值 |
+|---|---|
+| 代码基线 | `main@794668c`（[PR #78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78) 合并后） |
+| 运行方式 | `docker compose -f deploy/compose/docker-compose.dev.yml up -d --build`；控制面 18080、数据面 18081（本地 8080/8081 被其他服务占用，仅端口不同） |
+| 依赖 | PostgreSQL 16、Kafka 3.7.0、Redis 7（compose 内置） |
+| 日志 | `tests/e2e/logs/journey-20261219-042644.log`、`journey-20261219-042647.log`（已 gitignore） |
+
+### 6.2 演示命令
+
+```bash
+# 本机 8080/8081 被其他服务占用，用 override 换端口并关闭依赖端口暴露；干净环境可省略。
+cat > /tmp/tcgp-ports.override.yml <<'YAML'
+services:
+  postgres:
+    ports: !override []
+  redis:
+    ports: !override []
+  kafka:
+    ports: !override []
+  control-plane:
+    ports: !override ["18080:8080"]
+  data-plane:
+    ports: !override ["18081:8081"]
+YAML
+
+docker compose -f deploy/compose/docker-compose.dev.yml \
+  -f /tmp/tcgp-ports.override.yml up -d --build
+
+CONTROL_URL=http://localhost:18080/api/v1/health \
+DATA_URL=http://localhost:18081/api/v1/health \
+CONTROL_BASE=http://localhost:18080 DATA_BASE=http://localhost:18081 \
+make smoke
+
+curl -sS http://localhost:18081/api/v1/metrics
+curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: ADMIN' \
+  http://localhost:18080/api/v1/metrics
+curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITOR' \
+  http://localhost:18080/api/v1/audit:verify
+```
+
+### 6.3 实测结果
+
+| 用例 / 端点 | 首轮 | 次轮 | 结论 |
+|---|---|---|---|
+| 控制面与数据面健康 | PASS | PASS | 健康检查通过 |
+| `happy`（违规 → 检测 → 阻断 → 回读 → 审计） | `SUCCEEDED` / `MATCHED`，79ms | `SUCCEEDED` / `MATCHED`，12ms | 10 秒内完成 |
+| `command-rejected` | `FAILED` / `MISMATCH`，9ms | `FAILED` / `MISMATCH`，13ms | 失败可区分 |
+| `readback-mismatch` | `ROLLED_BACK` / `MISMATCH`，12ms | `ROLLED_BACK` / `MISMATCH`，10ms | 补偿回滚生效 |
+| 审计链校验 | `valid=true`，链长 12 | — | 哈希链连续 |
+| 追踪回写 | `X-Trace-Id=4bf92f3577b34da6a3ce929d0e0e4736` | — | `traceparent` 透传生效 |
+| 数据面指标 | `enforcement.total=6`、`succeeded=2`、`failed=2`、`rolled_back=2`、`success_rate=33.3%`、`reconciliation_differences=4` | — | 演示主动注入失败，成功率下降符合预期 |
+| 控制面指标 | `rulesTotal=0`、`reconciliationDiff=0` | — | 演示未发布规则，无差异 |
+
+> 说明：E2E 演示通过 `POST /api/v1/demo/journey` 驱动，内部已调用检测引擎与执行编排；`/api/v1/metrics` 的 `detection_latency` 统计长驻采集管道，演示流量不经过该管道，因此计数为 0。检测时延预算由单测与 `DETECTION_P95_BUDGET=100ms` 覆盖。
+
+### 6.4 本地校验
+
+- `make verify`：PASS（契约校验、前端 lint/typecheck/test/build、控制面 `mvnw verify`、数据面 `go vet`/`go test -race`/`go build`、算法 `ruff`/`pytest`）。
+- 本机未安装 `openapi-spec-validator` 与 `buf`，按非严格模式 SKIP；深度契约校验由 CI 严格模式执行。
+- `make smoke`：连续两轮 PASS，结果一致，可比对重复执行。
+
+### 6.5 版本 tag
+
+- release-please 已生成 `0.3.0` 版本 PR [#63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63)，合并后自动创建 `v0.3.0` tag 与 Release。
+- tag 与 Release 属不可逆远端操作，按 playbook 0.1 需项目负责人确认后执行；确认前该项保持未勾选。
+
+## 7. 复盘与改进项
+
+| # | 问题 | 改进项 | Issue | 优先级 |
+|---|---|---|---|---|
+| 1 | 审计只有 API，门户没有审计页，审计员无法自助查询 | 新增审计查询页并展示链校验结果 | [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79) | `p:1` |
+| 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则 | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80) | `p:1` |
+| 3 | D2/D3/D4/D5/D8 未关闭，真机实验环境缺失 | M2 前置决策收口与真机下发回读验证 | [#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81) | `p:0` |
+
+## 8. 决策收口结论
+
+- 已关闭：D6（2026-12-18）、D7（2026-12-19）、D1（2026-12-19，ADR-0005 选项 C）。
+- 未关闭：D2、D3、D4、D5、D8；原因与新期限见 [决策清单](decision-list.md)。
+- 跟踪 Issue：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)。
