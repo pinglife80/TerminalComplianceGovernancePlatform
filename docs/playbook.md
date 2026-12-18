@@ -1169,6 +1169,14 @@ name: release
 on:
   push:
     branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的 Release tag"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -1176,12 +1184,19 @@ permissions:
 
 jobs:
   release-please:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+```
+
+实际 `.github/workflows/release.yml` 在 `release` 与 `workflow_dispatch` 事件下继续发布镜像、前端包、Helm Chart 与 SBOM，并通过 `environment: prod` 要求人工审批。release-please 使用 `GITHUB_TOKEN` 创建的 Release 不会触发 `release` 事件，因此合并版本 PR 后必须手动 dispatch：
+
+```bash
+gh workflow run release.yml --ref main -f tag=v0.2.2
 ```
 
 ### 9.4 `release-please-config.json` + `.release-please-manifest.json`
@@ -1191,7 +1206,11 @@ jobs:
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "release-type": "simple",
   "packages": {
-    ".": {}
+    ".": {
+      "extra-files": [
+        { "type": "generic", "path": "deploy/helm/tcgp/Chart.yaml" }
+      ]
+    }
   },
   "changelog-sections": [
     { "type": "feat", "section": "新功能" },
@@ -1205,6 +1224,8 @@ jobs:
   ]
 }
 ```
+
+`deploy/helm/tcgp/Chart.yaml` 的 `version` 与 `appVersion` 行需保留 `# x-release-please-version` 标记，发布 PR 会同步更新。
 
 ```json
 { ".": "0.1.0" }

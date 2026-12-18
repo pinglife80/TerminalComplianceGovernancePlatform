@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "要发布镜像的 Release tag，例如 v0.2.0"
+        description: "要发布的 Release tag，例如 v0.2.2"
         required: true
         type: string
 
@@ -17,6 +17,9 @@ permissions:
   pull-requests: write
   packages: write
   id-token: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
 
 jobs:
   release-please:
@@ -28,9 +31,19 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  approval:
+    # 制品发布前必须人工确认；prod Environment 需配置 required reviewers。
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - name: 发布审批
+        run: echo "Release ${TAG} approved"
+
   publish-images:
     # release-please 使用 GITHUB_TOKEN 创建的 Release 不会触发 release 事件，
     # 因此保留 workflow_dispatch 作为手动发布入口。
+    needs: approval
     if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
@@ -43,6 +56,9 @@ jobs:
           - name: data-plane
             context: data-plane
             file: data-plane/Dockerfile
+          - name: algorithm
+            context: algorithm
+            file: algorithm/Dockerfile
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,7 +80,6 @@ jobs:
           images: ghcr.io/${{ github.repository_owner }}/tcgp-${{ matrix.name }}
           tags: |
             type=raw,value=${{ github.event.release.tag_name || github.event.inputs.tag }}
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
 
       - id: build
         uses: docker/build-push-action@v6
@@ -105,4 +120,105 @@ jobs:
       - name: Upload SBOM to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name || github.event.inputs.tag }}" "sbom-${{ matrix.name }}.spdx.json" --clobber
+        run: gh release upload "${TAG}" "sbom-${{ matrix.name }}.spdx.json" --clobber
+
+      - name: Record digest
+        run: |
+          mkdir -p digests
+          echo "${{ matrix.name }}=ghcr.io/${{ github.repository_owner }}/tcgp-${{ matrix.name }}@${{ steps.build.outputs.digest }}" > "digests/${{ matrix.name }}.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.name }}
+          path: digests/${{ matrix.name }}.txt
+          retention-days: 1
+
+  publish-frontend:
+    needs: approval
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm build
+
+      - name: Package frontend
+        run: tar -czf "tcgp-frontend-${TAG}.tar.gz" -C frontend/dist .
+
+      - name: Upload frontend to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${TAG}" "tcgp-frontend-${TAG}.tar.gz" --clobber
+
+  publish-chart:
+    needs: approval
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+
+      - uses: azure/setup-helm@v4
+
+      - name: Package Helm chart
+        run: |
+          VERSION="${TAG#v}"
+          helm lint deploy/helm/tcgp
+          helm package deploy/helm/tcgp \
+            --version "${VERSION}" \
+            --app-version "${VERSION}" \
+            --destination dist
+          gh release upload "${TAG}" "dist/tcgp-${VERSION}.tgz" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  finalize-release:
+    needs: [publish-images, publish-frontend, publish-chart]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+
+      - name: Write release notes and digest manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## 变了什么"
+            echo
+            echo "- 本版本更新控制面、数据面、算法、前端与 Helm Chart 制品，技术明细见仓库 CHANGELOG.md。"
+            echo
+            echo "## 需要用户做什么"
+            echo
+            echo "- 使用以下 digest 部署，禁止使用 \`latest\`："
+            for file in digests/*.txt; do
+              echo "  - \`$(cat "${file}")\`"
+            done
+            echo "- 从 Release assets 获取 \`tcgp-frontend-${TAG}.tar.gz\` 与 \`tcgp-${TAG#v}.tgz\`，并保留上一版本用于回滚。"
+            echo
+            echo "## 已知问题"
+            echo
+            echo "- 无。"
+          } > release-notes.md
+          cat digests/*.txt > release-digests.txt
+          gh release edit "${TAG}" --notes-file release-notes.md
+          gh release upload "${TAG}" release-digests.txt --clobber
