@@ -12,7 +12,19 @@ make verify
 
 前端：`cd frontend && pnpm install && pnpm dev`（端口 5173，`/api` 代理到 8080）。
 控制面：`cd control-plane && ./mvnw spring-boot:run`（首次需生成 wrapper）。
-数据面：`cd data-plane && go run ./cmd/dataplane`（端口 8081）。
+数据面：`cd data-plane && go run ./cmd/dataplane`（端口 8081）。采集接入默认关闭，按需设置以下环境变量：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `INGEST_SYSLOG_UDP_ADDR` / `INGEST_SYSLOG_TCP_ADDR` | 空 | RFC5424 Syslog 监听地址，如 `:5514` |
+| `INGEST_PULL_URL` | 空 | HTTP Pull 数据源地址；`INGEST_PULL_INTERVAL` 默认 `30s` |
+| `INGEST_RATE_PER_SEC` / `INGEST_BURST` | `1000` / `1000` | 单数据源令牌桶限流 |
+| `INGEST_MAX_IN_FLIGHT` | `256` | 单数据源并发上限，超限按背压丢弃 |
+| `INGEST_DLQ_SIZE` / `INGEST_DLQ_MAX_SAMPLE_BYTES` | `1000` / `4096` | 死信队列容量与原始样本上限 |
+| `INGEST_OUTPUT_PATH` | 空 | 标准化事件 NDJSON 输出文件；为空时仅计数 |
+
+接入计数与死信积压：`GET /api/v1/ingest/stats`。
+
 算法：`cd algorithm && uv run pytest`。
 
 ## 2. 健康检查
