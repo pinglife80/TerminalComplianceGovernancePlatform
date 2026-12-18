@@ -19,7 +19,7 @@
 | D3 | 中间件选型（PG/Kafka/Redis） | 数据模型、部署、运维 | 生产托管，区域允许自建单机 | 待决策 | M1 第 2 周 |
 | D4 | 设备与实验环境 | 适配器、E2E、容量验证 | 1 台真实交换机 + 模拟适配器 | 待决策 | M1 第 2 周 |
 | D5 | 合规与法务口径 | 留存、数据驻留、审计、隐私 | 等保三级、180 天热 + 3 年 WORM、L3 不出境 | 待决策 | M1 结束前 |
-| D6 | GitHub 与 CI 资源 | 仓库、Actions、制品、保护 | private + GHCR + GitHub-hosted runner | 待决策 | M1 第 1 周 |
+| D6 | GitHub 与 CI 资源 | 仓库、Actions、制品、保护 | public + GHCR + GitHub-hosted runner | 已确认（2026-12-18） | M1 第 1 周 |
 | D7 | MVP 范围 | M1 里程碑边界 | 1 区域/1 租户/1 厂商，单规则阻断闭环 | 待决策 | M1 启动前 |
 | D8 | 外部复核资源 | 安全评审、渗透、等保测评 | M1 内部评审，M2 前完成渗透询价 | 待决策 | M1 结束前 |
 
@@ -91,11 +91,12 @@
 | 项 | 内容 |
 |---|---|
 | 问题 | 仓库归属、可见性、Actions 额度、制品仓库、runner 与分支保护审批人如何确定？ |
-| 选项 | A. 个人 private + GitHub-hosted；B. 组织 private + self-hosted runner；C. 其他平台 |
-| 推荐 | A：私有仓库 + GHCR + GitHub-hosted runner；镜像构建耗时超限后再评估 self-hosted |
-| 默认执行 | 已按 private 配置 CI、CodeQL、Dependabot、release-please；保护上下文为 `verify`、`secret-scan` |
-| 影响 | 决定 CI 并发、缓存策略、镜像推送权限、密钥托管与审计留痕 |
-| 验收 | 仓库创建、分支保护生效、Secrets 配置完成、首次 CI 全绿 |
+| 选项 | A. 个人 public + GitHub-hosted；B. 组织 private + self-hosted runner；C. 其他平台 |
+| 推荐 | A：public 仓库 + GHCR + GitHub-hosted runner；镜像构建耗时超限后再评估 self-hosted。公开可见便于外部审计与协作，但不降低脱敏要求 |
+| 默认执行 | 已按 public 配置 CI、CodeQL、Dependabot、release-please；保护上下文为 `verify`、`secret-scan` |
+| 决策记录 | 2026-12-18 确认仓库可见性为 public；全量执行 playbook 2.8 脱敏，历史与后续提交均不包含 L2–L4 数据 |
+| 影响 | 决定 CI 并发、缓存策略、镜像推送权限、密钥托管与审计留痕；public 下需持续执行 secret-scan 与人工脱敏复核 |
+| 验收 | 仓库创建（public）、分支保护生效、Secrets 配置完成、首次 CI 全绿、全量脱敏检查通过 |
 | 不做范围 | 不购买企业版；不迁移到其他 CI 平台 |
 
 ## D7 MVP 范围
