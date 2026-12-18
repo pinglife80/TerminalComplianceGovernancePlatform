@@ -27,10 +27,21 @@ make verify
 ## 3. 发布
 
 1. 确认主干 CI `verify` 与 `secret-scan` 全绿。
-2. 由 release-please 生成版本 PR，合并后自动打 tag。
-3. staging 部署：`helm upgrade --install tcgp-staging deploy/helm/tcgp -n tcgp-staging -f values.staging.yaml --wait`。
-4. 冒烟 + 核心 E2E 通过后，按 5% → 25% → 100% 灰度到区域。
-5. 每档观察至少 30 分钟：错误率、P95 时延、处置成功率、对账差异。
+2. 由 release-please 生成版本 PR，合并后自动打 tag 并发布 Release。
+3. Release 发布后，`release` workflow 自动构建并推送多架构镜像：
+   - `ghcr.io/pinglife80/tcgp-control-plane:<tag>`
+   - `ghcr.io/pinglife80/tcgp-data-plane:<tag>`
+4. 同一 workflow 为每个镜像生成 SPDX JSON SBOM，使用 cosign keyless 签名并 attest，SBOM 上传到 Release assets。
+5. 验证：
+   ```bash
+   cosign verify ghcr.io/pinglife80/tcgp-control-plane:<tag> \
+     --certificate-identity-regexp 'https://github.com/pinglife80/TerminalComplianceGovernancePlatform' \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   gh release download <tag> --pattern 'sbom-*.spdx.json'
+   ```
+6. staging 部署：`helm upgrade --install tcgp-staging deploy/helm/tcgp -n tcgp-staging -f values.staging.yaml --wait`。
+7. 冒烟 + 核心 E2E 通过后，按 5% → 25% → 100% 灰度到区域。
+8. 每档观察至少 30 分钟：错误率、P95 时延、处置成功率、对账差异。
 
 ## 4. 回滚
 
