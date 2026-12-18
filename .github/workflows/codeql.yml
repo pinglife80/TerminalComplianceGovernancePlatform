@@ -22,4 +22,6 @@ jobs:
       - uses: github/codeql-action/init@v3
         with:
           languages: ${{ matrix.language }}
+      - if: matrix.language == 'java' || matrix.language == 'go'
+        uses: github/codeql-action/autobuild@v3
       - uses: github/codeql-action/analyze@v3
