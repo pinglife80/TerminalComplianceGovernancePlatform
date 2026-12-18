@@ -1,42 +1,95 @@
-import { Card, Layout, Space, Tag, Typography } from "antd";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { lazy, Suspense, useState, type ReactNode } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
+import PortalLayout from "./app/PortalLayout";
+import { PageLoading } from "./shared/components/AsyncStates";
+import { PortalProvider } from "./shared/portal/PortalContext";
+import type { RoleId } from "./shared/portal/catalog";
 
-const { Header, Content } = Layout;
+const DeviceListPage = lazy(() => import("./features/devices/DeviceListPage"));
+const ComplianceResultsPage = lazy(() => import("./features/compliance/ComplianceResultsPage"));
+const ActionStatusPage = lazy(() => import("./features/actions/ActionStatusPage"));
 
-const modules = [
-  "全球态势",
-  "区域视图",
-  "设备资产",
-  "规则与策略",
-  "名单",
-  "告警与处置",
-  "审计与报表",
-];
+interface AppProvidersProps {
+  children: ReactNode;
+  initialRole?: RoleId;
+}
+
+export function AppProviders({ children, initialRole }: AppProvidersProps) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            refetchOnWindowFocus: false,
+            staleTime: 30_000,
+          },
+        },
+      }),
+  );
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <PortalProvider initialRole={initialRole}>{children}</PortalProvider>
+    </QueryClientProvider>
+  );
+}
+
+function LazyPage({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<PageLoading label="正在加载页面模块…" />}>{children}</Suspense>;
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<PortalLayout />}>
+        <Route index element={<Navigate to="/devices" replace />} />
+        <Route
+          path="/devices"
+          element={
+            <LazyPage>
+              <DeviceListPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/compliance-results"
+          element={
+            <LazyPage>
+              <ComplianceResultsPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/actions"
+          element={
+            <LazyPage>
+              <ActionStatusPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="*"
+          element={
+            <div>
+              <h2>页面不存在</h2>
+              <p>请从左侧主导航选择页面。</p>
+              <Link to="/devices">返回设备资产</Link>
+            </div>
+          }
+        />
+      </Route>
+    </Routes>
+  );
+}
 
 export default function App() {
   return (
-    <Layout style={{ minHeight: "100vh" }}>
-      <Header style={{ display: "flex", alignItems: "center", gap: 16 }}>
-        <Typography.Title level={3} style={{ color: "#fff", margin: 0 }}>
-          终端合规治理平台
-        </Typography.Title>
-        <Tag color="blue">M1 骨架</Tag>
-      </Header>
-      <Content style={{ padding: 24 }}>
-        <Space direction="vertical" size="large" style={{ width: "100%" }}>
-          <Card title="当前状态">
-            <Typography.Paragraph style={{ marginBottom: 0 }}>
-              门户骨架已就绪。当前展示静态导航占位，M1 将接入 BFF 健康检查与区域视图。
-            </Typography.Paragraph>
-          </Card>
-          <Card title="模块占位">
-            <Space wrap>
-              {modules.map((name) => (
-                <Tag key={name}>{name}</Tag>
-              ))}
-            </Space>
-          </Card>
-        </Space>
-      </Content>
-    </Layout>
+    <AppProviders>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AppProviders>
   );
 }
