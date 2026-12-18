@@ -5,14 +5,18 @@
 ## 1. 本地启动
 
 ```bash
-docker compose -f deploy/compose/docker-compose.dev.yml up -d
+docker compose -f deploy/compose/docker-compose.dev.yml up -d --build
 make contract-check
 make verify
+make smoke
 ```
 
 前端：`cd frontend && pnpm install && pnpm dev`（端口 5173，`/api` 代理到 8080）。
-控制面：`cd control-plane && ./mvnw spring-boot:run`（首次需生成 wrapper）。
-数据面：`cd data-plane && go run ./cmd/dataplane`（端口 8081）。采集接入默认关闭，按需设置以下环境变量：
+控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点。
+数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。
+如需源码方式单独启动，数据面示例：
+`DEMO_MODE=true DEMO_CONTROL_PLANE_URL=http://localhost:8080 DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111 REGION_ID=22222222-2222-4222-8222-222222222222 DETECTION_RULES_PATH=../tests/e2e/rules DETECTION_IDENTITY_PEPPER=<32 字节以上> go run ./cmd/dataplane`。
+采集接入默认关闭，按需设置以下环境变量：
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
@@ -35,6 +39,8 @@ make verify
 
 接入计数与死信积压：`GET /api/v1/ingest/stats`；检测计数与 P95 延迟：`GET /api/v1/detection/stats`。
 
+`make smoke` 在健康检查后执行 E2E 旅程，覆盖未授权 USB 接入的检测、阻断、回读与审计可见；并注入设备拒绝、回读不一致两类失败。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。
+
 算法：`cd algorithm && uv run pytest`。
 
 ## 2. 健康检查
@@ -44,7 +50,7 @@ make verify
 | 控制面 | `GET /api/v1/health` | 200，`status=UP` |
 | 控制面 | `GET /actuator/health` | 200，`status=UP` |
 | 数据面 | `GET /api/v1/health` | 200，`status=UP` |
-| 冒烟 | `make smoke` | 两个端点均 PASS |
+| 冒烟 | `make smoke` | 健康端点 + E2E 旅程（正常、设备拒绝、回读不一致）均 PASS |
 
 ## 3. 发布
 

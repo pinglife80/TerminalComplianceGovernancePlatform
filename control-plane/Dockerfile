@@ -1,7 +1,9 @@
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /workspace
-COPY pom.xml .
-COPY src ./src
+# 构建上下文为仓库根目录：规则 DSL Schema 位于 contracts/rules，供编译期资源拷贝使用。
+COPY control-plane/pom.xml .
+COPY control-plane/src ./src
+COPY contracts/rules /contracts/rules
 RUN mvn -B -q -DskipTests package
 
 FROM eclipse-temurin:17-jre

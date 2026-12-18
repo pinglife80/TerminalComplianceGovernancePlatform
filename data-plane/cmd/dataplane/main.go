@@ -21,6 +21,7 @@ import (
 	"github.com/tcgp/data-plane/internal/ingest"
 	"github.com/tcgp/data-plane/internal/ingest/httppull"
 	"github.com/tcgp/data-plane/internal/ingest/syslog"
+	"github.com/tcgp/data-plane/internal/journey"
 	"github.com/tcgp/data-plane/internal/normalize"
 	"github.com/tcgp/data-plane/internal/pipeline"
 )
@@ -59,6 +60,21 @@ func main() {
 	mux.Handle("/api/v1/ingest/stats", ingest.NewStatsHandler(processor.Stats(), processor.DeadLetters()))
 	if detectionStats != nil {
 		mux.Handle("/api/v1/detection/stats", detection.NewStatsHandler(detectionStats))
+	}
+	if cfg.Demo.Enabled {
+		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" {
+			log.Fatal("demo mode requires DETECTION_RULES_PATH and DETECTION_IDENTITY_PEPPER")
+		}
+		mux.Handle("/api/v1/demo/journey", journey.NewHandler(journey.Options{
+			TenantID:        cfg.Detection.TenantID,
+			RegionID:        cfg.RegionID,
+			RulesPath:       cfg.Detection.RulesPath,
+			IdentityPepper:  cfg.Detection.IdentityPepper,
+			ControlPlaneURL: cfg.Demo.ControlPlaneURL,
+			MaxAttempts:     3,
+			BaseBackoff:     time.Millisecond,
+		}))
+		log.Printf("demo journey endpoint enabled, control-plane=%s", cfg.Demo.ControlPlaneURL)
 	}
 	server := &http.Server{
 		Addr:              cfg.Addr,

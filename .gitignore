@@ -45,3 +45,6 @@ Thumbs.db
 kubeconfig*
 *.sqlite
 *.dump
+
+# E2E 运行日志
+tests/e2e/logs/

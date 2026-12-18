@@ -13,6 +13,13 @@ type Config struct {
 	Version   string
 	Ingest    Ingest
 	Detection Detection
+	Demo      Demo
+}
+
+// Demo 是本地 E2E 演示配置，默认关闭，生产环境不得启用。
+type Demo struct {
+	Enabled         bool
+	ControlPlaneURL string
 }
 
 // Detection 是检测评估配置；RulesPath 为空时关闭检测。
@@ -73,6 +80,10 @@ func Load() Config {
 			Budget:         durationEnv("DETECTION_BUDGET", 2*time.Second),
 			P95Budget:      durationEnv("DETECTION_P95_BUDGET", 100*time.Millisecond),
 		},
+		Demo: Demo{
+			Enabled:         envBool("DEMO_MODE", false),
+			ControlPlaneURL: env("DEMO_CONTROL_PLANE_URL", "http://127.0.0.1:8080"),
+		},
 	}
 }
 
@@ -81,6 +92,18 @@ func env(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func envBool(key string, fallback bool) bool {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
 }
 
 func intEnv(key string, fallback int) int {

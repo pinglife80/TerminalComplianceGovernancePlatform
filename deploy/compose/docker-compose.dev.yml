@@ -55,6 +55,34 @@ services:
       timeout: 10s
       retries: 10
 
+  control-plane:
+    build:
+      context: ../..
+      dockerfile: control-plane/Dockerfile
+    environment:
+      # 仅本地演示启用 demo Profile，提供审计写入端点给 E2E 旅程使用。
+      SPRING_PROFILES_ACTIVE: demo
+    ports:
+      - "8080:8080"
+
+  data-plane:
+    build:
+      context: ../../data-plane
+    environment:
+      REGION_ID: 22222222-2222-4222-8222-222222222222
+      DEMO_MODE: "true"
+      DEMO_CONTROL_PLANE_URL: http://control-plane:8080
+      DETECTION_TENANT_ID: 11111111-1111-4111-8111-111111111111
+      DETECTION_RULES_PATH: /rules
+      # 仅本地演示使用的固定 pepper，禁止用于任何共享或生产环境。
+      DETECTION_IDENTITY_PEPPER: local-demo-pepper-0123456789abcdef
+    ports:
+      - "8081:8081"
+    volumes:
+      - ../../tests/e2e/rules:/rules:ro
+    depends_on:
+      - control-plane
+
 volumes:
   pgdata:
   redisdata:

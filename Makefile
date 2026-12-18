@@ -67,6 +67,7 @@ algo-verify:
 
 smoke:
 	@bash tests/e2e/smoke.sh
+	@bash tests/e2e/journey.sh
 
 release-check:
 	@if [ -z "$(TAG)" ]; then echo "用法: make release-check TAG=vX.Y.Z"; exit 1; fi
