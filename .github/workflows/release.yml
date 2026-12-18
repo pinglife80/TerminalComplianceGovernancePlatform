@@ -5,6 +5,12 @@ on:
     branches: [main]
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布镜像的 Release tag，例如 v0.2.0"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -23,7 +29,9 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   publish-images:
-    if: github.event_name == 'release'
+    # release-please 使用 GITHUB_TOKEN 创建的 Release 不会触发 release 事件，
+    # 因此保留 workflow_dispatch 作为手动发布入口。
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -37,6 +45,8 @@ jobs:
             file: data-plane/Dockerfile
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
 
       - uses: docker/setup-qemu-action@v3
 
@@ -53,8 +63,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/tcgp-${{ matrix.name }}
           tags: |
-            type=ref,event=tag
-            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+            type=raw,value=${{ github.event.release.tag_name || github.event.inputs.tag }}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
 
       - id: build
         uses: docker/build-push-action@v6
@@ -95,4 +105,4 @@ jobs:
       - name: Upload SBOM to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "sbom-${{ matrix.name }}.spdx.json" --clobber
+        run: gh release upload "${{ github.event.release.tag_name || github.event.inputs.tag }}" "sbom-${{ matrix.name }}.spdx.json" --clobber
