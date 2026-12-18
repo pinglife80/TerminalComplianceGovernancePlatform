@@ -1,0 +1,27 @@
+name: 缺陷
+description: 行为与预期不符
+labels: ["type:bug", "p:1"]
+body:
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      placeholder: v1.4.0 / region-test-1 / 设备型号

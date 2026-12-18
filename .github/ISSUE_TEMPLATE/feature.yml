@@ -1,0 +1,31 @@
+name: 功能需求
+description: 新增能力或行为变更
+labels: ["type:feature"]
+body:
+  - type: input
+    id: goal
+    attributes:
+      label: 目标
+      placeholder: 安全运营可按区域查看设备合规趋势
+    validations:
+      required: true
+  - type: textarea
+    id: ac
+    attributes:
+      label: 验收标准
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: out
+    attributes:
+      label: 不做范围
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: 风险与规范
+      description: 是否涉及处置、审计、数据主权、契约变更？引用对应规范章节

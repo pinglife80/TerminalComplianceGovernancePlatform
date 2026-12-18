@@ -1,0 +1,20 @@
+type:feature|1D76DB|新功能
+type:bug|D73A4A|缺陷
+type:tech-debt|FBCA04|技术债
+type:docs|0E8A16|文档
+type:chore|C5DEF5|杂务/依赖
+area:frontend|5319E7|前端门户
+area:control|006B75|控制面
+area:data|0E8A16|数据面
+area:algo|6F42C1|算法服务
+area:contracts|0052CC|接口与事件契约
+area:deploy|BFD4F2|部署与基础设施
+area:security|B60205|安全、审计、数据主权
+p:0|B60205|阻塞，立即处理
+p:1|D93F0B|本迭代必须完成
+p:2|FBCA04|有空再做
+risk:high|8B0000|高风险变更
+status:blocked|5319E7|被外部阻塞
+status:needs-decision|8B4BC4|需人类决策
+source:ai|BFD4F2|AI 助手创建
+good-first|7057FF|适合碎片时间

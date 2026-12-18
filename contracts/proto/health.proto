@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package tcgp.health.v1;
+
+option go_package = "github.com/tcgp/data-plane/gen/health/v1;healthv1";
+
+import "google/protobuf/timestamp.proto";
+
+// HealthService 数据面向控制面隔离域上报存活状态的最小接口。
+service HealthService {
+  rpc Check(HealthRequest) returns (HealthResponse);
+}
+
+message HealthRequest {
+  string region_id = 1;
+}
+
+message HealthResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_UP = 1;
+    STATUS_DOWN = 2;
+  }
+  Status status = 1;
+  string service = 2;
+  string version = 3;
+  string region_id = 4;
+  google.protobuf.Timestamp checked_at = 5;
+}

@@ -1,0 +1,9 @@
+{
+  "name": "tcgp",
+  "private": true,
+  "version": "0.1.0",
+  "devDependencies": {
+    "@commitlint/cli": "^19.4.0",
+    "@commitlint/config-conventional": "^19.2.2"
+  }
+}

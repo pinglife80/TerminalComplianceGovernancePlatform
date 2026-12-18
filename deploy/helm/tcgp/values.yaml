@@ -1,0 +1,30 @@
+# 单个 Chart 通过 role 区分中心控制面与区域数据面，避免维护两套模板。
+role: control-plane # control-plane | data-plane
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/example/tcgp-control-plane
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8080
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+env:
+  REGION_ID: region-local
+
+podAnnotations: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -1,0 +1,23 @@
+name: 技术债
+description: 已知妥协，需要后续清理
+labels: ["type:tech-debt", "p:2"]
+body:
+  - type: textarea
+    id: where
+    attributes:
+      label: 位置
+      description: 文件路径 + 行号或函数名
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么先妥协
+  - type: textarea
+    id: risk
+    attributes:
+      label: 不处理的后果
+  - type: textarea
+    id: plan
+    attributes:
+      label: 清理方案

@@ -1,0 +1,112 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            frontend:
+              - 'frontend/**'
+              - 'contracts/**'
+              - '.github/workflows/ci.yml'
+            control:
+              - 'control-plane/**'
+              - 'contracts/**'
+            data:
+              - 'data-plane/**'
+              - 'contracts/**'
+            algo:
+              - 'algorithm/**'
+            contracts:
+              - 'contracts/**'
+            deploy:
+              - 'deploy/**'
+              - 'infra/**'
+
+      - if: steps.filter.outputs.frontend == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - if: steps.filter.outputs.frontend == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - if: steps.filter.outputs.frontend == 'true'
+        working-directory: frontend
+        run: |
+          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install --no-frozen-lockfile; fi
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm build
+
+      - if: steps.filter.outputs.control == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - if: steps.filter.outputs.control == 'true'
+        working-directory: control-plane
+        run: |
+          if [ -x ./mvnw ]; then ./mvnw -B verify; else mvn -B verify; fi
+
+      - if: steps.filter.outputs.data == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - if: steps.filter.outputs.data == 'true'
+        working-directory: data-plane
+        run: |
+          go vet ./...
+          go test -race ./...
+          go build ./...
+
+      - if: steps.filter.outputs.algo == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - if: steps.filter.outputs.algo == 'true'
+        working-directory: algorithm
+        run: |
+          pip install uv
+          uv sync --frozen
+          uv run ruff check .
+          uv run pytest
+
+      - if: steps.filter.outputs.contracts == 'true'
+        run: make contract-check
+
+      - if: steps.filter.outputs.deploy == 'true'
+        uses: azure/setup-helm@v4
+      - if: steps.filter.outputs.deploy == 'true'
+        run: helm lint deploy/helm/*
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

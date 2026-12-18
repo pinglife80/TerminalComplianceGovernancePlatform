@@ -1,0 +1,43 @@
+# Node
+node_modules/
+dist/
+coverage/
+.pnpm-store/
+
+# Java
+target/
+*.class
+.mvn/wrapper/maven-wrapper.jar
+
+# Go
+bin/
+*.test
+coverage.out
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# 通用
+.env
+.env.*
+!.env.example
+*.log
+*.pem
+*.key
+*.p12
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# 部署与数据
+*.tfstate
+*.tfstate.*
+kubeconfig*
+*.sqlite
+*.dump

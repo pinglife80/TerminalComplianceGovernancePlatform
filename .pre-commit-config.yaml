@@ -1,0 +1,50 @@
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+        # Helm 模板含 Go template 语法，原始 YAML 不合法；由 CI 的 helm lint 校验。
+        exclude: ^deploy/helm/.*/templates/
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-symlinks
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: [--maxkb=5120]
+      - id: no-commit-to-branch
+        args: [--branch, main]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.18.4
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (algorithm)
+        entry: uv run --project algorithm ruff check
+        language: system
+        files: ^algorithm/.*\.py$
+        pass_filenames: false
+
+      - id: gofmt
+        name: gofmt (data-plane)
+        entry: bash -c 'files=$(gofmt -l "$@"); if [ -n "$files" ]; then echo "需要 gofmt："; echo "$files"; exit 1; fi' --
+        language: system
+        files: ^data-plane/.*\.go$
+
+      - id: commitlint
+        name: commitlint
+        entry: npx --no-install commitlint --edit
+        language: system
+        stages: [commit-msg]

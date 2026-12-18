@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tcgp.local/contracts/events/compliance.result.v1.json",
+  "title": "ComplianceResultV1",
+  "description": "区域数据面产生的合规检测结果事件。遵循 CloudEvents 1.0 扩展属性约定，L3 明细字段仅允许在区域内消费。",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "time", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "description": "事件唯一 ID，消费端按此幂等" },
+    "source": { "type": "string", "description": "区域标识，例如 region/cn-east-1" },
+    "type": { "const": "tcgp.compliance.result.v1" },
+    "time": { "type": "string", "format": "date-time" },
+    "subject": { "type": "string", "description": "device_id 的 HMAC 摘要，禁止携带明文 MAC/IP" },
+    "data": {
+      "type": "object",
+      "required": ["tenant_id", "region_id", "device_id_hash", "verdict", "risk_level", "rule_version", "evaluated_at"],
+      "properties": {
+        "tenant_id": { "type": "string" },
+        "region_id": { "type": "string" },
+        "device_id_hash": { "type": "string", "description": "按租户+区域派生的 HMAC-SHA256，跨域不可逆" },
+        "verdict": { "type": "string", "enum": ["PASS", "FAIL", "UNKNOWN"] },
+        "risk_level": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "rule_id": { "type": "string" },
+        "rule_version": { "type": "string" },
+        "matched_evidence": {
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 20,
+          "description": "脱敏后的证据摘要，禁止包含 L3 明文"
+        },
+        "evaluated_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

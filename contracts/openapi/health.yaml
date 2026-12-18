@@ -1,0 +1,53 @@
+openapi: 3.0.3
+info:
+  title: TCGP Control Plane API
+  version: 0.1.0
+  description: 终端合规治理平台控制面契约。当前仅包含健康检查，后续按业务域扩展。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: 控制面健康检查
+      tags:
+        - system
+      responses:
+        "200":
+          description: 服务健康
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: 依赖不可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  schemas:
+    Health:
+      type: object
+      required:
+        - status
+        - service
+        - version
+        - time
+      properties:
+        status:
+          type: string
+          enum:
+            - UP
+            - DOWN
+        service:
+          type: string
+          example: control-plane
+        version:
+          type: string
+          example: 0.1.0
+        time:
+          type: string
+          format: date-time
+          example: "2026-12-18T00:00:00Z"
