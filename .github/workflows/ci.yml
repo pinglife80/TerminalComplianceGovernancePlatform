@@ -128,6 +128,57 @@ jobs:
       - if: steps.filter.outputs.deploy == 'true'
         run: helm lint deploy/helm/*
 
+  isolation-redaction:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            control:
+              - 'control-plane/**'
+              - 'contracts/**'
+            data:
+              - 'data-plane/**'
+              - 'contracts/**'
+
+      - if: steps.filter.outputs.data == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.22'
+      - if: steps.filter.outputs.data == 'true'
+        working-directory: data-plane
+        run: |
+          go test -race ./internal/identity ./internal/detection \
+            ./internal/enforcement ./internal/observability ./internal/metrics
+
+      - if: steps.filter.outputs.control == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - if: steps.filter.outputs.control == 'true'
+        working-directory: control-plane
+        run: |
+          mvn -B -Dtest=TenantIsolationIntegrationTest,DemoAuditControllerIntegrationTest,RuleReleaseControllerIntegrationTest test
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
   db-migration:
     runs-on: ubuntu-latest
     services:

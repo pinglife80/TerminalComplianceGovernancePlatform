@@ -171,6 +171,63 @@ class TenantIsolationIntegrationTest {
     }
 
     @Test
+    void traceParentIsPropagatedToResponseAndAudit() {
+        String traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_TRACE_PARENT,
+                "00-" + traceId + "-00f067aa0ba902b7-01");
+        headers.set(TenantContextFilter.HEADER_REQUEST_ID, "legacy-request-id");
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/devices?tenantId=" + TENANT_B,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getHeaders().getFirst(TenantContextFilter.HEADER_TRACE_ID))
+                .isEqualTo(traceId);
+        assertThat(auditSink.events()).singleElement()
+                .extracting(AuditEvent::requestId)
+                .isEqualTo(traceId);
+    }
+
+    @Test
+    void xTraceIdIsUsedWhenTraceParentIsAbsent() {
+        String traceId = "5bf92f3577b34da6a3ce929d0e0e4737";
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_TRACE_ID, traceId);
+
+        ResponseEntity<DeviceListResponse> response = restTemplate.exchange(
+                "/api/v1/devices",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                DeviceListResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getFirst(TenantContextFilter.HEADER_TRACE_ID))
+                .isEqualTo(traceId);
+    }
+
+    @Test
+    void invalidTraceIdFallsBackToRequestId() {
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_TRACE_PARENT, "not-a-traceparent");
+        headers.set(TenantContextFilter.HEADER_TRACE_ID, "invalid");
+        headers.set(TenantContextFilter.HEADER_REQUEST_ID, "fallback-request");
+
+        ResponseEntity<DeviceListResponse> response = restTemplate.exchange(
+                "/api/v1/devices",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                DeviceListResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getFirst(TenantContextFilter.HEADER_TRACE_ID))
+                .isEqualTo("fallback-request");
+    }
+
+    @Test
     void healthEndpointWorksWithoutTenantContext() {
         ResponseEntity<HealthResponse> response =
                 restTemplate.getForEntity("/api/v1/health", HealthResponse.class);

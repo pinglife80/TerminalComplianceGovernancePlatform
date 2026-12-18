@@ -130,6 +130,24 @@ class RuleReleaseControllerIntegrationTest {
     }
 
     @Test
+    void metricsExposeReconciliationDiff() {
+        publish(rule("R-MET-108", "ALLOW", "指标规则", false), null, "ADMIN");
+
+        ResponseEntity<MetricsController.MetricsResponse> response = restTemplate.exchange(
+                "/api/v1/metrics",
+                HttpMethod.GET,
+                new HttpEntity<>(null, headers("VIEWER")),
+                MetricsController.MetricsResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().tenantId()).isEqualTo(TENANT_A);
+        assertThat(response.getBody().regionId()).isEqualTo(REGION_A);
+        assertThat(response.getBody().rulesTotal()).isPositive();
+        assertThat(response.getBody().reconciliationDiff()).isPositive();
+    }
+
+    @Test
     void rollbackRestoresPreviousVersionAndWritesAudit() {
         RuleRelease first = publish(rule("R-REL-106", "BLOCK", "回滚规则一", true), "AP-201", "ADMIN");
         RuleRelease second = publish(rule("R-REL-106", "BLOCK", "回滚规则二", true), "AP-202", "ADMIN");

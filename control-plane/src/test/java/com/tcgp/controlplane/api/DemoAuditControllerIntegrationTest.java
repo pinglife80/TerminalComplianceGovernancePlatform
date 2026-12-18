@@ -76,6 +76,42 @@ class DemoAuditControllerIntegrationTest {
     }
 
     @Test
+    void redactsL3InAuditRecordsAndQueryResponse() {
+        String body = """
+                {"action":"enforcement.block","resource":"device:00:ee:dd:cc:bb:aa",
+                 "beforeState":"src 10.1.2.3 mac 00:11:22:33:44:55",
+                 "afterState":"dst 10.9.8.7 mac 00:aa:bb:cc:dd:ee",
+                 "decision":"ALLOW","reason":"host 10.0.0.9 changed to 00:aa:bb:cc:dd:ee"}
+                """;
+
+        ResponseEntity<String> recorded = restTemplate.exchange(
+                "/api/v1/demo/audit",
+                HttpMethod.POST,
+                new HttpEntity<>(body, jsonHeaders("ADMIN", "e2e-runner", "e2e-req-l3")),
+                String.class);
+        assertThat(recorded.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+
+        assertThat(auditSink.records(TENANT, REGION)).singleElement().satisfies(record -> {
+            assertThat(record.beforeState()).contains("10.1.x.x", "00:11:22:xx:xx:xx");
+            assertThat(record.afterState()).contains("10.9.x.x", "00:aa:bb:xx:xx:xx");
+            assertThat(record.reason()).contains("10.0.x.x", "00:aa:bb:xx:xx:xx");
+        });
+
+        ResponseEntity<String> queried = restTemplate.exchange(
+                "/api/v1/audit?action=enforcement.block",
+                HttpMethod.GET,
+                new HttpEntity<>(null, jsonHeaders("AUDITOR", "e2e-auditor", "e2e-req-l3-read")),
+                String.class);
+        assertThat(queried.getStatusCode()).isEqualTo(HttpStatus.OK);
+        for (String plaintext : new String[]{
+                "10.1.2.3", "10.9.8.7", "10.0.0.9",
+                "00:11:22:33:44:55", "00:aa:bb:cc:dd:ee", "00:ee:dd:cc:bb:aa"}) {
+            assertThat(queried.getBody()).doesNotContain(plaintext);
+        }
+        assertThat(queried.getBody()).contains("10.1.x.x", "00:11:22:xx:xx:xx");
+    }
+
+    @Test
     void rejectsWithoutEnforcementPermission() {
         String body = "{\"action\":\"enforcement.block\",\"resource\":\"device:abc\"}";
 

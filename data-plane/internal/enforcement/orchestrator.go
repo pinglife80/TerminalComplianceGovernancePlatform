@@ -36,6 +36,7 @@ type Orchestrator struct {
 	store       CommandStore
 	deadLetters DeadLetterQueue
 	alerter     Alerter
+	stats       *Stats
 	now         func() time.Time
 	sleeper     Sleeper
 	jitter      Jitter
@@ -69,6 +70,15 @@ func WithAlerter(alerter Alerter) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if alerter != nil {
 			o.alerter = alerter
+		}
+	}
+}
+
+// WithStats 注入执行指标采集器；默认使用独立内存计数器。
+func WithStats(stats *Stats) OrchestratorOption {
+	return func(o *Orchestrator) {
+		if stats != nil {
+			o.stats = stats
 		}
 	}
 }
@@ -125,6 +135,7 @@ func NewOrchestrator(adapter Adapter, options ...OrchestratorOption) *Orchestrat
 		store:       NewMemoryCommandStore(),
 		deadLetters: NewMemoryDeadLetterQueue(DefaultDeadLetterCapacity),
 		alerter:     NewMemoryAlerter(),
+		stats:       NewStats(),
 		now:         time.Now,
 		sleeper:     sleepWithContext,
 		jitter:      defaultJitter,
@@ -270,6 +281,11 @@ func (o *Orchestrator) Command(commandID string) (Command, bool) {
 	return o.store.Get(commandID)
 }
 
+// Stats 返回执行指标采集器。
+func (o *Orchestrator) Stats() *Stats {
+	return o.stats
+}
+
 // DeadLetters 返回当前死信副本。
 func (o *Orchestrator) DeadLetters() []DeadLetter {
 	return o.deadLetters.List()
@@ -289,7 +305,11 @@ func (o *Orchestrator) verify(ctx context.Context, command Command, desired []AC
 	if err != nil {
 		return false, err
 	}
-	return Compare(command.Action.CommandID, command.Action.DeviceIDHash, expected, actual).Matched, nil
+	result := Compare(command.Action.CommandID, command.Action.DeviceIDHash, expected, actual)
+	if !result.Matched {
+		o.stats.MarkReconciliationDiff(len(result.Differences))
+	}
+	return result.Matched, nil
 }
 
 func (o *Orchestrator) succeed(command Command) (Command, error) {
@@ -297,6 +317,7 @@ func (o *Orchestrator) succeed(command Command) (Command, error) {
 	command.LastError = ""
 	command.UpdatedAt = o.now()
 	o.store.Save(command)
+	o.stats.MarkSucceeded()
 	return command, nil
 }
 
@@ -324,6 +345,7 @@ func (o *Orchestrator) fail(command Command, reason string) (Command, error) {
 		LastError:    command.LastError,
 		FailedAt:     now,
 	})
+	o.stats.MarkFailed()
 	o.alerter.Notify(Alert{
 		Kind:         AlertExecutionFailed,
 		CommandID:    command.Action.CommandID,
@@ -355,6 +377,7 @@ func (o *Orchestrator) compensate(ctx context.Context, command Command, reason s
 		alert.Message = command.LastError
 		o.alerter.Notify(alert)
 		o.store.Save(command)
+		o.stats.MarkFailed()
 		o.deadLetters.Add(DeadLetter{
 			CommandID:    command.Action.CommandID,
 			DeviceIDHash: command.Action.DeviceIDHash,
@@ -371,6 +394,7 @@ func (o *Orchestrator) compensate(ctx context.Context, command Command, reason s
 	alert.Kind = AlertRolledBack
 	o.alerter.Notify(alert)
 	o.store.Save(command)
+	o.stats.MarkRolledBack()
 	return command, nil
 }
 

@@ -245,6 +245,7 @@ func (n *Normalizer) build(raw ingest.RawEvent, occurred time.Time, source strin
 		SourceType: raw.SourceType,
 		Time:       occurred.UTC(),
 		IngestTime: received.UTC(),
+		TraceID:    raw.TraceID,
 		Source:     source,
 		DeviceKeys: keys,
 		Fields:     fields,
