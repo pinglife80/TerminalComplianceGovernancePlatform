@@ -97,5 +97,5 @@ flowchart LR
 ## 参考
 
 - `docs/design/system-design.md` 第 9、10、12 章。
-- `docs/决策清单.md` D1、D3、D6。
+- `docs/decision-list.md` D1、D3、D6。
 - `deploy/helm/tcgp/`、`deploy/argocd/README.md`、`infra/terraform/README.md`。
