@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.3...v0.2.4) (2026-12-18)
+
+
+### 修复
+
+* **release:** set GH_REPO for finalize step ([#39](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/39)) ([697adbd](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/697adbd0fc2725c2ead16b26eac0327b422e217f))
+
 ## [0.2.3](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.2...v0.2.3) (2026-12-18)
 
 

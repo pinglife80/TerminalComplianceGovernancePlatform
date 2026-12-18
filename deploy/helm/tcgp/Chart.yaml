@@ -2,5 +2,5 @@ apiVersion: v2
 name: tcgp
 description: 终端合规治理平台（中心控制面与区域数据面通用 Chart）
 type: application
-version: 0.2.3 # x-release-please-version
-appVersion: "0.2.3" # x-release-please-version
+version: 0.2.4 # x-release-please-version
+appVersion: "0.2.4" # x-release-please-version
