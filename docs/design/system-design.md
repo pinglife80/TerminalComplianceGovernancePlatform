@@ -530,7 +530,7 @@
 | 领域 | 选型 | 理由 | 备选 |
 |---|---|---|---|
 | 控制面语言 | Java 17 + Spring Boot 3.1 | 生态成熟、规则引擎原生支持 | Go |
-| 数据面语言 | Go 1.22 | 高并发采集与适配、部署简单 | Rust、Java |
+| 数据面语言 | Go 1.26 | 高并发采集与适配、部署简单 | Rust、Java |
 | 算法 | Python 3.11 + PyTorch/ONNX | 训练生态成熟 | — |
 | 消息 | Kafka 3.6+ | 削峰、回放、跨域镜像 | Pulsar |
 | 关系库 | PostgreSQL 15 + Patroni | 事务与生态、主备成熟 | MySQL |

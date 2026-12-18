@@ -5,7 +5,7 @@
 - 等级：L3
 - 前端：React 18 + TypeScript + Ant Design 5，pnpm
 - 控制面：Java 17 + Spring Boot 3.1，Maven（wrapper 生成后统一用 `./mvnw`）
-- 数据面：Go 1.22
+- 数据面：Go 1.26
 - 算法：Python 3.11，uv
 - 仓库形态：monorepo
 - 部署产物：中心/区域镜像 + Helm Chart
