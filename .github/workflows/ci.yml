@@ -111,3 +111,26 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check docs drift
+        run: python3 scripts/check_docs.py
+
+  compliance:
+    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch PR metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr view "$PR_NUMBER" --json body,labels,files > /tmp/pr.json
+      - name: Check PR compliance
+        run: python3 scripts/check_pr.py /tmp/pr.json

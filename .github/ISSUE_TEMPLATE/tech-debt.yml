@@ -21,3 +21,10 @@ body:
     id: plan
     attributes:
       label: 清理方案
+  - type: textarea
+    id: compliance
+    attributes:
+      label: 关联规范条款
+      description: 违反或需要对齐的规范编号与章节
+    validations:
+      required: true

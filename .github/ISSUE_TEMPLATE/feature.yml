@@ -27,5 +27,21 @@ body:
   - type: textarea
     id: risk
     attributes:
-      label: 风险与规范
-      description: 是否涉及处置、审计、数据主权、契约变更？引用对应规范章节
+      label: 风险与红线
+      description: 是否涉及处置、审计、数据主权、契约变更？涉及时添加 risk:high 标签
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: 关联设计章节
+      description: docs/design/system-design.md 章节号或 ADR 编号
+    validations:
+      required: true
+  - type: textarea
+    id: specs
+    attributes:
+      label: 适用规范条款
+      description: 按 规范/规范索引.md §2 填写规范编号与章节
+    validations:
+      required: true

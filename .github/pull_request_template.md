@@ -2,13 +2,23 @@ Closes #
 
 ## 改了什么
 
-## 为什么（链接 Issue / ADR / 规范章节）
+## 为什么（关联设计章节 / ADR / 规范条款）
+
+- 设计章节：`docs/design/system-design.md` §x.y 或 `docs/adr/xxxx`
+- 规范条款：`STD-xxx` §x.y
+
+## 证据（命令输出或 CI run URL）
+
+- 命令：
+- 结果：
 
 ## 自测方式
+
 - 命令：
 - 手动步骤：
 
 ## G4 自查
+
 - [ ] 无调试代码/临时开关/注释逻辑
 - [ ] 依赖与 lockfile 一致
 - [ ] 新增逻辑有测试，或已说明豁免理由
