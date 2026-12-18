@@ -134,6 +134,23 @@ curl -sS -X POST "$CONTROL_URL/api/v1/rules:rollback" -H 'Content-Type: applicat
 - 发布、审批、回滚与区域上报均写审计，动作前缀 `rule.release.*`。
 - 回滚后确认 `GET /api/v1/rules:desired-state` 已返回上一版本，并等待区域 ACK。
 
+### 4.2 审计链查询与校验
+
+所有请求须携带租户与区域上下文；审计查询行为本身也会写入审计。
+
+```bash
+# 组合过滤：时间、用户、动作、资源
+curl -sS "$CONTROL_URL/api/v1/audit?from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z&actor=alice&action=rule.release.publish&resource=rule:R-USB-001&page=1&pageSize=20" \
+  -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITOR'
+
+# 链校验：valid=false 时按“审计链断裂”处置并检查告警
+curl -sS "$CONTROL_URL/api/v1/audit:verify" \
+  -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITOR'
+```
+
+- 链域固定为 `region:<region_id>`，序号从 1 单调递增，`hash = SHA256(prev_hash + canonical(record))`。
+- 审计写入失败不阻断业务，事件进入有界重试队列并触发 `AUDIT_WRITE_FAILED` / `AUDIT_RETRY_FAILED` 告警；定时任务每小时校验各链，篡改触发 `AUDIT_CHAIN_TAMPERED`。
+
 ## 5. 故障处置
 
 | 现象 | 首查 | 处置 |

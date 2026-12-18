@@ -120,7 +120,12 @@ public class TenantContextFilter extends OncePerRequestFilter {
 
         String userId = firstNonBlank(request.getHeader(HEADER_USER));
         TenantContext context = new TenantContext(
-                tenantId, regionId, userId == null ? DEFAULT_USER : userId, roles, requestId);
+                tenantId,
+                regionId,
+                userId == null ? DEFAULT_USER : userId,
+                roles,
+                requestId,
+                firstNonBlank(request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT)));
 
         request.setAttribute(TenantContext.ATTRIBUTE, context);
         MDC.put("traceId", requestId);

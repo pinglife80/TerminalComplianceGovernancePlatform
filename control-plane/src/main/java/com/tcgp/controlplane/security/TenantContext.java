@@ -11,11 +11,17 @@ public record TenantContext(
         UUID regionId,
         String userId,
         Set<Role> roles,
-        String requestId) {
+        String requestId,
+        String userAgent) {
 
     public static final String ATTRIBUTE = "tenantContext";
 
     public TenantContext {
         roles = roles == null ? Set.of() : Set.copyOf(roles);
+    }
+
+    public TenantContext(
+            UUID tenantId, UUID regionId, String userId, Set<Role> roles, String requestId) {
+        this(tenantId, regionId, userId, roles, requestId, null);
     }
 }
