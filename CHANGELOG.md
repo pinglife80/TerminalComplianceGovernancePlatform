@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.0...v0.2.1) (2026-12-18)
+
+
+### 修复
+
+* **ci:** support manual release image publish ([#23](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/23)) ([3c6d6bb](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/3c6d6bba6239061db318c2eae6c4799f66658c05)), closes [#20](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/20)
+
 ## [0.2.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.1.0...v0.2.0) (2026-12-18)
 
 
