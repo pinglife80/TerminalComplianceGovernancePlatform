@@ -58,7 +58,7 @@ jobs:
           pnpm build
 
       - if: steps.filter.outputs.control == 'true'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
