@@ -1,0 +1,12 @@
+# 架构决策记录索引
+
+| 编号 | 标题 | 状态 | 日期 |
+|---|---|---|---|
+| [0000](0000-template.md) | ADR 模板 | template | - |
+| [0001](0001-monorepo.md) | 采用 monorepo 管理多语言模块 | accepted | 2026-12-18 |
+| [0002](0002-bff-in-control-plane.md) | BFF 归属控制面而非前端 | accepted | 2026-12-18 |
+| [0003](0003-outbox-kafka.md) | 跨域事件采用 Outbox + Kafka | accepted | 2026-12-18 |
+| [0004](0004-kms-vault.md) | 敏感字段采用 KMS/Vault 信封加密 | accepted | 2026-12-18 |
+| [0005](0005-deployment-topology.md) | 中心托管 K8s + 区域 K3s 混合部署 | proposed | 2026-12-18 |
+
+新增 ADR 时使用 `0000-template.md`，编号递增，并在本表登记；状态变为 `accepted` 或 `superseded` 时同步更新。
