@@ -65,6 +65,7 @@ func main() {
 	mux.Handle("/api/v1/ingest/stats", ingest.NewStatsHandler(processor.Stats(), processor.DeadLetters()))
 	mux.Handle("/api/v1/enforcement/stats", enforcement.NewStatsHandler(enforcementStats))
 	mux.Handle("/api/v1/metrics", metrics.NewHandler(processor.Stats(), detectionStats, enforcementStats))
+	mux.Handle("/metrics", metrics.NewPrometheusHandler(processor.Stats(), detectionStats, enforcementStats))
 	if detectionStats != nil {
 		mux.Handle("/api/v1/detection/stats", detection.NewStatsHandler(detectionStats))
 	}

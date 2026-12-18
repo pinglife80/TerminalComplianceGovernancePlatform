@@ -25,10 +25,10 @@
 
 | 指标 | 目标 | 来源 |
 |---|---|---|
-| 核心 API 可用性 | ≥ 99.95% | Prometheus（M1 仅暴露端点，接入跟踪 [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)） |
-| 检测时延 P95 | ≤ 10s | 数据面 `GET /api/v1/metrics` → `detection_latency.p95_ms` |
-| 处置成功率 | ≥ 99% | 数据面 `GET /api/v1/metrics` → `enforcement.success_rate` |
-| 区域对账差异 | 0 条未解释 | 控制面 `GET /api/v1/metrics` → `reconciliationDiff`；数据面 `enforcement.reconciliation_differences` |
+| 核心 API 可用性 | ≥ 99.95% | Prometheus `up{job=~"data-plane|control-plane-runtime"}`，SLO 规则见 `deploy/observability/prometheus/alerts.yml` |
+| 检测时延 P95 | ≤ 10s | 数据面 `detection_latency_seconds` 直方图；JSON 见 `GET /api/v1/metrics` → `detection_latency.p95_ms` |
+| 处置成功率 | ≥ 99% | 数据面 `enforcement_success_rate` 与 `enforcement_commands_total` |
+| 区域对账差异 | 0 条未解释 | 控制面 `tcgp_reconciliation_diff`；数据面 `enforcement_reconciliation_differences_total` |
 | 审计链校验 | 每日通过 | `GET /api/v1/audit:verify`，定时任务每小时执行 |
 
 ## M1 实测基线（2026-12-19）

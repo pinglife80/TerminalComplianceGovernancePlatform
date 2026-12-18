@@ -1,0 +1,41 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    platform: tcgp
+    environment: local-dev
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # 数据面业务指标：吞吐、检测时延直方图、处置成功率与对账差异。
+  - job_name: data-plane
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["data-plane:8081"]
+
+  # 控制面运行时指标：JVM、HTTP 请求时延与错误率。
+  - job_name: control-plane-runtime
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["control-plane:8080"]
+
+  # 控制面业务指标：规则总数与区域对账差异。
+  # 每个租户/区域使用独立抓取任务，避免跨域聚合；演示环境固定为 compose 中的演示租户。
+  - job_name: control-plane-business
+    metrics_path: /api/v1/metrics:prometheus
+    static_configs:
+      - targets: ["control-plane:8080"]
+    http_headers:
+      X-Tenant-Id:
+        values: ["11111111-1111-4111-8111-111111111111"]
+      X-Region-Id:
+        values: ["22222222-2222-4222-8222-222222222222"]
+      X-Roles:
+        values: ["VIEWER"]

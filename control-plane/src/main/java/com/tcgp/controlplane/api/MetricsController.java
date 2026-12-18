@@ -36,6 +36,27 @@ public class MetricsController {
         return new MetricsResponse(context.tenantId(), context.regionId(), diffs.size(), outOfSync);
     }
 
+    /**
+     * Prometheus 文本导出。抓取请求必须携带租户/区域上下文，
+     * 每个租户/区域使用独立抓取任务，避免跨域聚合。
+     */
+    @GetMapping(
+            value = "/api/v1/metrics:prometheus",
+            produces = "text/plain; version=0.0.4; charset=utf-8")
+    public String prometheus(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context) {
+        MetricsResponse metrics = metrics(context);
+        String labels = "tenant_id=\"" + metrics.tenantId() + "\",region_id=\""
+                + metrics.regionId() + "\"";
+        return "# HELP tcgp_rules_total 当前租户/区域的期望规则数。\n"
+                + "# TYPE tcgp_rules_total gauge\n"
+                + "tcgp_rules_total{" + labels + "} " + metrics.rulesTotal() + "\n"
+                + "# HELP tcgp_reconciliation_diff 当前租户/区域与区域实际状态的规则差异数。\n"
+                + "# TYPE tcgp_reconciliation_diff gauge\n"
+                + "tcgp_reconciliation_diff{" + labels + "} "
+                + metrics.reconciliationDiff() + "\n";
+    }
+
     public record MetricsResponse(
             UUID tenantId, UUID regionId, int rulesTotal, long reconciliationDiff) {
     }
