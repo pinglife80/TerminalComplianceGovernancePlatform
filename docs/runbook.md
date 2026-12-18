@@ -39,6 +39,21 @@ make smoke
 
 接入计数与死信积压：`GET /api/v1/ingest/stats`；检测计数与 P95 延迟：`GET /api/v1/detection/stats`。
 
+核心指标与追踪：
+
+- 数据面 `GET /api/v1/metrics`：`throughput`（received/emitted/dead_lettered/rate_limited/backpressured/sink_errors）、`detection_latency`（events_evaluated/results_produced/p50_ms/p95_ms/p99_ms/within_budget）、`enforcement`（total/succeeded/failed/rolled_back/success_rate/reconciliation_differences）。
+- 数据面 `GET /api/v1/enforcement/stats`：仅执行与对账明细。
+- 控制面 `GET /api/v1/metrics`：`rulesTotal` 与 `reconciliationDiff`，需租户/区域上下文与 `RULE_READ` 权限。
+- 追踪：入口读取 W3C `traceparent` 或 `X-Trace-Id`，非法值忽略并由请求号兜底；控制面响应回写 `X-Trace-Id`，日志 MDC 字段 `traceId` 可关联。
+
+```bash
+curl -sS http://localhost:8081/api/v1/metrics | jq .
+curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: ADMIN' \
+  http://localhost:8080/api/v1/metrics | jq .
+curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITOR' \
+  http://localhost:8080/api/v1/audit:verify | jq .
+```
+
 `make smoke` 在健康检查后执行 E2E 旅程，覆盖未授权 USB 接入的检测、阻断、回读与审计可见；并注入设备拒绝、回读不一致两类失败。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。
 
 算法：`cd algorithm && uv run pytest`。
@@ -50,6 +65,8 @@ make smoke
 | 控制面 | `GET /api/v1/health` | 200，`status=UP` |
 | 控制面 | `GET /actuator/health` | 200，`status=UP` |
 | 数据面 | `GET /api/v1/health` | 200，`status=UP` |
+| 控制面 | `GET /api/v1/metrics` | 200，含 `rulesTotal`、`reconciliationDiff`（需租户/区域上下文） |
+| 数据面 | `GET /api/v1/metrics` | 200，含 `throughput`、`detection_latency`、`enforcement` |
 | 冒烟 | `make smoke` | 健康端点 + E2E 旅程（正常、设备拒绝、回读不一致）均 PASS |
 
 ## 3. 发布
@@ -176,8 +193,9 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 
 ## 7. 待补
 
-- D1 部署形态确认后补充真实集群与命名空间。
-- 生产域名、证书轮换周期与值班表在 M1 结束前补齐。
+- D1 已确认（ADR-0005）；真实集群、命名空间与云厂商信息在采购落地后补充。
+- 生产域名、证书轮换周期与值班表未在 M1 完成，新期限 M2 第 2 周，跟踪 [#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)。
+- Prometheus/Grafana 与 SLO 告警尚未接入，新期限 M2 第 1 周，跟踪 [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)。
 
 ## 8. 项目看板
 
