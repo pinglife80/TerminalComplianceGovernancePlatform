@@ -1,0 +1,356 @@
+// Package identity 按稳定键优先级派生 device_id 与确定性 HMAC 索引。
+//
+// 设计依据：系统设计 §5.3、STD-DATA-001 §4/§5、STD-BE-001 §7。
+// device_id 派生公式：
+//
+//	device_id = base32(HMAC-SHA-256(tenantRegionPepper, region_id || key_type || normalized_key))[:26]
+//
+// 其中 tenantRegionPepper 由区域级长期 pepper 结合租户与区域派生，
+// 因此同一终端在不同租户或区域得到不同 device_id，跨租户/跨区域不可关联。
+// 本包只输出不可逆摘要，不记录原始 MAC/IP/主机名。
+package identity
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/tcgp/data-plane/internal/ingest"
+)
+
+const (
+	// KeyTypeMAC 全局唯一 MAC（U/L 位为 0）。
+	KeyTypeMAC = "mac"
+	// KeyTypeCertFingerprint 802.1X/EAP 证书指纹。
+	KeyTypeCertFingerprint = "cert_fingerprint"
+	// KeyTypeAccount 设备证明后绑定的账号，结果标记 user_bound。
+	KeyTypeAccount = "account"
+	// KeyTypeIPHostname 受控网段内的 IP + 主机名组合。
+	KeyTypeIPHostname = "ip_hostname"
+	// KeyTypeSysName SNMP sysName。
+	KeyTypeSysName = "sysname"
+)
+
+const (
+	minPepperBytes = 32
+	deviceIDLength = 26
+	kdfLabel       = "tcgp/identity/kdf/v1"
+	deviceIDLabel  = "tcgp/identity/device-id/v1"
+	indexLabel     = "tcgp/identity/index/v1"
+)
+
+var (
+	// ErrEmptyTenant 表示未提供租户上下文。
+	ErrEmptyTenant = errors.New("identity: tenant id is required")
+	// ErrEmptyRegion 表示未提供区域上下文。
+	ErrEmptyRegion = errors.New("identity: region id is required")
+	// ErrWeakPepper 表示 pepper 长度不足 32 字节，无法满足长期密钥要求。
+	ErrWeakPepper = errors.New("identity: pepper must be at least 32 bytes")
+	// ErrNoStableKey 表示事件中不存在可用的稳定候选键。
+	ErrNoStableKey = errors.New("identity: no eligible stable key")
+	// ErrEmptyIndexField 表示索引字段名为空。
+	ErrEmptyIndexField = errors.New("identity: index field is required")
+	// ErrInvalidIndexValue 表示待索引的值无法规范化。
+	ErrInvalidIndexValue = errors.New("identity: invalid index value")
+)
+
+// Input 是一次身份派生所需的上下文与候选键。
+// DeviceAttested 表示事件已通过设备证明，只有此时账号才可作为稳定键。
+// NATObserved 表示观测到地址转换，IP 组合键仅作会话属性，不参与派生。
+type Input struct {
+	TenantID       string
+	RegionID       string
+	Keys           []ingest.DeviceKey
+	DeviceAttested bool
+	NATObserved    bool
+}
+
+// Result 是派生结果。KeyHash 为所选键的 32 字节 HMAC 索引，
+// 对应 *_hmac 或 device_id_hash 列；不包含任何 L3 明文。
+type Result struct {
+	DeviceID  string
+	KeyType   string
+	UserBound bool
+	Conflict  bool
+	KeyHash   []byte
+}
+
+// Deriver 持有区域级身份派生 pepper，按租户 + 区域派生实际 HMAC 密钥。
+type Deriver struct {
+	pepper []byte
+}
+
+// NewDeriver 使用 KMS 拉取的区域级长期 pepper 构造派生器。
+func NewDeriver(pepper []byte) (*Deriver, error) {
+	if len(pepper) < minPepperBytes {
+		return nil, ErrWeakPepper
+	}
+	return &Deriver{pepper: append([]byte(nil), pepper...)}, nil
+}
+
+// Derive 按“MAC > 证书指纹 > 设备证明账号 > ip:hostname > sysName”选择稳定键。
+// 本地管理位 MAC、IPv6 隐私地址与 NAT 后地址会被排除；无可用键时返回 ErrNoStableKey。
+func (d *Deriver) Derive(in Input) (Result, error) {
+	tenant := strings.TrimSpace(in.TenantID)
+	region := strings.TrimSpace(in.RegionID)
+	if tenant == "" {
+		return Result{}, ErrEmptyTenant
+	}
+	if region == "" {
+		return Result{}, ErrEmptyRegion
+	}
+	candidates := collectCandidates(in)
+	key, conflict, ok := selectCandidate(candidates)
+	if !ok {
+		return Result{}, ErrNoStableKey
+	}
+	return Result{
+		DeviceID:  d.deviceID(tenant, region, key.keyType, key.value),
+		KeyType:   key.keyType,
+		UserBound: key.userBound,
+		Conflict:  conflict,
+		KeyHash:   d.index(tenant, region, key.keyType, key.value),
+	}, nil
+}
+
+// Index 返回字段值的 32 字节确定性 HMAC 索引，用于 *_hmac 等值查询与唯一约束。
+// 索引密钥按租户 + 区域派生，因此跨租户、跨区域不可关联。
+func (d *Deriver) Index(tenantID, regionID, field, value string) ([]byte, error) {
+	tenant := strings.TrimSpace(tenantID)
+	region := strings.TrimSpace(regionID)
+	if tenant == "" {
+		return nil, ErrEmptyTenant
+	}
+	if region == "" {
+		return nil, ErrEmptyRegion
+	}
+	normalizedField := strings.ToLower(strings.TrimSpace(field))
+	if normalizedField == "" {
+		return nil, ErrEmptyIndexField
+	}
+	normalized, ok := canonicalFieldValue(normalizedField, value)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrInvalidIndexValue, normalizedField)
+	}
+	return d.index(tenant, region, normalizedField, normalized), nil
+}
+
+type candidate struct {
+	keyType   string
+	value     string
+	userBound bool
+}
+
+type candidateSet map[string][]string
+
+func collectCandidates(in Input) candidateSet {
+	set := candidateSet{}
+	for _, key := range in.Keys {
+		keyType := strings.ToLower(strings.TrimSpace(key.Type))
+		value, ok := eligibleValue(keyType, key.Value, in)
+		if !ok {
+			continue
+		}
+		set[keyType] = appendUnique(set[keyType], value)
+	}
+	return set
+}
+
+func eligibleValue(keyType, value string, in Input) (string, bool) {
+	switch keyType {
+	case KeyTypeMAC:
+		mac, ok := canonicalMAC(value)
+		if !ok || locallyAdministered(mac) {
+			return "", false
+		}
+		return mac, true
+	case KeyTypeCertFingerprint:
+		fingerprint := canonicalFingerprint(value)
+		return fingerprint, fingerprint != ""
+	case KeyTypeAccount:
+		if !in.DeviceAttested {
+			return "", false
+		}
+		account := normalizeText(value)
+		return account, account != ""
+	case KeyTypeIPHostname:
+		if in.NATObserved {
+			return "", false
+		}
+		return canonicalIPHostname(value)
+	case KeyTypeSysName:
+		sysname := normalizeHostname(value)
+		return sysname, sysname != ""
+	default:
+		// mac_randomized 与 hostname 等优先级为 0 的键仅作会话属性。
+		return "", false
+	}
+}
+
+func selectCandidate(set candidateSet) (candidate, bool, bool) {
+	order := []struct {
+		keyType   string
+		userBound bool
+	}{
+		{KeyTypeMAC, false},
+		{KeyTypeCertFingerprint, false},
+		{KeyTypeAccount, true},
+		{KeyTypeIPHostname, false},
+		{KeyTypeSysName, false},
+	}
+	for _, item := range order {
+		values := set[item.keyType]
+		if len(values) == 0 {
+			continue
+		}
+		return candidate{
+			keyType:   item.keyType,
+			value:     values[0],
+			userBound: item.userBound,
+		}, len(values) > 1, true
+	}
+	return candidate{}, false, false
+}
+
+func appendUnique(values []string, value string) []string {
+	for _, existing := range values {
+		if existing == value {
+			return values
+		}
+	}
+	values = append(values, value)
+	sort.Strings(values)
+	return values
+}
+
+func (d *Deriver) tenantRegionKey(tenant, region string) []byte {
+	return hashParts(d.pepper, kdfLabel, tenant, region)
+}
+
+func (d *Deriver) deviceID(tenant, region, keyType, key string) string {
+	digest := hashParts(d.tenantRegionKey(tenant, region), deviceIDLabel, region, keyType, key)
+	encoded := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(digest)
+	return strings.ToLower(encoded)[:deviceIDLength]
+}
+
+func (d *Deriver) index(tenant, region, field, value string) []byte {
+	return hashParts(d.tenantRegionKey(tenant, region), indexLabel, region, field, value)
+}
+
+func hashParts(key []byte, label string, parts ...string) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(label))
+	for _, part := range parts {
+		mac.Write([]byte{0})
+		mac.Write([]byte(part))
+	}
+	return mac.Sum(nil)
+}
+
+func canonicalFieldValue(field, value string) (string, bool) {
+	switch field {
+	case KeyTypeMAC:
+		return canonicalMAC(value)
+	case "ip":
+		return canonicalIP(value)
+	case "hostname", KeyTypeSysName:
+		hostname := normalizeHostname(value)
+		return hostname, hostname != ""
+	case KeyTypeAccount, "user":
+		account := normalizeText(value)
+		return account, account != ""
+	case KeyTypeCertFingerprint, "cert":
+		fingerprint := canonicalFingerprint(value)
+		return fingerprint, fingerprint != ""
+	case KeyTypeIPHostname:
+		return canonicalIPHostname(value)
+	default:
+		normalized := normalizeText(value)
+		return normalized, normalized != ""
+	}
+}
+
+func canonicalMAC(value string) (string, bool) {
+	cleaned := strings.NewReplacer(":", "", "-", "", ".", "", " ", "").
+		Replace(strings.ToLower(strings.TrimSpace(value)))
+	if len(cleaned) != 12 {
+		return "", false
+	}
+	decoded, err := hex.DecodeString(cleaned)
+	if err != nil {
+		return "", false
+	}
+	parts := make([]string, len(decoded))
+	for index, octet := range decoded {
+		parts[index] = fmt.Sprintf("%02x", octet)
+	}
+	return strings.Join(parts, ":"), true
+}
+
+// locallyAdministered 表示 U/L 位为 1 的随机化 MAC，不能作为稳定键。
+func locallyAdministered(mac string) bool {
+	first := strings.SplitN(mac, ":", 2)[0]
+	octet, err := strconv.ParseUint(first, 16, 8)
+	return err == nil && octet&0x02 != 0
+}
+
+func canonicalFingerprint(value string) string {
+	return strings.NewReplacer(":", "", "-", "", " ", "").
+		Replace(strings.ToLower(strings.TrimSpace(value)))
+}
+
+func canonicalIP(value string) (string, bool) {
+	ip := net.ParseIP(strings.TrimSpace(value))
+	if ip == nil {
+		return "", false
+	}
+	return ip.String(), true
+}
+
+func canonicalIPHostname(value string) (string, bool) {
+	parts := strings.SplitN(strings.TrimSpace(value), "|", 2)
+	if len(parts) != 2 {
+		return "", false
+	}
+	ip, ok := canonicalIP(parts[0])
+	if !ok || unstableIPv6Address(net.ParseIP(ip)) {
+		return "", false
+	}
+	hostname := normalizeHostname(parts[1])
+	if hostname == "" {
+		return "", false
+	}
+	return ip + "|" + hostname, true
+}
+
+// unstableIPv6Address 判定 IPv6 地址是否可作为稳定键：
+// 链路本地、组播、环回与未指定地址不可用；
+// RFC 4941 临时地址的随机 IID 的 U/L 位为 0，同样不可用。
+func unstableIPv6Address(ip net.IP) bool {
+	if ip == nil || ip.To4() != nil {
+		return false
+	}
+	v6 := ip.To16()
+	if v6 == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
+		return true
+	}
+	return v6[8]&0x02 == 0
+}
+
+func normalizeText(value string) string {
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+func normalizeHostname(value string) string {
+	return strings.TrimSuffix(normalizeText(value), ".")
+}
