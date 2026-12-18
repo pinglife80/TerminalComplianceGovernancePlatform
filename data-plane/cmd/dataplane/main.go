@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/tcgp/data-plane/internal/config"
+	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/health"
+	"github.com/tcgp/data-plane/internal/identity"
 	"github.com/tcgp/data-plane/internal/ingest"
 	"github.com/tcgp/data-plane/internal/ingest/httppull"
 	"github.com/tcgp/data-plane/internal/ingest/syslog"
@@ -25,7 +27,7 @@ import (
 
 func main() {
 	cfg := config.Load()
-	processor, closeSink, err := buildProcessor(cfg)
+	processor, detectionStats, closeSink, err := buildProcessor(cfg)
 	if err != nil {
 		log.Fatalf("build ingest pipeline: %v", err)
 	}
@@ -55,6 +57,9 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/health", health.NewHandler(cfg.RegionID, cfg.Version))
 	mux.Handle("/api/v1/ingest/stats", ingest.NewStatsHandler(processor.Stats(), processor.DeadLetters()))
+	if detectionStats != nil {
+		mux.Handle("/api/v1/detection/stats", detection.NewStatsHandler(detectionStats))
+	}
 	server := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           mux,
@@ -136,19 +141,82 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) {
 	}
 }
 
-func buildProcessor(cfg config.Config) (*pipeline.Processor, func() error, error) {
+func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, func() error, error) {
 	stats := ingest.NewStats()
 	deadLetters := ingest.NewMemoryDeadLetterQueue(cfg.Ingest.DeadLetterSize, cfg.Ingest.MaxSampleBytes)
 
-	var sink ingest.Sink = ingest.DiscardSink{}
-	var closeSink func() error
-	if cfg.Ingest.OutputPath != "" {
-		file, err := os.OpenFile(cfg.Ingest.OutputPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			return nil, nil, fmt.Errorf("open ingest output: %w", err)
+	closers := make([]func() error, 0, 4)
+	closeAll := func() error {
+		var errs []error
+		for index := len(closers) - 1; index >= 0; index-- {
+			if err := closers[index](); err != nil {
+				errs = append(errs, err)
+			}
 		}
+		return errors.Join(errs...)
+	}
+	fail := func(err error) (*pipeline.Processor, *detection.Stats, func() error, error) {
+		_ = closeAll()
+		return nil, nil, nil, err
+	}
+	openOutput := func(path string) (*os.File, error) {
+		return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	}
+
+	var sink ingest.Sink = ingest.DiscardSink{}
+	if cfg.Ingest.OutputPath != "" {
+		file, err := openOutput(cfg.Ingest.OutputPath)
+		if err != nil {
+			return fail(fmt.Errorf("open ingest output: %w", err))
+		}
+		closers = append(closers, file.Close)
 		sink = ingest.NewWriterSink(file)
-		closeSink = file.Close
+	}
+
+	var detectionStats *detection.Stats
+	if cfg.Detection.RulesPath != "" {
+		deriver, err := identity.NewDeriver([]byte(cfg.Detection.IdentityPepper))
+		if err != nil {
+			return fail(fmt.Errorf("detection identity pepper: %w", err))
+		}
+		rules, err := detection.LoadAndCompile(cfg.Detection.RulesPath)
+		if err != nil {
+			return fail(fmt.Errorf("load detection rules: %w", err))
+		}
+		engine, err := detection.NewEngine(detection.EngineOptions{
+			TenantID: cfg.Detection.TenantID,
+			RegionID: cfg.RegionID,
+			Rules:    rules,
+			Deriver:  deriver,
+			Budget:   cfg.Detection.Budget,
+		})
+		if err != nil {
+			return fail(fmt.Errorf("build detection engine: %w", err))
+		}
+
+		var store detection.ResultStore = detection.NewMemoryStore()
+		if cfg.Detection.ResultPath != "" {
+			file, err := openOutput(cfg.Detection.ResultPath)
+			if err != nil {
+				return fail(fmt.Errorf("open detection results: %w", err))
+			}
+			closers = append(closers, file.Close)
+			store = detection.NewWriterStore(file)
+		}
+		var emitter detection.Emitter = detection.DiscardEmitter{}
+		if cfg.Detection.EventPath != "" {
+			file, err := openOutput(cfg.Detection.EventPath)
+			if err != nil {
+				return fail(fmt.Errorf("open detection events: %w", err))
+			}
+			closers = append(closers, file.Close)
+			emitter = detection.NewWriterEmitter(file)
+		}
+
+		runtime := detection.NewRuntime(engine, store, emitter,
+			detection.NewStats(cfg.Detection.P95Budget))
+		detectionStats = runtime.Stats()
+		sink = detection.NewSink(sink, runtime)
 	}
 
 	processor := pipeline.New(pipeline.Options{
@@ -163,5 +231,5 @@ func buildProcessor(cfg config.Config) (*pipeline.Processor, func() error, error
 		}, time.Now),
 		Alerts: ingest.NewLogAlerter(log.Default()),
 	})
-	return processor, closeSink, nil
+	return processor, detectionStats, closeAll, nil
 }

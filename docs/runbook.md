@@ -22,8 +22,18 @@ make verify
 | `INGEST_MAX_IN_FLIGHT` | `256` | 单数据源并发上限，超限按背压丢弃 |
 | `INGEST_DLQ_SIZE` / `INGEST_DLQ_MAX_SAMPLE_BYTES` | `1000` / `4096` | 死信队列容量与原始样本上限 |
 | `INGEST_OUTPUT_PATH` | 空 | 标准化事件 NDJSON 输出文件；为空时仅计数 |
+| `DETECTION_RULES_PATH` | 空 | 规则 JSON 文件或目录；为空时关闭检测 |
+| `DETECTION_TENANT_ID` | `tenant-local` | 检测作用域租户，规则 `scope.tenant` 需匹配或为 `*` |
+| `DETECTION_IDENTITY_PEPPER` | 空 | 身份派生 pepper，至少 32 字节；启用检测时必需，生产从 KMS 注入 |
+| `DETECTION_RESULT_PATH` | 空 | 检测结果 NDJSON；为空时仅进程内幂等 |
+| `DETECTION_EVENT_PATH` | 空 | `tcgp.compliance.result.v1` 事件 NDJSON；为空时仅计数 |
+| `DETECTION_BUDGET` / `DETECTION_P95_BUDGET` | `2s` / `100ms` | 单事件评估预算与 P95 基线 |
 
-接入计数与死信积压：`GET /api/v1/ingest/stats`。
+检测默认关闭。本地启用示例：
+`DETECTION_RULES_PATH=../control-plane/src/main/resources/rules/samples DETECTION_IDENTITY_PEPPER=<32 字节以上> go run ./cmd/dataplane`。
+规则按 ID 取最高版本；同一 `event_id + rule_id + rule_version` 只产生一条结果。
+
+接入计数与死信积压：`GET /api/v1/ingest/stats`；检测计数与 P95 延迟：`GET /api/v1/detection/stats`。
 
 算法：`cd algorithm && uv run pytest`。
 

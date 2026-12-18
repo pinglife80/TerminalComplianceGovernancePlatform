@@ -1,0 +1,91 @@
+package detection
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/tcgp/data-plane/internal/identity"
+	"github.com/tcgp/data-plane/internal/ingest"
+)
+
+// Runtime 组合评估、幂等落库与事件投递，供采集管道调用。
+type Runtime struct {
+	engine  *Engine
+	store   ResultStore
+	emitter Emitter
+	stats   *Stats
+}
+
+func NewRuntime(engine *Engine, store ResultStore, emitter Emitter, stats *Stats) *Runtime {
+	if store == nil {
+		store = NewMemoryStore()
+	}
+	if emitter == nil {
+		emitter = DiscardEmitter{}
+	}
+	if stats == nil {
+		stats = NewStats(0)
+	}
+	return &Runtime{engine: engine, store: store, emitter: emitter, stats: stats}
+}
+
+func (r *Runtime) Stats() *Stats {
+	return r.stats
+}
+
+// Evaluate 对单个标准化事件执行评估。结果先落库再投递事件；重复结果只计数不重发。
+// 无稳定身份键时跳过检测但不阻塞采集链路。
+func (r *Runtime) Evaluate(ctx context.Context, event ingest.NormalizedEvent) error {
+	started := time.Now()
+	results, err := r.engine.Evaluate(ctx, event)
+	r.stats.Observe(time.Since(started))
+	if err != nil {
+		if errors.Is(err, identity.ErrNoStableKey) {
+			r.stats.MarkSkippedNoIdentity()
+			return nil
+		}
+		r.stats.MarkError()
+		return err
+	}
+	r.stats.MarkEvaluated()
+	for _, result := range results {
+		saved, err := r.store.Save(ctx, result)
+		if err != nil {
+			r.stats.MarkError()
+			return err
+		}
+		if !saved {
+			r.stats.MarkDeduplicated()
+			continue
+		}
+		if err := r.emitter.Emit(ctx, result); err != nil {
+			r.stats.MarkError()
+			return err
+		}
+		r.stats.MarkProduced()
+	}
+	return nil
+}
+
+// Sink 是标准化事件的下游装饰器：先检测，再交给原有 Sink。
+type Sink struct {
+	next    ingest.Sink
+	runtime *Runtime
+}
+
+func NewSink(next ingest.Sink, runtime *Runtime) *Sink {
+	return &Sink{next: next, runtime: runtime}
+}
+
+func (s *Sink) Emit(ctx context.Context, event ingest.NormalizedEvent) error {
+	if s.runtime != nil {
+		if err := s.runtime.Evaluate(ctx, event); err != nil {
+			return err
+		}
+	}
+	if s.next == nil {
+		return nil
+	}
+	return s.next.Emit(ctx, event)
+}
