@@ -109,7 +109,9 @@ else
   bad "Chart 包无法解压或缺少 Chart.yaml"
 fi
 
-if tar -tzf "$TMP/assets/tcgp-frontend-${TAG}.tar.gz" | grep -q 'index\.html$'; then
+# 先落盘再匹配：避免 grep -q 提前退出导致 tar 收到 SIGPIPE，被 pipefail 误判为失败。
+if tar -tzf "$TMP/assets/tcgp-frontend-${TAG}.tar.gz" > "$TMP/frontend-files.txt" \
+  && grep -q 'index\.html$' "$TMP/frontend-files.txt"; then
   pass "前端包包含 index.html"
 else
   bad "前端包缺少 index.html"
