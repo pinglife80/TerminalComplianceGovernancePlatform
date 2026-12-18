@@ -1,0 +1,43 @@
+{
+  "id": "R-USB-001",
+  "name": "未授权 USB 存储设备接入",
+  "version": 1,
+  "dslVersion": 1,
+  "scope": {
+    "tenant": "*",
+    "region": "*",
+    "deviceGroup": "office"
+  },
+  "when": {
+    "all": [
+      {
+        "field": "device.type",
+        "op": "eq",
+        "value": "storage"
+      },
+      {
+        "field": "device.authorized",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "event.type",
+        "op": "eq",
+        "value": "usb.insert"
+      }
+    ]
+  },
+  "risk": "HIGH",
+  "action": {
+    "type": "BLOCK",
+    "target": "device",
+    "requireApproval": true
+  },
+  "window": {
+    "cooldown": "10m",
+    "effective": {
+      "from": "2026-01-01T00:00:00Z",
+      "to": "2027-12-31T23:59:59Z"
+    }
+  }
+}
