@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.2...v0.2.3) (2026-12-18)
+
+
+### 修复
+
+* **release:** complete release artifacts and compliance gates ([#37](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/37)) ([4c71bfa](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/4c71bfadb1122419d983f5f1af0544a011e426a7)), refs [#36](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/36)
+
 ## [0.2.2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.1...v0.2.2) (2026-12-18)
 
 
