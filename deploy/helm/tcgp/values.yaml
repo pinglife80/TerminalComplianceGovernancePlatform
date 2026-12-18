@@ -5,7 +5,10 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/pinglife80/tcgp-control-plane
-  tag: "0.1.0"
+  # 留空时使用 Chart.appVersion（随 release-please 同步）。
+  tag: ""
+  # 生产环境必须固定 digest，例如 sha256:...；设置后优先于 tag。
+  digest: ""
   pullPolicy: IfNotPresent
 
 # 区域数据面可用同一 Chart 覆盖：

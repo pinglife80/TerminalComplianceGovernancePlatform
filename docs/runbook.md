@@ -27,27 +27,54 @@ make verify
 ## 3. 发布
 
 1. 确认主干 CI `verify` 与 `secret-scan` 全绿。
-2. 由 release-please 生成版本 PR，合并后自动打 tag 并发布 Release。
-3. Release 发布后，`release` workflow 自动构建并推送多架构镜像：
-   - `ghcr.io/pinglife80/tcgp-control-plane:<tag>`
-   - `ghcr.io/pinglife80/tcgp-data-plane:<tag>`
-4. 同一 workflow 为每个镜像生成 SPDX JSON SBOM，使用 cosign keyless 签名并 attest，SBOM 上传到 Release assets。
-5. 验证：
+2. 由 release-please 生成版本 PR；该 PR 由 `GITHUB_TOKEN` 创建，不会自动触发 CI，需 close/reopen 后等检查通过再 squash 合并，合并后生成 tag 与 Release。
+3. 手动触发制品发布（release-please 创建的 Release 不会触发该事件，原因同上）：
+   ```bash
+   gh workflow run release.yml --ref main -f tag=v0.2.2
+   ```
+   workflow 绑定 `prod` Environment，需人工审批后才会继续。
+4. 发布产物：
+   - 镜像（linux/amd64 + linux/arm64）：`tcgp-control-plane`、`tcgp-data-plane`、`tcgp-algorithm`
+   - 前端静态包：`tcgp-frontend-<tag>.tar.gz`
+   - Helm Chart：`tcgp-<version>.tgz`
+   - 每个镜像的 SPDX JSON SBOM
+   - `release-digests.txt`（镜像 digest 清单）
+   Release Notes 固定按“变了什么 / 需要用户做什么 / 已知问题”生成，并列出 digest。
+5. 验证签名与产物：
    ```bash
    cosign verify ghcr.io/pinglife80/tcgp-control-plane:<tag> \
-     --certificate-identity-regexp 'https://github.com/pinglife80/TerminalComplianceGovernancePlatform' \
+     --certificate-identity-regexp 'https://github.com/pinglife80/TerminalComplianceGovernancePlatform/.github/workflows/release.yml@refs/(heads/main|tags/.*)' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com
    gh release download <tag> --pattern 'sbom-*.spdx.json'
+   gh release download <tag> --pattern 'release-digests.txt'
    ```
-6. staging 部署：`helm upgrade --install tcgp-staging deploy/helm/tcgp -n tcgp-staging -f values.staging.yaml --wait`。
-7. 冒烟 + 核心 E2E 通过后，按 5% → 25% → 100% 灰度到区域。
+6. staging 部署（必须使用 Release 中的 digest）：
+   ```bash
+   TAG=v0.2.2 \
+   CONTROL_DIGEST=sha256:... \
+   DATA_DIGEST=sha256:... \
+   bash scripts/release/deploy-staging.sh
+   ```
+   脚本会部署控制面/数据面、等待 rollout，并通过 port-forward 执行冒烟脚本。
+7. 冒烟通过后按 5% → 25% → 100% 灰度；每个区域执行：
+   ```bash
+   KUBE_CONTEXT=region-a \
+   TAG=v0.2.2 \
+   CONTROL_DIGEST=sha256:... \
+   DATA_DIGEST=sha256:... \
+   CONTROL_URL=https://region-a.example/api/v1/health \
+   DATA_URL=https://region-a.example:8081/api/v1/health \
+   bash scripts/release/rollout-region.sh
+   ```
 8. 每档观察至少 30 分钟：错误率、P95 时延、处置成功率、对账差异。
 
 ## 4. 回滚
 
 ```bash
-helm history tcgp-staging -n tcgp-staging
-helm rollback tcgp-staging <REVISION> -n tcgp-staging --wait
+helm history tcgp-control-plane -n tcgp-staging
+helm rollback tcgp-control-plane <REVISION> -n tcgp-staging --wait
+helm history tcgp-data-plane -n tcgp-staging
+helm rollback tcgp-data-plane <REVISION> -n tcgp-staging --wait
 ```
 
 - 回滚后必须重跑 `make smoke` 与区域对账检查。
@@ -74,7 +101,6 @@ helm rollback tcgp-staging <REVISION> -n tcgp-staging --wait
 ## 7. 待补
 
 - D1 部署形态确认后补充真实集群与命名空间。
-- D6 确认后补充 GitHub Environments 与审批人。
 - 生产域名、证书轮换周期与值班表在 M1 结束前补齐。
 
 ## 8. 项目看板

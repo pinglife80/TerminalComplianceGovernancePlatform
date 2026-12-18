@@ -2,7 +2,11 @@
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "release-type": "simple",
   "packages": {
-    ".": {}
+    ".": {
+      "extra-files": [
+        { "type": "generic", "path": "deploy/helm/tcgp/Chart.yaml" }
+      ]
+    }
   },
   "changelog-sections": [
     { "type": "feat", "section": "新功能" },
