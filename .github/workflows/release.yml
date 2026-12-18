@@ -200,6 +200,7 @@ jobs:
       - name: Write release notes and digest manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           {
