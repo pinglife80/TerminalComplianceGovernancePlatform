@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tcgp.local/contracts/rules/rule-dsl.v1.schema.json",
+  "title": "RuleDslV1",
+  "description": "控制面规则 DSL v1 的唯一校验源，对应系统设计附录 D 与 STD-RULE-001 §4–§6。编辑器、CI 与运行时必须复用本 Schema。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "dslVersion", "scope", "when", "risk", "action", "window"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^R-[A-Z]{2,8}-[0-9]{3}$",
+      "description": "全局稳定规则 ID，格式 R-<域>-<三位序号>"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "动宾结构规则名称，说明什么终端在什么条件下违反什么"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "发布后不可变，修改必须生成新版本"
+    },
+    "dslVersion": {
+      "const": 1,
+      "description": "规则 DSL 语法版本"
+    },
+    "scope": {
+      "$ref": "#/$defs/scope"
+    },
+    "when": {
+      "$ref": "#/$defs/condition"
+    },
+    "risk": {
+      "type": "string",
+      "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    },
+    "action": {
+      "$ref": "#/$defs/action"
+    },
+    "window": {
+      "$ref": "#/$defs/window"
+    }
+  },
+  "$defs": {
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tenant"],
+      "properties": {
+        "tenant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(\\*|[A-Za-z0-9_-]+)$",
+          "description": "租户标识；* 表示由请求上下文决定，非 * 时须与上下文租户一致"
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(\\*|[A-Za-z0-9_-]+)$",
+          "description": "区域标识；* 表示全部区域，未声明时不生效"
+        },
+        "deviceGroup": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "all": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/condition" }
+        },
+        "any": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/condition" }
+        },
+        "not": { "$ref": "#/$defs/condition" },
+        "in_list": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["list", "field"],
+          "properties": {
+            "list": { "$ref": "#/$defs/listName" },
+            "field": { "$ref": "#/$defs/field" }
+          }
+        },
+        "time_window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["size", "agg"],
+          "properties": {
+            "size": { "$ref": "#/$defs/duration" },
+            "agg": {
+              "type": "string",
+              "enum": ["count", "sum", "distinct", "rate"]
+            }
+          }
+        },
+        "field": { "$ref": "#/$defs/field" },
+        "op": {
+          "type": "string",
+          "enum": ["eq", "ne", "gt", "ge", "lt", "le", "in", "matches", "cidr", "exists"]
+        },
+        "value": { "$ref": "#/$defs/value" }
+      }
+    },
+    "field": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$",
+      "maxLength": 64,
+      "description": "字段字典白名单中的点路径，如 device.type"
+    },
+    "listName": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+      "description": "同租户名单名称"
+    },
+    "value": {
+      "oneOf": [
+        { "type": ["string", "number", "boolean"] },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": { "type": ["string", "number", "boolean"] }
+        }
+      ]
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*(s|m|h|d)$",
+      "maxLength": 8,
+      "description": "时长，单位 s/m/h/d；cooldown 最小 1m，时间窗最大 24h"
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["BLOCK", "ALLOW", "QUARANTINE", "RATE_LIMIT", "PORT_ISOLATE", "VLAN_MOVE"]
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "requireApproval": {
+          "type": "boolean",
+          "description": "缺省时 HIGH/CRITICAL 视为 true"
+        }
+      }
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cooldown"],
+      "properties": {
+        "cooldown": { "$ref": "#/$defs/duration" },
+        "effective": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "from": { "type": "string", "format": "date-time" },
+            "to": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  }
+}

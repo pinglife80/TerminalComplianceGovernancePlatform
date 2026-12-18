@@ -10,8 +10,9 @@
 | `openapi/components/` | 跨契约复用的公共模型（统一错误模型） | 同上，被多处引用时优先在此维护 |
 | `proto/` | 数据面与控制面 gRPC 契约，路径与包名一致（如 `tcgp/health/v1/health.proto`） | 字段号不得复用；删除字段使用 `reserved`；RPC 相对 main 做 WIRE 级兼容检查 |
 | `events/` | Kafka 事件 JSON Schema | 事件名带版本后缀（如 `compliance.result.v1`），结构变更升版本 |
+| `rules/` | 规则 DSL JSON Schema | 作为编辑器、CI 与运行时的唯一校验源；语法变更需升 `dslVersion` 并同步规则引擎 |
 
-当前覆盖健康检查、检测结果、处置指令三类契约，事件统一遵循 CloudEvents 1.0，设备只允许出现 `device_id_hash`。
+当前覆盖健康检查、检测结果、处置指令三类契约以及规则 DSL，事件统一遵循 CloudEvents 1.0，设备只允许出现 `device_id_hash`。
 
 ## 校验
 
