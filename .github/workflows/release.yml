@@ -51,7 +51,7 @@ jobs:
       matrix:
         include:
           - name: control-plane
-            context: control-plane
+            context: .
             file: control-plane/Dockerfile
           - name: data-plane
             context: data-plane
