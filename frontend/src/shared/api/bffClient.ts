@@ -356,3 +356,198 @@ export async function revealDeviceSensitive(
   }
   throw new Error("设备摘要不存在或已过期");
 }
+
+export type AuditOutcome = "SUCCESS" | "FAILURE";
+
+export interface AuditEvent {
+  eventId: string;
+  occurredAt: string;
+  actor: string;
+  action: string;
+  resource: string;
+  outcome: AuditOutcome;
+  chainSequence: number;
+  detail: string;
+}
+
+export interface AuditListResult {
+  items: AuditEvent[];
+  page: number;
+  pageSize: number;
+  total: number;
+  partial: boolean;
+  failedRegions: string[];
+}
+
+export interface AuditChainVerification {
+  valid: boolean;
+  chainScope: string;
+  fromSequence: number;
+  toSequence: number;
+  recordCount: number;
+  checkedAt: string;
+  failureReason: string | null;
+}
+
+const AUDIT_TEMPLATES = [
+  {
+    actor: "alice",
+    action: "rule.release.publish",
+    resource: "rule:R-USB-001",
+    outcome: "SUCCESS" as AuditOutcome,
+    detail: "desiredVersion=3",
+  },
+  {
+    actor: "bob",
+    action: "device.sensitive.reveal",
+    resource: "device:hmac:4f2a91c3",
+    outcome: "SUCCESS" as AuditOutcome,
+    detail: "field=hostname",
+  },
+  {
+    actor: "carol",
+    action: "enforcement.execute",
+    resource: "action:cm-77a1",
+    outcome: "FAILURE" as AuditOutcome,
+    detail: "device unreachable",
+  },
+  {
+    actor: "alice",
+    action: "audit.query",
+    resource: "audit:chain",
+    outcome: "SUCCESS" as AuditOutcome,
+    detail: "page=1,pageSize=20",
+  },
+  {
+    actor: "bob",
+    action: "rule.release.rollback",
+    resource: "rule:R-DISK-001",
+    outcome: "SUCCESS" as AuditOutcome,
+    detail: "targetVersion=2",
+  },
+  {
+    actor: "carol",
+    action: "audit.verify",
+    resource: "audit:chain",
+    outcome: "SUCCESS" as AuditOutcome,
+    detail: "chainScope=region",
+  },
+];
+
+function createAuditFixtures(regionId: string): AuditEvent[] {
+  return Array.from({ length: 24 }, (_, index) => {
+    const template = AUDIT_TEMPLATES[index % AUDIT_TEMPLATES.length];
+    return {
+      eventId: `${regionId}-audit-${String(index + 1).padStart(3, "0")}`,
+      occurredAt: new Date(Date.now() - index * 3 * 60 * 60 * 1000).toISOString(),
+      actor: template.actor,
+      action: template.action,
+      resource: template.resource,
+      outcome: template.outcome,
+      chainSequence: index + 1,
+      detail: template.detail,
+    };
+  });
+}
+
+export interface ListAuditEventsParams {
+  tenantId: string;
+  regionId: string;
+  state: PageState;
+  from?: string;
+  to?: string;
+  actor?: string;
+  action?: string;
+  resource?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listAuditEvents(params: ListAuditEventsParams): Promise<AuditListResult> {
+  const {
+    tenantId,
+    regionId,
+    state,
+    from,
+    to,
+    actor,
+    action,
+    resource,
+    page = 1,
+    pageSize = 20,
+  } = params;
+  await simulateTransport(state);
+
+  if (state === "empty") {
+    return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
+  }
+
+  const fromMs = from ? Date.parse(`${from}T00:00:00.000Z`) : null;
+  const toMs = to ? Date.parse(`${to}T23:59:59.999Z`) : null;
+  const normalizedActor = actor?.trim().toLowerCase();
+  const normalizedResource = resource?.trim().toLowerCase();
+  const filtered = createAuditFixtures(regionId)
+    .filter((item) => {
+      const occurredMs = Date.parse(item.occurredAt);
+      const matchesFrom = fromMs === null ? true : occurredMs >= fromMs;
+      const matchesTo = toMs === null ? true : occurredMs <= toMs;
+      const matchesActor = normalizedActor
+        ? item.actor.toLowerCase().includes(normalizedActor)
+        : true;
+      const matchesAction = action ? item.action === action : true;
+      const matchesResource = normalizedResource
+        ? item.resource.toLowerCase().includes(normalizedResource)
+        : true;
+      return matchesFrom && matchesTo && matchesActor && matchesAction && matchesResource;
+    })
+    .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt));
+
+  return {
+    items: paginate(filtered, page, pageSize),
+    page,
+    pageSize,
+    total: filtered.length,
+    partial: state === "partial",
+    failedRegions: state === "partial" ? [siblingRegionName(tenantId, regionId)] : [],
+  };
+}
+
+export interface VerifyAuditChainParams {
+  tenantId: string;
+  regionId: string;
+  state: PageState;
+}
+
+/**
+ * 链校验独立于列表筛选，校验当前区域完整链域。
+ * 部分失败状态模拟一个区域链不可达，返回 valid=false 与明确原因。
+ */
+export async function verifyAuditChain(
+  params: VerifyAuditChainParams,
+): Promise<AuditChainVerification> {
+  const { tenantId, regionId, state } = params;
+  await simulateTransport(state);
+  const fixtures = createAuditFixtures(regionId);
+  const checkedAt = new Date().toISOString();
+  const chainScope = `region:${regionId}`;
+  if (state === "partial") {
+    return {
+      valid: false,
+      chainScope,
+      fromSequence: fixtures[0].chainSequence,
+      toSequence: fixtures[fixtures.length - 1].chainSequence,
+      recordCount: fixtures.length - 1,
+      checkedAt,
+      failureReason: `${siblingRegionName(tenantId, regionId)} 审计链序号 12 缺失，校验未通过`,
+    };
+  }
+  return {
+    valid: true,
+    chainScope,
+    fromSequence: fixtures[0].chainSequence,
+    toSequence: fixtures[fixtures.length - 1].chainSequence,
+    recordCount: fixtures.length,
+    checkedAt,
+    failureReason: null,
+  };
+}

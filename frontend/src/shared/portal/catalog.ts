@@ -45,24 +45,19 @@ export const ROLES: readonly Role[] = [
     id: "operator",
     name: "区域运营",
     description: "可查看设备与处置状态，并可查看 L3 明文（触发审计）。",
-    permissions: [
-      "device:read",
-      "device:sensitive:read",
-      "enforcement:read",
-      "audit:read",
-    ],
+    permissions: ["device:read", "device:sensitive:read", "enforcement:read"],
   },
   {
     id: "auditor",
     name: "审计员",
-    description: "可查看设备与处置状态，但不可查看 L3 明文。",
+    description: "可查看设备与处置状态，并访问审计查询；不可查看 L3 明文。",
     permissions: ["device:read", "enforcement:read", "audit:read"],
   },
   {
     id: "observer",
     name: "只读观察员",
-    description: "仅可查看审计，设备与处置页面显示无权限解释。",
-    permissions: ["audit:read"],
+    description: "仅可查看处置状态；设备、检测与审计页面显示无权限解释。",
+    permissions: ["enforcement:read"],
   },
 ];
 

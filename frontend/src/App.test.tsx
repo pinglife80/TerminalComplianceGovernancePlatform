@@ -5,13 +5,13 @@ import { expectNoA11yViolations } from "./test/a11y";
 import { renderPortal } from "./test/renderPortal";
 
 describe("门户骨架", () => {
-  it("渲染平台标题与三个页面的主导航", async () => {
+  it("渲染平台标题与四个页面的主导航", async () => {
     renderPortal(["/devices"]);
 
     expect(
       screen.getByRole("heading", { level: 1, name: "终端合规治理平台" }),
     ).toBeInTheDocument();
-    for (const name of ["设备资产", "检测结果", "处置状态"]) {
+    for (const name of ["设备资产", "检测结果", "处置状态", "审计查询"]) {
       expect(screen.getAllByText(name).length).toBeGreaterThan(0);
     }
     expect(await screen.findByText("FIN-***-01")).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("门户骨架", () => {
     expect(screen.queryByText(/数据范围：华东制造集团/)).not.toBeInTheDocument();
   });
 
-  it("可通过主导航切换三个页面", async () => {
+  it("可通过主导航切换四个页面", async () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
@@ -66,6 +66,11 @@ describe("门户骨架", () => {
     fireEvent.click(screen.getByRole("link", { name: "处置状态" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /处置状态/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "审计查询" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /审计查询/ }),
     ).toBeInTheDocument();
   });
 

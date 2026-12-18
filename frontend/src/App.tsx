@@ -9,6 +9,7 @@ import type { RoleId } from "./shared/portal/catalog";
 const DeviceListPage = lazy(() => import("./features/devices/DeviceListPage"));
 const ComplianceResultsPage = lazy(() => import("./features/compliance/ComplianceResultsPage"));
 const ActionStatusPage = lazy(() => import("./features/actions/ActionStatusPage"));
+const AuditQueryPage = lazy(() => import("./features/audit/AuditQueryPage"));
 
 interface AppProvidersProps {
   children: ReactNode;
@@ -66,6 +67,14 @@ export function AppRoutes() {
           element={
             <LazyPage>
               <ActionStatusPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/audit"
+          element={
+            <LazyPage>
+              <AuditQueryPage />
             </LazyPage>
           }
         />
