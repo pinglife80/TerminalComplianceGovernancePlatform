@@ -8,10 +8,23 @@ import (
 )
 
 type Config struct {
-	Addr     string
-	RegionID string
-	Version  string
-	Ingest   Ingest
+	Addr      string
+	RegionID  string
+	Version   string
+	Ingest    Ingest
+	Detection Detection
+}
+
+// Detection 是检测评估配置；RulesPath 为空时关闭检测。
+// IdentityPepper 只从环境变量读取，禁止写入日志或配置文件。
+type Detection struct {
+	TenantID       string
+	RulesPath      string
+	IdentityPepper string
+	ResultPath     string
+	EventPath      string
+	Budget         time.Duration
+	P95Budget      time.Duration
 }
 
 // Ingest 是采集接入配置；地址为空的数据源不启动。
@@ -50,6 +63,15 @@ func Load() Config {
 			DeadLetterSize: intEnv("INGEST_DLQ_SIZE", 1000),
 			MaxSampleBytes: intEnv("INGEST_DLQ_MAX_SAMPLE_BYTES", 4096),
 			OutputPath:     env("INGEST_OUTPUT_PATH", ""),
+		},
+		Detection: Detection{
+			TenantID:       env("DETECTION_TENANT_ID", "tenant-local"),
+			RulesPath:      env("DETECTION_RULES_PATH", ""),
+			IdentityPepper: env("DETECTION_IDENTITY_PEPPER", ""),
+			ResultPath:     env("DETECTION_RESULT_PATH", ""),
+			EventPath:      env("DETECTION_EVENT_PATH", ""),
+			Budget:         durationEnv("DETECTION_BUDGET", 2*time.Second),
+			P95Budget:      durationEnv("DETECTION_P95_BUDGET", 100*time.Millisecond),
 		},
 	}
 }

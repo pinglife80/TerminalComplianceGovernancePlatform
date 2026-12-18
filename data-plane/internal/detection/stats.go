@@ -1,0 +1,121 @@
+package detection
+
+import (
+	"encoding/json"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+)
+
+const latencyWindow = 4096
+
+// Stats 记录检测评估计数与延迟分布；标签基数固定，满足可观测性规范。
+type Stats struct {
+	mu                  sync.Mutex
+	budget              time.Duration
+	eventsEvaluated     uint64
+	resultsProduced     uint64
+	resultsDeduplicated uint64
+	skippedNoIdentity   uint64
+	errors              uint64
+	latencies           []time.Duration
+	next                int
+	count               int
+}
+
+type StatsSnapshot struct {
+	EventsEvaluated     uint64  `json:"events_evaluated"`
+	ResultsProduced     uint64  `json:"results_produced"`
+	ResultsDeduplicated uint64  `json:"results_deduplicated"`
+	SkippedNoIdentity   uint64  `json:"skipped_no_identity"`
+	Errors              uint64  `json:"errors"`
+	LatencySamples      int     `json:"latency_samples"`
+	P50Ms               float64 `json:"p50_ms"`
+	P95Ms               float64 `json:"p95_ms"`
+	P99Ms               float64 `json:"p99_ms"`
+	P95BudgetMs         float64 `json:"p95_budget_ms"`
+	WithinBudget        bool    `json:"within_budget"`
+}
+
+func NewStats(budget time.Duration) *Stats {
+	if budget <= 0 {
+		budget = 100 * time.Millisecond
+	}
+	return &Stats{budget: budget, latencies: make([]time.Duration, latencyWindow)}
+}
+
+func (s *Stats) MarkEvaluated()         { s.mu.Lock(); s.eventsEvaluated++; s.mu.Unlock() }
+func (s *Stats) MarkProduced()          { s.mu.Lock(); s.resultsProduced++; s.mu.Unlock() }
+func (s *Stats) MarkDeduplicated()      { s.mu.Lock(); s.resultsDeduplicated++; s.mu.Unlock() }
+func (s *Stats) MarkSkippedNoIdentity() { s.mu.Lock(); s.skippedNoIdentity++; s.mu.Unlock() }
+func (s *Stats) MarkError()             { s.mu.Lock(); s.errors++; s.mu.Unlock() }
+
+// Observe 记录一次事件评估耗时，环形窗口避免高基数内存增长。
+func (s *Stats) Observe(elapsed time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.latencies[s.next] = elapsed
+	s.next = (s.next + 1) % latencyWindow
+	if s.count < latencyWindow {
+		s.count++
+	}
+}
+
+func (s *Stats) Snapshot() StatsSnapshot {
+	s.mu.Lock()
+	samples := make([]time.Duration, s.count)
+	copy(samples, s.latencies[:s.count])
+	snapshot := StatsSnapshot{
+		EventsEvaluated:     s.eventsEvaluated,
+		ResultsProduced:     s.resultsProduced,
+		ResultsDeduplicated: s.resultsDeduplicated,
+		SkippedNoIdentity:   s.skippedNoIdentity,
+		Errors:              s.errors,
+		LatencySamples:      s.count,
+		P95BudgetMs:         milliseconds(s.budget),
+	}
+	s.mu.Unlock()
+
+	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+	snapshot.P50Ms = milliseconds(percentile(samples, 50))
+	snapshot.P95Ms = milliseconds(percentile(samples, 95))
+	snapshot.P99Ms = milliseconds(percentile(samples, 99))
+	snapshot.WithinBudget = s.count == 0 || snapshot.P95Ms <= snapshot.P95BudgetMs
+	return snapshot
+}
+
+func percentile(sorted []time.Duration, p int) time.Duration {
+	if len(sorted) == 0 {
+		return 0
+	}
+	rank := (p*len(sorted) + 99) / 100
+	if rank < 1 {
+		rank = 1
+	}
+	if rank > len(sorted) {
+		rank = len(sorted)
+	}
+	return sorted[rank-1]
+}
+
+func milliseconds(d time.Duration) float64 {
+	return float64(d.Microseconds()) / 1000
+}
+
+type statsResponse struct {
+	Detection StatsSnapshot `json:"detection"`
+}
+
+// NewStatsHandler 暴露检测计数与 P95 延迟，不返回任何明细字段。
+func NewStatsHandler(stats *Stats) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(statsResponse{Detection: stats.Snapshot()})
+	})
+}
