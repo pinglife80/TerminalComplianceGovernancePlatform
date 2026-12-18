@@ -21,6 +21,10 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 
+# 契约生成物（由 make contract-gen 生成，不入库）
+frontend/src/api/generated/
+data-plane/gen/
+
 # 通用
 .env
 .env.*

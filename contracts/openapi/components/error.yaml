@@ -1,0 +1,40 @@
+Error:
+  type: object
+  description: 控制面统一错误模型，码表见设计文档 6.1 与 STD-API-001 §5.4。
+  required:
+    - code
+    - message
+    - details
+    - traceId
+    - retryable
+  properties:
+    code:
+      type: string
+      description: 业务错误码，如 AUTH_401、VAL_422、ENF_1001
+      example: VAL_422
+    message:
+      type: string
+      description: 面向用户的可读信息，禁止包含堆栈、SQL、内部地址与密钥
+    details:
+      type: array
+      maxItems: 20
+      items:
+        type: object
+        required:
+          - field
+          - reason
+        properties:
+          field:
+            type: string
+            example: regionId
+          reason:
+            type: string
+            description: 字段级原因，敏感值必须脱敏
+    traceId:
+      type: string
+      description: W3C Trace Context trace-id
+      example: 4bf92f3577b34da6a3ce929d0e0e4736
+    retryable:
+      type: boolean
+      description: 调用方是否可在退避后重试
+  additionalProperties: false

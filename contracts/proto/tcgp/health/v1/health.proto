@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package tcgp.health.v1;
 
-option go_package = "github.com/tcgp/data-plane/gen/health/v1;healthv1";
+option go_package = "github.com/tcgp/data-plane/gen/tcgp/health/v1;healthv1";
 
 import "google/protobuf/timestamp.proto";
 

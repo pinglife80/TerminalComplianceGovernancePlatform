@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: dorny/paths-filter@v3
         id: filter
@@ -32,13 +34,24 @@ jobs:
             data:
               - 'data-plane/**'
               - 'contracts/**'
+              - 'buf.yaml'
+              - 'buf.gen.yaml'
             algo:
               - 'algorithm/**'
             contracts:
               - 'contracts/**'
+              - 'buf.yaml'
+              - 'buf.gen.yaml'
+              - 'scripts/contract_check.py'
+              - '.github/workflows/ci.yml'
             deploy:
               - 'deploy/**'
               - 'infra/**'
+
+      - if: steps.filter.outputs.contracts == 'true'
+        uses: bufbuild/buf-setup-action@v1
+        with:
+          version: '1.47.2'
 
       - if: steps.filter.outputs.frontend == 'true'
         uses: pnpm/action-setup@v4
@@ -52,6 +65,7 @@ jobs:
         working-directory: frontend
         run: |
           if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install --no-frozen-lockfile; fi
+          pnpm gen:api
           pnpm lint
           pnpm typecheck
           pnpm test
@@ -72,6 +86,13 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: '1.22'
+      - if: steps.filter.outputs.data == 'true' && steps.filter.outputs.contracts == 'true'
+        run: |
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.1
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - if: steps.filter.outputs.data == 'true' && steps.filter.outputs.contracts == 'true'
+        run: buf generate
       - if: steps.filter.outputs.data == 'true'
         working-directory: data-plane
         run: |
@@ -92,7 +113,15 @@ jobs:
           uv run pytest
 
       - if: steps.filter.outputs.contracts == 'true'
-        run: make contract-check
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - if: steps.filter.outputs.contracts == 'true'
+        run: pip install openapi-spec-validator==0.7.1
+      - if: steps.filter.outputs.contracts == 'true'
+        run: make contract-check STRICT=1
+      - if: steps.filter.outputs.contracts == 'true' && github.event_name == 'pull_request'
+        run: buf breaking --against '.git#ref=refs/remotes/origin/main'
 
       - if: steps.filter.outputs.deploy == 'true'
         uses: azure/setup-helm@v4

@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package tcgp.enforcement.v1;
+
+option go_package = "github.com/tcgp/data-plane/gen/tcgp/enforcement/v1;enforcementv1";
+
+import "google/protobuf/timestamp.proto";
+
+// EnforcementService 处置指令契约。SubmitAction 返回句柄后异步执行，
+// 超时约定 1s；同设备串行，command_id 保证幂等。
+service EnforcementService {
+  rpc SubmitAction(SubmitActionRequest) returns (SubmitActionResponse);
+  rpc GetAction(GetActionRequest) returns (GetActionResponse);
+}
+
+// ActionType 处置动作语义。
+enum ActionType {
+  ACTION_TYPE_UNSPECIFIED = 0;
+  ACTION_TYPE_BLOCK = 1;
+  ACTION_TYPE_QUARANTINE = 2;
+  ACTION_TYPE_VLAN_MOVE = 3;
+  ACTION_TYPE_PORT_ISOLATE = 4;
+}
+
+// ActionState 对应 Action Saga 状态机。
+enum ActionState {
+  ACTION_STATE_UNSPECIFIED = 0;
+  ACTION_STATE_CREATED = 1;
+  ACTION_STATE_VALIDATING = 2;
+  ACTION_STATE_INVALID = 3;
+  ACTION_STATE_APPROVED = 4;
+  ACTION_STATE_REJECTED = 5;
+  ACTION_STATE_DISPATCHING = 6;
+  ACTION_STATE_VERIFYING = 7;
+  ACTION_STATE_EFFECTIVE = 8;
+  ACTION_STATE_RETRYING = 9;
+  ACTION_STATE_COMPENSATING = 10;
+  ACTION_STATE_ROLLED_BACK = 11;
+  ACTION_STATE_FAILED = 12;
+}
+
+message SubmitActionRequest {
+  string tenant_id = 1;
+  string region_id = 2;
+  // device_id_hash 为租户+区域派生的 HMAC-SHA256，禁止传明文 MAC/IP。
+  string device_id_hash = 3;
+  ActionType action_type = 4;
+  // target 为目标 VLAN 等动作参数，按 action_type 解释。
+  string target = 5;
+  string rule_version = 6;
+  // idempotency_key 由调用方生成，24 小时内同键返回首次结果。
+  string idempotency_key = 7;
+}
+
+message SubmitActionResponse {
+  string action_id = 1;
+  string command_id = 2;
+  ActionState state = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message GetActionRequest {
+  string action_id = 1;
+}
+
+message GetActionResponse {
+  string action_id = 1;
+  string tenant_id = 2;
+  string region_id = 3;
+  string device_id_hash = 4;
+  ActionType action_type = 5;
+  string target = 6;
+  ActionState state = 7;
+  string command_id = 8;
+  string rule_version = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}

@@ -1,0 +1,238 @@
+openapi: 3.0.3
+info:
+  title: TCGP Compliance Result API
+  version: 1.0.0
+  description: |
+    控制面检测结果查询契约。检测结果由区域数据面产生，控制面仅提供脱敏查询，
+    不返回 MAC、IP、主机名等 L3 明文；设备以 deviceIdHash 关联。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+security:
+  - bearerAuth: []
+tags:
+  - name: compliance
+    description: 合规检测结果
+paths:
+  /api/v1/compliance-results:
+    get:
+      operationId: listComplianceResults
+      summary: 分页查询检测结果
+      tags:
+        - compliance
+      parameters:
+        - name: regionId
+          in: query
+          required: true
+          description: 区域标识，禁止依赖隐式默认区域
+          schema:
+            type: string
+        - name: deviceIdHash
+          in: query
+          required: false
+          description: 设备 HMAC 摘要，不接受明文 MAC/IP
+          schema:
+            type: string
+        - name: verdict
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Verdict"
+        - name: riskLevel
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RiskLevel"
+        - name: ruleId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: startTime
+          in: query
+          required: false
+          description: 起始时间（含），RFC3339 UTC
+          schema:
+            type: string
+            format: date-time
+        - name: endTime
+          in: query
+          required: false
+          description: 结束时间（含），RFC3339 UTC
+          schema:
+            type: string
+            format: date-time
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+      responses:
+        "200":
+          description: 检测结果分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComplianceResultPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/compliance-results/{resultId}:
+    get:
+      operationId: getComplianceResult
+      summary: 查询单条检测结果
+      tags:
+        - compliance
+      parameters:
+        - name: resultId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 检测结果详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComplianceResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Forbidden:
+      description: 无权限或越域
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InvalidArgument:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InternalError:
+      description: 服务内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+  schemas:
+    Verdict:
+      type: string
+      description: 检测结论
+      enum:
+        - PASS
+        - FAIL
+        - UNKNOWN
+    RiskLevel:
+      type: string
+      description: 风险级别
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - CRITICAL
+    ComplianceResult:
+      type: object
+      description: 脱敏后的合规检测结果，禁止携带 L3 明文
+      required:
+        - resultId
+        - tenantId
+        - regionId
+        - deviceIdHash
+        - verdict
+        - riskLevel
+        - ruleId
+        - ruleVersion
+        - evaluatedAt
+      properties:
+        resultId:
+          type: string
+        tenantId:
+          type: string
+        regionId:
+          type: string
+        deviceIdHash:
+          type: string
+          description: 按租户+区域派生的 HMAC-SHA256，跨域不可逆
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        riskLevel:
+          $ref: "#/components/schemas/RiskLevel"
+        ruleId:
+          type: string
+        ruleVersion:
+          type: string
+        matchedEvidence:
+          type: array
+          maxItems: 20
+          description: 脱敏后的证据摘要，禁止包含 L3 明文
+          items:
+            type: string
+        evaluatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    ComplianceResultPage:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComplianceResult"
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+      additionalProperties: false

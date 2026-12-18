@@ -1,0 +1,324 @@
+openapi: 3.0.3
+info:
+  title: TCGP Enforcement Action API
+  version: 1.0.0
+  description: |
+    控制面处置指令契约。提交动作返回 202 + operationId，异步执行；
+    同设备串行、幂等键 24 小时内返回首次结果。动作详情只暴露 deviceIdHash，禁止 L3 明文。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+security:
+  - bearerAuth: []
+tags:
+  - name: enforcement
+    description: 处置指令与审批
+paths:
+  /api/v1/actions:
+    post:
+      operationId: createAction
+      summary: 提交处置指令
+      tags:
+        - enforcement
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionCreate"
+      responses:
+        "202":
+          description: 已受理，异步执行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionAccepted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/actions/{actionId}:
+    get:
+      operationId: getAction
+      summary: 查询处置指令状态
+      tags:
+        - enforcement
+      parameters:
+        - $ref: "#/components/parameters/ActionId"
+      responses:
+        "200":
+          description: 处置指令详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Action"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/actions/{actionId}:approve:
+    post:
+      operationId: approveAction
+      summary: 审批处置指令
+      tags:
+        - enforcement
+      parameters:
+        - $ref: "#/components/parameters/ActionId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionApproval"
+      responses:
+        "200":
+          description: 审批后的处置指令
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Action"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/actions/{actionId}:rollback:
+    post:
+      operationId: rollbackAction
+      summary: 回滚处置指令
+      tags:
+        - enforcement
+      parameters:
+        - $ref: "#/components/parameters/ActionId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionRollback"
+      responses:
+        "202":
+          description: 回滚已受理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionAccepted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ActionId:
+      name: actionId
+      in: path
+      required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Forbidden:
+      description: 无权限或越域
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Conflict:
+      description: 版本或幂等冲突
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InvalidArgument:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InternalError:
+      description: 服务内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+  schemas:
+    ActionType:
+      type: string
+      description: 处置动作语义
+      enum:
+        - BLOCK
+        - QUARANTINE
+        - VLAN_MOVE
+        - PORT_ISOLATE
+    ActionState:
+      type: string
+      description: Action Saga 状态机，见设计文档 5.7
+      enum:
+        - CREATED
+        - VALIDATING
+        - INVALID
+        - APPROVED
+        - REJECTED
+        - DISPATCHING
+        - VERIFYING
+        - EFFECTIVE
+        - RETRYING
+        - COMPENSATING
+        - ROLLED_BACK
+        - FAILED
+    ActionCreate:
+      type: object
+      required:
+        - regionId
+        - deviceIdHash
+        - actionType
+        - ruleVersion
+        - reason
+      properties:
+        regionId:
+          type: string
+        deviceIdHash:
+          type: string
+          description: 设备 HMAC 摘要，不接受明文 MAC/IP
+        actionType:
+          $ref: "#/components/schemas/ActionType"
+        target:
+          type: string
+          description: VLAN_MOVE 的目标 VLAN；其他动作可省略
+        ruleVersion:
+          type: string
+        reason:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    ActionApproval:
+      type: object
+      required:
+        - approved
+        - note
+      properties:
+        approved:
+          type: boolean
+        note:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    ActionRollback:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    Action:
+      type: object
+      required:
+        - actionId
+        - tenantId
+        - regionId
+        - deviceIdHash
+        - actionType
+        - state
+        - commandId
+        - ruleVersion
+        - createdAt
+        - updatedAt
+      properties:
+        actionId:
+          type: string
+        tenantId:
+          type: string
+        regionId:
+          type: string
+        deviceIdHash:
+          type: string
+        actionType:
+          $ref: "#/components/schemas/ActionType"
+        target:
+          type: string
+        state:
+          $ref: "#/components/schemas/ActionState"
+        commandId:
+          type: string
+          description: hash(deviceIdHash + actionType + target + ruleVersion)，设备执行器按此幂等
+        ruleVersion:
+          type: string
+        rollbackState:
+          type: string
+          nullable: true
+          description: 回滚相关状态说明，无回滚时为 null
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    ActionAccepted:
+      type: object
+      required:
+        - operationId
+        - action
+      properties:
+        operationId:
+          type: string
+          description: 异步操作 ID，用于 GET /operations/{id} 查询进度
+        action:
+          $ref: "#/components/schemas/Action"
+      additionalProperties: false

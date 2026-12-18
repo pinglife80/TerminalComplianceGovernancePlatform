@@ -1,12 +1,13 @@
 SHELL := /bin/bash
 STRICT ?= 0
 
-.PHONY: help verify verify-strict contract-check smoke release-check frontend-verify control-verify data-verify algo-verify
+.PHONY: help verify verify-strict contract-check contract-gen proto-gen frontend-gen smoke release-check frontend-verify control-verify data-verify algo-verify
 
 help:
 	@echo "make verify          # 本地校验（缺工具链时跳过对应模块）"
 	@echo "make verify-strict   # 缺工具链即失败（CI 使用）"
-	@echo "make contract-check  # 契约基础校验"
+	@echo "make contract-check  # 契约深度校验（OpenAPI/Proto/事件）"
+	@echo "make contract-gen    # 由契约生成前端类型与 Go 代码（生成物不入库）"
 	@echo "make smoke           # 健康检查冒烟"
 	@echo "make release-check TAG=vX.Y.Z  # 校验 Release 资产、SBOM、Chart 与 digest"
 
@@ -16,7 +17,21 @@ verify-strict:
 	@$(MAKE) verify STRICT=1
 
 contract-check:
-	@python3 scripts/contract_check.py
+	@python3 scripts/contract_check.py $(if $(filter 1,$(STRICT)),--strict,)
+
+proto-gen:
+	@if ! command -v buf >/dev/null 2>&1; then \
+		if [ "$(STRICT)" = "1" ]; then echo "ERROR: buf 未安装"; exit 1; else echo "SKIP: buf 未安装"; exit 0; fi; \
+	fi; \
+	buf lint && buf generate
+
+frontend-gen:
+	@if ! command -v pnpm >/dev/null 2>&1; then \
+		if [ "$(STRICT)" = "1" ]; then echo "ERROR: pnpm 未安装"; exit 1; else echo "SKIP: pnpm 未安装"; exit 0; fi; \
+	fi; \
+	cd frontend && pnpm gen:api
+
+contract-gen: proto-gen frontend-gen
 
 frontend-verify:
 	@if command -v pnpm >/dev/null 2>&1; then \

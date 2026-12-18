@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "gen:api": "bash scripts/gen-api.sh",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint src --ext .ts,.tsx --max-warnings 0",
@@ -29,6 +30,7 @@
     "eslint": "8.57.1",
     "eslint-plugin-react-hooks": "4.6.2",
     "jsdom": "31.3.0",
+    "openapi-typescript": "7",
     "typescript": "5.6.3",
     "vite": "8.4.4",
     "vitest": "5.1.2"
