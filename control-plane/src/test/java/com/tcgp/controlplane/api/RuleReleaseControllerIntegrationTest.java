@@ -1,0 +1,299 @@
+package com.tcgp.controlplane.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.rule.RuleReleaseService;
+import com.tcgp.controlplane.rule.RuleReleaseService.DesiredState;
+import com.tcgp.controlplane.rule.RuleReleaseService.ReleaseDiff;
+import com.tcgp.controlplane.rule.RuleReleaseService.RuleRelease;
+import com.tcgp.controlplane.rule.RuleReleaseStatus;
+import com.tcgp.controlplane.security.TenantContextFilter;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureTestRestTemplate
+class RuleReleaseControllerIntegrationTest {
+
+    private static final UUID TENANT_A = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID REGION_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @Autowired
+    private TestRestTemplate restTemplate;
+
+    @Autowired
+    private InMemoryAuditSink auditSink;
+
+    @Autowired
+    private RuleReleaseService releaseService;
+
+    @BeforeEach
+    void clearAudit() {
+        auditSink.clear();
+    }
+
+    @Test
+    void publishCreatesImmutableVersionAndDesiredState() {
+        RuleRelease release = publish(rule("R-REL-101", "BLOCK", "规则发布一", true), "AP-101", "ADMIN");
+
+        assertThat(release.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(release.ruleVersion()).isEqualTo(1);
+        assertThat(release.desiredVersion()).isPositive();
+        assertThat(release.checksum()).isNotBlank();
+
+        DesiredState state = desiredState("ADMIN");
+        assertThat(state.releases())
+                .anySatisfy(item -> {
+                    assertThat(item.ruleId()).isEqualTo("R-REL-101");
+                    assertThat(item.ruleVersion()).isEqualTo(1);
+                    assertThat(item.desiredVersion()).isEqualTo(release.desiredVersion());
+                });
+    }
+
+    @Test
+    void repeatedPublishOfSameContentIsIdempotent() {
+        RuleRelease first = publish(rule("R-REL-102", "BLOCK", "幂等发布", true), "AP-102", "ADMIN");
+        RuleRelease second = publish(rule("R-REL-102", "BLOCK", "幂等发布", true), "AP-103", "ADMIN");
+
+        assertThat(second.releaseId()).isEqualTo(first.releaseId());
+        assertThat(second.ruleVersion()).isEqualTo(first.ruleVersion());
+        assertThat(second.desiredVersion()).isEqualTo(first.desiredVersion());
+        assertThat(releaseService.history(TENANT_A, "R-REL-102")).hasSize(1);
+    }
+
+    @Test
+    void blockingRuleWithoutApprovalStaysValidatedAndIsNotDesired() {
+        RuleRelease pending = publish(rule("R-REL-103", "BLOCK", "待审批规则", true), null, "ADMIN");
+
+        assertThat(pending.status()).isEqualTo(RuleReleaseStatus.VALIDATED);
+        assertThat(pending.requiresApproval()).isTrue();
+        assertThat(desiredState("ADMIN").releases())
+                .noneMatch(item -> item.ruleId().equals("R-REL-103"));
+
+        RuleRelease approved = approve(pending.releaseId());
+        assertThat(approved.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(desiredState("ADMIN").releases())
+                .anyMatch(item -> item.ruleId().equals("R-REL-103"));
+        assertThat(auditSink.events())
+                .anyMatch(event -> "rule.release.approve".equals(event.action())
+                        && "APPROVE".equals(event.decision()));
+    }
+
+    @Test
+    void ackMarksActiveAndDiffReportsInSync() {
+        RuleRelease release = publish(rule("R-REL-104", "ALLOW", "放行规则", false), null, "ADMIN");
+        assertThat(release.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+
+        RuleRelease acked = ack("R-REL-104", release.desiredVersion(), release.ruleVersion());
+
+        assertThat(acked.status()).isEqualTo(RuleReleaseStatus.ACTIVE);
+        assertThat(diff("ADMIN"))
+                .filteredOn(item -> item.ruleId().equals("R-REL-104"))
+                .singleElement()
+                .satisfies(item -> {
+                    assertThat(item.actualVersion()).isEqualTo(1);
+                    assertThat(item.inSync()).isTrue();
+                });
+    }
+
+    @Test
+    void staleActualVersionShowsOutOfSync() {
+        RuleRelease release = publish(rule("R-REL-105", "ALLOW", "差异规则", false), null, "ADMIN");
+
+        ack("R-REL-105", release.desiredVersion(), 0);
+
+        assertThat(diff("ADMIN"))
+                .filteredOn(item -> item.ruleId().equals("R-REL-105"))
+                .singleElement()
+                .satisfies(item -> {
+                    assertThat(item.desiredRuleVersion()).isEqualTo(1);
+                    assertThat(item.actualVersion()).isZero();
+                    assertThat(item.inSync()).isFalse();
+                });
+    }
+
+    @Test
+    void rollbackRestoresPreviousVersionAndWritesAudit() {
+        RuleRelease first = publish(rule("R-REL-106", "BLOCK", "回滚规则一", true), "AP-201", "ADMIN");
+        RuleRelease second = publish(rule("R-REL-106", "BLOCK", "回滚规则二", true), "AP-202", "ADMIN");
+        assertThat(second.ruleVersion()).isEqualTo(first.ruleVersion() + 1);
+
+        RuleRelease failed = ack("R-REL-106", second.desiredVersion(), second.ruleVersion(), "FAILED");
+        assertThat(failed.status()).isEqualTo(RuleReleaseStatus.FAILED);
+        assertThat(diff("ADMIN"))
+                .filteredOn(item -> item.ruleId().equals("R-REL-106"))
+                .singleElement()
+                .satisfies(item -> assertThat(item.status()).isEqualTo(RuleReleaseStatus.FAILED));
+
+        ResponseEntity<RuleRelease> response = restTemplate.exchange(
+                "/api/v1/rules:rollback",
+                HttpMethod.POST,
+                new HttpEntity<>(rollbackBody("R-REL-106"), headers("ADMIN")),
+                RuleRelease.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        RuleRelease rolledBack = response.getBody();
+        assertThat(rolledBack).isNotNull();
+        assertThat(rolledBack.ruleVersion()).isEqualTo(first.ruleVersion());
+        assertThat(rolledBack.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(rolledBack.desiredVersion()).isGreaterThan(second.desiredVersion());
+
+        List<RuleRelease> history = releaseService.history(TENANT_A, "R-REL-106");
+        assertThat(history).anySatisfy(item -> {
+            assertThat(item.ruleVersion()).isEqualTo(second.ruleVersion());
+            assertThat(item.status()).isEqualTo(RuleReleaseStatus.ROLLED_BACK);
+        });
+        assertThat(auditSink.events())
+                .anyMatch(event -> "rule.release.rollback".equals(event.action())
+                        && "ROLLBACK".equals(event.decision()));
+    }
+
+    @Test
+    void viewerCannotPublish() {
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/rules:release",
+                HttpMethod.POST,
+                new HttpEntity<>(publishBody(rule("R-REL-107", "ALLOW", "越权规则", false), null),
+                        headers("VIEWER")),
+                ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("AUTHZ_403");
+    }
+
+    private RuleRelease publish(String ruleJson, String approvalId, String roles) {
+        ResponseEntity<RuleRelease> response = restTemplate.exchange(
+                "/api/v1/rules:release",
+                HttpMethod.POST,
+                new HttpEntity<>(publishBody(ruleJson, approvalId), headers(roles)),
+                RuleRelease.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        return response.getBody();
+    }
+
+    private RuleRelease approve(UUID releaseId) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("releaseId", releaseId.toString());
+        ResponseEntity<RuleRelease> response = restTemplate.exchange(
+                "/api/v1/rules:approve",
+                HttpMethod.POST,
+                new HttpEntity<>(body, headers("ADMIN")),
+                RuleRelease.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        return response.getBody();
+    }
+
+    private RuleRelease ack(String ruleId, long desiredVersion, int actualVersion) {
+        return ack(ruleId, desiredVersion, actualVersion, null);
+    }
+
+    private RuleRelease ack(
+            String ruleId, long desiredVersion, int actualVersion, String outcome) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("ruleId", ruleId);
+        body.put("desiredVersion", desiredVersion);
+        body.put("actualVersion", actualVersion);
+        if (outcome != null) {
+            body.put("outcome", outcome);
+        }
+        ResponseEntity<RuleRelease> response = restTemplate.exchange(
+                "/api/v1/rules:ack",
+                HttpMethod.POST,
+                new HttpEntity<>(body, headers("ADMIN")),
+                RuleRelease.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        return response.getBody();
+    }
+
+    private DesiredState desiredState(String roles) {
+        ResponseEntity<DesiredState> response = restTemplate.exchange(
+                "/api/v1/rules:desired-state",
+                HttpMethod.GET,
+                new HttpEntity<>(null, headers(roles)),
+                DesiredState.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        return response.getBody();
+    }
+
+    private List<ReleaseDiff> diff(String roles) {
+        ResponseEntity<ReleaseDiff[]> response = restTemplate.exchange(
+                "/api/v1/rules:diff",
+                HttpMethod.GET,
+                new HttpEntity<>(null, headers(roles)),
+                ReleaseDiff[].class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        return Arrays.asList(response.getBody());
+    }
+
+    private static String publishBody(String ruleJson, String approvalId) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.set("rule", MAPPER.readTree(ruleJson));
+        if (approvalId != null) {
+            body.put("approvalId", approvalId);
+        }
+        return MAPPER.writeValueAsString(body);
+    }
+
+    private static String rollbackBody(String ruleId) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("ruleId", ruleId);
+        return MAPPER.writeValueAsString(body);
+    }
+
+    private static String rule(String id, String action, String name, boolean requireApproval) {
+        String risk = "ALLOW".equals(action) ? "LOW" : "HIGH";
+        return """
+                {
+                  "id": "%s",
+                  "name": "%s",
+                  "version": 1,
+                  "dslVersion": 1,
+                  "scope": { "tenant": "*", "region": "*", "deviceGroup": "office" },
+                  "when": { "all": [
+                    { "field": "device.type", "op": "eq", "value": "storage" },
+                    { "field": "device.authorized", "op": "eq", "value": false }
+                  ] },
+                  "risk": "%s",
+                  "action": { "type": "%s", "target": "device", "requireApproval": %s },
+                  "window": {
+                    "cooldown": "10m",
+                    "effective": { "from": "2026-01-01T00:00:00Z", "to": "2027-12-31T23:59:59Z" }
+                  }
+                }
+                """.formatted(id, name, risk, action, requireApproval);
+    }
+
+    private static HttpHeaders headers(String roles) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set(TenantContextFilter.HEADER_TENANT, TENANT_A.toString());
+        headers.set(TenantContextFilter.HEADER_REGION, REGION_A.toString());
+        if (roles != null) {
+            headers.set(TenantContextFilter.HEADER_ROLES, roles);
+        }
+        return headers;
+    }
+}

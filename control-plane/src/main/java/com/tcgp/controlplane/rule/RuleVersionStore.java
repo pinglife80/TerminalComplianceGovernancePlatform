@@ -60,6 +60,14 @@ public class RuleVersionStore {
                 .toList();
     }
 
+    public Optional<PublishedRule> at(UUID tenantId, String ruleId, int version) {
+        return versions.getOrDefault(key(tenantId, ruleId), List.of()).stream()
+                .filter(item -> item.version() == version)
+                .findFirst()
+                .map(item -> new PublishedRule(
+                        ruleId, item.version(), item.checksum(), objectMapper.readTree(item.dslJson())));
+    }
+
     public Optional<PublishedRule> latest(UUID tenantId, String ruleId) {
         List<StoredRule> stored = versions.getOrDefault(key(tenantId, ruleId), List.of());
         if (stored.isEmpty()) {

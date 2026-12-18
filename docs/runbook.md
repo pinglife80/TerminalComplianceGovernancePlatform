@@ -106,6 +106,34 @@ helm rollback tcgp-data-plane <REVISION> -n tcgp-staging --wait
 - 数据库迁移只允许向前兼容；禁止在回滚中使用破坏性 down 脚本。
 - 处置类变更回滚前先确认无进行中的阻断指令，避免状态悬挂。
 
+### 4.1 规则发布与回滚
+
+所有请求须携带 `X-Tenant-Id`、`X-Region-Id`、`X-Roles` 与 `X-Request-Id`。
+
+```bash
+# 发布：阻断类规则必须带 approvalId，否则停留在 VALIDATED，不下发
+curl -sS -X POST "$CONTROL_URL/api/v1/rules:release" \
+  -H 'Content-Type: application/json' -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" \
+  -H 'X-Roles: ADMIN' -d '{"rule":{...},"approvalId":"AP-2026-001"}'
+
+# 区域上报实际生效版本
+curl -sS -X POST "$CONTROL_URL/api/v1/rules:ack" -H 'Content-Type: application/json' \
+  -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: ADMIN' \
+  -d '{"ruleId":"R-USB-001","desiredVersion":3,"actualVersion":2}'
+
+# 差异查询：inSync=false 时按期望版本重推
+curl -sS "$CONTROL_URL/api/v1/rules:diff" -H "X-Tenant-Id: $TENANT" \
+  -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWER'
+
+# 回滚到上一不可变版本
+curl -sS -X POST "$CONTROL_URL/api/v1/rules:rollback" -H 'Content-Type: application/json' \
+  -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: ADMIN' \
+  -d '{"ruleId":"R-USB-001"}'
+```
+
+- 发布、审批、回滚与区域上报均写审计，动作前缀 `rule.release.*`。
+- 回滚后确认 `GET /api/v1/rules:desired-state` 已返回上一版本，并等待区域 ACK。
+
 ## 5. 故障处置
 
 | 现象 | 首查 | 处置 |
