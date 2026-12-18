@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.4...v0.3.0) (2026-12-18)
+
+
+### 新功能
+
+* **audit:** 实现审计哈希链最小闭环 ([#53](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/53)) ([#73](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/73)) ([2c05cd2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/2c05cd24a51a2d0648e4c48c23fa1560e9d0b17a))
+* **contracts:** publish v1 contracts and codegen chain ([#45](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/45)) ([#62](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/62)) ([851d832](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/851d83289b59b0cd3b11d6aa8276af6d2357c264))
+* **control-plane:** enforce tenant/region isolation and RBAC ([#69](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/69)) ([2a06384](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/2a063849e2f91e437db9c8e05480823e6ebbafe3))
+* **data-plane:** add regional database schema migrations ([#46](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/46)) ([#66](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/66)) ([aef9437](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/aef9437d2a3475a35aab4f050c62c5b7de03923a))
+* **data-plane:** derive device id and hmac index ([#48](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/48)) ([#68](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/68)) ([70b3b1b](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/70b3b1b35dfa30051704fc6f565ce74a2e9b6b81))
+* **data-plane:** implement syslog and http pull ingest pipeline ([#47](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/47)) ([#67](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/67)) ([44aafae](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/44aafae14c278a4664d7ecc79278c003822b1f57))
+* **detection:** 实现检测评估与结果事件 ([#50](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/50)) ([#71](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/71)) ([38a98d5](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/38a98d517bf28646929b725d8131b4a56a8f7f88))
+* **e2e:** 增加检测到审计的演示旅程与冒烟联动 ([#77](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/77)) ([5c08510](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/5c085101e54b7c31bc5eaef3c842e66c97647398))
+* **enforcement:** 实现执行编排幂等、重试与补偿 ([#55](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/55)) ([#75](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/75)) ([c933139](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/c93313966ad07fb370e3e64643f2380c9e51f5a0))
+* **enforcement:** 实现模拟设备适配器与回读 ([#54](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/54)) ([#74](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/74)) ([1c8377a](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/1c8377a63cc1134ed794116714d163b6bd651d75))
+* **frontend:** 实现前端骨架与区域视图 ([#76](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/76)) ([fa48e05](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/fa48e05d62a1aba96cf43d4dd91f654cfae09a15))
+* **frontend:** 新增门户审计查询页与哈希链校验 ([#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79)) ([#84](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/84)) ([4fe5ce2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/4fe5ce2e7486c8b6bd5eaebe6e588051555f9fe1))
+* M1-17 补齐可观测性与安全隔离测试 ([#58](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/58)) ([#78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/78)) ([794668c](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/794668c370361700bf1be83f848cc43a70ef3f86))
+* **observability:** 接入 Prometheus SLO 告警与本地可观测栈 ([#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)) ([#83](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/83)) ([5757374](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/5757374366fea20420566910cf23749f574769df))
+* **rule:** 实现规则 DSL 校验、编译与样例回归 ([#70](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/70)) ([931b5d2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/931b5d2de63cbb8002377259e98110caed7958cd)), refs [#49](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/49)
+* **rule:** 实现规则发布与期望状态下发 ([#52](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/52)) ([#72](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/72)) ([eed8be5](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/eed8be563a92346333f640a2ebbe2b1cc2deaffe))
+
 ## [0.2.4](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.3...v0.2.4) (2026-12-18)
 
 
