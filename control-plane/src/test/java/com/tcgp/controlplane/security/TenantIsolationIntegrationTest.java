@@ -1,0 +1,217 @@
+package com.tcgp.controlplane.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.tcgp.controlplane.api.ApiError;
+import com.tcgp.controlplane.api.DeviceController.DeviceListResponse;
+import com.tcgp.controlplane.api.HealthResponse;
+import com.tcgp.controlplane.audit.AuditEvent;
+import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureTestRestTemplate
+class TenantIsolationIntegrationTest {
+
+    private static final UUID TENANT_A = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID TENANT_B = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID REGION_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID REGION_B = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+
+    @Autowired
+    private TestRestTemplate restTemplate;
+
+    @Autowired
+    private InMemoryAuditSink auditSink;
+
+    @BeforeEach
+    void clearAudit() {
+        auditSink.clear();
+    }
+
+    @Test
+    void missingTenantContextIsRejectedWithBadRequest() {
+        ResponseEntity<ApiError> response =
+                restTemplate.exchange(
+                        "/api/v1/devices",
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(null, REGION_A.toString(), "ADMIN")),
+                        ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_REQUIRED");
+    }
+
+    @Test
+    void missingRegionContextIsRejectedWithBadRequest() {
+        ResponseEntity<ApiError> response =
+                restTemplate.exchange(
+                        "/api/v1/devices",
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(TENANT_A.toString(), null, "ADMIN")),
+                        ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_REQUIRED");
+    }
+
+    @Test
+    void malformedTenantContextIsRejectedWithBadRequest() {
+        ResponseEntity<ApiError> response =
+                restTemplate.exchange(
+                        "/api/v1/devices",
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers("not-a-uuid", REGION_A.toString(), "ADMIN")),
+                        ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_INVALID");
+    }
+
+    @Test
+    void adminCanListDevicesWithinOwnScope() {
+        ResponseEntity<DeviceListResponse> response =
+                restTemplate.exchange(
+                        "/api/v1/devices",
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(TENANT_A.toString(), REGION_A.toString(), "ADMIN")),
+                        DeviceListResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().tenantId()).isEqualTo(TENANT_A);
+        assertThat(response.getBody().regionId()).isEqualTo(REGION_A);
+        assertThat(response.getBody().devices()).isEmpty();
+        assertThat(auditSink.events()).isEmpty();
+    }
+
+    @Test
+    void viewerCanReadDevices() {
+        ResponseEntity<DeviceListResponse> response =
+                restTemplate.exchange(
+                        "/api/v1/devices",
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER")),
+                        DeviceListResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void requestWithoutRolesIsForbidden() {
+        ResponseEntity<ApiError> response =
+                restTemplate.exchange(
+                        "/api/v1/devices",
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(TENANT_A.toString(), REGION_A.toString(), null)),
+                        ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("AUTHZ_403");
+        assertThat(auditSink.events()).singleElement()
+                .extracting(AuditEvent::reason)
+                .isEqualTo(AccessDeniedException.PERMISSION_DENIED);
+    }
+
+    @Test
+    void sameTenantCrossRegionIsForbiddenAndAudited() {
+        ResponseEntity<ApiError> response =
+                restTemplate.exchange(
+                        "/api/v1/devices?regionId=" + REGION_B,
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER")),
+                        ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("AUTHZ_403");
+
+        assertThat(auditSink.events()).singleElement().satisfies(event -> {
+            assertThat(event.tenantId()).isEqualTo(TENANT_A);
+            assertThat(event.regionId()).isEqualTo(REGION_A);
+            assertThat(event.resource()).isEqualTo("device:read");
+            assertThat(event.decision()).isEqualTo("DENY");
+            assertThat(event.reason()).isEqualTo(AccessDeniedException.DATA_SCOPE_MISMATCH);
+        });
+    }
+
+    @Test
+    void crossTenantAccessIsForbiddenAndAudited() {
+        ResponseEntity<ApiError> response =
+                restTemplate.exchange(
+                        "/api/v1/devices?tenantId=" + TENANT_B,
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(TENANT_A.toString(), REGION_A.toString(), "ADMIN")),
+                        ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("AUTHZ_403");
+
+        assertThat(auditSink.events()).singleElement().satisfies(event -> {
+            assertThat(event.tenantId()).isEqualTo(TENANT_A);
+            assertThat(event.reason()).isEqualTo(AccessDeniedException.DATA_SCOPE_MISMATCH);
+            assertThat(event.actor()).isEqualTo("dev-user");
+        });
+    }
+
+    @Test
+    void healthEndpointWorksWithoutTenantContext() {
+        ResponseEntity<HealthResponse> response =
+                restTemplate.getForEntity("/api/v1/health", HealthResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo("UP");
+    }
+
+    @Test
+    void actuatorHealthWorksWithoutTenantContextAndHidesDetails() {
+        ResponseEntity<String> response = restTemplate.getForEntity("/actuator/health", String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains("\"status\":\"UP\"");
+        assertThat(response.getBody()).doesNotContain("components", "details");
+    }
+
+    @Test
+    void sensitiveActuatorEndpointsAreNotExposed() {
+        ResponseEntity<String> env = restTemplate.getForEntity("/actuator/env", String.class);
+        ResponseEntity<String> beans = restTemplate.getForEntity("/actuator/beans", String.class);
+        ResponseEntity<String> configprops =
+                restTemplate.getForEntity("/actuator/configprops", String.class);
+
+        assertThat(env.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(beans.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(configprops.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    private static HttpHeaders headers(String tenantId, String regionId, String roles) {
+        HttpHeaders headers = new HttpHeaders();
+        if (tenantId != null) {
+            headers.set(TenantContextFilter.HEADER_TENANT, tenantId);
+        }
+        if (regionId != null) {
+            headers.set(TenantContextFilter.HEADER_REGION, regionId);
+        }
+        if (roles != null) {
+            headers.set(TenantContextFilter.HEADER_ROLES, roles);
+        }
+        return headers;
+    }
+}
