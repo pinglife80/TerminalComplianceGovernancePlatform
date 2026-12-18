@@ -1,5 +1,4 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { App as AntdApp } from "antd";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import PortalLayout from "./app/PortalLayout";
@@ -32,9 +31,7 @@ export function AppProviders({ children, initialRole }: AppProvidersProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AntdApp>
-        <PortalProvider initialRole={initialRole}>{children}</PortalProvider>
-      </AntdApp>
+      <PortalProvider initialRole={initialRole}>{children}</PortalProvider>
     </QueryClientProvider>
   );
 }

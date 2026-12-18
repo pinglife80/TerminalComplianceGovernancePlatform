@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Select, Space, Table, Tag, Typography } from "antd";
+import { Button, Card, Skeleton, Space, Tag, Typography } from "antd";
 import type { TableProps } from "antd";
+import { Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   listComplianceResults,
@@ -10,6 +11,8 @@ import {
   type Verdict,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { DeferredTable } from "../../shared/components/DeferredTable";
+import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import {
   RISK_LEVEL_COLORS,
@@ -164,23 +167,20 @@ export default function ComplianceResultsPage() {
 
       <Card size="small">
         <Space wrap>
-          <Select
-            allowClear
+          <FilterSelect
+            ariaLabel="按检测结论筛选"
             placeholder="全部结论"
-            aria-label="按检测结论筛选"
             value={verdict}
-            options={VERDICT_OPTIONS.map((option) => ({ ...option }))}
-            onChange={(value: Verdict | undefined) => updateParam("verdict", value)}
-            style={{ width: 160 }}
+            options={VERDICT_OPTIONS}
+            onChange={(value) => updateParam("verdict", value)}
           />
-          <Select
-            allowClear
+          <FilterSelect
+            ariaLabel="按风险级别筛选"
             placeholder="全部风险级别"
-            aria-label="按风险级别筛选"
             value={riskLevel}
-            options={RISK_OPTIONS.map((option) => ({ ...option }))}
-            onChange={(value: RiskLevel | undefined) => updateParam("riskLevel", value)}
-            style={{ width: 180 }}
+            options={RISK_OPTIONS}
+            onChange={(value) => updateParam("riskLevel", value)}
+            width={180}
           />
         </Space>
       </Card>
@@ -202,20 +202,22 @@ export default function ComplianceResultsPage() {
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
-        <Table<ComplianceResult>
-          rowKey="resultId"
-          size="middle"
-          columns={columns}
-          dataSource={query.data?.items ?? []}
-          scroll={{ x: 1360 }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: query.data?.total ?? 0,
-            showSizeChanger: false,
-            onChange: (nextPage) => updateParam("page", String(nextPage)),
-          }}
-        />
+        <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+          <DeferredTable<ComplianceResult>
+            rowKey="resultId"
+            size="middle"
+            columns={columns}
+            dataSource={query.data?.items ?? []}
+            scroll={{ x: 1360 }}
+            pagination={{
+              current: page,
+              pageSize: PAGE_SIZE,
+              total: query.data?.total ?? 0,
+              showSizeChanger: false,
+              onChange: (nextPage) => updateParam("page", String(nextPage)),
+            }}
+          />
+        </Suspense>
       </AsyncPage>
     </Space>
   );

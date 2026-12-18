@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Select, Space, Table, Tag, Typography } from "antd";
+import { Button, Card, Skeleton, Space, Tag, Typography } from "antd";
 import type { TableProps } from "antd";
+import { Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   listActions,
@@ -10,6 +11,8 @@ import {
   type ActionType,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { DeferredTable } from "../../shared/components/DeferredTable";
+import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import {
   ACTION_STATE_COLORS,
@@ -167,14 +170,13 @@ export default function ActionStatusPage() {
       />
 
       <Card size="small">
-        <Select
-          allowClear
+        <FilterSelect
+          ariaLabel="按处置状态筛选"
           placeholder="全部处置状态"
-          aria-label="按处置状态筛选"
           value={actionState}
           options={ACTION_STATE_OPTIONS}
-          onChange={(value: ActionState | undefined) => updateParam("actionState", value)}
-          style={{ width: 200 }}
+          onChange={(value) => updateParam("actionState", value)}
+          width={200}
         />
       </Card>
 
@@ -195,20 +197,22 @@ export default function ActionStatusPage() {
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
-        <Table<Action>
-          rowKey="actionId"
-          size="middle"
-          columns={columns}
-          dataSource={query.data?.items ?? []}
-          scroll={{ x: 1640 }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: query.data?.total ?? 0,
-            showSizeChanger: false,
-            onChange: (nextPage) => updateParam("page", String(nextPage)),
-          }}
-        />
+        <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+          <DeferredTable<Action>
+            rowKey="actionId"
+            size="middle"
+            columns={columns}
+            dataSource={query.data?.items ?? []}
+            scroll={{ x: 1640 }}
+            pagination={{
+              current: page,
+              pageSize: PAGE_SIZE,
+              total: query.data?.total ?? 0,
+              showSizeChanger: false,
+              onChange: (nextPage) => updateParam("page", String(nextPage)),
+            }}
+          />
+        </Suspense>
       </AsyncPage>
     </Space>
   );

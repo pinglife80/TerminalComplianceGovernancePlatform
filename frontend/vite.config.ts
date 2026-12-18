@@ -24,26 +24,9 @@ export default defineConfig({
               test: /node_modules[\\/](react|react-dom|react-is|react-router|react-router-dom|scheduler|@ant-design[\\/]v5-patch-for-react-19)[\\/]/,
             },
             {
-              name: "vendor-antd",
-              priority: 2,
-              test: /node_modules[\\/](antd|@ant-design)[\\/]/,
-              // 避免 antd 递归吞并 rc-*，确保 rc 依赖独立成块。
-              includeDependenciesRecursively: false,
-            },
-            {
-              name: "vendor-rc",
-              priority: 2,
-              test: /node_modules[\\/](@rc-component|rc-[^\\/]+)[\\/]/,
-            },
-            {
               name: "vendor-query",
               priority: 2,
               test: /node_modules[\\/]@tanstack[\\/]/,
-            },
-            {
-              name: "vendor",
-              priority: 1,
-              test: /node_modules[\\/]/,
             },
           ],
         },

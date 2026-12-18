@@ -26,8 +26,9 @@ describe("门户骨架", () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
-    fireEvent.mouseDown(screen.getByLabelText("区域"));
-    fireEvent.click(await screen.findByTitle("苏州园区"));
+    fireEvent.change(screen.getByLabelText("区域"), {
+      target: { value: "region-suzhou" },
+    });
 
     await waitFor(() =>
       expect(
@@ -41,8 +42,9 @@ describe("门户骨架", () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
-    fireEvent.mouseDown(screen.getByLabelText("租户"));
-    fireEvent.click(await screen.findByTitle("华南金融集团"));
+    fireEvent.change(screen.getByLabelText("租户"), {
+      target: { value: "tenant-south" },
+    });
 
     await waitFor(() =>
       expect(
@@ -56,12 +58,12 @@ describe("门户骨架", () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
-    fireEvent.click(screen.getByRole("menuitem", { name: "检测结果" }));
+    fireEvent.click(screen.getByRole("link", { name: "检测结果" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /检测结果/ }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("menuitem", { name: "处置状态" }));
+    fireEvent.click(screen.getByRole("link", { name: "处置状态" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /处置状态/ }),
     ).toBeInTheDocument();

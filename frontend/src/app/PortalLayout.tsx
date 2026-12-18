@@ -3,14 +3,13 @@ import {
   Breadcrumb,
   Flex,
   Layout,
-  Menu,
-  Select,
   Space,
   Tag,
   Typography,
   theme,
 } from "antd";
-import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import type { CSSProperties } from "react";
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import {
   PAGE_STATE_OPTIONS,
   parsePageState,
@@ -38,12 +37,23 @@ export default function PortalLayout() {
     usePortal();
   const { token } = theme.useToken();
   const location = useLocation();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const pageState = parsePageState(searchParams.get("state"));
   const pageTitle = PAGE_TITLES[location.pathname] ?? "门户";
   const headerTextStyle = { color: token.colorTextLightSolid };
+  const preservedState = searchParams.get("state");
+  const preservedSearch = preservedState
+    ? `?state=${encodeURIComponent(preservedState)}`
+    : "";
+  const selectStyle: CSSProperties = {
+    height: 32,
+    padding: "0 8px",
+    color: token.colorText,
+    background: token.colorBgContainer,
+    border: `1px solid ${token.colorBorder}`,
+    borderRadius: token.borderRadius,
+  };
 
   const handleStateChange = (value: PageState) => {
     setSearchParams(
@@ -58,14 +68,6 @@ export default function PortalLayout() {
       },
       { replace: true },
     );
-  };
-
-  const handleNavigate = (pathname: string) => {
-    const preservedState = searchParams.get("state");
-    navigate({
-      pathname,
-      search: preservedState ? `?state=${encodeURIComponent(preservedState)}` : "",
-    });
   };
 
   return (
@@ -83,67 +85,91 @@ export default function PortalLayout() {
               <label htmlFor="tenant-switch" style={headerTextStyle}>
                 租户
               </label>
-              <Select
+              <select
                 id="tenant-switch"
                 value={tenant.id}
-                options={tenants.map((item) => ({ value: item.id, label: item.name }))}
-                onChange={setTenant}
-                style={{ width: 150 }}
-                popupMatchSelectWidth={false}
-              />
+                onChange={(event) => setTenant(event.target.value)}
+                style={{ ...selectStyle, width: 150 }}
+              >
+                {tenants.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
             </Flex>
             <Flex align="center" gap={4}>
               <label htmlFor="region-switch" style={headerTextStyle}>
                 区域
               </label>
-              <Select
+              <select
                 id="region-switch"
                 value={region.id}
-                options={regions.map((item) => ({ value: item.id, label: item.name }))}
-                onChange={setRegion}
-                style={{ width: 150 }}
-                popupMatchSelectWidth={false}
-              />
+                onChange={(event) => setRegion(event.target.value)}
+                style={{ ...selectStyle, width: 150 }}
+              >
+                {regions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
             </Flex>
             <Flex align="center" gap={4}>
               <label htmlFor="role-switch" style={headerTextStyle}>
                 身份
               </label>
-              <Select<RoleId>
+              <select
                 id="role-switch"
                 value={role.id}
-                options={roles.map((item) => ({ value: item.id, label: item.name }))}
-                onChange={setRole}
-                style={{ width: 130 }}
-                popupMatchSelectWidth={false}
-              />
+                onChange={(event) => setRole(event.target.value as RoleId)}
+                style={{ ...selectStyle, width: 130 }}
+              >
+                {roles.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
             </Flex>
             <Flex align="center" gap={4}>
               <label htmlFor="state-switch" style={headerTextStyle}>
                 状态演示
               </label>
-              <Select<PageState>
+              <select
                 id="state-switch"
                 value={pageState}
-                options={PAGE_STATE_OPTIONS.map((option) => ({ ...option }))}
-                onChange={handleStateChange}
-                style={{ width: 110 }}
-                popupMatchSelectWidth={false}
-              />
+                onChange={(event) => handleStateChange(event.target.value as PageState)}
+                style={{ ...selectStyle, width: 110 }}
+              >
+                {PAGE_STATE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </Flex>
           </Space>
         </Flex>
       </Header>
       <Layout>
-        <Sider width={208} theme="dark" breakpoint="lg" collapsedWidth={64}>
-          <nav aria-label="主导航">
-            <Menu
-              theme="dark"
-              mode="inline"
-              selectedKeys={[location.pathname]}
-              items={NAV_ITEMS}
-              onClick={({ key }) => handleNavigate(key)}
-            />
+        <Sider width={208} theme="dark">
+          <nav aria-label="主导航" style={{ paddingTop: 8 }}>
+            {NAV_ITEMS.map((item) => (
+              <NavLink
+                key={item.key}
+                to={{ pathname: item.key, search: preservedSearch }}
+                style={({ isActive }) => ({
+                  display: "block",
+                  padding: "10px 24px",
+                  color: token.colorTextLightSolid,
+                  background: isActive ? token.colorPrimary : "transparent",
+                  textDecoration: "none",
+                })}
+              >
+                {item.label}
+              </NavLink>
+            ))}
           </nav>
         </Sider>
         <Content id="main-content" tabIndex={-1} style={{ padding: 24 }}>

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, App as AntdApp, Button, Card, Input, Skeleton, Space, Tag, Typography } from "antd";
 import type { TableProps } from "antd";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   listDevices,
@@ -11,6 +11,8 @@ import {
   type DeviceSummary,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { DeferredTable } from "../../shared/components/DeferredTable";
+import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { SensitiveValue } from "../../shared/components/SensitiveValue";
 import {
@@ -151,7 +153,8 @@ export default function DeviceListPage() {
   const hasFilter = Boolean(status || keyword);
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <AntdApp>
+      <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         title="设备资产"
         description={`设备列表按当前租户与区域收敛，L3 字段默认脱敏。当前区域：${region.name}。`}
@@ -173,14 +176,13 @@ export default function DeviceListPage() {
             onSearch={(value) => updateParam("keyword", value.trim() || undefined)}
             style={{ width: 280 }}
           />
-          <Select
-            allowClear
+          <FilterSelect
+            ariaLabel="按状态筛选"
             placeholder="全部状态"
-            aria-label="按状态筛选"
             value={status}
-            options={DEVICE_STATUS_OPTIONS.map((option) => ({ ...option }))}
-            onChange={(value: DeviceStatus | undefined) => updateParam("status", value)}
-            style={{ width: 160 }}
+            options={DEVICE_STATUS_OPTIONS}
+            onChange={(value) => updateParam("status", value)}
+            width={160}
           />
         </Space>
       </Card>
@@ -212,21 +214,24 @@ export default function DeviceListPage() {
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
-        <Table<DeviceSummary>
-          rowKey="deviceIdHash"
-          size="middle"
-          columns={columns}
-          dataSource={query.data?.items ?? []}
-          scroll={{ x: 1180 }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: query.data?.total ?? 0,
-            showSizeChanger: false,
-            onChange: (nextPage) => updateParam("page", String(nextPage)),
-          }}
-        />
+        <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+          <DeferredTable<DeviceSummary>
+            rowKey="deviceIdHash"
+            size="middle"
+            columns={columns}
+            dataSource={query.data?.items ?? []}
+            scroll={{ x: 1180 }}
+            pagination={{
+              current: page,
+              pageSize: PAGE_SIZE,
+              total: query.data?.total ?? 0,
+              showSizeChanger: false,
+              onChange: (nextPage) => updateParam("page", String(nextPage)),
+            }}
+          />
+        </Suspense>
       </AsyncPage>
-    </Space>
+      </Space>
+    </AntdApp>
   );
 }
