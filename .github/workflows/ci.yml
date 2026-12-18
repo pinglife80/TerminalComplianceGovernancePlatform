@@ -69,7 +69,7 @@ jobs:
           if [ -x ./mvnw ]; then ./mvnw -B verify; else mvn -B verify; fi
 
       - if: steps.filter.outputs.data == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.22'
       - if: steps.filter.outputs.data == 'true'
