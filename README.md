@@ -57,8 +57,8 @@ make verify
 
 - 流程：[docs/playbook.md](docs/playbook.md)
 - 规范索引：[规范/规范索引.md](规范/规范索引.md)
-- 决策清单：[docs/决策清单.md](docs/决策清单.md)
-- 里程碑 Issue：[docs/里程碑1-Issue清单.md](docs/里程碑1-Issue清单.md)
+- 决策清单：[docs/decision-list.md](docs/decision-list.md)
+- 里程碑 Issue：[docs/milestone-1-issues.md](docs/milestone-1-issues.md)
 - 设计基线：[docs/design/system-design.md](docs/design/system-design.md)
 - 验收截图索引：[assets/screenshots/README.md](assets/screenshots/README.md)
 
