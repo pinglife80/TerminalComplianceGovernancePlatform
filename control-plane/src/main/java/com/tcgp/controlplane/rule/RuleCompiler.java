@@ -365,6 +365,15 @@ public class RuleCompiler {
         return current;
     }
 
+    /**
+     * 规则内容指纹：忽略 {@code version} 字段，用于发布幂等判定。
+     */
+    public String contentChecksum(JsonNode rule) {
+        ObjectNode copy = (ObjectNode) rule.deepCopy();
+        copy.remove("version");
+        return checksum(copy);
+    }
+
     private String checksum(JsonNode rule) {
         String canonical = objectMapper.writeValueAsString(canonicalize(rule));
         try {
