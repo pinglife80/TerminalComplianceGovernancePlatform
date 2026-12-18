@@ -32,7 +32,7 @@ repos:
     hooks:
       - id: ruff
         name: ruff (algorithm)
-        entry: uv run --project algorithm ruff check
+        entry: uv run --project algorithm ruff check algorithm
         language: system
         files: ^algorithm/.*\.py$
         pass_filenames: false
