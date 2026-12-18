@@ -349,7 +349,8 @@
 - [x] 更新 `docs/runbook.md` 与 `docs/metrics.md` 的实际命令与指标。
 - [x] 关闭可关闭的 D1–D8，未关闭项写明原因与新期限。
 - [x] 复盘输出 1–3 条改进项并建 Issue。
-- [ ] 发布 M1 版本 tag 与演示记录（演示记录已完成，tag 待负责人确认）。
+- [x] 发布 M1 版本 tag 与演示记录。
+  - 证据：[v0.3.0 Release](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.3.0)（2026-12-19）；制品发布工作流 [run 50390689422](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50390689422) 经 `prod` 环境审批后成功；`make release-check TAG=v0.3.0` 校验 6 个资产全项 PASS。
 
 ## 4. 标签与字段映射
 
