@@ -46,7 +46,7 @@
 **验收标准**
 
 - [ ] `git init -b main` 完成，首个提交通过 G1。
-- [ ] 远端私有仓库创建，默认分支 `main`。
+- [ ] 远端仓库创建（public），默认分支 `main`。
 - [ ] 导入 `.github/labels.txt` 的 20 个标签。
 - [ ] 应用 `protection.json`，必需检查为 `verify`、`secret-scan`。
 - [ ] 开启 secret scanning、Dependabot alerts 与 CodeQL。

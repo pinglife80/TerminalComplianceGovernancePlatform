@@ -10,7 +10,7 @@
 - 数据面：Go 1.22
 - 算法：Python 3.11，uv
 - 编排：Kubernetes 1.26+ / K3s，Helm
-- 默认分支：`main`；仓库可见性：private
+- 默认分支：`main`；仓库可见性：public（脱敏要求与可见性无关）
 
 ## 2. 快速开始
 
