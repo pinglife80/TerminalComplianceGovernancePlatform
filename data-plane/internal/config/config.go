@@ -1,12 +1,34 @@
-// Package config 读取数据面启动配置。M1 仅使用环境变量，后续接入配置中心。
+// Package config 读取数据面启动配置。M1 使用环境变量，后续接入配置中心。
 package config
 
-import "os"
+import (
+	"os"
+	"strconv"
+	"time"
+)
 
 type Config struct {
 	Addr     string
 	RegionID string
 	Version  string
+	Ingest   Ingest
+}
+
+// Ingest 是采集接入配置；地址为空的数据源不启动。
+type Ingest struct {
+	SyslogUDPAddr  string
+	SyslogTCPAddr  string
+	SyslogSourceID string
+	PullURL        string
+	PullInterval   time.Duration
+	PullSourceID   string
+	HTTPTimeout    time.Duration
+	RatePerSecond  float64
+	Burst          int
+	MaxInFlight    int
+	DeadLetterSize int
+	MaxSampleBytes int
+	OutputPath     string
 }
 
 func Load() Config {
@@ -14,12 +36,63 @@ func Load() Config {
 		Addr:     env("DATA_PLANE_ADDR", ":8081"),
 		RegionID: env("REGION_ID", "region-local"),
 		Version:  env("SERVICE_VERSION", "0.1.0"),
+		Ingest: Ingest{
+			SyslogUDPAddr:  env("INGEST_SYSLOG_UDP_ADDR", ""),
+			SyslogTCPAddr:  env("INGEST_SYSLOG_TCP_ADDR", ""),
+			SyslogSourceID: env("INGEST_SYSLOG_SOURCE_ID", "syslog-default"),
+			PullURL:        env("INGEST_PULL_URL", ""),
+			PullInterval:   durationEnv("INGEST_PULL_INTERVAL", 30*time.Second),
+			PullSourceID:   env("INGEST_PULL_SOURCE_ID", "http-pull-default"),
+			HTTPTimeout:    durationEnv("INGEST_HTTP_TIMEOUT", 10*time.Second),
+			RatePerSecond:  floatEnv("INGEST_RATE_PER_SEC", 1000),
+			Burst:          intEnv("INGEST_BURST", 1000),
+			MaxInFlight:    intEnv("INGEST_MAX_IN_FLIGHT", 256),
+			DeadLetterSize: intEnv("INGEST_DLQ_SIZE", 1000),
+			MaxSampleBytes: intEnv("INGEST_DLQ_MAX_SAMPLE_BYTES", 4096),
+			OutputPath:     env("INGEST_OUTPUT_PATH", ""),
+		},
 	}
 }
 
 func env(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+	if value := os.Getenv(key); value != "" {
+		return value
 	}
 	return fallback
+}
+
+func intEnv(key string, fallback int) int {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
+}
+
+func floatEnv(key string, fallback float64) float64 {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
+}
+
+func durationEnv(key string, fallback time.Duration) time.Duration {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
 }

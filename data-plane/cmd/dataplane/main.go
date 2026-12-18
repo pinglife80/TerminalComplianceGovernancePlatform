@@ -1,48 +1,167 @@
-// Command dataplane 启动区域数据面的最小骨架：健康检查与优雅退出。
+// Command dataplane 启动区域数据面的最小骨架：健康检查、采集接入与优雅退出。
 // M1 起在此逐步接入采集、标准化与检测链路。
 package main
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/tcgp/data-plane/internal/config"
 	"github.com/tcgp/data-plane/internal/health"
+	"github.com/tcgp/data-plane/internal/ingest"
+	"github.com/tcgp/data-plane/internal/ingest/httppull"
+	"github.com/tcgp/data-plane/internal/ingest/syslog"
+	"github.com/tcgp/data-plane/internal/normalize"
+	"github.com/tcgp/data-plane/internal/pipeline"
 )
 
 func main() {
 	cfg := config.Load()
+	processor, closeSink, err := buildProcessor(cfg)
+	if err != nil {
+		log.Fatalf("build ingest pipeline: %v", err)
+	}
+	if closeSink != nil {
+		defer closeSink()
+	}
 
-	srv := &http.Server{
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	runtimeErrors := make(chan error, 8)
+	var wg sync.WaitGroup
+	start := func(name string, run func(context.Context) error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := run(ctx); err != nil && ctx.Err() == nil {
+				select {
+				case runtimeErrors <- fmt.Errorf("%s: %w", name, err):
+				default:
+				}
+			}
+		}()
+	}
+	startSources(cfg, processor, start)
+
+	mux := http.NewServeMux()
+	mux.Handle("/api/v1/health", health.NewHandler(cfg.RegionID, cfg.Version))
+	mux.Handle("/api/v1/ingest/stats", ingest.NewStatsHandler(processor.Stats(), processor.DeadLetters()))
+	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           health.NewHandler(cfg.RegionID, cfg.Version),
+		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
 	go func() {
 		log.Printf("data-plane listening on %s region=%s", cfg.Addr, cfg.RegionID)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("http server failed: %v", err)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			select {
+			case runtimeErrors <- fmt.Errorf("http server: %w", err):
+			default:
+			}
 		}
 	}()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+	select {
+	case sig := <-stop:
+		log.Printf("received %s, shutting down", sig)
+	case err := <-runtimeErrors:
+		log.Printf("runtime error: %v", err)
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
+	cancel()
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("graceful shutdown failed: %v", err)
 	}
+	wg.Wait()
 	log.Print("data-plane stopped")
+}
+
+type starter func(name string, run func(context.Context) error)
+
+func startSources(cfg config.Config, handler ingest.Handler, start starter) {
+	started := 0
+	if cfg.Ingest.SyslogUDPAddr != "" {
+		server := &syslog.UDPServer{
+			Addr:     cfg.Ingest.SyslogUDPAddr,
+			SourceID: cfg.Ingest.SyslogSourceID,
+			Handler:  handler,
+			Logger:   log.Default(),
+		}
+		start("syslog-udp", server.ListenAndServe)
+		log.Printf("syslog udp listener on %s", cfg.Ingest.SyslogUDPAddr)
+		started++
+	}
+	if cfg.Ingest.SyslogTCPAddr != "" {
+		server := &syslog.TCPServer{
+			Addr:     cfg.Ingest.SyslogTCPAddr,
+			SourceID: cfg.Ingest.SyslogSourceID,
+			Handler:  handler,
+			Logger:   log.Default(),
+		}
+		start("syslog-tcp", server.ListenAndServe)
+		log.Printf("syslog tcp listener on %s", cfg.Ingest.SyslogTCPAddr)
+		started++
+	}
+	if cfg.Ingest.PullURL != "" {
+		source := &httppull.Source{
+			ID:       cfg.Ingest.PullSourceID,
+			URL:      cfg.Ingest.PullURL,
+			Interval: cfg.Ingest.PullInterval,
+			Client:   httppull.NewClient(cfg.Ingest.HTTPTimeout),
+			Handler:  handler,
+			OnError:  func(err error) { log.Printf("http pull failed: %v", err) },
+		}
+		start("http-pull", source.Run)
+		log.Printf("http pull source %s -> %s", source.ID, source.URL)
+		started++
+	}
+	if started == 0 {
+		log.Print("no ingest source configured; only health and stats endpoints are active")
+	}
+}
+
+func buildProcessor(cfg config.Config) (*pipeline.Processor, func() error, error) {
+	stats := ingest.NewStats()
+	deadLetters := ingest.NewMemoryDeadLetterQueue(cfg.Ingest.DeadLetterSize, cfg.Ingest.MaxSampleBytes)
+
+	var sink ingest.Sink = ingest.DiscardSink{}
+	var closeSink func() error
+	if cfg.Ingest.OutputPath != "" {
+		file, err := os.OpenFile(cfg.Ingest.OutputPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open ingest output: %w", err)
+		}
+		sink = ingest.NewWriterSink(file)
+		closeSink = file.Close
+	}
+
+	processor := pipeline.New(pipeline.Options{
+		Normalizer:  normalize.New(),
+		Sink:        sink,
+		DeadLetters: deadLetters,
+		Stats:       stats,
+		Limits: ingest.NewLimiterRegistry(ingest.Limit{
+			RatePerSecond: cfg.Ingest.RatePerSecond,
+			Burst:         cfg.Ingest.Burst,
+			MaxInFlight:   cfg.Ingest.MaxInFlight,
+		}, time.Now),
+		Alerts: ingest.NewLogAlerter(log.Default()),
+	})
+	return processor, closeSink, nil
 }
