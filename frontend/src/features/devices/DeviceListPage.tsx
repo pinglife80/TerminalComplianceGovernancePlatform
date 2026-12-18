@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Alert, App as AntdApp, Button, Card, Input, Skeleton, Space, Tag, Typography } from "antd";
-import type { TableProps } from "antd";
-import { Suspense, useState } from "react";
+import { Alert, App as AntdApp, Button, Card, Input, Space, Tag, Typography } from "antd";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   listDevices,
@@ -11,7 +10,7 @@ import {
   type DeviceSummary,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
-import { DeferredTable } from "../../shared/components/DeferredTable";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { SensitiveValue } from "../../shared/components/SensitiveValue";
@@ -79,24 +78,22 @@ export default function DeviceListPage() {
     enabled: canRead,
   });
 
-  const columns: TableProps<DeviceSummary>["columns"] = [
+  const columns: DataTableColumn<DeviceSummary>[] = [
     {
-      title: "设备摘要",
-      dataIndex: "deviceIdHash",
       key: "deviceIdHash",
+      title: "设备摘要",
       width: 220,
-      render: (value: string) => (
-        <Typography.Text code title={value}>
-          {truncateHash(value)}
+      render: (record) => (
+        <Typography.Text code title={record.deviceIdHash}>
+          {truncateHash(record.deviceIdHash)}
         </Typography.Text>
       ),
     },
     {
-      title: "主机名（L3 脱敏）",
-      dataIndex: "hostnameMasked",
       key: "hostname",
+      title: "主机名（L3 脱敏）",
       width: 260,
-      render: (_value: string, record) => (
+      render: (record) => (
         <SensitiveValue
           label="主机名"
           masked={record.hostnameMasked}
@@ -108,11 +105,10 @@ export default function DeviceListPage() {
       ),
     },
     {
-      title: "IP 地址（L3 脱敏）",
-      dataIndex: "ipMasked",
       key: "ip",
+      title: "IP 地址（L3 脱敏）",
       width: 260,
-      render: (_value: string, record) => (
+      render: (record) => (
         <SensitiveValue
           label="IP 地址"
           masked={record.ipMasked}
@@ -124,29 +120,30 @@ export default function DeviceListPage() {
       ),
     },
     {
-      title: "状态",
-      dataIndex: "status",
       key: "status",
+      title: "状态",
       width: 110,
-      render: (value: DeviceStatus) => (
-        <Tag color={DEVICE_STATUS_COLORS[value]}>{DEVICE_STATUS_LABELS[value]}</Tag>
+      render: (record) => (
+        <Tag color={DEVICE_STATUS_COLORS[record.status]}>
+          {DEVICE_STATUS_LABELS[record.status]}
+        </Tag>
       ),
     },
     {
-      title: "风险等级",
-      dataIndex: "riskLevel",
       key: "riskLevel",
+      title: "风险等级",
       width: 110,
-      render: (value: DeviceSummary["riskLevel"]) => (
-        <Tag color={RISK_LEVEL_COLORS[value]}>{RISK_LEVEL_LABELS[value]}</Tag>
+      render: (record) => (
+        <Tag color={RISK_LEVEL_COLORS[record.riskLevel]}>
+          {RISK_LEVEL_LABELS[record.riskLevel]}
+        </Tag>
       ),
     },
     {
-      title: "最近上报",
-      dataIndex: "lastSeenAt",
       key: "lastSeenAt",
+      title: "最近上报",
       width: 210,
-      render: (value: string) => formatDateTime(value),
+      render: (record) => formatDateTime(record.lastSeenAt),
     },
   ];
 
@@ -214,22 +211,16 @@ export default function DeviceListPage() {
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
-        <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
-          <DeferredTable<DeviceSummary>
-            rowKey="deviceIdHash"
-            size="middle"
-            columns={columns}
-            dataSource={query.data?.items ?? []}
-            scroll={{ x: 1180 }}
-            pagination={{
-              current: page,
-              pageSize: PAGE_SIZE,
-              total: query.data?.total ?? 0,
-              showSizeChanger: false,
-              onChange: (nextPage) => updateParam("page", String(nextPage)),
-            }}
-          />
-        </Suspense>
+        <DataTable<DeviceSummary>
+          caption="设备资产列表"
+          columns={columns}
+          rows={query.data?.items ?? []}
+          rowKey={(record) => record.deviceIdHash}
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={query.data?.total ?? 0}
+          onPageChange={(nextPage) => updateParam("page", String(nextPage))}
+        />
       </AsyncPage>
       </Space>
     </AntdApp>

@@ -1,17 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Skeleton, Space, Tag, Typography } from "antd";
-import type { TableProps } from "antd";
-import { Suspense } from "react";
+import { Button, Card, Space, Tag, Typography } from "antd";
 import { useSearchParams } from "react-router-dom";
 import {
   listActions,
   parsePageState,
   type Action,
   type ActionState,
-  type ActionType,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
-import { DeferredTable } from "../../shared/components/DeferredTable";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import {
@@ -71,37 +68,34 @@ export default function ActionStatusPage() {
     enabled: canRead,
   });
 
-  const columns: TableProps<Action>["columns"] = [
+  const columns: DataTableColumn<Action>[] = [
     {
-      title: "处置指令",
-      dataIndex: "actionId",
       key: "actionId",
+      title: "处置指令",
       width: 220,
-      render: (value: string) => (
-        <Typography.Text code title={value}>
-          {value}
+      render: (record) => (
+        <Typography.Text code title={record.actionId}>
+          {record.actionId}
         </Typography.Text>
       ),
     },
     {
-      title: "设备摘要",
-      dataIndex: "deviceIdHash",
       key: "deviceIdHash",
+      title: "设备摘要",
       width: 200,
-      render: (value: string) => (
-        <Typography.Text code title={value}>
-          {truncateHash(value)}
+      render: (record) => (
+        <Typography.Text code title={record.deviceIdHash}>
+          {truncateHash(record.deviceIdHash)}
         </Typography.Text>
       ),
     },
     {
-      title: "动作",
-      dataIndex: "actionType",
       key: "actionType",
+      title: "动作",
       width: 130,
-      render: (value: ActionType, record) => (
+      render: (record) => (
         <Space direction="vertical" size={0}>
-          <Typography.Text>{ACTION_TYPE_LABELS[value]}</Typography.Text>
+          <Typography.Text>{ACTION_TYPE_LABELS[record.actionType]}</Typography.Text>
           {record.target ? (
             <Typography.Text type="secondary">目标：{record.target}</Typography.Text>
           ) : null}
@@ -109,51 +103,46 @@ export default function ActionStatusPage() {
       ),
     },
     {
-      title: "状态",
-      dataIndex: "state",
       key: "state",
+      title: "状态",
       width: 140,
-      render: (value: ActionState) => (
-        <Tag color={ACTION_STATE_COLORS[value]}>{ACTION_STATE_LABELS[value]}</Tag>
+      render: (record) => (
+        <Tag color={ACTION_STATE_COLORS[record.state]}>{ACTION_STATE_LABELS[record.state]}</Tag>
       ),
     },
     {
-      title: "命令 ID",
-      dataIndex: "commandId",
       key: "commandId",
+      title: "命令 ID",
       width: 200,
-      render: (value: string) => (
-        <Typography.Text code title={value}>
-          {truncateHash(value)}
+      render: (record) => (
+        <Typography.Text code title={record.commandId}>
+          {truncateHash(record.commandId)}
         </Typography.Text>
       ),
     },
     {
-      title: "规则版本",
-      dataIndex: "ruleVersion",
       key: "ruleVersion",
+      title: "规则版本",
       width: 100,
+      render: (record) => record.ruleVersion,
     },
     {
-      title: "回滚状态",
-      dataIndex: "rollbackState",
       key: "rollbackState",
+      title: "回滚状态",
       width: 140,
-      render: (value: string | null | undefined) => value ?? "—",
+      render: (record) => record.rollbackState ?? "—",
     },
     {
-      title: "创建时间",
-      dataIndex: "createdAt",
       key: "createdAt",
+      title: "创建时间",
       width: 210,
-      render: (value: string) => formatDateTime(value),
+      render: (record) => formatDateTime(record.createdAt),
     },
     {
-      title: "更新时间",
-      dataIndex: "updatedAt",
       key: "updatedAt",
+      title: "更新时间",
       width: 210,
-      render: (value: string) => formatDateTime(value),
+      render: (record) => formatDateTime(record.updatedAt),
     },
   ];
 
@@ -197,22 +186,16 @@ export default function ActionStatusPage() {
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
-        <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
-          <DeferredTable<Action>
-            rowKey="actionId"
-            size="middle"
-            columns={columns}
-            dataSource={query.data?.items ?? []}
-            scroll={{ x: 1640 }}
-            pagination={{
-              current: page,
-              pageSize: PAGE_SIZE,
-              total: query.data?.total ?? 0,
-              showSizeChanger: false,
-              onChange: (nextPage) => updateParam("page", String(nextPage)),
-            }}
-          />
-        </Suspense>
+        <DataTable<Action>
+          caption="处置状态列表"
+          columns={columns}
+          rows={query.data?.items ?? []}
+          rowKey={(record) => record.actionId}
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={query.data?.total ?? 0}
+          onPageChange={(nextPage) => updateParam("page", String(nextPage))}
+        />
       </AsyncPage>
     </Space>
   );

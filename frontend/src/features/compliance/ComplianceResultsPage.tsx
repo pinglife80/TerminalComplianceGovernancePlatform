@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Skeleton, Space, Tag, Typography } from "antd";
-import type { TableProps } from "antd";
-import { Suspense } from "react";
+import { Button, Card, Space, Tag, Typography } from "antd";
 import { useSearchParams } from "react-router-dom";
 import {
   listComplianceResults,
@@ -11,7 +9,7 @@ import {
   type Verdict,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
-import { DeferredTable } from "../../shared/components/DeferredTable";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import {
@@ -82,52 +80,50 @@ export default function ComplianceResultsPage() {
     enabled: canRead,
   });
 
-  const columns: TableProps<ComplianceResult>["columns"] = [
+  const columns: DataTableColumn<ComplianceResult>[] = [
     {
-      title: "结果 ID",
-      dataIndex: "resultId",
       key: "resultId",
+      title: "结果 ID",
       width: 220,
-      render: (value: string) => (
-        <Typography.Text code title={value}>
-          {value}
+      render: (record) => (
+        <Typography.Text code title={record.resultId}>
+          {record.resultId}
         </Typography.Text>
       ),
     },
     {
-      title: "设备摘要",
-      dataIndex: "deviceIdHash",
       key: "deviceIdHash",
+      title: "设备摘要",
       width: 200,
-      render: (value: string) => (
-        <Typography.Text code title={value}>
-          {truncateHash(value)}
+      render: (record) => (
+        <Typography.Text code title={record.deviceIdHash}>
+          {truncateHash(record.deviceIdHash)}
         </Typography.Text>
       ),
     },
     {
-      title: "检测结论",
-      dataIndex: "verdict",
       key: "verdict",
+      title: "检测结论",
       width: 110,
-      render: (value: Verdict) => (
-        <Tag color={VERDICT_COLORS[value]}>{VERDICT_LABELS[value]}</Tag>
+      render: (record) => (
+        <Tag color={VERDICT_COLORS[record.verdict]}>{VERDICT_LABELS[record.verdict]}</Tag>
       ),
     },
     {
-      title: "风险级别",
-      dataIndex: "riskLevel",
       key: "riskLevel",
+      title: "风险级别",
       width: 110,
-      render: (value: RiskLevel) => (
-        <Tag color={RISK_LEVEL_COLORS[value]}>{RISK_LEVEL_LABELS[value]}</Tag>
+      render: (record) => (
+        <Tag color={RISK_LEVEL_COLORS[record.riskLevel]}>
+          {RISK_LEVEL_LABELS[record.riskLevel]}
+        </Tag>
       ),
     },
     {
-      title: "命中规则",
       key: "rule",
+      title: "命中规则",
       width: 260,
-      render: (_value, record) => (
+      render: (record) => (
         <Space direction="vertical" size={0}>
           <Typography.Text>{record.ruleId}</Typography.Text>
           <Typography.Text type="secondary">{record.ruleVersion}</Typography.Text>
@@ -135,19 +131,19 @@ export default function ComplianceResultsPage() {
       ),
     },
     {
-      title: "匹配证据（已脱敏）",
-      dataIndex: "matchedEvidence",
       key: "matchedEvidence",
+      title: "匹配证据（已脱敏）",
       width: 300,
-      render: (value: string[] | undefined) =>
-        value && value.length > 0 ? value.join("；") : "—",
+      render: (record) =>
+        record.matchedEvidence && record.matchedEvidence.length > 0
+          ? record.matchedEvidence.join("；")
+          : "—",
     },
     {
-      title: "评估时间",
-      dataIndex: "evaluatedAt",
       key: "evaluatedAt",
+      title: "评估时间",
       width: 210,
-      render: (value: string) => formatDateTime(value),
+      render: (record) => formatDateTime(record.evaluatedAt),
     },
   ];
 
@@ -202,22 +198,16 @@ export default function ComplianceResultsPage() {
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
-        <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
-          <DeferredTable<ComplianceResult>
-            rowKey="resultId"
-            size="middle"
-            columns={columns}
-            dataSource={query.data?.items ?? []}
-            scroll={{ x: 1360 }}
-            pagination={{
-              current: page,
-              pageSize: PAGE_SIZE,
-              total: query.data?.total ?? 0,
-              showSizeChanger: false,
-              onChange: (nextPage) => updateParam("page", String(nextPage)),
-            }}
-          />
-        </Suspense>
+        <DataTable<ComplianceResult>
+          caption="检测结果列表"
+          columns={columns}
+          rows={query.data?.items ?? []}
+          rowKey={(record) => record.resultId}
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={query.data?.total ?? 0}
+          onPageChange={(nextPage) => updateParam("page", String(nextPage))}
+        />
       </AsyncPage>
     </Space>
   );
