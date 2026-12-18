@@ -17,6 +17,14 @@ management:
     health:
       probes:
         enabled: true
+      show-details: never
+      show-components: never
+    env:
+      enabled: false
+    configprops:
+      enabled: false
+    beans:
+      enabled: false
 
 app:
   version: 0.1.0

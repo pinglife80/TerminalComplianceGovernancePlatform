@@ -1,0 +1,163 @@
+package com.tcgp.controlplane.security;
+
+import com.tcgp.controlplane.api.ApiError;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.MDC;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 强制所有业务请求携带租户与区域上下文，缺失或非法直接返回 400，不进入控制器。
+ */
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class TenantContextFilter extends OncePerRequestFilter {
+
+    public static final String HEADER_TENANT = "X-Tenant-Id";
+    public static final String HEADER_REGION = "X-Region-Id";
+    public static final String HEADER_USER = "X-User-Id";
+    public static final String HEADER_ROLES = "X-Roles";
+    public static final String HEADER_REQUEST_ID = "X-Request-Id";
+
+    static final String CODE_CONTEXT_REQUIRED = "TENANT_CONTEXT_REQUIRED";
+    static final String CODE_CONTEXT_INVALID = "TENANT_CONTEXT_INVALID";
+    static final String CODE_ROLE_INVALID = "ROLE_INVALID";
+
+    private static final String DEFAULT_USER = "dev-user";
+
+    private final ObjectMapper objectMapper;
+
+    public TenantContextFilter(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return path.equals("/api/v1/health")
+                || path.equals("/actuator")
+                || path.startsWith("/actuator/")
+                || path.startsWith("/error");
+    }
+
+    @Override
+    protected void doFilterInternal(
+            HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+        String requestId = firstNonBlank(request.getHeader(HEADER_REQUEST_ID));
+        if (requestId == null) {
+            requestId = UUID.randomUUID().toString();
+        }
+
+        String tenantRaw = firstNonBlank(request.getHeader(HEADER_TENANT));
+        if (tenantRaw == null) {
+            reject(response, requestId, CODE_CONTEXT_REQUIRED, "缺少租户上下文请求头", List.of(HEADER_TENANT));
+            return;
+        }
+        UUID tenantId = parseUuid(tenantRaw);
+        if (tenantId == null) {
+            reject(
+                    response,
+                    requestId,
+                    CODE_CONTEXT_INVALID,
+                    "租户上下文格式非法",
+                    List.of(HEADER_TENANT + " 必须为 UUID"));
+            return;
+        }
+
+        String regionRaw = firstNonBlank(request.getHeader(HEADER_REGION));
+        if (regionRaw == null) {
+            reject(response, requestId, CODE_CONTEXT_REQUIRED, "缺少区域上下文请求头", List.of(HEADER_REGION));
+            return;
+        }
+        UUID regionId = parseUuid(regionRaw);
+        if (regionId == null) {
+            reject(
+                    response,
+                    requestId,
+                    CODE_CONTEXT_INVALID,
+                    "区域上下文格式非法",
+                    List.of(HEADER_REGION + " 必须为 UUID"));
+            return;
+        }
+
+        Set<Role> roles = new LinkedHashSet<>();
+        String rolesRaw = firstNonBlank(request.getHeader(HEADER_ROLES));
+        if (rolesRaw != null) {
+            for (String item : rolesRaw.split(",")) {
+                String candidate = item.trim();
+                if (candidate.isEmpty()) {
+                    continue;
+                }
+                Role role = Role.from(candidate).orElse(null);
+                if (role == null) {
+                    reject(
+                            response,
+                            requestId,
+                            CODE_ROLE_INVALID,
+                            "角色名称非法",
+                            List.of(HEADER_ROLES + " 含未知角色: " + candidate));
+                    return;
+                }
+                roles.add(role);
+            }
+        }
+
+        String userId = firstNonBlank(request.getHeader(HEADER_USER));
+        TenantContext context = new TenantContext(
+                tenantId, regionId, userId == null ? DEFAULT_USER : userId, roles, requestId);
+
+        request.setAttribute(TenantContext.ATTRIBUTE, context);
+        MDC.put("traceId", requestId);
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            MDC.remove("traceId");
+            request.removeAttribute(TenantContext.ATTRIBUTE);
+        }
+    }
+
+    private void reject(
+            HttpServletResponse response, String requestId, String code, String message, List<String> details)
+            throws IOException {
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        response.setCharacterEncoding("UTF-8");
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        ApiError error = new ApiError(code, message, details, requestId, false, Instant.now());
+        objectMapper.writeValue(response.getWriter(), error);
+    }
+
+    private static UUID parseUuid(String raw) {
+        if (raw.length() > 64) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private static String firstNonBlank(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+}
