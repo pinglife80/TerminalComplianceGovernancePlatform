@@ -449,6 +449,6 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 
 ## 8. 决策收口结论
 
-- 已关闭：D6（2026-12-18）、D7（2026-12-19）、D1（2026-12-19，ADR-0005 选项 C）。
-- 未关闭：D2、D3、D4、D5、D8；原因与新期限见 [决策清单](decision-list.md)。
-- 跟踪 Issue：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)。
+- 已关闭：D1（2026-12-19，ADR-0005）、D2/D3（ADR-0006/0007）、D5（合规基线）、D6（2026-12-18）、D7（2026-12-19）、D8（内部评审归档，2026-12-19）。
+- D4：选型与实验网段已确认（`docs/device-lab.md`），真机下发回读待设备到位，跟踪 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)。
+- 跟踪 Issue：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)（已关闭）、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（真机验证）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（域名/证书/值班）。

@@ -260,7 +260,9 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 ## 7. 待补
 
 - D1 已确认（ADR-0005）；真实集群、命名空间与云厂商信息在采购落地后补充。
-- 生产域名、证书轮换周期与值班表未在 M1 完成，新期限 M2 第 2 周，跟踪 [#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)。
+- D2、D3、D5、D8 已确认：身份源见 ADR-0006，中间件见 ADR-0007，合规口径见 `docs/compliance-baseline.md`，内部安全评审见 `docs/security/internal-review-2026-12.md`。
+- D4 选型与实验网段见 `docs/device-lab.md`；真机下发回读待设备到位，跟踪 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)。
+- 生产域名、证书轮换周期与值班表未在 M1 完成，新期限 M2 第 2 周，跟踪 [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)。
 - Prometheus/Grafana 与 SLO 告警已在本地 compose `observability` profile 落地；生产 APM、外部告警通道与 Helm ServiceMonitor 待采购或 M2 集群落地后补充。
 
 ## 8. 项目看板

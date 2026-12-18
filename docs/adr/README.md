@@ -7,6 +7,8 @@
 | [0002](0002-bff-in-control-plane.md) | BFF 归属控制面而非前端 | accepted | 2026-12-18 |
 | [0003](0003-outbox-kafka.md) | 跨域事件采用 Outbox + Kafka | accepted | 2026-12-18 |
 | [0004](0004-kms-vault.md) | 敏感字段采用 KMS/Vault 信封加密 | accepted | 2026-12-18 |
-| [0005](0005-deployment-topology.md) | 中心托管 K8s + 区域 K3s 混合部署 | proposed | 2026-12-18 |
+| [0005](0005-deployment-topology.md) | 中心托管 K8s + 区域 K3s 混合部署 | accepted | 2026-12-19 |
+| [0006](0006-identity-federation.md) | OIDC + AD/LDAP 联邦身份源 | accepted | 2026-12-19 |
+| [0007](0007-middleware-selection.md) | 中心托管 + 区域自建单机中间件 | accepted | 2026-12-19 |
 
 新增 ADR 时使用 `0000-template.md`，编号递增，并在本表登记；状态变为 `accepted` 或 `superseded` 时同步更新。
