@@ -128,6 +128,43 @@ jobs:
       - if: steps.filter.outputs.deploy == 'true'
         run: helm lint deploy/helm/*
 
+  db-migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tcgp
+          POSTGRES_PASSWORD: tcgp
+          POSTGRES_DB: tcgp_region
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tcgp -d tcgp_region"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flyway migrate twice
+        run: |
+          for run in 1 2; do
+            echo "::group::flyway migrate run ${run}"
+            docker run --rm --network host \
+              -v "$PWD/data-plane/migrations:/flyway/migrations:ro" \
+              flyway/flyway:10.20.1 \
+              -locations=filesystem:/flyway/migrations \
+              -url="jdbc:postgresql://127.0.0.1:5432/tcgp_region" \
+              -user=tcgp -password=tcgp -connectRetries=10 migrate
+            echo "::endgroup::"
+          done
+      - name: Verify regional schema
+        run: |
+          docker run --rm --network host \
+            -v "$PWD/data-plane/tests:/tests:ro" \
+            -e PGPASSWORD=tcgp postgres:16 \
+            psql -h 127.0.0.1 -U tcgp -d tcgp_region -f /tests/verify_schema.sql
+
   secret-scan:
     runs-on: ubuntu-latest
     permissions:
