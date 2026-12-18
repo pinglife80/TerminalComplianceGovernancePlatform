@@ -72,7 +72,7 @@
 | 6 | 默认分支 | `main` |
 | 7 | 发布节奏 | 平台每周一个版本；区域按 5% → 25% → 100% 灰度；紧急修复走 patch |
 | 8 | 是否已有仓库与历史 | 已有设计文档与规范，代码从 P0 开始初始化 |
-| 9 | 是否公开 | 默认 private（仅决定可见范围）；可见性不降低脱敏要求，任何情况下都执行 2.8 与 2.8.8 全量脱敏 |
+| 9 | 是否公开 | 已确认 **public**（2026-12-18，见 D6）；可见性不降低脱敏要求，任何情况下都执行 2.8 与 2.8.8 全量脱敏 |
 
 ### 0.5 环境自检（P0.0，每次会话开始执行）
 
@@ -516,7 +516,7 @@ rg -n --hidden -g '!.git' '\b1[3-9][0-9]{9}\b'
 
 ```bash
 # 新建
-gh repo create ${OWNER}/${REPO} --private --description "终端合规治理平台：多区域终端合规检测、处置与审计"
+gh repo create ${OWNER}/${REPO} --public --description "终端合规治理平台：多区域终端合规检测、处置与审计"
 git clone git@github.com:${OWNER}/${REPO}.git && cd ${REPO}
 git checkout -b ${BASE} 2>/dev/null || true
 
@@ -1534,7 +1534,7 @@ Closes #
 - 部署产物：中心/区域镜像 + Helm Chart
 - 默认分支：main
 - 发布节奏：每周平台版本，区域灰度
-- 仓库可见性：private
+- 仓库可见性：public
 
 ## 常用命令
 - 本地校验：`make verify`
