@@ -6,6 +6,8 @@ info:
 servers:
   - url: http://localhost:8080
     description: 本地开发
+security:
+  - bearerAuth: []
 paths:
   /api/v1/health:
     get:
@@ -27,6 +29,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Health"
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     Health:
       type: object

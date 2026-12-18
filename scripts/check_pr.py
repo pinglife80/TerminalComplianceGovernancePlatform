@@ -70,9 +70,19 @@ def main() -> int:
             errors.append("G4 自查没有任何已勾选项")
 
     if any(path.startswith("contracts/") for path in files):
-        lowered = body.lower()
-        if "兼容" not in body or ("契约" not in body and "contract" not in lowered):
-            errors.append("改动 contracts/** 时需在 PR 写明契约兼容性结论")
+        contract_section = section(body, "契约兼容性")
+        if contract_section is None:
+            errors.append("改动 contracts/** 时必须填写“## 契约兼容性”章节")
+        else:
+            if not CHECKED.search(contract_section):
+                errors.append("契约兼容性章节需勾选已确认向后兼容")
+            conclusion = re.search(r"兼容性结论[:：]\s*(\S.*)", contract_section)
+            if conclusion is None:
+                errors.append("契约兼容性章节需填写非空的“兼容性结论”")
+            elif not any(word in conclusion.group(1) for word in ("兼容", "破坏")):
+                errors.append("兼容性结论需明确写出“兼容”或“破坏性”")
+            elif "破坏" in conclusion.group(1) and "迁移" not in body:
+                errors.append("破坏性契约变更需在 PR 中说明迁移方案")
         if "area:contracts" not in labels and "area:security" not in labels:
             errors.append("改动 contracts/** 时需添加 area:contracts 标签")
 

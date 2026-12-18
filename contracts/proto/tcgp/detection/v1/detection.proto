@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package tcgp.detection.v1;
+
+option go_package = "github.com/tcgp/data-plane/gen/tcgp/detection/v1;detectionv1";
+
+import "google/protobuf/timestamp.proto";
+
+// DetectionService 区域数据面的检测入口，承载检测结果契约。
+service DetectionService {
+  // Evaluate 同步评估单台终端，超时约定 2s。
+  rpc Evaluate(EvaluateRequest) returns (EvaluateResponse);
+  // ReloadRules 热加载规则包，超时约定 30s。
+  rpc ReloadRules(ReloadRulesRequest) returns (ReloadRulesResponse);
+}
+
+// Verdict 检测结论。
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  VERDICT_PASS = 1;
+  VERDICT_FAIL = 2;
+  VERDICT_UNKNOWN = 3;
+}
+
+// RiskLevel 风险级别。
+enum RiskLevel {
+  RISK_LEVEL_UNSPECIFIED = 0;
+  RISK_LEVEL_LOW = 1;
+  RISK_LEVEL_MEDIUM = 2;
+  RISK_LEVEL_HIGH = 3;
+  RISK_LEVEL_CRITICAL = 4;
+}
+
+message EvaluateRequest {
+  string tenant_id = 1;
+  string region_id = 2;
+  // device_id_hash 为租户+区域派生的 HMAC-SHA256，禁止传明文 MAC/IP。
+  string device_id_hash = 3;
+  repeated string rule_ids = 4;
+  // observed_at 为标准化事件时间，UTC。
+  google.protobuf.Timestamp observed_at = 5;
+}
+
+message EvaluateResponse {
+  string result_id = 1;
+  Verdict verdict = 2;
+  RiskLevel risk_level = 3;
+  string rule_id = 4;
+  string rule_version = 5;
+  // matched_evidence 为脱敏证据摘要，禁止包含 L3 明文。
+  repeated string matched_evidence = 6;
+  google.protobuf.Timestamp evaluated_at = 7;
+}
+
+message ReloadRulesRequest {
+  string region_id = 1;
+  // rule_version 为目标版本，空串表示刷新到当前最新已发布版本。
+  string rule_version = 2;
+}
+
+message ReloadRulesResponse {
+  string rule_version = 1;
+  uint32 loaded_rules = 2;
+}

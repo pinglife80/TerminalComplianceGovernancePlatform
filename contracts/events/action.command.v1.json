@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tcgp.local/contracts/events/action.command.v1.json",
+  "title": "ActionCommandV1",
+  "description": "执行编排层生产的处置指令事件，供区域设备执行器消费。信封遵循 CloudEvents 1.0，设备仅以 HMAC 摘要标识。",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "time", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "description": "事件唯一 ID" },
+    "source": { "type": "string", "description": "区域标识，例如 region/cn-east-1/enforcement" },
+    "type": { "const": "tcgp.action.command.v1" },
+    "time": { "type": "string", "format": "date-time" },
+    "subject": { "type": "string", "description": "command_id，消费端按此幂等" },
+    "traceparent": { "type": "string", "description": "W3C Trace Context" },
+    "datacontenttype": { "type": "string", "const": "application/json" },
+    "data": {
+      "type": "object",
+      "required": [
+        "command_id",
+        "tenant_id",
+        "region_id",
+        "device_id_hash",
+        "action_type",
+        "target",
+        "rule_version",
+        "requested_at",
+        "idempotency_key"
+      ],
+      "properties": {
+        "command_id": { "type": "string", "description": "hash(device_id_hash + action_type + target + rule_version)" },
+        "tenant_id": { "type": "string" },
+        "region_id": { "type": "string" },
+        "device_id_hash": { "type": "string", "description": "按租户+区域派生的 HMAC-SHA256，禁止携带明文 MAC/IP" },
+        "action_type": { "type": "string", "enum": ["BLOCK", "QUARANTINE", "VLAN_MOVE", "PORT_ISOLATE"] },
+        "target": { "type": "string", "description": "目标 VLAN 等动作参数，按 action_type 解释" },
+        "rule_version": { "type": "string" },
+        "requested_at": { "type": "string", "format": "date-time" },
+        "idempotency_key": { "type": "string", "description": "同键 24 小时内返回首次结果" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}
