@@ -1,13 +1,14 @@
 SHELL := /bin/bash
 STRICT ?= 0
 
-.PHONY: help verify verify-strict contract-check smoke frontend-verify control-verify data-verify algo-verify
+.PHONY: help verify verify-strict contract-check smoke release-check frontend-verify control-verify data-verify algo-verify
 
 help:
 	@echo "make verify          # 本地校验（缺工具链时跳过对应模块）"
 	@echo "make verify-strict   # 缺工具链即失败（CI 使用）"
 	@echo "make contract-check  # 契约基础校验"
 	@echo "make smoke           # 健康检查冒烟"
+	@echo "make release-check TAG=vX.Y.Z  # 校验 Release 资产、SBOM、Chart 与 digest"
 
 verify: contract-check frontend-verify control-verify data-verify algo-verify
 
@@ -51,3 +52,7 @@ algo-verify:
 
 smoke:
 	@bash tests/e2e/smoke.sh
+
+release-check:
+	@if [ -z "$(TAG)" ]; then echo "用法: make release-check TAG=vX.Y.Z"; exit 1; fi
+	@bash scripts/release/verify-release.sh "$(TAG)"

@@ -40,8 +40,11 @@ make verify
    - 每个镜像的 SPDX JSON SBOM
    - `release-digests.txt`（镜像 digest 清单）
    Release Notes 固定按“变了什么 / 需要用户做什么 / 已知问题”生成，并列出 digest。
-5. 验证签名与产物：
+5. 验证签名与产物（自检脚本 `scripts/release/verify-release.sh`，可用 `make release-check TAG=<tag>` 调用）：
    ```bash
+   make release-check TAG=<tag>
+   # 需要同时校验镜像架构与 cosign 签名时：
+   CHECK_IMAGES=1 make release-check TAG=<tag>
    cosign verify ghcr.io/pinglife80/tcgp-control-plane:<tag> \
      --certificate-identity-regexp 'https://github.com/pinglife80/TerminalComplianceGovernancePlatform/.github/workflows/release.yml@refs/(heads/main|tags/.*)' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com

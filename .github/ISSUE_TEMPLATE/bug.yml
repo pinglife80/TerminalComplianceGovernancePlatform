@@ -25,3 +25,10 @@ body:
     attributes:
       label: 环境
       placeholder: v1.4.0 / region-test-1 / 设备型号
+  - type: textarea
+    id: compliance
+    attributes:
+      label: 关联设计章节 / 规范条款
+      description: 缺陷涉及的设计章节或规范编号；暂无法确定时写“待定位”
+    validations:
+      required: true
