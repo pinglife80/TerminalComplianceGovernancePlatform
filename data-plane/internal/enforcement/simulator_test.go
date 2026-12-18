@@ -290,6 +290,93 @@ func TestInvalidActionRejected(t *testing.T) {
 	}
 }
 
+func TestRollbackRestoresSnapshotAndClearsCache(t *testing.T) {
+	simulator := newSimulator()
+	action := baseAction()
+
+	preexisting := baseAction()
+	preexisting.Target = "192.168.0.0/16"
+	if _, err := simulator.Apply(context.Background(), preexisting); err != nil {
+		t.Fatalf("apply preexisting: %v", err)
+	}
+	snapshot := simulator.State(testDevice)
+
+	if _, err := simulator.Apply(context.Background(), action); err != nil {
+		t.Fatalf("apply action: %v", err)
+	}
+	if len(simulator.State(testDevice)) != 2 {
+		t.Fatalf("state before rollback = %+v", simulator.State(testDevice))
+	}
+
+	if err := simulator.Rollback(context.Background(), action, snapshot); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	state := simulator.State(testDevice)
+	if len(state) != 1 || state[0] != (enforcement.ACLEntry{Action: "DENY", Value: "192.168.0.0/16"}) {
+		t.Fatalf("state after rollback = %+v", state)
+	}
+
+	if err := simulator.Rollback(context.Background(), action, snapshot); err != nil {
+		t.Fatalf("rollback again: %v", err)
+	}
+	if restated := simulator.State(testDevice); len(restated) != 1 {
+		t.Fatalf("repeated rollback changed state: %+v", restated)
+	}
+
+	result, err := simulator.Apply(context.Background(), action)
+	if err != nil {
+		t.Fatalf("reapply after rollback: %v", err)
+	}
+	if !result.Changed {
+		t.Fatal("rollback must clear idempotency cache so reapply takes effect")
+	}
+	if len(simulator.State(testDevice)) != 2 {
+		t.Fatalf("state after reapply = %+v", simulator.State(testDevice))
+	}
+}
+
+func TestRollbackWithoutSnapshotRemovesDesiredEntry(t *testing.T) {
+	simulator := newSimulator()
+	action := baseAction()
+	other := baseAction()
+	other.Target = "172.16.0.0/12"
+
+	if _, err := simulator.Apply(context.Background(), action); err != nil {
+		t.Fatalf("apply action: %v", err)
+	}
+	if _, err := simulator.Apply(context.Background(), other); err != nil {
+		t.Fatalf("apply other: %v", err)
+	}
+
+	if err := simulator.Rollback(context.Background(), action, nil); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	state := simulator.State(testDevice)
+	if len(state) != 1 || state[0] != (enforcement.ACLEntry{Action: "DENY", Value: "172.16.0.0/12"}) {
+		t.Fatalf("state after inverse rollback = %+v", state)
+	}
+
+	if err := simulator.Rollback(context.Background(), action, nil); err != nil {
+		t.Fatalf("repeated rollback: %v", err)
+	}
+	if restated := simulator.State(testDevice); len(restated) != 1 {
+		t.Fatalf("repeated inverse rollback changed state: %+v", restated)
+	}
+}
+
+func TestRollbackValidationAndContext(t *testing.T) {
+	simulator := newSimulator()
+	if err := simulator.Rollback(context.Background(), enforcement.Action{}, nil); !errors.Is(err, enforcement.ErrInvalidAction) {
+		t.Fatalf("empty device err = %v, want ErrInvalidAction", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := simulator.Rollback(ctx, baseAction(), nil); !errors.Is(err, enforcement.ErrConnectTimeout) {
+		t.Fatalf("canceled ctx err = %v, want ErrConnectTimeout", err)
+	}
+}
+
 func TestCommandIDDeterministic(t *testing.T) {
 	first := enforcement.CommandID(testDevice, enforcement.ActionBlock, "10.0.0.0/24", "1")
 	again := enforcement.CommandID(testDevice, enforcement.ActionBlock, "10.0.0.0/24", "1")
