@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.1...v0.2.2) (2026-12-18)
+
+
+### 修复
+
+* **deps:** upgrade vite and vitest for critical alerts ([#28](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/28)) ([4e56fdb](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/4e56fdb23543be428b687a229ea81e1739a819ec)), refs [#27](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/27)
+
 ## [0.2.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.0...v0.2.1) (2026-12-18)
 
 
