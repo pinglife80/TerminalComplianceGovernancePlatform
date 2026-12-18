@@ -65,3 +65,10 @@ helm rollback tcgp-staging <REVISION> -n tcgp-staging --wait
 - D1 部署形态确认后补充真实集群与命名空间。
 - D6 确认后补充 GitHub Environments 与审批人。
 - 生产域名、证书轮换周期与值班表在 M1 结束前补齐。
+
+## 8. 项目看板
+
+- 地址：https://github.com/users/pinglife80/projects/1
+- 状态列：Backlog、This Week、In Progress、In Review、Done
+- 自动加入：`Auto-add to project`，过滤器 `is:issue,pr is:open`
+- 看板字段与视图变更需在 PR 中说明，保持与 playbook 2.5 状态机一致。
