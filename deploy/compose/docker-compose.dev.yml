@@ -19,6 +19,15 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    image: flyway/flyway:10.20.1
+    command: -url=jdbc:postgresql://postgres:5432/tcgp -user=tcgp -password=tcgp_dev_only -locations=filesystem:/flyway/migrations -connectRetries=20 migrate
+    volumes:
+      - ../../data-plane/migrations:/flyway/migrations:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
@@ -35,14 +44,15 @@ services:
   kafka:
     image: apache/kafka:3.7.0
     ports:
-      - "9092:9092"
+      - "9092:9094"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -76,12 +86,20 @@ services:
       DETECTION_RULES_PATH: /rules
       # 仅本地演示使用的固定 pepper，禁止用于任何共享或生产环境。
       DETECTION_IDENTITY_PEPPER: local-demo-pepper-0123456789abcdef
+      POSTGRES_DSN: postgres://tcgp:tcgp_dev_only@postgres:5432/tcgp?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      DETECTION_OUTBOX_TOPIC: detected.results
     ports:
       - "8081:8081"
     volumes:
       - ../../tests/e2e/rules:/rules:ro
     depends_on:
-      - control-plane
+      control-plane:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
 
   # 可观测栈为可选 profile，默认不启动：
   # docker compose -f deploy/compose/docker-compose.dev.yml --profile observability up -d

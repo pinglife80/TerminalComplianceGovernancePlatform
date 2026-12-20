@@ -58,6 +58,24 @@ groups:
         annotations:
           summary: 检测 P95 时延超过 10s
           description: 检测 P95 时延已超出 SLO 目标，按 runbook 降级或回滚规则。
+      - alert: DetectionProcessingErrors
+        expr: sum(rate(detection_errors_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          category: detection
+        annotations:
+          summary: 检测评估或结果持久化持续失败
+          description: 检测错误计数持续增长，检查规则评估、PostgreSQL 写入与数据面日志。
+      - alert: DetectionOutboxPublishFailed
+        expr: sum(rate(detection_outbox_failed_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          category: detection
+        annotations:
+          summary: 检测 Outbox 投递持续失败
+          description: Kafka 单轮投递失败计数持续增长，按 runbook 检查未发布事件、重试次数与脱敏错误摘要。
 
   - name: tcgp-enforcement
     rules:

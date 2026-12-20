@@ -22,6 +22,9 @@ type Stats struct {
 	resultsDeduplicated uint64
 	skippedNoIdentity   uint64
 	errors              uint64
+	outboxPublished     uint64
+	outboxFailed        uint64
+	outboxRetries       uint64
 	latencies           []time.Duration
 	next                int
 	count               int
@@ -36,6 +39,9 @@ type StatsSnapshot struct {
 	ResultsDeduplicated uint64  `json:"results_deduplicated"`
 	SkippedNoIdentity   uint64  `json:"skipped_no_identity"`
 	Errors              uint64  `json:"errors"`
+	OutboxPublished     uint64  `json:"outbox_published"`
+	OutboxFailed        uint64  `json:"outbox_failed"`
+	OutboxRetries       uint64  `json:"outbox_retries"`
 	LatencySamples      int     `json:"latency_samples"`
 	P50Ms               float64 `json:"p50_ms"`
 	P95Ms               float64 `json:"p95_ms"`
@@ -60,6 +66,9 @@ func (s *Stats) MarkProduced()          { s.mu.Lock(); s.resultsProduced++; s.mu
 func (s *Stats) MarkDeduplicated()      { s.mu.Lock(); s.resultsDeduplicated++; s.mu.Unlock() }
 func (s *Stats) MarkSkippedNoIdentity() { s.mu.Lock(); s.skippedNoIdentity++; s.mu.Unlock() }
 func (s *Stats) MarkError()             { s.mu.Lock(); s.errors++; s.mu.Unlock() }
+func (s *Stats) MarkOutboxPublished()   { s.mu.Lock(); s.outboxPublished++; s.mu.Unlock() }
+func (s *Stats) MarkOutboxFailed()      { s.mu.Lock(); s.outboxFailed++; s.mu.Unlock() }
+func (s *Stats) MarkOutboxRetried()     { s.mu.Lock(); s.outboxRetries++; s.mu.Unlock() }
 
 // Observe 记录一次事件评估耗时，环形窗口避免高基数内存增长。
 func (s *Stats) Observe(elapsed time.Duration) {
@@ -100,6 +109,9 @@ func (s *Stats) Snapshot() StatsSnapshot {
 		ResultsDeduplicated: s.resultsDeduplicated,
 		SkippedNoIdentity:   s.skippedNoIdentity,
 		Errors:              s.errors,
+		OutboxPublished:     s.outboxPublished,
+		OutboxFailed:        s.outboxFailed,
+		OutboxRetries:       s.outboxRetries,
 		LatencySamples:      s.count,
 		P95BudgetMs:         milliseconds(s.budget),
 	}

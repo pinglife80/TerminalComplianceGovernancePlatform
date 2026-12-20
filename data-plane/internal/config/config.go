@@ -13,7 +13,20 @@ type Config struct {
 	Version   string
 	Ingest    Ingest
 	Detection Detection
+	Delivery  Delivery
 	Demo      Demo
+}
+
+// Delivery 配置检测结果的区域库与 Outbox 投递；DSN 为空时保留本地 NDJSON 模式。
+type Delivery struct {
+	PostgresDSN     string
+	KafkaBrokers    string
+	Topic           string
+	Interval        time.Duration
+	BatchSize       int
+	PublishAttempts int
+	StoreAttempts   int
+	Backoff         time.Duration
 }
 
 // Demo 是本地 E2E 演示配置，默认关闭，生产环境不得启用。
@@ -79,6 +92,16 @@ func Load() Config {
 			EventPath:      env("DETECTION_EVENT_PATH", ""),
 			Budget:         durationEnv("DETECTION_BUDGET", 2*time.Second),
 			P95Budget:      durationEnv("DETECTION_P95_BUDGET", 100*time.Millisecond),
+		},
+		Delivery: Delivery{
+			PostgresDSN:     os.Getenv("POSTGRES_DSN"),
+			KafkaBrokers:    os.Getenv("KAFKA_BROKERS"),
+			Topic:           env("DETECTION_OUTBOX_TOPIC", "detected.results"),
+			Interval:        durationEnv("DETECTION_OUTBOX_INTERVAL", time.Second),
+			BatchSize:       intEnv("DETECTION_OUTBOX_BATCH_SIZE", 100),
+			PublishAttempts: intEnv("DETECTION_OUTBOX_PUBLISH_ATTEMPTS", 3),
+			StoreAttempts:   intEnv("DETECTION_STORE_ATTEMPTS", 3),
+			Backoff:         durationEnv("DETECTION_OUTBOX_BACKOFF", 100*time.Millisecond),
 		},
 		Demo: Demo{
 			Enabled:         envBool("DEMO_MODE", false),

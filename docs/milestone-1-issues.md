@@ -211,13 +211,13 @@
 **验收标准**
 
 - [x] 输入标准化事件，输出 PASS/FAIL/UNKNOWN、风险等级与证据摘要。
-- [ ] 结果写入区域库并投递 `compliance.result.v1`。
-  - 未满足：当前 `ResultStore`/`Emitter` 仍以内存幂等与 NDJSON 输出作为本地实现，源码明确注明后续由 Postgres、Kafka/Outbox 替换；不得将 NDJSON 视为区域库与消息投递。已建 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 跟踪。
+- [x] 结果写入区域库并投递 `tcgp.compliance.result.v1`。
+  - 证据：[#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 已实现 PostgreSQL 结果与 Outbox 同事务写入、RLS、跨重启幂等及 Kafka 至少一次投递；真实 PostgreSQL 集成测试覆盖事务回滚、跨连接池幂等和失败恢复，Compose E2E 验证结果、Outbox、Kafka CloudEvent 契约及无 L3 明文。
 - [x] 结果包含规则 ID、版本、`device_id_hash`，不含 L3 明文。
 - [x] 评估幂等：同一 `event_id` 重复消费不产生重复结果。
 - [x] P95 评估耗时在本地基线内并记录。
 
-**验收证据**：[Issue #50](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/50) 与 [PR #71](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/71)；检测测试覆盖三值结果、脱敏、幂等与 P95。区域库和消息投递未实现，见上方未勾选项与 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99)。
+**验收证据**：[Issue #50](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/50) 与 [PR #71](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/71) 覆盖三值结果、脱敏、幂等与 P95；[#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 的 `go test ./internal/detection -run 'Postgres|Outbox' -count=1`、完整 `make smoke` 和 `make verify-strict` 均通过。
 
 ### M1-10 实现控制面租户/区域隔离与 RBAC 骨架
 
@@ -383,7 +383,7 @@
 **验收标准**
 
 - [ ] 本文档第 1 节验收标准逐项勾选并附证据链接。
-  - 待 M1-03 两项证据补齐、M1-09 区域库与 Kafka/Outbox 投递由 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 完成后勾选。
+  - 待 M1-03 两项证据补齐后勾选；M1-09 区域库与 Kafka/Outbox 投递已由 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 完成。
 - [x] 更新 `docs/runbook.md` 与 `docs/metrics.md` 的实际命令与指标。
 - [x] 关闭可关闭的 D1–D8，未关闭项写明原因与新期限。
 - [x] 复盘输出 1–3 条改进项并建 Issue。

@@ -37,23 +37,29 @@ func (r *Runtime) Stats() *Stats {
 // Evaluate 对单个标准化事件执行评估。结果先落库再投递事件；重复结果只计数不重发。
 // 无稳定身份键时跳过检测但不阻塞采集链路。
 func (r *Runtime) Evaluate(ctx context.Context, event ingest.NormalizedEvent) error {
+	_, err := r.EvaluateResults(ctx, event)
+	return err
+}
+
+// EvaluateResults 执行评估并返回结果，供演示旅程复用同一持久化与投递链路。
+func (r *Runtime) EvaluateResults(ctx context.Context, event ingest.NormalizedEvent) ([]Result, error) {
 	started := time.Now()
 	results, err := r.engine.Evaluate(ctx, event)
 	r.stats.Observe(time.Since(started))
 	if err != nil {
 		if errors.Is(err, identity.ErrNoStableKey) {
 			r.stats.MarkSkippedNoIdentity()
-			return nil
+			return nil, nil
 		}
 		r.stats.MarkError()
-		return err
+		return nil, err
 	}
 	r.stats.MarkEvaluated()
 	for _, result := range results {
 		saved, err := r.store.Save(ctx, result)
 		if err != nil {
 			r.stats.MarkError()
-			return err
+			return nil, err
 		}
 		if !saved {
 			r.stats.MarkDeduplicated()
@@ -61,11 +67,11 @@ func (r *Runtime) Evaluate(ctx context.Context, event ingest.NormalizedEvent) er
 		}
 		if err := r.emitter.Emit(ctx, result); err != nil {
 			r.stats.MarkError()
-			return err
+			return nil, err
 		}
 		r.stats.MarkProduced()
 	}
-	return nil
+	return results, nil
 }
 
 // Sink 是标准化事件的下游装饰器：先检测，再交给原有 Sink。
