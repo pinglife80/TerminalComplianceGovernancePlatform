@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M1-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 里程碑 | M1：单区域合规阻断闭环 |
 | 目标 | 1 区域 / 1 租户 / 1 模拟厂商，打通“采集 → 标准化 → 检测 → 处置 → 回读 → 审计” |
 | 依赖决策 | D1–D8，未关闭项按《决策清单》默认口径执行 |
@@ -19,8 +19,8 @@
   - 证据：E2E `happy` 用例 `state=SUCCEEDED`；幂等与状态机测试见 [PR #75](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/75)、检测结果契约见 [PR #71](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/71)。
 - [x] 模拟适配器执行后回读成功；失败路径触发补偿并提供告警。
   - 证据：`happy` 回读 `MATCHED`；`command-rejected` 为 `FAILED`、`readback-mismatch` 为 `ROLLED_BACK`；实现见 [PR #74](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/74) 与 [PR #75](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/75)。
-- [ ] 关键操作（规则发布、处置下发、明文查看）可在审计页查询，哈希链校验通过。
-  - 部分达成：审计查询与链校验 API 已实现并通过 E2E（[PR #73](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/73)、[PR #78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78)），第 6 节实测 `valid=true`、链长 12；门户审计页未纳入 M1-15 范围，登记为改进项 [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79)。
+- [x] 关键操作（规则发布、处置下发、明文查看）可在审计页查询，哈希链校验通过。
+  - 证据：审计查询与链校验 API 见 [PR #73](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/73)、[PR #78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78)，第 6 节实测 `valid=true`、链长 12；门户审计页已由 [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79) / [PR #84](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/84) 补齐，覆盖组合过滤、分页、链校验、权限与五态测试。
 - [x] 租户/区域越权用例全部被拒绝；L3 字段默认脱敏。
   - 证据：[PR #69](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/69) 隔离与 RBAC；[PR #78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78) 三出口脱敏；CI `isolation-redaction` 作业通过。
 - [x] `make verify` 与 CI 的 `verify`、`secret-scan` 全绿。
@@ -54,12 +54,14 @@
 
 **验收标准**
 
-- [ ] `git init -b main` 完成，首个提交通过 G1。
-- [ ] 远端仓库创建（public），默认分支 `main`。
-- [ ] 导入 `.github/labels.txt` 的 20 个标签。
-- [ ] 应用 `protection.json`，必需检查为 `verify`、`secret-scan`。
-- [ ] 开启 secret scanning、Dependabot alerts 与 CodeQL。
-- [ ] `gh api` 查询确认保护规则生效。
+- [x] `git init -b main` 完成，首个提交通过 G1。
+- [x] 远端仓库创建（public），默认分支 `main`。
+- [x] 导入 `.github/labels.txt` 的 20 个标签。
+- [x] 应用 `protection.json`，必需检查为 `verify`、`secret-scan`。
+- [x] 开启 secret scanning、Dependabot alerts 与 CodeQL。
+- [x] `gh api` 查询确认保护规则生效。
+
+**验收证据**：[Issue #8](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/8) 验收评论与 [PR #10](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/10)；分支保护、安全开关由 GitHub API 复核，主干 CI run `50308278489` 通过。
 
 ### M1-02 固化工程约定与统一门禁
 
@@ -72,12 +74,14 @@
 
 **验收标准**
 
-- [ ] `make verify` 在本机缺工具时输出 SKIP 并退出 0；`make verify-strict` 在缺工具时退出非 0。
-- [ ] `pre-commit run --all-files` 通过，覆盖空白、EOF、YAML/JSON/TOML、大小写冲突、私钥、gitleaks、ruff 与 gofmt。
-- [ ] Helm 模板在 `check-yaml` 中排除，改由 CI 的 `helm lint` 校验。
-- [ ] commitlint 对不合规 commit-msg 返回非 0。
-- [ ] README 的快速开始命令经一次干净环境验证。
-- [ ] `docs/adr/` 模板与 0001–0005 可被索引。
+- [x] `make verify` 在本机缺工具时输出 SKIP 并退出 0；`make verify-strict` 在缺工具时退出非 0。
+- [x] `pre-commit run --all-files` 通过，覆盖空白、EOF、YAML/JSON/TOML、大小写冲突、私钥、gitleaks、ruff 与 gofmt。
+- [x] Helm 模板在 `check-yaml` 中排除，改由 CI 的 `helm lint` 校验。
+- [x] commitlint 对不合规 commit-msg 返回非 0。
+- [x] README 的快速开始命令经一次干净环境验证。
+- [x] `docs/adr/` 模板与 0001–0005 可被索引。
+
+**验收证据**：[Issue #43](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/43) 验收评论与 [PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61)，包含 SKIP/strict、15 个 pre-commit hooks、commitlint 正反例、README/干净 CI runner 与 ADR 索引实测。
 
 ### M1-03 接入 CI、CodeQL、Dependabot 与自动发布
 
@@ -90,11 +94,15 @@
 
 **验收标准**
 
-- [ ] PR 触发 `verify`，按 paths-filter 只跑受影响模块。
+- [x] PR 触发 `verify`，按 paths-filter 只跑受影响模块。
 - [ ] `secret-scan` 在含测试密钥的 PR 上失败。
-- [ ] CodeQL 对 Java/Go/TS/Python 四语言完成首次扫描。
+  - 证据缺口：[Issue #44](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/44) 仅保留本地 gitleaks 假密钥非零反例与 CI 成功记录，未保留“含测试密钥 PR 失败”的 PR/run 链接。
+- [x] CodeQL 对 Java/Go/TS/Python 四语言完成首次扫描。
 - [ ] Dependabot 能为五个生态创建 PR。
-- [ ] release-please 在合并 `feat:` 后生成版本 PR。
+  - 证据缺口：配置覆盖 npm、Maven、Go modules、pip、GitHub Actions、Docker 六生态；截至 2026-12-20，实际 PR 覆盖 npm、Maven、Go modules、GitHub Actions 四生态，pip/Docker 尚无 PR 实证。
+- [x] release-please 在合并 `feat:` 后生成版本 PR。
+
+**验收证据**：[Issue #44](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/44)、[PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61) 与 [release PR #63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63)；paths-filter、四语言 CodeQL、release-please 已有运行记录，两项证据缺口见上方未勾选项。
 
 ### M1-04 发布契约 v1 并建立代码生成链路
 
@@ -107,11 +115,13 @@
 
 **验收标准**
 
-- [ ] `contracts/` 下 OpenAPI、Proto、事件 Schema 均通过 `make contract-check`。
-- [ ] 前端由 OpenAPI 生成类型，数据面由 Proto 生成 Go 代码，生成物不入库。
-- [ ] 事件 `compliance.result.v1` 含 CloudEvents 必填字段与 `device_id_hash`。
-- [ ] 契约变更在 PR 模板中勾选兼容性说明。
-- [ ] 兼容性检查在 CI 中可失败（新增 `contract-check` 深度校验）。
+- [x] `contracts/` 下 OpenAPI、Proto、事件 Schema 均通过 `make contract-check`。
+- [x] 前端由 OpenAPI 生成类型，数据面由 Proto 生成 Go 代码，生成物不入库。
+- [x] 事件 `compliance.result.v1` 含 CloudEvents 必填字段与 `device_id_hash`。
+- [x] 契约变更在 PR 模板中勾选兼容性说明。
+- [x] 兼容性检查在 CI 中可失败（新增 `contract-check` 深度校验）。
+
+**验收证据**：[Issue #45](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/45) 与 [PR #62](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/62)；strict 校验通过 3 个 OpenAPI、3 个 Proto、2 个事件 Schema，`buf breaking` 与兼容性正反例均有记录。
 
 ### M1-05 建立区域数据库 schema 与迁移
 
@@ -124,11 +134,13 @@
 
 **验收标准**
 
-- [ ] Flyway 迁移可从空库一次成功，重复执行幂等。
-- [ ] 包含设备、事件、检测结果、处置指令、审计、Outbox 六类表。
-- [ ] L3 字段使用密文列 + HMAC 索引列，唯一约束不依赖明文。
-- [ ] 所有表含 `tenant_id`、`region_id`，并提供隔离查询索引。
-- [ ] 迁移在 CI 的 PostgreSQL 16 服务上执行通过。
+- [x] Flyway 迁移可从空库一次成功，重复执行幂等。
+- [x] 包含设备、事件、检测结果、处置指令、审计、Outbox 六类表。
+- [x] L3 字段使用密文列 + HMAC 索引列，唯一约束不依赖明文。
+- [x] 所有表含 `tenant_id`、`region_id`，并提供隔离查询索引。
+- [x] 迁移在 CI 的 PostgreSQL 16 服务上执行通过。
+
+**验收证据**：[Issue #46](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/46) 与 [PR #66](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/66)；CI `db-migration` 在 PostgreSQL 16 上执行双次 Flyway 与 `verify_schema.sql`，覆盖幂等、六类表、密文/HMAC 列及隔离索引。
 
 ### M1-06 实现采集接入与标准化最小链路
 
@@ -141,11 +153,13 @@
 
 **验收标准**
 
-- [ ] 支持 Syslog（RFC5424）与 HTTP 拉取两种输入。
-- [ ] 标准化输出含时间、来源、设备候选键、质量分。
-- [ ] 解析失败进入死信队列并保留原始样本与原因。
-- [ ] 单源限流与背压生效，超限有计数与告警。
-- [ ] 单元测试覆盖正常、脏数据、超限三类输入。
+- [x] 支持 Syslog（RFC5424）与 HTTP 拉取两种输入。
+- [x] 标准化输出含时间、来源、设备候选键、质量分。
+- [x] 解析失败进入死信队列并保留原始样本与原因。
+- [x] 单源限流与背压生效，超限有计数与告警。
+- [x] 单元测试覆盖正常、脏数据、超限三类输入。
+
+**验收证据**：[Issue #47](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/47) 与 [PR #67](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/67)；Syslog、HTTP Pull、标准化与管道测试覆盖正常、脏数据、死信、限流和背压。
 
 ### M1-07 实现 device_id 派生与 HMAC 索引
 
@@ -158,11 +172,13 @@
 
 **验收标准**
 
-- [ ] 按“全局唯一 MAC > 证书指纹 > 设备证明账号 > ip:hostname > sysName”优先级生成。
-- [ ] 本地管理位 MAC、IPv6 隐私地址、NAT 后地址不作为稳定键。
-- [ ] HMAC 盐按租户 + 区域派生，跨区域不可关联。
-- [ ] 相同输入稳定输出，不同租户不可碰撞。
-- [ ] 属性测试覆盖候选键冲突与随机化 MAC。
+- [x] 按“全局唯一 MAC > 证书指纹 > 设备证明账号 > ip:hostname > sysName”优先级生成。
+- [x] 本地管理位 MAC、IPv6 隐私地址、NAT 后地址不作为稳定键。
+- [x] HMAC 盐按租户 + 区域派生，跨区域不可关联。
+- [x] 相同输入稳定输出，不同租户不可碰撞。
+- [x] 属性测试覆盖候选键冲突与随机化 MAC。
+
+**验收证据**：[Issue #48](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/48) 与 [PR #68](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/68)；`identity_test.go` 覆盖候选键优先级、排除规则、租户/区域隔离及 `testing/quick` 属性测试。
 
 ### M1-08 实现规则 DSL 校验与编译
 
@@ -175,11 +191,13 @@
 
 **验收标准**
 
-- [ ] JSON Schema 是唯一校验源，非法 DSL 返回字段级错误。
-- [ ] 内置 1 条规则样例可编译为执行单元。
-- [ ] 样例回归可回放历史事件并输出差异。
-- [ ] 规则版本不可变，发布生成新版本号。
-- [ ] 单规则超时不阻塞整体评估。
+- [x] JSON Schema 是唯一校验源，非法 DSL 返回字段级错误。
+- [x] 内置 1 条规则样例可编译为执行单元。
+- [x] 样例回归可回放历史事件并输出差异。
+- [x] 规则版本不可变，发布生成新版本号。
+- [x] 单规则超时不阻塞整体评估。
+
+**验收证据**：[Issue #49](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/49) 与 [PR #70](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/70)；63 个测试覆盖 Schema、编译、回归差异、不可变版本与单规则超时隔离。
 
 ### M1-09 实现检测评估与结果事件
 
@@ -192,11 +210,14 @@
 
 **验收标准**
 
-- [ ] 输入标准化事件，输出 PASS/FAIL/UNKNOWN、风险等级与证据摘要。
+- [x] 输入标准化事件，输出 PASS/FAIL/UNKNOWN、风险等级与证据摘要。
 - [ ] 结果写入区域库并投递 `compliance.result.v1`。
-- [ ] 结果包含规则 ID、版本、`device_id_hash`，不含 L3 明文。
-- [ ] 评估幂等：同一 `event_id` 重复消费不产生重复结果。
-- [ ] P95 评估耗时在本地基线内并记录。
+  - 未满足：当前 `ResultStore`/`Emitter` 仍以内存幂等与 NDJSON 输出作为本地实现，源码明确注明后续由 Postgres、Kafka/Outbox 替换；不得将 NDJSON 视为区域库与消息投递。已建 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 跟踪。
+- [x] 结果包含规则 ID、版本、`device_id_hash`，不含 L3 明文。
+- [x] 评估幂等：同一 `event_id` 重复消费不产生重复结果。
+- [x] P95 评估耗时在本地基线内并记录。
+
+**验收证据**：[Issue #50](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/50) 与 [PR #71](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/71)；检测测试覆盖三值结果、脱敏、幂等与 P95。区域库和消息投递未实现，见上方未勾选项与 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99)。
 
 ### M1-10 实现控制面租户/区域隔离与 RBAC 骨架
 
@@ -209,11 +230,13 @@
 
 **验收标准**
 
-- [ ] 所有请求必须携带租户与区域上下文，缺失返回 400。
-- [ ] 越权访问其他租户/区域返回 403，并记录审计。
-- [ ] 权限点覆盖设备、规则、策略、名单、处置、审计。
-- [ ] 健康检查与 Actuator 不泄露敏感配置。
-- [ ] 集成测试覆盖同租户跨区域、跨租户两类越权。
+- [x] 所有请求必须携带租户与区域上下文，缺失返回 400。
+- [x] 越权访问其他租户/区域返回 403，并记录审计。
+- [x] 权限点覆盖设备、规则、策略、名单、处置、审计。
+- [x] 健康检查与 Actuator 不泄露敏感配置。
+- [x] 集成测试覆盖同租户跨区域、跨租户两类越权。
+
+**验收证据**：[Issue #51](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/51) 与 [PR #69](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/69)；17 个测试覆盖上下文 400、跨域 403/审计、权限目录、Actuator 与两类越权。
 
 ### M1-11 实现规则/策略发布与期望状态下发
 
@@ -226,11 +249,13 @@
 
 **验收标准**
 
-- [ ] 发布生成不可变版本与期望状态版本号。
-- [ ] 区域拉取后可上报实际生效版本，差异可查询。
-- [ ] 发布失败可回滚到上一版本并留审计。
-- [ ] 无审批的阻断类策略不得进入生效状态（最小审批桩）。
-- [ ] 接口幂等：重复发布同一版本不产生新版本。
+- [x] 发布生成不可变版本与期望状态版本号。
+- [x] 区域拉取后可上报实际生效版本，差异可查询。
+- [x] 发布失败可回滚到上一版本并留审计。
+- [x] 无审批的阻断类策略不得进入生效状态（最小审批桩）。
+- [x] 接口幂等：重复发布同一版本不产生新版本。
+
+**验收证据**：[Issue #52](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/52) 与 [PR #72](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/72)；7 个集成测试覆盖版本、ACK/差异、回滚、审批门禁与发布幂等。
 
 ### M1-12 实现审计哈希链最小闭环
 
@@ -243,11 +268,13 @@
 
 **验收标准**
 
-- [ ] 审计记录含操作者、动作、资源、前后快照、结果、请求 ID、UA。
-- [ ] 按数据域分链，含链域与序号，前序哈希连续。
-- [ ] 校验任务可发现篡改并告警。
-- [ ] 审计查询支持时间、用户、动作、资源组合过滤。
-- [ ] 审计写入失败不影响主事务，但必须进入重试与告警。
+- [x] 审计记录含操作者、动作、资源、前后快照、结果、请求 ID、UA。
+- [x] 按数据域分链，含链域与序号，前序哈希连续。
+- [x] 校验任务可发现篡改并告警。
+- [x] 审计查询支持时间、用户、动作、资源组合过滤。
+- [x] 审计写入失败不影响主事务，但必须进入重试与告警。
+
+**验收证据**：[Issue #53](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/53) 与 [PR #73](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/73)；10 个测试覆盖审计字段、分链、篡改告警、组合过滤与失败重试。
 
 ### M1-13 实现模拟设备适配器与回读
 
@@ -260,11 +287,13 @@
 
 **验收标准**
 
-- [ ] 模拟器支持 ACL 下发、查询回读、失败注入三种模式。
-- [ ] 适配器输出标准化执行结果（成功/失败/不支持）。
-- [ ] 回读内容与期望状态比对生成差异。
-- [ ] 连接超时、认证失败、命令拒绝三类错误可区分。
-- [ ] 契约测试保证请求/响应与 `contracts/` 一致。
+- [x] 模拟器支持 ACL 下发、查询回读、失败注入三种模式。
+- [x] 适配器输出标准化执行结果（成功/失败/不支持）。
+- [x] 回读内容与期望状态比对生成差异。
+- [x] 连接超时、认证失败、命令拒绝三类错误可区分。
+- [x] 契约测试保证请求/响应与 `contracts/` 一致。
+
+**验收证据**：[Issue #54](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/54) 与 [PR #74](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/74)；`simulator_test.go`、`contract_test.go` 覆盖三种模式、标准化结果、错误分类、差异与契约。
 
 ### M1-14 实现执行编排幂等、重试与补偿
 
@@ -277,11 +306,13 @@
 
 **验收标准**
 
-- [ ] `command_id` 幂等，重复下发不产生重复动作。
-- [ ] 指数退避 + 抖动重试，超限进入死信队列。
-- [ ] 回读失败触发补偿回滚并生成告警。
-- [ ] 执行状态机完整：PENDING → RUNNING → SUCCEEDED/FAILED/ROLLED_BACK。
-- [ ] 断网恢复后未完成指令可继续或安全终止。
+- [x] `command_id` 幂等，重复下发不产生重复动作。
+- [x] 指数退避 + 抖动重试，超限进入死信队列。
+- [x] 回读失败触发补偿回滚并生成告警。
+- [x] 执行状态机完整：PENDING → RUNNING → SUCCEEDED/FAILED/ROLLED_BACK。
+- [x] 断网恢复后未完成指令可继续或安全终止。
+
+**验收证据**：[Issue #55](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/55) 与 [PR #75](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/75)；`orchestrator_test.go` 覆盖幂等、退避抖动、DLQ、补偿、状态机与断网恢复。
 
 ### M1-15 实现前端骨架与区域视图
 
@@ -294,11 +325,13 @@
 
 **验收标准**
 
-- [ ] 租户/区域切换后标题、面包屑与数据范围同步更新。
-- [ ] 设备列表、检测结果、处置状态三个页面可用。
-- [ ] 加载、空数据、无权限、部分失败、超时五种状态齐全。
-- [ ] L3 字段默认脱敏，查看明文需权限并提示审计。
-- [ ] 关键页面通过 axe 可访问性扫描与类型检查。
+- [x] 租户/区域切换后标题、面包屑与数据范围同步更新。
+- [x] 设备列表、检测结果、处置状态三个页面可用。
+- [x] 加载、空数据、无权限、部分失败、超时五种状态齐全。
+- [x] L3 字段默认脱敏，查看明文需权限并提示审计。
+- [x] 关键页面通过 axe 可访问性扫描与类型检查。
+
+**验收证据**：[Issue #56](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/56) 与 [PR #76](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/76)；16 个 Vitest 与 axe 覆盖租户/区域切换、三页面、五态及 L3 明文权限提示。
 
 ### M1-16 建立 E2E 冒烟与演示脚本
 
@@ -311,11 +344,13 @@
 
 **验收标准**
 
-- [ ] `make smoke` 在本地 compose 环境通过。
-- [ ] E2E 覆盖“违规事件 → 检测 → 阻断 → 回读 → 审计可见”。
-- [ ] 失败场景（设备拒绝、回读不一致）有自动化用例。
-- [ ] 演示脚本可重复执行，输出结构化结果。
-- [ ] 脚本失败时返回非 0 并保留日志。
+- [x] `make smoke` 在本地 compose 环境通过。
+- [x] E2E 覆盖“违规事件 → 检测 → 阻断 → 回读 → 审计可见”。
+- [x] 失败场景（设备拒绝、回读不一致）有自动化用例。
+- [x] 演示脚本可重复执行，输出结构化结果。
+- [x] 脚本失败时返回非 0 并保留日志。
+
+**验收证据**：[Issue #57](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/57) 与 [PR #77](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/77)；`make smoke` 正常及两类失败用例、非零退出与日志保留记录见第 6 节。
 
 ### M1-17 补齐可观测性与安全隔离测试
 
@@ -328,11 +363,13 @@
 
 **验收标准**
 
-- [ ] HTTP/gRPC/消息链路透传 `trace_id`，日志可关联。
-- [ ] 暴露核心指标：事件吞吐、检测时延、处置成功率、对账差异。
-- [ ] 租户/区域隔离测试在 CI 中执行。
-- [ ] L3 脱敏测试覆盖日志、事件、API 响应三个出口。
-- [ ] 高危依赖漏洞与密钥扫描无未处理项。
+- [x] HTTP/gRPC/消息链路透传 `trace_id`，日志可关联。
+- [x] 暴露核心指标：事件吞吐、检测时延、处置成功率、对账差异。
+- [x] 租户/区域隔离测试在 CI 中执行。
+- [x] L3 脱敏测试覆盖日志、事件、API 响应三个出口。
+- [x] 高危依赖漏洞与密钥扫描无未处理项。
+
+**验收证据**：[Issue #58](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/58)、[PR #78](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78) 与增强项 [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80) / [PR #83](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/83)；trace/metrics 测试、CI `isolation-redaction`、`dependency-review` 通过，开放 high/critical Dependabot 与 secret alerts 均为 0。
 
 ### M1-18 完成 M1 验收、演示与复盘
 
@@ -345,7 +382,8 @@
 
 **验收标准**
 
-- [x] 本文档第 1 节验收标准逐项勾选并附证据链接。
+- [ ] 本文档第 1 节验收标准逐项勾选并附证据链接。
+  - 待 M1-03 两项证据补齐、M1-09 区域库与 Kafka/Outbox 投递由 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 完成后勾选。
 - [x] 更新 `docs/runbook.md` 与 `docs/metrics.md` 的实际命令与指标。
 - [x] 关闭可关闭的 D1–D8，未关闭项写明原因与新期限。
 - [x] 复盘输出 1–3 条改进项并建 Issue。
@@ -437,8 +475,8 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 
 ### 6.5 版本 tag
 
-- release-please 已生成 `0.3.0` 版本 PR [#63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63)，合并后自动创建 `v0.3.0` tag 与 Release。
-- tag 与 Release 属不可逆远端操作，按 playbook 0.1 需项目负责人确认后执行；确认前该项保持未勾选。
+- release-please 版本 PR [#63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63) 已于 2026-12-19 合并，自动创建 [v0.3.0 tag 与 Release](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.3.0)。
+- 制品发布工作流 [run 50390689422](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50390689422) 经 `prod` 环境审批后成功；`make release-check TAG=v0.3.0` 全项 PASS，3 个镜像、3 份 SBOM、前端包、Chart 与 digest 清单均已核验。
 
 ## 7. 复盘与改进项
 
