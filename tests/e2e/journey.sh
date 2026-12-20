@@ -6,6 +6,7 @@ set -euo pipefail
 CONTROL_BASE="${CONTROL_BASE:-http://localhost:8080}"
 DATA_BASE="${DATA_BASE:-http://localhost:8081}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-20}"
+STATS_ATTEMPTS="${STATS_ATTEMPTS:-20}"
 LOG_DIR="${E2E_LOG_DIR:-tests/e2e/logs}"
 LOG_FILE="${LOG_DIR}/journey-$(date +%Y%m%d-%H%M%S).log"
 
@@ -105,8 +106,11 @@ if [[ "${FAILURES}" -ne 0 ]]; then
 fi
 
 stats_file="$(mktemp)"
-if curl -fsS --max-time "${TIMEOUT_SECONDS}" "${DATA_BASE}/api/v1/detection/stats" -o "${stats_file}"; then
-  python3 - "${stats_file}" <<'PY'
+stats_ok=false
+stats_message="FAIL 无法读取检测统计"
+for ((attempt = 0; attempt < STATS_ATTEMPTS; attempt++)); do
+  if curl -fsS --max-time "${TIMEOUT_SECONDS}" "${DATA_BASE}/api/v1/detection/stats" -o "${stats_file}"; then
+    if stats_message="$(python3 - "${stats_file}" <<'PY'
 import json
 import sys
 with open(sys.argv[1], encoding="utf-8") as handle:
@@ -115,11 +119,19 @@ if stats.get("results_produced", 0) < 3 or stats.get("outbox_published", 0) < 3:
     raise SystemExit(f"FAIL 检测/Outbox 计数不足: {stats}")
 print(f"PASS Runtime 持久化与 Outbox 投递计数: produced={stats['results_produced']} published={stats['outbox_published']}")
 PY
-else
-  echo "FAIL 无法读取检测统计" >&2
-  rm -f "${stats_file}"
+)"; then
+      stats_ok=true
+      break
+    fi
+  fi
+  sleep 1
+done
+rm -f "${stats_file}"
+
+if [[ "${stats_ok}" != true ]]; then
+  echo "${stats_message}" >&2
   exit 1
 fi
-rm -f "${stats_file}"
+echo "${stats_message}"
 
 echo "PASS E2E 旅程全部通过，完整日志：${LOG_FILE}"
