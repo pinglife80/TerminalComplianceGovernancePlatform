@@ -30,6 +30,16 @@ updates:
       interval: monthly
 
   - package-ecosystem: docker
-    directory: /deploy
+    directory: /control-plane
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /data-plane
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /algorithm
     schedule:
       interval: weekly

@@ -95,14 +95,14 @@
 **验收标准**
 
 - [x] PR 触发 `verify`，按 paths-filter 只跑受影响模块。
-- [ ] `secret-scan` 在含测试密钥的 PR 上失败。
-  - 证据缺口：[Issue #44](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/44) 仅保留本地 gitleaks 假密钥非零反例与 CI 成功记录，未保留“含测试密钥 PR 失败”的 PR/run 链接。
+- [x] `secret-scan` 在含测试密钥的 PR 上失败。
+  - 证据：[#103](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/103) / [PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104) 的临时自定义无效测试密钥提交触发 [run 50647634065](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50647634065) / `secret-scan` job `156281731438` 失败；后续提交已移除反例，该 PR 仅留证、不合并。
 - [x] CodeQL 对 Java/Go/TS/Python 四语言完成首次扫描。
 - [ ] Dependabot 能为五个生态创建 PR。
-  - 证据缺口：配置覆盖 npm、Maven、Go modules、pip、GitHub Actions、Docker 六生态；截至 2026-12-20，实际 PR 覆盖 npm、Maven、Go modules、GitHub Actions 四生态，pip/Docker 尚无 PR 实证。
+  - 证据缺口：配置覆盖 npm、Maven、Go modules、pip、GitHub Actions、Docker 六生态；截至 2026-12-20，实际 PR 覆盖 npm、Maven、Go modules、GitHub Actions 四生态，pip/Docker 尚无 PR 实证。[#105](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/105) 已将 Docker 目录从不存在 Dockerfile 的 `/deploy` 修正为 `/control-plane`、`/data-plane`、`/algorithm`，仍需等待自然更新产生 PR，不通过降级依赖伪造证据。
 - [x] release-please 在合并 `feat:` 后生成版本 PR。
 
-**验收证据**：[Issue #44](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/44)、[PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61) 与 [release PR #63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63)；paths-filter、四语言 CodeQL、release-please 已有运行记录，两项证据缺口见上方未勾选项。
+**验收证据**：[Issue #44](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/44)、[PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61)、[PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104) 与 [release PR #63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63)；paths-filter、四语言 CodeQL、secret-scan 反例与 release-please 已有运行记录，仅剩 Dependabot 证据缺口，见上方未勾选项。
 
 ### M1-04 发布契约 v1 并建立代码生成链路
 
@@ -383,7 +383,7 @@
 **验收标准**
 
 - [ ] 本文档第 1 节验收标准逐项勾选并附证据链接。
-  - 待 M1-03 两项证据补齐后勾选；M1-09 区域库与 Kafka/Outbox 投递已由 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 完成。
+  - 待 M1-03 的 pip/Docker 自然更新 PR 证据补齐后勾选；secret-scan 已由 [#103](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/103) / [PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104) 留证，M1-09 区域库与 Kafka/Outbox 投递已由 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 完成。
 - [x] 更新 `docs/runbook.md` 与 `docs/metrics.md` 的实际命令与指标。
 - [x] 关闭可关闭的 D1–D8，未关闭项写明原因与新期限。
 - [x] 复盘输出 1–3 条改进项并建 Issue。
