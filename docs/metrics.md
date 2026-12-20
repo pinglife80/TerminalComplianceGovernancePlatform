@@ -27,6 +27,7 @@
 |---|---|---|
 | 核心 API 可用性 | ≥ 99.95% | Prometheus `up{job=~"data-plane|control-plane-runtime"}`，SLO 规则见 `deploy/observability/prometheus/alerts.yml` |
 | 检测时延 P95 | ≤ 10s | 数据面 `detection_latency_seconds` 直方图；JSON 见 `GET /api/v1/metrics` → `detection_latency.p95_ms` |
+| Outbox 投递失败/积压 | 失败持续为 0，无未解释积压 | 数据面 `detection_errors_total`、`detection_outbox_failed_total`、`detection_outbox_retries_total`、`detection_outbox_published_total`；数据库 `outbox.published_at IS NULL`；告警 `DetectionProcessingErrors`、`DetectionOutboxPublishFailed` |
 | 处置成功率 | ≥ 99% | 数据面 `enforcement_success_rate` 与 `enforcement_commands_total` |
 | 区域对账差异 | 0 条未解释 | 控制面 `tcgp_reconciliation_diff`；数据面 `enforcement_reconciliation_differences_total` |
 | 审计链校验 | 每日通过 | `GET /api/v1/audit:verify`，定时任务每小时执行 |

@@ -104,4 +104,22 @@ if [[ "${FAILURES}" -ne 0 ]]; then
   exit 1
 fi
 
+stats_file="$(mktemp)"
+if curl -fsS --max-time "${TIMEOUT_SECONDS}" "${DATA_BASE}/api/v1/detection/stats" -o "${stats_file}"; then
+  python3 - "${stats_file}" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    stats = json.load(handle)["detection"]
+if stats.get("results_produced", 0) < 3 or stats.get("outbox_published", 0) < 3:
+    raise SystemExit(f"FAIL 检测/Outbox 计数不足: {stats}")
+print(f"PASS Runtime 持久化与 Outbox 投递计数: produced={stats['results_produced']} published={stats['outbox_published']}")
+PY
+else
+  echo "FAIL 无法读取检测统计" >&2
+  rm -f "${stats_file}"
+  exit 1
+fi
+rm -f "${stats_file}"
+
 echo "PASS E2E 旅程全部通过，完整日志：${LOG_FILE}"

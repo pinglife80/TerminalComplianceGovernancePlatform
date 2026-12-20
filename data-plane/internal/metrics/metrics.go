@@ -24,6 +24,10 @@ type Throughput struct {
 type DetectionLatency struct {
 	EventsEvaluated uint64  `json:"events_evaluated"`
 	ResultsProduced uint64  `json:"results_produced"`
+	Errors          uint64  `json:"errors"`
+	OutboxPublished uint64  `json:"outbox_published"`
+	OutboxFailed    uint64  `json:"outbox_failed"`
+	OutboxRetries   uint64  `json:"outbox_retries"`
 	P50Ms           float64 `json:"p50_ms"`
 	P95Ms           float64 `json:"p95_ms"`
 	P99Ms           float64 `json:"p99_ms"`
@@ -76,6 +80,10 @@ func snapshot(
 		result.DetectionLatency = &DetectionLatency{
 			EventsEvaluated: stats.EventsEvaluated,
 			ResultsProduced: stats.ResultsProduced,
+			Errors:          stats.Errors,
+			OutboxPublished: stats.OutboxPublished,
+			OutboxFailed:    stats.OutboxFailed,
+			OutboxRetries:   stats.OutboxRetries,
 			P50Ms:           stats.P50Ms,
 			P95Ms:           stats.P95Ms,
 			P99Ms:           stats.P99Ms,

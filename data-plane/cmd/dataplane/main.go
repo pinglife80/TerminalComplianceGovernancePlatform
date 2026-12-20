@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tcgp/data-plane/internal/config"
 	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/enforcement"
@@ -33,7 +35,7 @@ func main() {
 	cfg := config.Load()
 	logger := observability.NewLogger(os.Stdout, "data-plane")
 	enforcementStats := enforcement.NewStats()
-	processor, detectionStats, closeSink, err := buildProcessor(cfg)
+	processor, detectionStats, detectionRuntime, outboxRelay, closeSink, err := buildProcessor(cfg)
 	if err != nil {
 		log.Fatalf("build ingest pipeline: %v", err)
 	}
@@ -59,6 +61,10 @@ func main() {
 		}()
 	}
 	startSources(cfg, processor, start)
+	if outboxRelay != nil {
+		start("detection-outbox-relay", outboxRelay.Run)
+		log.Printf("detection outbox relay enabled topic=%s", cfg.Delivery.Topic)
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/health", health.NewHandler(cfg.RegionID, cfg.Version))
@@ -82,6 +88,7 @@ func main() {
 			MaxAttempts:     3,
 			BaseBackoff:     time.Millisecond,
 			Stats:           enforcementStats,
+			Runtime:         detectionRuntime,
 		}))
 		log.Printf("demo journey endpoint enabled, control-plane=%s", cfg.Demo.ControlPlaneURL)
 	}
@@ -166,7 +173,7 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) {
 	}
 }
 
-func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, func() error, error) {
+func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
 	stats := ingest.NewStats()
 	deadLetters := ingest.NewMemoryDeadLetterQueue(cfg.Ingest.DeadLetterSize, cfg.Ingest.MaxSampleBytes)
 
@@ -180,9 +187,9 @@ func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, f
 		}
 		return errors.Join(errs...)
 	}
-	fail := func(err error) (*pipeline.Processor, *detection.Stats, func() error, error) {
+	fail := func(err error) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
 		_ = closeAll()
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	openOutput := func(path string) (*os.File, error) {
 		return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -199,6 +206,8 @@ func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, f
 	}
 
 	var detectionStats *detection.Stats
+	var detectionRuntime *detection.Runtime
+	var outboxRelay *detection.PostgresOutboxRelay
 	if cfg.Detection.RulesPath != "" {
 		deriver, err := identity.NewDeriver([]byte(cfg.Detection.IdentityPepper))
 		if err != nil {
@@ -219,28 +228,60 @@ func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, f
 			return fail(fmt.Errorf("build detection engine: %w", err))
 		}
 
+		detectionStats = detection.NewStats(cfg.Detection.P95Budget)
 		var store detection.ResultStore = detection.NewMemoryStore()
-		if cfg.Detection.ResultPath != "" {
-			file, err := openOutput(cfg.Detection.ResultPath)
-			if err != nil {
-				return fail(fmt.Errorf("open detection results: %w", err))
-			}
-			closers = append(closers, file.Close)
-			store = detection.NewWriterStore(file)
-		}
 		var emitter detection.Emitter = detection.DiscardEmitter{}
-		if cfg.Detection.EventPath != "" {
-			file, err := openOutput(cfg.Detection.EventPath)
-			if err != nil {
-				return fail(fmt.Errorf("open detection events: %w", err))
+		if cfg.Delivery.PostgresDSN != "" {
+			if cfg.Delivery.KafkaBrokers == "" {
+				return fail(errors.New("KAFKA_BROKERS is required with POSTGRES_DSN"))
 			}
-			closers = append(closers, file.Close)
-			emitter = detection.NewWriterEmitter(file)
+			poolCtx, cancelPool := context.WithTimeout(context.Background(), 10*time.Second)
+			pool, err := pgxpool.New(poolCtx, cfg.Delivery.PostgresDSN)
+			if err == nil {
+				err = pool.Ping(poolCtx)
+			}
+			cancelPool()
+			if err != nil {
+				return fail(fmt.Errorf("connect detection postgres: %w", err))
+			}
+			closers = append(closers, func() error { pool.Close(); return nil })
+			store = detection.NewRetryStore(detection.NewPostgresStore(pool),
+				cfg.Delivery.StoreAttempts, cfg.Delivery.Backoff)
+			producer := detection.NewKafkaProducer(strings.Split(cfg.Delivery.KafkaBrokers, ","), cfg.Delivery.Topic)
+			closers = append(closers, producer.Close)
+			outboxRelay = detection.NewPostgresOutboxRelay(pool, producer,
+				cfg.Detection.TenantID, cfg.RegionID, detection.OutboxRelayOptions{
+					Interval:    cfg.Delivery.Interval,
+					BatchSize:   cfg.Delivery.BatchSize,
+					MaxAttempts: cfg.Delivery.PublishAttempts,
+					BaseBackoff: cfg.Delivery.Backoff,
+					Logger:      log.Default(),
+					Stats:       detectionStats,
+				})
+		} else {
+			if cfg.Delivery.KafkaBrokers != "" {
+				return fail(errors.New("POSTGRES_DSN is required with KAFKA_BROKERS"))
+			}
+			if cfg.Detection.ResultPath != "" {
+				file, err := openOutput(cfg.Detection.ResultPath)
+				if err != nil {
+					return fail(fmt.Errorf("open detection results: %w", err))
+				}
+				closers = append(closers, file.Close)
+				store = detection.NewWriterStore(file)
+			}
+			if cfg.Detection.EventPath != "" {
+				file, err := openOutput(cfg.Detection.EventPath)
+				if err != nil {
+					return fail(fmt.Errorf("open detection events: %w", err))
+				}
+				closers = append(closers, file.Close)
+				emitter = detection.NewWriterEmitter(file)
+			}
 		}
 
-		runtime := detection.NewRuntime(engine, store, emitter,
-			detection.NewStats(cfg.Detection.P95Budget))
-		detectionStats = runtime.Stats()
+		runtime := detection.NewRuntime(engine, store, emitter, detectionStats)
+		detectionRuntime = runtime
 		sink = detection.NewSink(sink, runtime)
 	}
 
@@ -256,5 +297,5 @@ func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, f
 		}, time.Now),
 		Alerts: ingest.NewLogAlerter(log.Default()),
 	})
-	return processor, detectionStats, closeAll, nil
+	return processor, detectionStats, detectionRuntime, outboxRelay, closeAll, nil
 }

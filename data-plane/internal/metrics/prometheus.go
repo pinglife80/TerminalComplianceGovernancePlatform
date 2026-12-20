@@ -41,8 +41,16 @@ func render(s Snapshot, detectionStats *detection.Stats) string {
 	if detectionStats != nil {
 		writeCounterHeader(&b, "detection_events_evaluated_total", "已评估的检测事件数。")
 		writeCounterValue(&b, "detection_events_evaluated_total", s.DetectionLatency.EventsEvaluated)
-		writeCounterHeader(&b, "detection_results_produced_total", "已产出的合规结果数。")
+		writeCounterHeader(&b, "detection_results_produced_total", "已写入结果存储与 Outbox 的合规结果数。")
 		writeCounterValue(&b, "detection_results_produced_total", s.DetectionLatency.ResultsProduced)
+		writeCounterHeader(&b, "detection_errors_total", "检测评估、结果存储或本地事件写入失败数。")
+		writeCounterValue(&b, "detection_errors_total", s.DetectionLatency.Errors)
+		writeCounterHeader(&b, "detection_outbox_published_total", "已成功投递 Kafka 的 Outbox 事件数。")
+		writeCounterValue(&b, "detection_outbox_published_total", s.DetectionLatency.OutboxPublished)
+		writeCounterHeader(&b, "detection_outbox_failed_total", "本轮重试后仍失败的 Outbox 投递批次数。")
+		writeCounterValue(&b, "detection_outbox_failed_total", s.DetectionLatency.OutboxFailed)
+		writeCounterHeader(&b, "detection_outbox_retries_total", "Outbox 投递重试次数。")
+		writeCounterValue(&b, "detection_outbox_retries_total", s.DetectionLatency.OutboxRetries)
 
 		bounds, counts, sumSeconds, count := detectionStats.LatencyHistogram()
 		b.WriteString("# HELP detection_latency_seconds 检测评估时延分布（秒）。\n")

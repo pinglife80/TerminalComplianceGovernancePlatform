@@ -23,6 +23,11 @@ func TestPrometheusEndpointExposesSLOSignals(t *testing.T) {
 	detectionStats := detection.NewStats(100 * time.Millisecond)
 	detectionStats.MarkEvaluated()
 	detectionStats.MarkProduced()
+	detectionStats.MarkError()
+	detectionStats.MarkOutboxPublished()
+	detectionStats.MarkOutboxFailed()
+	detectionStats.MarkOutboxRetried()
+	detectionStats.MarkOutboxRetried()
 	detectionStats.Observe(20 * time.Millisecond)
 	detectionStats.Observe(200 * time.Millisecond)
 
@@ -47,6 +52,10 @@ func TestPrometheusEndpointExposesSLOSignals(t *testing.T) {
 		`ingest_events_total{stage="received"} 2`,
 		`ingest_events_total{stage="emitted"} 1`,
 		`ingest_events_total{stage="backpressured"} 1`,
+		"detection_errors_total 1",
+		"detection_outbox_published_total 1",
+		"detection_outbox_failed_total 1",
+		"detection_outbox_retries_total 2",
 		`detection_latency_seconds_bucket{le="0.025"} 1`,
 		`detection_latency_seconds_bucket{le="0.25"} 2`,
 		`detection_latency_seconds_bucket{le="+Inf"} 2`,

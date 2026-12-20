@@ -215,6 +215,14 @@ jobs:
             -v "$PWD/data-plane/tests:/tests:ro" \
             -e PGPASSWORD=tcgp postgres:16 \
             psql -h 127.0.0.1 -U tcgp -d tcgp_region -f /tests/verify_schema.sql
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: data-plane/go.mod
+      - name: Test PostgreSQL result and Outbox persistence
+        working-directory: data-plane
+        env:
+          TEST_POSTGRES_DSN: postgres://tcgp:tcgp@127.0.0.1:5432/tcgp_region?sslmode=disable
+        run: go test ./internal/detection -run 'Postgres|Outbox' -count=1
 
   secret-scan:
     runs-on: ubuntu-latest

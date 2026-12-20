@@ -49,6 +49,7 @@ type Options struct {
 	BaseBackoff     time.Duration
 	TraceID         string
 	Stats           *enforcement.Stats
+	Runtime         *detection.Runtime
 }
 
 // Step 是旅程单个步骤的结构化结果。
@@ -164,7 +165,12 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 	if err != nil {
 		return Report{}, fmt.Errorf("journey: build detection engine: %w", err)
 	}
-	results, err := engine.Evaluate(ctx, event)
+	var results []detection.Result
+	if options.Runtime != nil {
+		results, err = options.Runtime.EvaluateResults(ctx, event)
+	} else {
+		results, err = engine.Evaluate(ctx, event)
+	}
 	if err != nil {
 		return Report{}, fmt.Errorf("journey: evaluate: %w", err)
 	}

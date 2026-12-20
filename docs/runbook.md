@@ -29,19 +29,32 @@ make smoke
 | `DETECTION_RULES_PATH` | 空 | 规则 JSON 文件或目录；为空时关闭检测 |
 | `DETECTION_TENANT_ID` | `tenant-local` | 检测作用域租户，规则 `scope.tenant` 需匹配或为 `*` |
 | `DETECTION_IDENTITY_PEPPER` | 空 | 身份派生 pepper，至少 32 字节；启用检测时必需，生产从 KMS 注入 |
-| `DETECTION_RESULT_PATH` | 空 | 检测结果 NDJSON；为空时仅进程内幂等 |
-| `DETECTION_EVENT_PATH` | 空 | `tcgp.compliance.result.v1` 事件 NDJSON；为空时仅计数 |
+| `POSTGRES_DSN` / `KAFKA_BROKERS` | 空 | 两者同时配置时启用区域 PostgreSQL + Outbox + Kafka 持久化模式 |
+| `DETECTION_OUTBOX_TOPIC` | `detected.results` | 检测结果 Kafka topic；CloudEvents type 为 `tcgp.compliance.result.v1` |
+| `DETECTION_OUTBOX_INTERVAL` / `DETECTION_OUTBOX_BATCH_SIZE` | `1s` / `100` | relay 轮询间隔与单批读取上限 |
+| `DETECTION_STORE_ATTEMPTS` / `DETECTION_OUTBOX_PUBLISH_ATTEMPTS` | `3` / `3` | 数据库写入与单轮 Kafka 投递重试次数 |
+| `DETECTION_OUTBOX_BACKOFF` | `100ms` | 写入与投递的指数退避基数 |
+| `DETECTION_RESULT_PATH` | 空 | 未配置 PostgreSQL 时的检测结果 NDJSON；为空时仅进程内幂等 |
+| `DETECTION_EVENT_PATH` | 空 | 未配置 Outbox 时的事件 NDJSON；为空时仅计数 |
 | `DETECTION_BUDGET` / `DETECTION_P95_BUDGET` | `2s` / `100ms` | 单事件评估预算与 P95 基线 |
 
 检测默认关闭。本地启用示例：
 `DETECTION_RULES_PATH=../control-plane/src/main/resources/rules/samples DETECTION_IDENTITY_PEPPER=<32 字节以上> go run ./cmd/dataplane`。
 规则按 ID 取最高版本；同一 `event_id + rule_id + rule_version` 只产生一条结果。
 
+配置 `POSTGRES_DSN` 与 `KAFKA_BROKERS` 后，`tenant_id`/`region_id` 必须为 UUID。检测结果与完整 CloudEvent 在同一事务分别写入 `compliance_result`、`outbox`，relay 再投递 Kafka 并回填 `published_at`。数据库唯一约束保证进程重启后的幂等；Kafka 采用至少一次语义，消费方按 `result_id` 去重。Kafka 失败保留 Outbox、累计 `attempts/last_error` 并持续重试，不在业务事务内远程发布。
+
+排障时先查未发布数量与错误摘要，再查 `detection_outbox_*` 指标；`DetectionProcessingErrors` 覆盖评估/结果写入错误，`DetectionOutboxPublishFailed` 覆盖单轮 Kafka 投递最终失败。修复 PostgreSQL/Kafka 后无需重放 NDJSON：
+```sql
+SELECT count(*) FROM outbox WHERE published_at IS NULL;
+SELECT id, attempts, last_error FROM outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20;
+```
+
 接入计数与死信积压：`GET /api/v1/ingest/stats`；检测计数与 P95 延迟：`GET /api/v1/detection/stats`。
 
 核心指标与追踪：
 
-- 数据面 `GET /api/v1/metrics`：`throughput`（received/emitted/dead_lettered/rate_limited/backpressured/sink_errors）、`detection_latency`（events_evaluated/results_produced/p50_ms/p95_ms/p99_ms/within_budget）、`enforcement`（total/succeeded/failed/rolled_back/success_rate/reconciliation_differences）。
+- 数据面 `GET /api/v1/metrics`：`throughput`（received/emitted/dead_lettered/rate_limited/backpressured/sink_errors）、`detection_latency`（events_evaluated/results_produced/errors/outbox_published/outbox_failed/outbox_retries/p50_ms/p95_ms/p99_ms/within_budget）、`enforcement`（total/succeeded/failed/rolled_back/success_rate/reconciliation_differences）。
 - 数据面 `GET /api/v1/enforcement/stats`：仅执行与对账明细。
 - 控制面 `GET /api/v1/metrics`：`rulesTotal` 与 `reconciliationDiff`，需租户/区域上下文与 `RULE_READ` 权限。
 - Prometheus 文本指标：数据面 `GET /metrics`、控制面业务指标 `GET /api/v1/metrics:prometheus`（需租户/区域上下文与 `RULE_READ`）、控制面运行时指标 `GET /actuator/prometheus`。
@@ -55,7 +68,7 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
   http://localhost:8080/api/v1/audit:verify | jq .
 ```
 
-`make smoke` 在健康检查后执行 E2E 旅程，覆盖未授权 USB 接入的检测、阻断、回读与审计可见；并注入设备拒绝、回读不一致两类失败。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。
+`make smoke` 在健康检查后执行 E2E 旅程，覆盖未授权 USB 接入的检测、阻断、回读与审计可见；并注入设备拒绝、回读不一致两类失败。随后查询区域 PostgreSQL 并消费 Kafka，断言结果落库、Outbox 已发布、CloudEvents 契约与 L3 脱敏。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。
 
 算法：`cd algorithm && uv run pytest`。
 
@@ -79,6 +92,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 |---|---|---|---|
 | `ingest_events_total{stage}` | counter | 数据面 | 采集吞吐、死信、限流与背压 |
 | `detection_latency_seconds` | histogram | 数据面 | 检测 P95 时延（`histogram_quantile(0.95, ...)`） |
+| `detection_errors_total` / `detection_outbox_published_total` / `detection_outbox_failed_total` / `detection_outbox_retries_total` | counter | 数据面 | 评估/结果写入失败、Kafka 成功、本轮失败与重试计数 |
 | `enforcement_commands_total{outcome}` | counter | 数据面 | 处置成功/失败/回滚计数 |
 | `enforcement_success_rate` | gauge | 数据面 | 进程内累计处置成功率 |
 | `enforcement_reconciliation_differences_total` | counter | 数据面 | 回读对账差异累计 |
