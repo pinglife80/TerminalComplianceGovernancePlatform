@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M1-001 |
-| 版本 | V1.2 |
+| 版本 | V1.3 |
 | 里程碑 | M1：单区域合规阻断闭环 |
 | 目标 | 1 区域 / 1 租户 / 1 模拟厂商，打通“采集 → 标准化 → 检测 → 处置 → 回读 → 审计” |
 | 依赖决策 | D1–D8，未关闭项按《决策清单》默认口径执行 |
@@ -11,7 +11,7 @@
 
 ## 1. 里程碑验收标准
 
-> 验收日期：2026-12-19；验收基线：`main@794668c`；演示与实测数据见第 6 节。
+> 验收日期：2026-12-21；验收基线：`main@4bfcecc`；演示与实测数据见第 6 节。
 
 - [x] 模拟终端产生违规事件后，10 秒内生成检测结果（本地环境放宽口径需记录）。
   - 证据：E2E `happy` 用例端到端 `duration_ms=12`（重复执行首轮 79ms），远低于 10 秒；检测链路单测覆盖 `DETECTION_P95_BUDGET=100ms`（见 [runbook](runbook.md) §2 与第 6 节）。
@@ -98,11 +98,12 @@
 - [x] `secret-scan` 在含测试密钥的 PR 上失败。
   - 证据：[#103](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/103) / [PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104) 的临时自定义无效测试密钥提交触发 [run 50647634065](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50647634065) / `secret-scan` job `156281731438` 失败；后续提交已移除反例，该 PR 仅留证、不合并。
 - [x] CodeQL 对 Java/Go/TS/Python 四语言完成首次扫描。
-- [ ] Dependabot 能为五个生态创建 PR。
-  - 证据缺口：配置覆盖 npm、Maven、Go modules、pip、GitHub Actions、Docker 六生态；截至 2026-12-20，实际 PR 覆盖 npm、Maven、Go modules、GitHub Actions 四生态，pip/Docker 尚无 PR 实证。[#105](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/105) 已将 Docker 目录从不存在 Dockerfile 的 `/deploy` 修正为 `/control-plane`、`/data-plane`、`/algorithm`，仍需等待自然更新产生 PR，不通过降级依赖伪造证据。
+- [x] Dependabot 能为五个生态创建 PR。
+  - 证据：npm（[#94](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/94)–[#97](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/97)）、Maven（[#92](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/92)）、Go modules（[#93](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/93)、[#108](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/108)、[#110](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/110)）、GitHub Actions（[#107](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/107)、[#109](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/109)、[#111](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/111)、[#113](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/113)、[#115](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/115)）、Docker（[#112](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/112)、[#114](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/114)，由 [#106](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/106) 目录修正后于 2026-12-20T16:15Z 自然产生）。
+  - pip 生态已配置但暂无 PR：`pytest 9.2.0`、`ruff 0.17.8` 已是 PyPI 当前最新版本，上游发布新版本后会自然产生，不通过降级依赖伪造证据。
 - [x] release-please 在合并 `feat:` 后生成版本 PR。
 
-**验收证据**：[Issue #44](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/44)、[PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61)、[PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104) 与 [release PR #63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63)；paths-filter、四语言 CodeQL、secret-scan 反例与 release-please 已有运行记录，仅剩 Dependabot 证据缺口，见上方未勾选项。
+**验收证据**：[Issue #44](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/44)、[PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61)、[PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104)、[PR #106](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/106) 与 [release PR #63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63)；paths-filter、四语言 CodeQL、secret-scan 反例、Dependabot 五生态 PR 与 release-please 均已有运行记录。
 
 ### M1-04 发布契约 v1 并建立代码生成链路
 
@@ -382,8 +383,8 @@
 
 **验收标准**
 
-- [ ] 本文档第 1 节验收标准逐项勾选并附证据链接。
-  - 待 M1-03 的 pip/Docker 自然更新 PR 证据补齐后勾选；secret-scan 已由 [#103](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/103) / [PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104) 留证，M1-09 区域库与 Kafka/Outbox 投递已由 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 完成。
+- [x] 本文档第 1 节验收标准逐项勾选并附证据链接。
+  - 证据：第 1 节 7 项全部勾选并附 PR/run 链接；M1-03 的 secret-scan 与 Dependabot 证据分别由 [#103](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/103) / [PR #104](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/104) 与 [PR #106](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/106) 补足，M1-09 区域库与 Kafka/Outbox 投递已由 [#99](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/99) 完成。
 - [x] 更新 `docs/runbook.md` 与 `docs/metrics.md` 的实际命令与指标。
 - [x] 关闭可关闭的 D1–D8，未关闭项写明原因与新期限。
 - [x] 复盘输出 1–3 条改进项并建 Issue。
@@ -484,7 +485,7 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 |---|---|---|---|---|
 | 1 | 审计只有 API，门户没有审计页，审计员无法自助查询 | 新增审计查询页并展示链校验结果 | [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79) | `p:1` |
 | 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则 | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80) | `p:1` |
-| 3 | D2/D3/D4/D5/D8 未关闭，真机实验环境缺失 | M2 前置决策收口与真机下发回读验证 | [#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81) | `p:0` |
+| 3 | D4 真机实验环境缺失，生产域名/证书/值班表未补齐 | 设备到位后完成真机下发回读；M2 第 2 周补齐生产运维信息 | [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) | `p:1` |
 
 ## 8. 决策收口结论
 

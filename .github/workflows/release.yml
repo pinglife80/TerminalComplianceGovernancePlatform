@@ -82,7 +82,7 @@ jobs:
             type=raw,value=${{ github.event.release.tag_name || github.event.inputs.tag }}
 
       - id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
