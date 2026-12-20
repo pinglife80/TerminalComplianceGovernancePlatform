@@ -6,7 +6,7 @@ COPY control-plane/src ./src
 COPY contracts/rules /contracts/rules
 RUN mvn -B -q -DskipTests package
 
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:25-jre
 RUN groupadd --system app && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build --chown=app:app /workspace/target/*.jar /app/app.jar
