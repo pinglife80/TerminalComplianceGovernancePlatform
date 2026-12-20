@@ -1,4 +1,4 @@
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM maven:3.10.2-eclipse-temurin-27 AS build
 WORKDIR /workspace
 # 构建上下文为仓库根目录：规则 DSL Schema 位于 contracts/rules，供编译期资源拷贝使用。
 COPY control-plane/pom.xml .
