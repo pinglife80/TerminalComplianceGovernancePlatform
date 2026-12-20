@@ -485,7 +485,7 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 |---|---|---|---|---|
 | 1 | 审计只有 API，门户没有审计页，审计员无法自助查询 | 新增审计查询页并展示链校验结果 | [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79) | `p:1` |
 | 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则 | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80) | `p:1` |
-| 3 | D2/D3/D4/D5/D8 未关闭，真机实验环境缺失 | M2 前置决策收口与真机下发回读验证 | [#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81) | `p:0` |
+| 3 | D4 真机实验环境缺失，生产域名/证书/值班表未补齐 | 设备到位后完成真机下发回读；M2 第 2 周补齐生产运维信息 | [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) | `p:1` |
 
 ## 8. 决策收口结论
 
