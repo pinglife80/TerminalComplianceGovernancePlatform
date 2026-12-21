@@ -2,7 +2,7 @@
 """文档与部署配置漂移检查。
 
 覆盖：规范索引完整性、相对链接可解析、Chart 版本 marker、
-禁止 latest 镜像标签、runbook 对发布脚本的覆盖。
+禁止 latest 镜像标签、runbook 对发布脚本的覆盖、角色迁移同步与版本连续性。
 """
 
 from __future__ import annotations
@@ -17,10 +17,14 @@ INDEX = SPEC_DIR / "规范索引.md"
 CHART = ROOT / "deploy" / "helm" / "tcgp" / "Chart.yaml"
 RUNBOOK = ROOT / "docs" / "runbook.md"
 RELEASE_SCRIPTS = ROOT / "scripts" / "release"
-MIGRATIONS = ROOT / "data-plane" / "migrations"
+MIGRATIONS = {
+    "control-plane": ROOT / "control-plane" / "src" / "main" / "resources" / "db" / "migration",
+    "data-plane": ROOT / "data-plane" / "migrations",
+}
 CHART_MIGRATIONS = ROOT / "deploy" / "helm" / "tcgp" / "files" / "migrations"
 
 MARKDOWN_LINK = re.compile(r"\]\(([^)]+)\)")
+MIGRATION_NAME = re.compile(r"^V([1-9]\d*)__.+\.sql$")
 FENCED_CODE = re.compile(r"```.*?```", re.DOTALL)
 LATEST_PATTERNS = (
     re.compile(r"image:\s*\S+:latest\b"),
@@ -95,27 +99,57 @@ def check_runbook_coverage() -> None:
             errors.append(f"runbook 未覆盖发布脚本：scripts/release/{script.name}")
 
 
+def check_migration_versions(role: str, source: dict[str, bytes]) -> None:
+    versions: dict[int, list[str]] = {}
+    for name in source:
+        match = MIGRATION_NAME.fullmatch(name)
+        if match is None:
+            errors.append(f"{role} 迁移脚本命名非法：{name}")
+            continue
+        versions.setdefault(int(match.group(1)), []).append(name)
+    for version, names in sorted(versions.items()):
+        if len(names) > 1:
+            errors.append(f"{role} 迁移版本 V{version} 重复：{', '.join(sorted(names))}")
+    if versions:
+        missing = sorted(set(range(1, max(versions) + 1)) - set(versions))
+        if missing:
+            errors.append(
+                f"{role} 迁移版本缺失：{', '.join(f'V{version}' for version in missing)}"
+            )
+
+
 def check_chart_migrations_sync() -> None:
-    if not MIGRATIONS.is_dir():
-        errors.append(f"缺少迁移目录：{MIGRATIONS.relative_to(ROOT)}")
-        return
     if not CHART_MIGRATIONS.is_dir():
         errors.append(f"缺少 Chart 迁移目录：{CHART_MIGRATIONS.relative_to(ROOT)}")
         return
-    source = {p.name: p.read_bytes() for p in sorted(MIGRATIONS.glob("*.sql"))}
-    chart = {p.name: p.read_bytes() for p in sorted(CHART_MIGRATIONS.glob("*.sql"))}
-    if not source:
-        errors.append("data-plane/migrations 为空")
-        return
-    missing = sorted(set(source) - set(chart))
-    extra = sorted(set(chart) - set(source))
-    changed = sorted(name for name in set(source) & set(chart) if source[name] != chart[name])
-    if missing:
-        errors.append(f"Chart 迁移脚本缺失：{', '.join(missing)}")
-    if extra:
-        errors.append(f"Chart 迁移脚本多余：{', '.join(extra)}")
-    if changed:
-        errors.append(f"Chart 迁移脚本内容不一致：{', '.join(changed)}")
+    legacy = sorted(p.name for p in CHART_MIGRATIONS.glob("*.sql"))
+    if legacy:
+        errors.append(f"Chart 迁移脚本必须按角色分目录：{', '.join(legacy)}")
+    for role, migration_dir in MIGRATIONS.items():
+        if not migration_dir.is_dir():
+            errors.append(f"缺少迁移目录：{migration_dir.relative_to(ROOT)}")
+            continue
+        chart_dir = CHART_MIGRATIONS / role
+        if not chart_dir.is_dir():
+            errors.append(f"缺少 Chart 迁移目录：{chart_dir.relative_to(ROOT)}")
+            continue
+        source = {p.name: p.read_bytes() for p in sorted(migration_dir.glob("*.sql"))}
+        chart = {p.name: p.read_bytes() for p in sorted(chart_dir.glob("*.sql"))}
+        if not source:
+            errors.append(f"{migration_dir.relative_to(ROOT)} 为空")
+            continue
+        check_migration_versions(role, source)
+        missing = sorted(set(source) - set(chart))
+        extra = sorted(set(chart) - set(source))
+        changed = sorted(
+            name for name in set(source) & set(chart) if source[name] != chart[name]
+        )
+        if missing:
+            errors.append(f"{role} Chart 迁移脚本缺失：{', '.join(missing)}")
+        if extra:
+            errors.append(f"{role} Chart 迁移脚本多余：{', '.join(extra)}")
+        if changed:
+            errors.append(f"{role} Chart 迁移脚本内容不一致：{', '.join(changed)}")
 
 
 def check_relative_links() -> None:
@@ -149,7 +183,7 @@ def main() -> int:
         print(f"check_docs: {len(errors)} 项失败")
         return 1
 
-    print("PASS: 规范索引、相对链接、Chart marker、latest 标签、runbook 覆盖、迁移脚本同步均通过")
+    print("PASS: 规范索引、相对链接、Chart marker、latest 标签、runbook 覆盖、角色迁移同步与版本连续性均通过")
     return 0
 
 

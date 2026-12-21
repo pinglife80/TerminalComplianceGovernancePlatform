@@ -23,6 +23,10 @@ body {
   top: 8px;
 }
 
+#root .ant-tag.ant-tag-green {
+  color: #135200;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

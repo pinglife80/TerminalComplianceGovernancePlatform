@@ -75,6 +75,19 @@ func (n *Normalizer) normalizeSyslog(raw ingest.RawEvent) (ingest.NormalizedEven
 	}
 	if len(msg.StructuredData) > 0 {
 		fields["structured_data"] = msg.StructuredData
+		ids := make([]string, 0, len(msg.StructuredData))
+		for id := range msg.StructuredData {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			for name, value := range msg.StructuredData[id] {
+				name = strings.TrimSpace(name)
+				if name != "" && name != "event_id" && name != "eventid" {
+					fields[name] = syslogFieldValue(name, value)
+				}
+			}
+		}
 	}
 	completeness := completenessScore(hasTime, hasSource, hasStableKey(keys))
 	return n.build(raw, occurred, source, keys, fields, completeness), nil
@@ -110,6 +123,21 @@ func (n *Normalizer) normalizeJSON(raw ingest.RawEvent) (ingest.NormalizedEvent,
 	}
 	completeness := completenessScore(hasTime, hasSource, hasStableKey(keys))
 	return n.build(raw, occurred, source, keys, fields, completeness), nil
+}
+
+func syslogFieldValue(name, value string) any {
+	switch name {
+	case "device.authorized", "device.online", "device.trusted",
+		"security.edr_installed", "security.av_installed":
+		if parsed, err := strconv.ParseBool(value); err == nil {
+			return parsed
+		}
+	case "event.bytes", "event.dst_port":
+		if parsed, err := strconv.ParseFloat(value, 64); err == nil {
+			return parsed
+		}
+	}
+	return value
 }
 
 func syslogSource(msg syslog.Message) (string, bool) {
@@ -312,7 +340,7 @@ func hasStableKey(keys []ingest.DeviceKey) bool {
 
 func reservedField(key string) bool {
 	switch strings.ToLower(key) {
-	case "time", "timestamp", "ts", "event_time", "source", "source_id", "host",
+	case "time", "timestamp", "ts", "event_time", "event_id", "eventid", "source", "source_id", "host",
 		"hostname", "mac", "ip", "sysname", "account", "cert_fingerprint", "fields":
 		return true
 	default:

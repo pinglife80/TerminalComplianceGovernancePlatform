@@ -6,8 +6,8 @@ interface SensitiveValueProps {
   masked: string;
   canReveal: boolean;
   permission: string;
-  onReveal: () => Promise<string>;
-  onAudited?: (notice: string) => void;
+  onReveal: () => Promise<{ value: string; auditRecorded: boolean }>;
+  onNotice?: (notice: string) => void;
 }
 
 /**
@@ -19,26 +19,35 @@ export function SensitiveValue({
   canReveal,
   permission,
   onReveal,
-  onAudited,
+  onNotice,
 }: SensitiveValueProps) {
   const { modal, message } = App.useApp();
   const [plainValue, setPlainValue] = useState<string | null>(null);
+  const [auditRecorded, setAuditRecorded] = useState(false);
   const [revealing, setRevealing] = useState(false);
 
   const confirmReveal = () => {
     modal.confirm({
       title: `查看${label}明文`,
-      content: `该字段属于 L3 敏感数据。确认后将请求 BFF 返回明文，并记录审计事件。操作人、时间、设备摘要与来源 IP 会被留痕。`,
+      content: `该字段属于 L3 敏感数据。确认后将请求 BFF 返回明文并写入审计事件；审计是否落盘以服务端响应为准。操作人、时间、设备摘要与来源 IP 会被留痕。`,
       okText: "确认查看",
       okButtonProps: { danger: true },
       cancelText: "取消",
       onOk: async () => {
         setRevealing(true);
         try {
-          const value = await onReveal();
-          setPlainValue(value);
-          message.success(`${label}明文已展示，审计事件已记录`);
-          onAudited?.(`已查看${label}明文，审计事件已记录`);
+          const result = await onReveal();
+          setPlainValue(result.value);
+          setAuditRecorded(result.auditRecorded);
+          const notice = result.auditRecorded
+            ? `已查看${label}明文，审计事件已记录`
+            : `已查看${label}明文，审计待确认，尚未确认落盘`;
+          if (result.auditRecorded) {
+            message.success(notice);
+          } else {
+            message.warning(notice);
+          }
+          onNotice?.(notice);
         } catch (error) {
           const reason = error instanceof Error && error.message ? error.message : "请稍后重试";
           message.error(`${label}明文获取失败：${reason}`);
@@ -72,7 +81,9 @@ export function SensitiveValue({
     <Space size={4} wrap>
       <Typography.Text>{plainValue ?? masked}</Typography.Text>
       {plainValue ? (
-        <Tag color="orange">明文 · 审计已记录</Tag>
+        <Tag color={auditRecorded ? "orange" : "gold"}>
+          {auditRecorded ? "明文 · 审计已记录" : "明文 · 审计待确认"}
+        </Tag>
       ) : (
         <>
           <Typography.Text type="secondary" italic>
@@ -83,7 +94,7 @@ export function SensitiveValue({
             size="small"
             loading={revealing}
             onClick={confirmReveal}
-            aria-label={`查看${label}明文`}
+            aria-label={`查看明文：${label}`}
           >
             查看明文
           </Button>

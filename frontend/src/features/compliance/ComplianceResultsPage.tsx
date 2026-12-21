@@ -3,7 +3,6 @@ import { Button, Card, Space, Tag, Typography } from "antd";
 import { useSearchParams } from "react-router-dom";
 import {
   listComplianceResults,
-  parsePageState,
   type ComplianceResult,
   type RiskLevel,
   type Verdict,
@@ -41,7 +40,6 @@ export default function ComplianceResultsPage() {
   const { tenant, region, role, can } = usePortal();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const state = parsePageState(searchParams.get("state"));
   const verdict = (searchParams.get("verdict") as Verdict | null) ?? undefined;
   const riskLevel = (searchParams.get("riskLevel") as RiskLevel | null) ?? undefined;
   const page = Number(searchParams.get("page") ?? "1") || 1;
@@ -66,13 +64,12 @@ export default function ComplianceResultsPage() {
   };
 
   const query = useQuery({
-    queryKey: ["compliance-results", tenant.id, region.id, role.id, state, verdict, riskLevel, page],
+    queryKey: ["compliance-results", tenant.id, region.id, role.id, verdict, riskLevel, page],
     queryFn: () =>
       listComplianceResults({
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state,
         verdict,
         riskLevel,
         page,

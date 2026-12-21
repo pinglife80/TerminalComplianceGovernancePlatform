@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 STRICT ?= 0
 
-.PHONY: help verify verify-strict contract-check contract-gen proto-gen frontend-gen smoke release-check frontend-verify control-verify data-verify algo-verify
+.PHONY: help verify verify-strict contract-check contract-gen proto-gen frontend-gen smoke demo-smoke release-check frontend-verify control-verify data-verify algo-verify
 
 help:
 	@echo "make verify          # 本地校验（缺工具链时跳过对应模块）"
@@ -66,9 +66,12 @@ algo-verify:
 	fi
 
 smoke:
-	@bash tests/e2e/smoke.sh
+	@bash tests/e2e/mainline-journey.sh
+	@CONTROL_URL="$${CONTROL_URL:-http://localhost:28080/api/v1/health}" DATA_URL="$${DATA_URL:-http://localhost:28081/api/v1/health}" bash tests/e2e/smoke.sh
+	@ROOT_DIR="$$(pwd)" COMPOSE_PROJECT_NAME="$${COMPOSE_PROJECT_NAME:-tcgp-mainline-e2e}" COMPOSE_OVERRIDE=tests/e2e/docker-compose.mainline.yml bash tests/e2e/detection-delivery.sh
+
+demo-smoke:
 	@bash tests/e2e/journey.sh
-	@bash tests/e2e/detection-delivery.sh
 
 release-check:
 	@if [ -z "$(TAG)" ]; then echo "用法: make release-check TAG=vX.Y.Z"; exit 1; fi

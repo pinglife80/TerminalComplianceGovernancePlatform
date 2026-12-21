@@ -37,12 +37,12 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 // 单元测试不启动真实后端，按 BFF 契约返回最小数据集。
 const DEVICE_TEMPLATES = [
-  { hostname: "FIN-WS-014-01", ip: "10.20.31.23", status: "ONLINE", riskLevel: "LOW" },
-  { hostname: "FIN-WS-027-02", ip: "10.20.31.57", status: "QUARANTINED", riskLevel: "HIGH" },
-  { hostname: "OPS-SRV-003-01", ip: "10.20.40.11", status: "ONLINE", riskLevel: "MEDIUM" },
-  { hostname: "LAB-DB-009-02", ip: "10.20.52.9", status: "BLOCKED", riskLevel: "CRITICAL" },
-  { hostname: "EDGE-NODE-002-01", ip: "10.20.60.8", status: "OFFLINE", riskLevel: "LOW" },
-  { hostname: "DEV-BOX-118-03", ip: "10.20.71.118", status: "ONLINE", riskLevel: "MEDIUM" },
+  { hostname: "FIN-WS-014-01", ip: "192.0.2.23", status: "ONLINE", riskLevel: "LOW" },
+  { hostname: "FIN-WS-027-02", ip: "192.0.2.57", status: "QUARANTINED", riskLevel: "HIGH" },
+  { hostname: "OPS-SRV-003-01", ip: "192.0.2.11", status: "ONLINE", riskLevel: "MEDIUM" },
+  { hostname: "LAB-DB-009-02", ip: "192.0.2.9", status: "BLOCKED", riskLevel: "CRITICAL" },
+  { hostname: "EDGE-NODE-002-01", ip: "192.0.2.8", status: "OFFLINE", riskLevel: "LOW" },
+  { hostname: "DEV-BOX-118-03", ip: "192.0.2.118", status: "ONLINE", riskLevel: "MEDIUM" },
 ] as const;
 
 function hashToken(seed: string): string {
@@ -170,7 +170,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     return json({
       deviceIdHash: sensitiveMatch[1],
       field,
-      value: field === "ip" ? "10.20.31.23" : "FIN-WS-014-01",
+      value: field === "ip" ? "192.0.2.23" : "FIN-WS-014-01",
       auditRecorded: true,
       revealedAt: new Date().toISOString(),
     });
@@ -345,6 +345,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       regionId,
       partial: false,
       dataPlaneReachable: true,
+      demoEnabled: true,
       controlPlane: { status: "UP", metrics: { rulesTotal: 1, reconciliationDiff: 0 } },
       dataPlane: {
         health: { status: "UP", region: regionId },

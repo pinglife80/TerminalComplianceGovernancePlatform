@@ -1,4 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- include "tcgp.validateRelease" . -}}
 {{- $port := include "tcgp.containerPort" . | int -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -13,6 +14,7 @@ spec:
       tcgp.io/role: {{ .Values.role }}
   policyTypes:
     - Ingress
+    - Egress
   ingress:
     {{- if .Values.networkPolicy.allowSameNamespace }}
     - from:
@@ -20,6 +22,10 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $port }}
+        {{- range $.Values.extraPorts }}
+        - protocol: {{ .protocol | default "TCP" }}
+          port: {{ .containerPort }}
+        {{- end }}
     {{- end }}
     {{- range $namespace := .Values.networkPolicy.ingressControllerNamespaces }}
     - from:
@@ -29,6 +35,10 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $port }}
+        {{- range $.Values.extraPorts }}
+        - protocol: {{ .protocol | default "TCP" }}
+          port: {{ .containerPort }}
+        {{- end }}
     {{- end }}
     {{- range .Values.networkPolicy.additionalFrom }}
     - from:
@@ -36,5 +46,11 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $port }}
+        {{- range $.Values.extraPorts }}
+        - protocol: {{ .protocol | default "TCP" }}
+          port: {{ .containerPort }}
+        {{- end }}
     {{- end }}
+  egress:
+    {{- toYaml .Values.networkPolicy.egress | nindent 4 }}
 {{- end }}

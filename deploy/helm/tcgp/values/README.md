@@ -1,14 +1,67 @@
 # Helm values 分层说明
 
-- `center-control-plane.yaml`：中心控制面生产基线（多副本、HPA、PDB、迁移 Job、网络策略）。
-- `center-frontend.yaml`：中心门户生产基线（Nginx 静态托管 + `/api` 反向代理 + Ingress）。
-- `region-data-plane.yaml`：区域数据面生产基线（区域标识由各区域 values 覆盖）。
-- `staging-overrides.yaml`：staging 覆盖层，叠加在角色基线之后使用。
+## 角色与环境
 
-约定：
+生产角色基线：
 
-- 镜像不使用 `latest`；发布时由 `release-digests.txt` 提供 digest 并从 Argo CD/values 覆盖 `image.digest`。
-- 所有密钥（数据库连接串、Kafka 地址、`DETECTION_IDENTITY_PEPPER`、迁移凭据）只通过 `existingSecret` 引用 External Secrets / Sealed Secrets 生成的 Secret，不进入 Git。
-- 迁移 Job 的 Secret 需包含 `FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`。
-- 中心控制面 `existingSecret` 可按需包含 `DATA_PLANE_TOKEN` 等后续认证密钥；`existingSecret` 键名即环境变量名。
-- `migrations.enabled` 的迁移脚本来自 Chart 内 `files/migrations/`（与 `data-plane/migrations/` 由 `scripts/check_docs.py` 校验一致）。
+- `center-control-plane.yaml`：中心控制面，多副本、HPA、PDB、topology、NetworkPolicy 与中心迁移 Job。
+- `center-frontend.yaml`：中心门户，Nginx 静态托管、`/api` 反向代理与 Ingress。
+- `region-data-plane.yaml`：区域数据面，包含 Syslog TCP/UDP 5514、区域迁移 Job、Kafka 积压 HPA 与设备/数据库/Kafka 必要网络端口。
+
+单集群 staging 必须在对应生产角色基线之后叠加 `staging-control-plane.yaml`、`staging-data-plane.yaml` 或 `staging-frontend.yaml`。三个角色位于同一 namespace，副本数为 1，HPA/PDB 关闭；数据面 `DEMO_MODE=false`，只挂载 `R-STAGING-001.json` 合成规则，不使用 demo API 替代真实主链。`staging-overrides.yaml` 仅保留旧调用兼容，新部署不得再用它代替角色 overlay。
+
+`deploymentProfile` 取值为：
+
+- `development`：允许显式 `image.tag`，缺省回退 Chart `appVersion`；仍禁止 `latest`，提供的 digest 也必须合法。
+- `staging` / `production`：所有实际渲染的应用镜像必须提供 `image.digest`；启用迁移 Job 时还必须提供 `migrations.image.digest`。digest 必须匹配 `sha256:<64 位小写十六进制>`，缺省或非法值会使 `helm template` 失败，不能回退 tag。
+
+## 角色迁移
+
+- 中心 SQL 只来自 `files/migrations/control-plane/`，与 `control-plane/src/main/resources/db/migration/` 对应。
+- 区域 SQL 只来自 `files/migrations/data-plane/`，与 `data-plane/migrations/` 对应。
+- 迁移 ConfigMap 按角色 glob 加载，缺文件会使渲染失败；中心不会挂载区域 V8，区域也不会挂载中心规则/审计链 SQL。
+- 每个迁移 Job 的 `existingSecret` 必须包含 `FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`。中心与区域应使用各自数据库和凭据。
+
+## 服务发现与网络
+
+- staging 控制面显式使用同 namespace 的 `http://tcgp-data-plane:8081`。
+- 生产控制面必须显式设置 `config.DATA_PLANE_URL` 为区域 Ingress/网关的 HTTPS 地址；空地址、明文 HTTP、裸 Service 名称和 `*.svc*` 均渲染失败。不得假设另一集群的 ClusterIP Service 可达。
+- 生产 NetworkPolicy 同时声明 Ingress/Egress，空 egress 会渲染失败。生产基线的 `0.0.0.0/0` 仅配合端口限制，实际部署必须按区域网关、数据库、Kafka 与设备 CIDR 进一步收敛。
+- control-plane HPA 的 `tcgp_reconciliation_diff` 依赖 Prometheus Adapter；data-plane 的 `kafka_consumergroup_lag{topic="detected.results"}` 依赖 Kafka Exporter/Prometheus Adapter。生产后端启用 HPA 必须有业务指标和 PDB，多副本必须配置 topology spread；这些外部组件与网络连通性仍需集群验证。
+
+所有密钥（数据库连接串、Kafka 地址、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`、本地/测试 `L3_FAKE_KMS_KEK` 与迁移凭据）只能通过 `existingSecret` 引用 External Secrets / Sealed Secrets 生成的 Secret，不进入 Git。非敏感配置才放入 `config`/`env` ConfigMap；生产外部 KMS 适配尚未完成。
+
+## staging 部署与完整 smoke
+
+`scripts/release/deploy-staging.sh` 对每个角色先用同一组 values/digest 执行 `helm template`，成功后才 `helm upgrade --install --wait`，随后等待 rollout，并为未显式提供的控制面、数据面、Web 地址建立 port-forward。必须提供四个批准 digest：
+
+```bash
+CONTROL_DIGEST=sha256:<control-plane-digest> \
+DATA_DIGEST=sha256:<data-plane-digest> \
+FRONTEND_DIGEST=sha256:<frontend-digest> \
+FLYWAY_DIGEST=sha256:<flyway-digest> \
+AUTHORIZATION_SMOKE_CMD='bash <真实授权-smoke脚本>' \
+WEB_SMOKE_CMD='bash <真实Web-smoke脚本>' \
+RECOVERY_SMOKE_CMD='bash <真实恢复-smoke脚本>' \
+bash scripts/release/deploy-staging.sh
+```
+
+可选配置为 `NAMESPACE`、`KUBE_CONTEXT`、`CONTROL_BASE`、`DATA_BASE`、`WEB_BASE_URL`、`REPO_OWNER` 和超时时间。部署脚本调用 `scripts/release/smoke-staging.sh`：
+
+1. 真实主链只通过 `make smoke` 执行；`CONTROL_BASE`、`DATA_BASE` 及兼容健康地址会传给该入口。
+2. 授权、Web、恢复分别执行 `AUTHORIZATION_SMOKE_CMD`、`WEB_SMOKE_CMD`、`RECOVERY_SMOKE_CMD`。三个命令均为必填，不存在默认假实现或静默 SKIP。
+3. 三个命令继承 `CONTROL_BASE`、`DATA_BASE`、`WEB_BASE_URL`、`NAMESPACE`、`KUBE_CONTEXT`；恢复命令应使用这些配置在目标集群执行真实重启/恢复检查。
+
+`scripts/release/rollout-region.sh` 只向 `KUBE_CONTEXT` 指向的区域集群部署 data-plane，要求 `REGION_ID`、`DATA_DIGEST` 和 `FLYWAY_DIGEST`，不会在区域集群部署 control-plane。Argo CD 清单中的 `__RELEASE_COMMIT_SHA__`、digest、区域 ID 和 HTTPS URL 占位必须全部由发布流程替换；不得恢复为 `main` 或省略迁移 digest。
+
+## 可重复静态与空库校验
+
+```bash
+helm lint deploy/helm/tcgp
+python3 scripts/release/test_helm.py
+bash scripts/release/test-migrations.sh
+```
+
+`test_helm.py` 覆盖开发 tag、生产/staging digest、角色 SQL、服务发现、egress、HPA/PDB/topology 正反例及 Argo CD/发布入口静态约束；可用 `HELM_BIN=/path/to/helm` 指定 Helm。`test-migrations.sh` 使用一次性 Docker PostgreSQL，对两个角色分别空库迁移两次并断言表隔离。
+
+这些检查不构成真实集群验收。未实际部署并通过 rollout、真实主链、授权、Web、恢复、外部 HPA 指标与 NetworkPolicy 连通性验证前，必须明确标注“未做真实集群验证”。

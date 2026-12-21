@@ -63,6 +63,7 @@ public final class AuditChainVerifier {
             return new ChainStatus(
                     tenantId,
                     scope,
+                    "control-plane",
                     0,
                     AuditHashChain.GENESIS_HASH,
                     problems.isEmpty(),
@@ -98,6 +99,7 @@ public final class AuditChainVerifier {
         return new ChainStatus(
                 first.tenantId(),
                 first.chainScope(),
+                "control-plane",
                 chain.size(),
                 previous.hash(),
                 problems.isEmpty(),
@@ -137,6 +139,7 @@ public final class AuditChainVerifier {
     public record ChainStatus(
             UUID tenantId,
             String chainScope,
+            String source,
             long length,
             String rootHash,
             boolean valid,

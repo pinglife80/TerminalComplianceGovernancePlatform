@@ -1,5 +1,6 @@
 # 区域数据面生产基线。每个区域通过独立 values 覆盖 env.REGION_ID 等区域参数。
 role: data-plane
+deploymentProfile: production
 
 replicaCount: 2
 
@@ -14,6 +15,15 @@ service:
   port: 8081
 
 containerPort: 8081
+extraPorts:
+  - name: syslog-tcp
+    port: 5514
+    containerPort: 5514
+    protocol: TCP
+  - name: syslog-udp
+    port: 5514
+    containerPort: 5514
+    protocol: UDP
 
 # 非敏感区域配置；租户/区域标识部署时按区域覆盖。
 env:
@@ -22,13 +32,18 @@ env:
 
 config:
   DATA_PLANE_ADDR: ":8081"
+  INGEST_SYSLOG_TCP_ADDR: ":5514"
+  INGEST_SYSLOG_UDP_ADDR: ":5514"
   DETECTION_OUTBOX_TOPIC: detected.results
 
-# 必须包含 POSTGRES_DSN、KAFKA_BROKERS、DETECTION_IDENTITY_PEPPER 等键。
+# 必须包含 POSTGRES_DSN、KAFKA_BROKERS、DETECTION_IDENTITY_PEPPER、DETECTION_HMAC_KEY 等键。
+# M1 本地/测试另需 L3_FAKE_KMS_KEY_ID、L3_FAKE_KMS_KEK；生产外部 KMS 适配尚未完成。
 existingSecret: tcgp-data-plane-secrets
 
 migrations:
   enabled: true
+  image:
+    digest: ""
   existingSecret: tcgp-region-db-migrations
 
 resources:
@@ -46,12 +61,32 @@ probes:
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
+  maxUnavailable: ""
 
 autoscaling:
   enabled: true
   minReplicas: 2
   maxReplicas: 8
   targetCPUUtilizationPercentage: 70
+  # 需由 Kafka Exporter/Prometheus Adapter 提供消费积压指标。
+  metrics:
+    - type: External
+      external:
+        metric:
+          name: kafka_consumergroup_lag
+          selector:
+            matchLabels:
+              topic: detected.results
+        target:
+          type: AverageValue
+          averageValue: "1000"
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 20
+          periodSeconds: 60
 
 # 区域数据面默认仅集群内访问；如需跨域受控查询，按区域独立开启 Ingress 并配置 mTLS/网络白名单。
 ingress:
@@ -61,6 +96,41 @@ networkPolicy:
   enabled: true
   allowSameNamespace: true
   ingressControllerNamespaces: []
+  # 0.0.0.0/0 仅限定端口；区域应按中心 Kafka、数据库和设备网段收敛。
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 9092
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 22
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 830
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 9093
 
 topologySpreadConstraints:
   - maxSkew: 1

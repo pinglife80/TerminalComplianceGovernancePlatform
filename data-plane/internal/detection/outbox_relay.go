@@ -430,6 +430,9 @@ func NewKafkaProducer(brokers []string, topic string) *KafkaProducer {
 			Balancer:               &kafka.Hash{},
 			RequiredAcks:           kafka.RequireAll,
 			AllowAutoTopicCreation: true,
+			// relay 逐条同步投递；默认 1s BatchTimeout 会把单条同步写拖到秒级，
+			// 直接放大检测到处置的积压与延迟。用小批量等待换取可控吞吐。
+			BatchTimeout: 5 * time.Millisecond,
 		},
 		topic: topic,
 	}
