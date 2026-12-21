@@ -161,7 +161,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    FRONTEND_DIGEST=sha256:... \
    bash scripts/release/deploy-staging.sh
    ```
-   脚本会部署控制面/数据面/前端、等待 rollout，并通过 port-forward 执行冒烟脚本。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2。
+   脚本会部署控制面/数据面/前端、等待 rollout，并通过 port-forward 执行冒烟脚本（`scripts/release/smoke-staging.sh`）。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2。
 7. 冒烟通过后按 5% → 25% → 100% 灰度；每个区域执行：
    ```bash
    KUBE_CONTEXT=region-a \
@@ -253,6 +253,8 @@ helm history tcgp-frontend -n tcgp-staging
 helm rollback tcgp-frontend <REVISION> -n tcgp-staging --wait
 ```
 Argo CD 管理的生产环境通过回退 Git 中的镜像 digest/values 触发同步，禁止在集群内手工修改资源。
+
+- 发布前可运行 `scripts/release/test-migrations.sh` 与 `scripts/release/test_helm.py` 校验角色迁移与 Helm 渲染。
 
 - 回滚后必须重跑 `make smoke` 与区域对账检查。
 - 数据库迁移只允许向前兼容；禁止在回滚中使用破坏性 down 脚本。
