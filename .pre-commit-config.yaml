@@ -11,7 +11,7 @@ repos:
         args: [--fix=lf]
       - id: check-yaml
         # Helm 模板与 Compose override 含模板/自定义标签，由 helm lint 或 Compose 校验。
-        exclude: ^(deploy/helm/.*/templates/|tests/e2e/docker-compose\..*\.ya?ml)$
+        exclude: ^(deploy/helm/.*/templates/|tests/e2e/docker-compose\..*\.ya?ml$)
       - id: check-json
       - id: check-toml
       - id: check-merge-conflict

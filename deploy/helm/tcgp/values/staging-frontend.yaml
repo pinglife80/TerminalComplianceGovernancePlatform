@@ -1,0 +1,22 @@
+# 单集群 staging 前端覆盖层：叠加 center-frontend.yaml 使用。
+deploymentProfile: staging
+replicaCount: 1
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+ingress:
+  hosts:
+    - host: staging.tcgp.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: tcgp-staging-frontend-tls
+      hosts:
+        - staging.tcgp.example.com

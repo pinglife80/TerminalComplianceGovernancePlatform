@@ -128,7 +128,8 @@ func main() {
 		mux.Handle("GET /api/v1/actions", query.NewActionsHandler(store))
 		mux.Handle("GET /api/v1/events", query.NewEventsHandler(store))
 		mux.Handle("GET /api/v1/audit-records", query.NewAuditRecordsHandler(store))
-		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records")
+		mux.Handle("GET /api/v1/audit-records:verify", query.NewAuditVerifyHandler(store))
+		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records, audit-records:verify")
 	}
 	if cfg.Demo.Enabled {
 		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" || cfg.Detection.HMACKey == "" {
