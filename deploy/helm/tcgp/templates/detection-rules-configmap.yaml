@@ -1,0 +1,18 @@
+{{- if .Values.detectionRules.enabled }}
+{{- include "tcgp.validateRelease" . -}}
+{{- $files := .Files.Glob "files/rules/*.json" -}}
+{{- if not $files -}}
+{{- fail "detectionRules.enabled=true 但 Chart 内缺少 files/rules/*.json" -}}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "tcgp.fullname" . }}-detection-rules
+  labels:
+    {{- include "tcgp.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := $files }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+  {{- end }}
+{{- end }}

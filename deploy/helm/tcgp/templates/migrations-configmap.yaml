@@ -1,7 +1,9 @@
 {{- if .Values.migrations.enabled }}
-{{- $files := .Files.Glob "files/migrations/*.sql" }}
+{{- include "tcgp.validateRelease" . -}}
+{{- $migrationPath := printf "files/migrations/%s/*.sql" .Values.role -}}
+{{- $files := .Files.Glob $migrationPath }}
 {{- if not $files }}
-{{- fail "migrations.enabled=true 但 Chart 内缺少 files/migrations/*.sql" }}
+{{- fail (printf "migrations.enabled=true 但 Chart 内缺少 %s" $migrationPath) }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap

@@ -1,7 +1,6 @@
-# staging 环境覆盖层：在中心/区域生产基线之后追加，降低副本并切换预发域名。
-# 用法示例：helm template tcgp-frontend deploy/helm/tcgp \
-#   -f deploy/helm/tcgp/values/center-frontend.yaml \
-#   -f deploy/helm/tcgp/values/staging-overrides.yaml
+# 兼容旧调用的通用 staging 覆盖层。新部署使用 staging-<role>.yaml。
+# 控制面还需显式配置同集群 DATA_PLANE_URL；角色完整入口见 deploy-staging.sh。
+deploymentProfile: staging
 replicaCount: 1
 
 autoscaling:
@@ -9,6 +8,8 @@ autoscaling:
 
 podDisruptionBudget:
   enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
 
 ingress:
   hosts:
