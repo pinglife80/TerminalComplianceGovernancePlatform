@@ -72,6 +72,8 @@ services:
     environment:
       # 仅本地演示启用 demo Profile，提供审计写入端点给 E2E 旅程使用。
       SPRING_PROFILES_ACTIVE: demo
+      # 控制面 BFF 聚合区域数据面的只读查询接口。
+      DATA_PLANE_URL: http://data-plane:8081
     ports:
       - "8080:8080"
 

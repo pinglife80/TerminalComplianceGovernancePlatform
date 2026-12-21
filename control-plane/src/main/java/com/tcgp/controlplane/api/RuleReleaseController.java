@@ -87,6 +87,14 @@ public class RuleReleaseController {
         }
     }
 
+    @GetMapping("/api/v1/rules:releases")
+    public List<RuleRelease> releases(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context) {
+        authorizationService.require(
+                context, Permission.RULE_READ, context.tenantId(), context.regionId());
+        return releaseService.latestReleases(context);
+    }
+
     @GetMapping("/api/v1/rules:desired-state")
     public DesiredState desiredState(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context) {

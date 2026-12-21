@@ -155,7 +155,7 @@ jobs:
         working-directory: data-plane
         run: |
           go test -race ./internal/identity ./internal/detection \
-            ./internal/enforcement ./internal/observability ./internal/metrics
+            ./internal/enforcement ./internal/observability ./internal/metrics ./internal/query
 
       - if: steps.filter.outputs.control == 'true'
         uses: actions/setup-java@v6
@@ -223,7 +223,7 @@ jobs:
         working-directory: data-plane
         env:
           TEST_POSTGRES_DSN: postgres://tcgp:tcgp@127.0.0.1:5432/tcgp_region?sslmode=disable
-        run: go test ./internal/detection -run 'Postgres|Outbox' -count=1
+        run: go test ./internal/detection ./internal/query -run 'Postgres|Outbox|TenantIsolation' -count=1
 
   secret-scan:
     runs-on: ubuntu-latest

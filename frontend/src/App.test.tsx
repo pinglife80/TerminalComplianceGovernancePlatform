@@ -1,17 +1,25 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { PageLoading } from "./shared/components/AsyncStates";
+import { REGIONS, TENANTS } from "./shared/portal/catalog";
 import { expectNoA11yViolations } from "./test/a11y";
 import { renderPortal } from "./test/renderPortal";
 
 describe("门户骨架", () => {
-  it("渲染平台标题与四个页面的主导航", async () => {
+  it("渲染平台标题与六个页面的主导航", async () => {
     renderPortal(["/devices"]);
 
     expect(
       screen.getByRole("heading", { level: 1, name: "终端合规治理平台" }),
     ).toBeInTheDocument();
-    for (const name of ["设备资产", "检测结果", "处置状态", "审计查询"]) {
+    for (const name of [
+      "设备资产",
+      "检测结果",
+      "处置状态",
+      "规则治理",
+      "审计查询",
+      "M1 运行验证",
+    ]) {
       expect(screen.getAllByText(name).length).toBeGreaterThan(0);
     }
     expect(await screen.findByText("FIN-***-01")).toBeInTheDocument();
@@ -27,7 +35,7 @@ describe("门户骨架", () => {
     await screen.findByText("FIN-***-01");
 
     fireEvent.change(screen.getByLabelText("区域"), {
-      target: { value: "region-suzhou" },
+      target: { value: REGIONS[1].id },
     });
 
     await waitFor(() =>
@@ -43,7 +51,7 @@ describe("门户骨架", () => {
     await screen.findByText("FIN-***-01");
 
     fireEvent.change(screen.getByLabelText("租户"), {
-      target: { value: "tenant-south" },
+      target: { value: TENANTS[1].id },
     });
 
     await waitFor(() =>
@@ -54,7 +62,7 @@ describe("门户骨架", () => {
     expect(screen.queryByText(/数据范围：华东制造集团/)).not.toBeInTheDocument();
   });
 
-  it("可通过主导航切换四个页面", async () => {
+  it("可通过主导航切换六个页面", async () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
@@ -68,9 +76,19 @@ describe("门户骨架", () => {
       await screen.findByRole("heading", { level: 2, name: /处置状态/ }),
     ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("link", { name: "规则治理" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /规则治理/ }),
+    ).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("link", { name: "审计查询" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /审计查询/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "M1 运行验证" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /M1 运行验证/ }),
     ).toBeInTheDocument();
   });
 
@@ -104,9 +122,10 @@ describe("门户骨架", () => {
     expect(screen.getAllByRole("button", { name: "查看明文" })[0]).toBeDisabled();
   });
 
-  it("缺少 device:read 权限时显示无权限解释页", async () => {
+  it("只读观察员可查看设备但无法查看 L3 明文", async () => {
     renderPortal(["/devices"], "observer");
-    expect(await screen.findByText("无权限访问设备资产")).toBeInTheDocument();
+    expect(await screen.findByText("FIN-***-01")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "查看明文" })[0]).toBeDisabled();
   });
 });
 
@@ -115,6 +134,8 @@ describe("关键页面可访问性", () => {
     ["/devices", "设备资产", "设备摘要"],
     ["/compliance-results", "检测结果", "结果 ID"],
     ["/actions", "处置状态", "处置指令"],
+    ["/rules", "规则治理", "规则 ID"],
+    ["/runtime", "M1 运行验证", "控制面状态"],
   ])("%s 通过 axe 扫描", async (path, title, tableHeader) => {
     const { container } = renderPortal([path]);
     expect(

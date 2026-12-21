@@ -1,6 +1,7 @@
 /**
  * M1 演示用的租户、区域、角色目录。
- * 接入真实登录与权限服务后，由 BFF 返回并替换本文件。
+ * 租户与区域使用 UUID，与控制面请求头及区域数据面 RLS 数据域保持一致；
+ * 首个租户/区域为本地演示数据域，其余区域当前无数据但保留多区域导航。
  */
 export interface Tenant {
   id: string;
@@ -13,13 +14,22 @@ export interface Region {
   tenantId: string;
 }
 
-export type RoleId = "operator" | "auditor" | "observer";
+export type RoleId = "operator" | "auditor" | "observer" | "admin";
 
 export type PermissionId =
   | "device:read"
+  | "device:write"
   | "device:sensitive:read"
+  | "rule:read"
+  | "rule:write"
+  | "policy:read"
+  | "policy:write"
+  | "list:read"
+  | "list:write"
   | "enforcement:read"
-  | "audit:read";
+  | "enforcement:execute"
+  | "audit:read"
+  | "audit:export";
 
 export interface Role {
   id: RoleId;
@@ -29,35 +39,101 @@ export interface Role {
 }
 
 export const TENANTS: readonly Tenant[] = [
-  { id: "tenant-east", name: "华东制造集团" },
-  { id: "tenant-south", name: "华南金融集团" },
+  { id: "11111111-1111-4111-8111-111111111111", name: "华东制造集团" },
+  { id: "44444444-4444-4444-8444-444444444444", name: "华南金融集团" },
 ];
 
 export const REGIONS: readonly Region[] = [
-  { id: "region-shanghai", name: "上海园区", tenantId: "tenant-east" },
-  { id: "region-suzhou", name: "苏州园区", tenantId: "tenant-east" },
-  { id: "region-shenzhen", name: "深圳数据中心", tenantId: "tenant-south" },
-  { id: "region-guangzhou", name: "广州分部", tenantId: "tenant-south" },
+  {
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "上海园区",
+    tenantId: "11111111-1111-4111-8111-111111111111",
+  },
+  {
+    id: "33333333-3333-4333-8333-333333333333",
+    name: "苏州园区",
+    tenantId: "11111111-1111-4111-8111-111111111111",
+  },
+  {
+    id: "55555555-5555-4555-8555-555555555555",
+    name: "深圳数据中心",
+    tenantId: "44444444-4444-4444-8444-444444444444",
+  },
+  {
+    id: "66666666-6666-4666-8666-666666666666",
+    name: "广州分部",
+    tenantId: "44444444-4444-4444-8444-444444444444",
+  },
 ];
 
 export const ROLES: readonly Role[] = [
   {
     id: "operator",
     name: "区域运营",
-    description: "可查看设备与处置状态，并可查看 L3 明文（触发审计）。",
-    permissions: ["device:read", "device:sensitive:read", "enforcement:read"],
+    description:
+      "对应 OPERATOR：可查看设备、检测、处置、规则与审计，可执行演示链路并查看 L3 明文（触发审计）；不可发布规则。",
+    permissions: [
+      "device:read",
+      "device:write",
+      "device:sensitive:read",
+      "rule:read",
+      "policy:read",
+      "list:read",
+      "list:write",
+      "enforcement:read",
+      "enforcement:execute",
+      "audit:read",
+    ],
   },
   {
     id: "auditor",
     name: "审计员",
-    description: "可查看设备与处置状态，并访问审计查询；不可查看 L3 明文。",
-    permissions: ["device:read", "enforcement:read", "audit:read"],
+    description:
+      "对应 AUDITOR：可查看设备、检测、处置、规则与审计，并导出审计；不可查看 L3 明文、不可发布规则。",
+    permissions: [
+      "device:read",
+      "rule:read",
+      "policy:read",
+      "list:read",
+      "enforcement:read",
+      "audit:read",
+      "audit:export",
+    ],
   },
   {
     id: "observer",
     name: "只读观察员",
-    description: "仅可查看处置状态；设备、检测与审计页面显示无权限解释。",
-    permissions: ["enforcement:read"],
+    description:
+      "对应 VIEWER：可查看设备、检测、处置、规则与审计；不可查看 L3 明文、不可执行处置或发布规则。",
+    permissions: [
+      "device:read",
+      "rule:read",
+      "policy:read",
+      "list:read",
+      "enforcement:read",
+      "audit:read",
+    ],
+  },
+  {
+    id: "admin",
+    name: "中心管理员",
+    description:
+      "对应 ADMIN：拥有全部权限，可执行规则校验、发布、审批、上报、回滚与演示链路。",
+    permissions: [
+      "device:read",
+      "device:write",
+      "device:sensitive:read",
+      "rule:read",
+      "rule:write",
+      "policy:read",
+      "policy:write",
+      "list:read",
+      "list:write",
+      "enforcement:read",
+      "enforcement:execute",
+      "audit:read",
+      "audit:export",
+    ],
   },
 ];
 

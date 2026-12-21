@@ -1,0 +1,234 @@
+package com.tcgp.controlplane.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.tcgp.controlplane.bff.BffUpstreamException;
+import com.tcgp.controlplane.bff.DataPlaneClient;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureTestRestTemplate
+class BffControllerIntegrationTest {
+
+    private static final UUID TENANT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final UUID REGION_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
+
+    @Autowired
+    private TestRestTemplate restTemplate;
+
+    @MockitoBean
+    private DataPlaneClient dataPlaneClient;
+
+    @BeforeEach
+    void stubDataPlane() {
+        when(dataPlaneClient.listComplianceResults(
+                        any(), any(), any(), anyInt(), anyInt(), any(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(
+                        List.of(new DataPlaneClient.ComplianceResult(
+                                "res-001",
+                                TENANT_ID.toString(),
+                                REGION_ID.toString(),
+                                "abc123",
+                                "FAIL",
+                                "HIGH",
+                                "R-DEMO-001",
+                                "v1",
+                                List.of("证据已脱敏"),
+                                Instant.parse("2026-12-21T00:00:00Z"))),
+                        1,
+                        20,
+                        24));
+        when(dataPlaneClient.listActions(any(), any(), any(), anyInt(), anyInt(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(
+                        List.of(new DataPlaneClient.ActionItem(
+                                "act-001",
+                                TENANT_ID.toString(),
+                                REGION_ID.toString(),
+                                "abc123",
+                                "QUARANTINE",
+                                null,
+                                "EFFECTIVE",
+                                "cmd-001",
+                                "v1",
+                                null,
+                                Instant.parse("2026-12-21T00:00:00Z"),
+                                Instant.parse("2026-12-21T00:01:00Z"))),
+                        1,
+                        20,
+                        1));
+    }
+
+    @Test
+    void complianceResultsAreAggregatedFromDataPlane() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/compliance-results",
+                HttpMethod.GET,
+                new HttpEntity<>(headers()),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"total\":24")
+                .contains("\"partial\":false")
+                .contains("\"resultId\":\"res-001\"");
+    }
+
+    @Test
+    void actionsAreAggregatedFromDataPlane() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/actions?state=EFFECTIVE",
+                HttpMethod.GET,
+                new HttpEntity<>(headers()),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"actionId\":\"act-001\"")
+                .contains("\"state\":\"EFFECTIVE\"");
+    }
+
+    @Test
+    void upstreamFailureIsMappedToBadGateway() {
+        when(dataPlaneClient.listActions(any(), any(), any(), anyInt(), anyInt(), any()))
+                .thenThrow(new BffUpstreamException(
+                        HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面请求失败"));
+
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/actions",
+                HttpMethod.GET,
+                new HttpEntity<>(headers()),
+                ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("BFF_502");
+        assertThat(response.getBody().retryable()).isTrue();
+    }
+
+    @Test
+    void sensitiveRevealRequiresPermissionAndRecordsAudit() {
+        when(dataPlaneClient.getDeviceSensitive(any(), any(), any(), eq("abc123"), eq("hostname")))
+                .thenReturn(new DataPlaneClient.SensitiveValue("abc123", "hostname", "finance-ws-014-01"));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/devices/abc123/sensitive?field=hostname",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("OPERATOR")),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"value\":\"finance-ws-014-01\"")
+                .contains("\"auditRecorded\":true");
+
+        ResponseEntity<String> audit = restTemplate.exchange(
+                "/api/v1/audit?action=device.sensitive.reveal",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("AUDITOR")),
+                String.class);
+        assertThat(audit.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(audit.getBody())
+                .contains("device.sensitive.reveal")
+                .contains("device:abc123");
+    }
+
+    @Test
+    void sensitiveRevealIsForbiddenWithoutPermission() {
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/devices/abc123/sensitive?field=hostname",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("AUDITOR")),
+                ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        verify(dataPlaneClient, never()).getDeviceSensitive(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void sensitiveRevealRejectsUnknownField() {
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/devices/abc123/sensitive?field=ssn",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("OPERATOR")),
+                ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("VAL_422");
+    }
+
+    @Test
+    void runtimeOverviewAggregatesControlAndDataPlane() {
+        when(dataPlaneClient.getHealth(any(), any(), any())).thenReturn(java.util.Map.of("status", "UP"));
+        when(dataPlaneClient.getIngestStats(any(), any(), any())).thenReturn(java.util.Map.of("ingested", 3));
+        when(dataPlaneClient.getDetectionStats(any(), any(), any())).thenReturn(java.util.Map.of("evaluated", 2));
+        when(dataPlaneClient.getEnforcementStats(any(), any(), any())).thenReturn(java.util.Map.of("effective", 1));
+        when(dataPlaneClient.getMetrics(any(), any(), any())).thenReturn(java.util.Map.of("go_goroutines", 12));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/bff/runtime",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("OPERATOR")),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"dataPlaneReachable\":true")
+                .contains("\"partial\":false")
+                .contains("\"status\":\"UP\"");
+    }
+
+    @Test
+    void runtimeOverviewMarksPartialWhenDataPlaneSectionFails() {
+        when(dataPlaneClient.getHealth(any(), any(), any())).thenReturn(java.util.Map.of("status", "UP"));
+        when(dataPlaneClient.getIngestStats(any(), any(), any())).thenReturn(java.util.Map.of("ingested", 3));
+        when(dataPlaneClient.getDetectionStats(any(), any(), any()))
+                .thenThrow(new BffUpstreamException(HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "数据面超时"));
+        when(dataPlaneClient.getEnforcementStats(any(), any(), any())).thenReturn(java.util.Map.of("effective", 1));
+        when(dataPlaneClient.getMetrics(any(), any(), any())).thenReturn(java.util.Map.of("go_goroutines", 12));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/bff/runtime",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("OPERATOR")),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"partial\":true")
+                .contains("error");
+    }
+
+    private static HttpHeaders headers() {
+        return headers("OPERATOR");
+    }
+
+    private static HttpHeaders headers(String roles) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Tenant-Id", TENANT_ID.toString());
+        headers.set("X-Region-Id", REGION_ID.toString());
+        headers.set("X-Roles", roles);
+        headers.set("X-User-Id", "test-" + roles.toLowerCase());
+        return headers;
+    }
+}

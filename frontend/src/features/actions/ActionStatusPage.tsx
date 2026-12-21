@@ -28,7 +28,7 @@ const ACTION_STATE_OPTIONS = (Object.keys(ACTION_STATE_LABELS) as ActionState[])
 }));
 
 export default function ActionStatusPage() {
-  const { tenant, region, can } = usePortal();
+  const { tenant, region, role, can } = usePortal();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const state = parsePageState(searchParams.get("state"));
@@ -55,11 +55,12 @@ export default function ActionStatusPage() {
   };
 
   const query = useQuery({
-    queryKey: ["actions", tenant.id, region.id, state, actionState, page],
+    queryKey: ["actions", tenant.id, region.id, role.id, state, actionState, page],
     queryFn: () =>
       listActions({
         tenantId: tenant.id,
         regionId: region.id,
+        role: role.id,
         state,
         actionState,
         page,

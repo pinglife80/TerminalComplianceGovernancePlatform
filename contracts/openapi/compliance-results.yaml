@@ -235,4 +235,12 @@ components:
         total:
           type: integer
           minimum: 0
+        partial:
+          type: boolean
+          description: 是否因部分区域聚合失败而返回部分数据
+        failedRegions:
+          type: array
+          description: 聚合失败的区域名称
+          items:
+            type: string
       additionalProperties: false

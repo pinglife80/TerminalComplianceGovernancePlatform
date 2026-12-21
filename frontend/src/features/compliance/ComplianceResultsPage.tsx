@@ -38,7 +38,7 @@ const RISK_OPTIONS: readonly { value: RiskLevel; label: string }[] = [
 ];
 
 export default function ComplianceResultsPage() {
-  const { tenant, region, can } = usePortal();
+  const { tenant, region, role, can } = usePortal();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const state = parsePageState(searchParams.get("state"));
@@ -66,11 +66,12 @@ export default function ComplianceResultsPage() {
   };
 
   const query = useQuery({
-    queryKey: ["compliance-results", tenant.id, region.id, state, verdict, riskLevel, page],
+    queryKey: ["compliance-results", tenant.id, region.id, role.id, state, verdict, riskLevel, page],
     queryFn: () =>
       listComplianceResults({
         tenantId: tenant.id,
         regionId: region.id,
+        role: role.id,
         state,
         verdict,
         riskLevel,

@@ -1,17 +1,18 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { REGIONS } from "../../shared/portal/catalog";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { renderPortal } from "../../test/renderPortal";
 
 describe("审计查询页", () => {
-  it("审计员可查看审计事件与哈希链校验结果", async () => {
+  it("可查看审计事件与哈希链校验结果", async () => {
     renderPortal(["/audit"], "auditor");
 
     expect(await screen.findByText("哈希链校验")).toBeInTheDocument();
     expect(await screen.findByText("通过")).toBeInTheDocument();
-    expect(screen.getByText("region:region-shanghai")).toBeInTheDocument();
+    expect(screen.getByText(`region:${REGIONS[0].id}`)).toBeInTheDocument();
     expect(screen.getByText("1 - 24")).toBeInTheDocument();
-    expect(screen.getByText("24")).toBeInTheDocument();
+    expect(screen.getAllByText("24").length).toBeGreaterThan(0);
     expect((await screen.findAllByText("rule.release.publish")).length).toBeGreaterThan(0);
   });
 
@@ -46,10 +47,10 @@ describe("审计查询页", () => {
     expect(screen.getByText("2 / 3")).toBeInTheDocument();
   });
 
-  it("非审计员角色显示无权限解释", async () => {
+  it("区域运营角色同样可查询审计并看到链校验", async () => {
     renderPortal(["/audit"], "operator");
-    expect(await screen.findByText("无权限访问审计查询")).toBeInTheDocument();
-    expect(screen.queryByText("哈希链校验")).not.toBeInTheDocument();
+    expect(await screen.findByText("哈希链校验")).toBeInTheDocument();
+    expect(await screen.findByText("通过")).toBeInTheDocument();
   });
 
   it.each([

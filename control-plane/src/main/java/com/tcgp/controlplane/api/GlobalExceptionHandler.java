@@ -2,10 +2,12 @@ package com.tcgp.controlplane.api;
 
 import com.tcgp.controlplane.audit.AuditEvent;
 import com.tcgp.controlplane.audit.AuditSink;
+import com.tcgp.controlplane.bff.BffUpstreamException;
 import com.tcgp.controlplane.security.AccessDeniedException;
 import com.tcgp.controlplane.security.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
+import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -61,6 +63,23 @@ public class GlobalExceptionHandler {
                 false,
                 Instant.now());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
+
+    @ExceptionHandler(BffUpstreamException.class)
+    public ResponseEntity<ApiError> handleUpstream(
+            BffUpstreamException ex, HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null
+                ? context.requestId()
+                : headerOrNull(request, "X-Request-Id");
+        ApiError error = new ApiError(
+                ex.code(),
+                ex.getMessage(),
+                List.of(),
+                requestId,
+                true,
+                Instant.now());
+        return ResponseEntity.status(ex.status()).body(error);
     }
 
     private static String headerOrNull(HttpServletRequest request, String name) {
