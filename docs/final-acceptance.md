@@ -4,8 +4,9 @@
 |---|---|
 | 文档编号 | TCGP-M1-ACC-001 |
 | 记录日期 | 2026-12-22（Asia/Shanghai） |
-| 代码验证基线 | `86a53e6a65c281cda054af6b2a36f9bbd6a1273f`（`final/154-acceptance` 分支，含 PR #156～#167 全部整改与 #143 场景投递顺序修复） |
-| 报告提交 | 本文件所在 docs-only 提交（不改变可执行代码；最终分支 HEAD 与 CI run 见本节末与 #154 评论） |
+| 代码验证基线 | `86a53e6a65c281cda054af6b2a36f9bbd6a1273f`（`final/154-acceptance` 分支，含 PR #156～#168 全部整改与 #143 场景投递顺序修复） |
+| 最终合并与复核 | `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce`（PR #156～#168 按堆叠顺序 squash 合并）；main CI run [50894355706](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50894355706) attempt 2 全绿（attempt 1 `e2e-mainline` 因 Maven Central 返回 HTTP 429 失败，重跑通过） |
+| 报告提交 | 本文件所在 docs-only 提交（不改变可执行代码；代码基线已冻结为 `main@72b5d0d`，文档补充提交与冻结说明见 #154 评论） |
 | 环境 | Linux 6.8.0 x86_64，8 vCPU，30 GiB 内存；Docker Engine 29.4.1；Go 1.22.2 / 1.26 工具链；Python 3.11/3.12；Helm 本地 CLI |
 | 验收口径 | 系统设计 §14.1 R1“单区域 2,000 终端验收通过”、NFR-PERF-01/02/04、覆盖率 ≥70%；复验 Checklist 要求当前 SHA、可重复命令与原始证据 |
 
@@ -31,9 +32,10 @@
 
 ## 2. CI 与合并状态
 
-- PR #156～#167 的分支 checks（含 `verify`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage`、`docs`、`secret-scan`、`compliance`）为当前验证依据；机器人 PR 的 `compliance` 等价路径白名单门禁与 `scripts/test_check_pr.py` 单测通过。
-- `final/154-acceptance`（本分支）基于 `docs/153-final-sync`，包含全部整改与文档；最终 PR 的 CI run URL 记录在 #154 Issue 评论。无未说明代码变更，仅本报告与证据文档提交。
-- 清理：本地测试容器/卷由脚本 `trap` 清理；临时签出栈保留在 PR 分支，不写入 `main`。
+- PR #156～#168 全部按堆叠顺序 squash 合并到 `main`，最终合并 SHA：`72b5d0d5796fdb3336113148c9af70a2b0f3a2ce`；合并前各 PR 的 checks（`verify`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage`、`docs`、`secret-scan`、`compliance`）均为 SUCCESS；机器人 PR 的 `compliance` 等价路径白名单门禁与 `scripts/test_check_pr.py` 单测通过。
+- 最终 main CI run [50894355706](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50894355706) attempt 2 为 success：`verify`、`docs`、`db-migration`、`isolation-redaction`、`coverage`、`e2e-mainline`、`secret-scan` 通过；push 事件下 `compliance` 与 `dependency-review` 按 workflow 条件 skipped（PR 合并前 `compliance` 已通过）。同 SHA 的 `codeql` run 50894355619、`release` run 50894355623、`Graph Update` run 50894365023 均为 success。attempt 1 的唯一失败为 `e2e-mainline` 构建控制面镜像时 Maven Central 返回 HTTP 429，重跑 attempt 2 后通过，无代码变更。
+- `main` 分支保护已通过 GitHub API 更新并留证：required checks 为 `verify`、`secret-scan`、`docs`、`compliance`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage`（app_id=15368），`strict=true`、`enforce_admins=true`、`required_linear_history=true`、`allow_force_pushes=false`、`allow_deletions=false`；变更前后 API 返回与摘要见 #149 评论。
+- 清理：本地测试容器/卷由脚本 `trap` 清理；本地 `.artifacts/` 为忽略的本地产物，不写入 `main`。
 
 ## 3. 验收 Checklist 对照结论
 
@@ -50,8 +52,8 @@
 未满足或需外部/人工确认的检查点（不得宣称 M1 已完成）：
 
 - **#148 真实 Kubernetes staging 部署验证未完成**：当前环境没有可用 staging 集群/Kubeconfig、批准镜像 digest 与部署权限；本地 Helm lint/template、`test-migrations.sh`、`test_helm.py` 与不可变 digest 反例不能替代真实集群验收。
-- **#149 分支保护实际必需检查配置需管理员确认**：workflow 作业与机器人等价门禁已实现并有测试；实际仓库分支保护校验列表变更须人类确认后执行并留证（当前 `main` 保护列表见 Issue #149 记录）。
-- **最终合并**：PR #156～#167 堆叠合并到 `main` 后需在最终合并 SHA 上重跑并回填 CI run 与 `main` 分支保护证据；在此之前 M1 状态保持“重新验收中”，不恢复完成勾选。
+- **最终合并与复核已完成**：PR #156～#168 已合并为 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce`，main CI run 50894355706 attempt 2 全绿；`main` 分支保护已更新为 8 项必需检查（见 #149 评论与本节 §2）。
+- **M1 完成勾选不恢复**：上述硬检查点均已有当前 SHA 证据，但 #148 真实 Kubernetes staging 仍为外部阻塞，且 #154 前置条件要求 01～11 全部关闭；因此 M1 状态保持“重新验收中”，不勾选 M1 已完成、不关闭 #148/#154。
 
 ## 4. 遗留风险
 
