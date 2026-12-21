@@ -72,6 +72,10 @@ jobs:
         run: |
           if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install --no-frozen-lockfile; fi
           pnpm gen:api
+          generated_snapshot="$(mktemp -d)"
+          cp -a src/api/generated/. "${generated_snapshot}/"
+          pnpm gen:api
+          diff -ru "${generated_snapshot}" src/api/generated
           pnpm lint
           pnpm typecheck
           pnpm test
@@ -274,6 +278,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test docs checks
+        run: python3 -m unittest scripts/test_check_docs.py
       - name: Check docs drift
         run: python3 scripts/check_docs.py
 
