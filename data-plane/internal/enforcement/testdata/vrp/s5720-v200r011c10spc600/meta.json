@@ -1,0 +1,20 @@
+{
+  "vendor": "Huawei",
+  "os": "VRP",
+  "model": "S5720S-28P-PWR-LI-AC",
+  "firmware": "V200R011C10SPC600",
+  "vrp_version": "5.170",
+  "collected_at": "2026-12-21",
+  "collected_by": "TC-D4-01/02 real-device verification",
+  "source_issue": "#86",
+  "desensitization": {
+    "mac": "0000-0000-0000",
+    "serial": "ES5D2V28S0XX",
+    "removed": [
+      "full running-config",
+      "management IP address",
+      "credentials and password hashes",
+      "FTP/SNMP secrets"
+    ]
+  }
+}

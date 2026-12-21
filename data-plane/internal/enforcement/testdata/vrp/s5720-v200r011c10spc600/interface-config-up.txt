@@ -1,0 +1,10 @@
+display current-configuration interface GigabitEthernet0/0/1
+#
+interface GigabitEthernet0/0/1
+ port link-type trunk
+ port trunk pvid vlan 2
+ undo port trunk allow-pass vlan 1
+ port trunk allow-pass vlan 2 to 4094
+#
+return
+<DEMO>
