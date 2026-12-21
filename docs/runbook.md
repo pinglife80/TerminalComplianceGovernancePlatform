@@ -158,6 +158,21 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    ```
 8. 每档观察至少 30 分钟：错误率、P95 时延、处置成功率、对账差异。
 
+### 3.1 生产域名与证书
+
+| 项 | 值 |
+|---|---|
+| 中心控制面 | `tcgp.example.com` |
+| 区域控制面 | `<region>.tcgp.example.com` |
+| 区域数据面 | `<region>-data.tcgp.example.com` |
+| staging | `staging.tcgp.example.com`、`<region>-staging.tcgp.example.com` |
+
+- `example.com` 为占位域名，备案与采购完成后替换为真实域名；替换时同步 Ingress、证书以及冒烟/回滚脚本中的 `CONTROL_URL`、`DATA_URL`。
+- TLS 在入口 Ingress 或云负载均衡终止，仅开放 HTTPS；HTTP 请求返回 301 跳转 HTTPS。
+- 证书由 ACME（Let's Encrypt）自动签发，使用 cert-manager `ClusterIssuer`；单域名走 HTTP-01，泛域名走 DNS-01。
+- 私钥与 ACME 账户密钥存放于集群 Secret（生产接入 Vault/KMS，见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文。
+- 证书有效期 90 天，到期前 30 天自动续期；续期失败由 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。
+
 ## 4. 回滚
 
 ```bash
@@ -266,6 +281,20 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 
 ## 6. 值班与升级
 
+### 6.1 值班表
+
+| 层级 | 邮箱组 | 主要职责 | 响应时限 |
+|---|---|---|---|
+| 一级值班 | `tcgp-oncall@example.com` | 接收告警、首查与止损，创建或更新 `p:0` Issue | 15 分钟内响应 |
+| 二级升级 | `tcgp-escalation@example.com` | 安全与网络负责人，处理跨区域、设备与证书异常 | 30 分钟未恢复升级 |
+| 三级升级 | `tcgp-leadership@example.com` | 数据主权、批量误阻断、审计不可用等重大事件 | 立即上报 |
+
+- 值班按周轮换，每周一 10:00（Asia/Shanghai）交接，覆盖 7×24。
+- 告警统一发送至 IM 群 `tcgp-alerts`；P0/P1 同时抄送一级邮箱组。
+- 邮箱组与 IM 群均为别名占位，实际人员名单在内部值班系统维护，不入库。
+
+### 6.2 升级与复盘
+
 - 一级响应：平台告警自动创建 Issue 并标注 `p:0`。
 - 二级升级：30 分钟未恢复，通知安全与网络负责人。
 - 三级升级：涉及数据主权、批量误阻断或审计不可用时立即上报。
@@ -276,7 +305,6 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 - D1 已确认（ADR-0005）；真实集群、命名空间与云厂商信息在采购落地后补充。
 - D2、D3、D5、D8 已确认：身份源见 ADR-0006，中间件见 ADR-0007，合规口径见 `docs/compliance-baseline.md`，内部安全评审见 `docs/security/internal-review-2026-12.md`。
 - D4 选型与实验网段见 `docs/device-lab.md`；真机下发回读待设备到位，跟踪 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)。
-- 生产域名、证书轮换周期与值班表未在 M1 完成，新期限 M2 第 2 周，跟踪 [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)。
 - Prometheus/Grafana 与 SLO 告警已在本地 compose `observability` profile 落地；生产 APM、外部告警通道与 Helm ServiceMonitor 待采购或 M2 集群落地后补充。
 
 ## 8. 项目看板
