@@ -223,7 +223,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。本轮仅登记用法，未执行该脚本；后续通过记录必须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在 `280ccba` 基线的恢复演练中执行通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（目标入口，真实环境未就绪）
 
@@ -250,7 +250,7 @@ bash scripts/release/smoke-staging.sh
 bash scripts/release/recovery-drill.sh
 ```
 
-演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代真实 Kubernetes staging、真实设备、外部 KMS 或跨区域灾备验证。通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
+演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代真实 Kubernetes staging、真实设备、外部 KMS 或跨区域灾备验证。2026-12-22 已在 `280ccba` 基线执行通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
 
 ## 4. 回滚
 
