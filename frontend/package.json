@@ -8,7 +8,7 @@
     "gen:api": "bash scripts/gen-api.sh",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint src --ext .ts,.tsx --max-warnings 0",
+    "lint": "eslint src --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -21,6 +21,7 @@
     "react-router-dom": "7"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
@@ -30,8 +31,9 @@
     "@typescript-eslint/eslint-plugin": "8.76.0",
     "@typescript-eslint/parser": "8.76.0",
     "@vitejs/plugin-react": "6.3.1",
-    "eslint": "8.57.1",
+    "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
     "jsdom": "31.3.0",
     "openapi-typescript": "7",
     "typescript": "5.9.3",
