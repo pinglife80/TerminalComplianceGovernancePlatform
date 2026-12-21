@@ -1,5 +1,6 @@
-# 中心控制面生产基线。配合 Argo CD 使用，镜像 digest 由 Release 清单注入后替换。
+# 中心控制面生产基线。部署前必须替换镜像 digest 与跨集群区域 HTTPS 入口。
 role: control-plane
+deploymentProfile: production
 
 replicaCount: 3
 
@@ -16,8 +17,9 @@ service:
 containerPort: 8080
 
 config:
-  DATA_PLANE_URL: http://tcgp-data-plane:8081
-  # 生产禁止启用 demo profile；该配置由 values 显式设为空。
+  # 中心与区域位于不同集群；必须替换为区域 Ingress/网关的 HTTPS 地址。
+  # 不得填写 tcgp-data-plane、*.svc 或 *.svc.cluster.local。
+  DATA_PLANE_URL: ""
   SPRING_PROFILES_ACTIVE: ""
 
 # 由 External Secrets / Sealed Secrets 提供，禁止在 Git 写入明文。
@@ -25,6 +27,8 @@ existingSecret: tcgp-control-plane-secrets
 
 migrations:
   enabled: true
+  image:
+    digest: ""
   existingSecret: tcgp-control-plane-db-migrations
 
 resources:
@@ -42,6 +46,7 @@ probes:
 podDisruptionBudget:
   enabled: true
   minAvailable: 2
+  maxUnavailable: ""
 
 autoscaling:
   enabled: true
@@ -49,12 +54,55 @@ autoscaling:
   maxReplicas: 10
   targetCPUUtilizationPercentage: 70
   targetMemoryUtilizationPercentage: 75
+  # 需由 Prometheus Adapter 提供该实际业务指标。
+  metrics:
+    - type: External
+      external:
+        metric:
+          name: tcgp_reconciliation_diff
+        target:
+          type: AverageValue
+          averageValue: "1"
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 20
+          periodSeconds: 60
 
 networkPolicy:
   enabled: true
   allowSameNamespace: true
   ingressControllerNamespaces:
     - ingress-nginx
+  # 0.0.0.0/0 仅限定端口；生产应按区域网关和托管数据库实际 CIDR 收敛。
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 5432
 
 topologySpreadConstraints:
   - maxSkew: 1

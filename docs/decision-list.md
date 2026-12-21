@@ -10,6 +10,8 @@
 
 本清单来自项目开工前的 8 项待定事项。为避免阻塞开发，每项给出**默认决策**：未确认前按默认执行，确认后若与默认不同，按变更流程调整并记录 ADR。默认决策不代表最终结论，涉及合规、采购与外部依赖的事项必须在标注期限前关闭。
 
+> 决策关闭不等于生产接入或当前 M1 验收完成：D1 仅确认混合部署形态，不代表真实集群已验证；D2 仅确认身份方案，不代表 OIDC 已实现；D4/#86 仅覆盖 `docs/device-lab.md` 登记的首个华为 VRP 档位；#85 关闭表示域名/证书/值班约定已收口，不代表外部告警通道或真实生产证书已落地。外部未就绪项在 M2 清单单列，不能通过“仅替换配置”宣称能力完成。
+
 ## 总览
 
 | 编号 | 决策项 | 阻塞范围 | 建议结论 | 状态 | 关闭期限 |
@@ -23,7 +25,9 @@
 | D7 | MVP 范围 | M1 里程碑边界 | 1 区域/1 租户/1 厂商，单规则阻断闭环 | 已确认（2026-12-19） | 已关闭 |
 | D8 | 外部复核资源 | 安全评审、渗透、等保测评 | M1 内部评审，M2 前完成渗透询价 | 已确认（2026-12-19，选项 A：全部内部自查） | 已关闭 |
 
-## M1 收口结论（2026-12-19）
+## M1 历史决策收口结论（2026-12-19）
+
+> 当前状态：M1 仍处于“重新验收中”，最终 SHA/证据由 #154 冻结；当前实现审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`，整改验证见堆叠 PR #156～#167。本节仅保留 D1–D8 的历史决策结论，不代表 M1 验收已完成或外部服务已接入。
 
 | 编号 | 结论 | 原因 | 新期限 |
 |---|---|---|---|
@@ -34,7 +38,7 @@
 | D5 | 已关闭 | 确认选项 A，产出合规基线与留存矩阵；正式法律意见在合同签署前确认 | — |
 | D8 | 已关闭 | 确认选项 A，内部评审归档，不开展外部渗透询价 | 上线前重新评估 |
 
-跟踪 Issue（均已关闭）：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)（M1 收口）、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（D4 真机验证，2026-12-21）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（域名/证书/值班，2026-12-21）。
+历史跟踪 Issue（均已关闭）：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)（历史 M1 收口）、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（D4 真机验证，2026-12-21）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（域名/证书/值班，2026-12-21）。Issue 关闭不代表当前重新验收已完成。
 
 ---
 

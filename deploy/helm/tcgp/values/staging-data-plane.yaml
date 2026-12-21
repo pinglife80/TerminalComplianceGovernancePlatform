@@ -1,0 +1,26 @@
+# 单集群 staging 数据面覆盖层：叠加 region-data-plane.yaml 使用。
+deploymentProfile: staging
+replicaCount: 1
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+env:
+  DEMO_MODE: "false"
+
+config:
+  DETECTION_TENANT_ID: "11111111-1111-4111-8111-111111111111"
+  DETECTION_RULES_PATH: /etc/tcgp/rules
+  INGEST_SYSLOG_TCP_ADDR: ":5514"
+  INGEST_SYSLOG_UDP_ADDR: ":5514"
+  DETECTION_OUTBOX_TOPIC: detected.results
+
+# 仅挂载合成 staging 规则，不启用 demo API。
+detectionRules:
+  enabled: true
+  mountPath: /etc/tcgp/rules

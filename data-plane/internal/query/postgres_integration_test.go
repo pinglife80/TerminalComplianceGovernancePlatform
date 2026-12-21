@@ -2,8 +2,11 @@ package query
 
 import (
 	"context"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +115,253 @@ func TestPostgresStoreEnforcesTenantIsolation(t *testing.T) {
 	}
 }
 
+func TestPostgresOperationalQueriesAndAuditVerification(t *testing.T) {
+	pool, cipher := openQueryIntegrationSchema(t)
+	ctx := context.Background()
+	store := NewPostgresStore(pool, cipher)
+	scopeA := Scope{TenantID: tenantA, RegionID: regionA}
+	scopeB := Scope{TenantID: tenantB, RegionID: regionB}
+
+	for _, statement := range seedStatements {
+		if _, err := pool.Exec(ctx, statement); err != nil {
+			t.Fatalf("seed data: %v", err)
+		}
+	}
+	deviceHash := strings.Repeat("ab", 32)
+	execScoped(t, pool, tenantA, regionA, `UPDATE device SET hostname_cipher = $1, ip_cipher = $2, mac_cipher = $3,
+		hostname_hmac = decode($4, 'hex'), ip_hmac = decode($4, 'hex')
+		WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'`,
+		mustEncrypt(t, cipher, "finance-ws-014-01"), mustEncrypt(t, cipher, "192.0.2.23"),
+		mustEncrypt(t, cipher, "00:00:5e:00:53:01"), deviceHash)
+	execScoped(t, pool, tenantA, regionA, `INSERT INTO action
+		(action_id, tenant_id, region_id, device_id_hash, action_type, state, rule_version, command_id, created_at, updated_at)
+		VALUES ('a-a-2', $1, $2, decode($3, 'hex'), 'BLOCK', 'EFFECTIVE', 'v1', 'cmd-device', now(), now())`,
+		tenantA, regionA, deviceHash)
+	execScoped(t, pool, tenantA, regionA, `INSERT INTO event_record
+		(event_id, tenant_id, region_id, event_type, source_id, device_id_hash, event_time, ingest_time, trace_id, payload_hash)
+		VALUES ('evt-a-1', $1, $2, 'usb.insert', 'syslog-e2e', decode('abcd', 'hex'), now(), now(), 'trace-evt-1', decode($3, 'hex')),
+		       ('evt-a-2', $1, $2, 'usb.insert', 'http-pull', decode('abcd', 'hex'), now(), now(), NULL, decode($3, 'hex'))`,
+		tenantA, regionA, deviceHash)
+	execScoped(t, pool, tenantB, regionB, `INSERT INTO event_record
+		(event_id, tenant_id, region_id, event_type, source_id, device_id_hash, event_time, ingest_time, payload_hash)
+		VALUES ('evt-b-1', $1, $2, 'usb.insert', 'syslog-e2e', decode('beef', 'hex'), now(), now(), decode($3, 'hex'))`,
+		tenantB, regionB, deviceHash)
+
+	events, err := store.ListEvents(ctx, scopeA, Paging{Page: 1, PageSize: 10}, "evt-a-1")
+	if err != nil || events.Total != 1 || len(events.Items) != 1 || events.Items[0].TraceID != "trace-evt-1" {
+		t.Fatalf("filtered events=%+v err=%v", events, err)
+	}
+	eventsPage, err := store.ListEvents(ctx, scopeA, Paging{Page: 2, PageSize: 1}, "")
+	if err != nil || eventsPage.Total != 2 || len(eventsPage.Items) != 1 {
+		t.Fatalf("paged events=%+v err=%v", eventsPage, err)
+	}
+	eventsB, err := store.ListEvents(ctx, scopeB, Paging{Page: 1, PageSize: 10}, "")
+	if err != nil || eventsB.Total != 1 || eventsB.Items[0].EventID != "evt-b-1" {
+		t.Fatalf("tenant B events=%+v err=%v", eventsB, err)
+	}
+
+	firstAt := time.Date(2026, 12, 21, 1, 0, 0, 0, time.UTC)
+	secondAt := firstAt.Add(time.Minute)
+	first := auditChainRecord{
+		TenantID: tenantA, RegionID: regionA, ChainScope: "region:" + regionA, Sequence: 1,
+		Actor: "result-consumer", Action: "command.completed", Resource: "cmd-1",
+		BeforeState: []byte(`{"command_id":"cmd-1","state":"PENDING"}`),
+		AfterState:  []byte(`{"command_id":"cmd-1","state":"SUCCEEDED"}`),
+		Result:      "SUCCESS", TraceID: "trace-1", PreviousHash: make([]byte, 32), OccurredAt: firstAt,
+	}
+	first.Hash, err = auditRecordHash(first)
+	if err != nil {
+		t.Fatalf("hash first audit: %v", err)
+	}
+	second := auditChainRecord{
+		TenantID: tenantA, RegionID: regionA, ChainScope: "region:" + regionA, Sequence: 2,
+		Actor: "operator", Action: "command.completed", Resource: "cmd-device",
+		BeforeState: []byte(`{"command_id":"cmd-device","state":"PENDING"}`),
+		AfterState:  []byte(`{"command_id":"cmd-device","state":"FAILED"}`),
+		Result:      "FAILURE", TraceID: "trace-2", PreviousHash: first.Hash, OccurredAt: secondAt,
+	}
+	second.Hash, err = auditRecordHash(second)
+	if err != nil {
+		t.Fatalf("hash second audit: %v", err)
+	}
+	insertAuditChainRecord(t, pool, "11111111-1111-4111-8111-000000000001", first)
+	insertAuditChainRecord(t, pool, "11111111-1111-4111-8111-000000000002", second)
+	other := auditChainRecord{
+		TenantID: tenantB, RegionID: regionB, ChainScope: "region:" + regionB, Sequence: 1,
+		Actor: "result-consumer", Action: "command.completed", Resource: "cmd-1",
+		BeforeState: []byte(`{}`), AfterState: []byte(`{}`), Result: "SUCCESS", PreviousHash: make([]byte, 32), OccurredAt: firstAt,
+	}
+	other.Hash, _ = auditRecordHash(other)
+	insertAuditChainRecord(t, pool, "11111111-1111-4111-8111-000000000003", other)
+	for _, table := range []string{"device", "compliance_result", "action", "event_record", "audit_record"} {
+		if _, err := pool.Exec(ctx, "ALTER TABLE "+table+" FORCE ROW LEVEL SECURITY"); err != nil {
+			t.Fatalf("force rls on %s: %v", table, err)
+		}
+	}
+
+	verification, err := store.VerifyAuditChain(ctx, scopeA)
+	if err != nil || !verification.Valid || verification.Length != 2 || verification.RootHash != hex.EncodeToString(second.Hash) {
+		t.Fatalf("verification=%+v err=%v", verification, err)
+	}
+	verificationB, err := store.VerifyAuditChain(ctx, scopeB)
+	if err != nil || !verificationB.Valid || verificationB.Length != 1 {
+		t.Fatalf("tenant B verification=%+v err=%v", verificationB, err)
+	}
+
+	byResource, err := store.ListAuditRecords(ctx, scopeA, Paging{Page: 1, PageSize: 10}, AuditFilter{Resource: "cmd-1"})
+	if err != nil || byResource.Total != 1 || byResource.Items[0].Action != "command.completed" ||
+		byResource.Items[0].ID != "11111111-1111-4111-8111-000000000001" {
+		t.Fatalf("audit by resource=%+v err=%v", byResource, err)
+	}
+	byTrace, err := store.ListAuditRecords(ctx, scopeA, Paging{Page: 1, PageSize: 10}, AuditFilter{TraceID: "trace-2", Actor: "operator", Action: "command.completed"})
+	if err != nil || byTrace.Total != 1 || byTrace.Items[0].Resource != "cmd-device" {
+		t.Fatalf("audit by trace=%+v err=%v", byTrace, err)
+	}
+	byDevice, err := store.ListAuditRecords(ctx, scopeA, Paging{Page: 1, PageSize: 10}, AuditFilter{DeviceIDHash: deviceHash})
+	if err != nil || byDevice.Total != 1 || byDevice.Items[0].Resource != "cmd-device" {
+		t.Fatalf("audit by device=%+v err=%v", byDevice, err)
+	}
+	byTime, err := store.ListAuditRecords(ctx, scopeA, Paging{Page: 1, PageSize: 1}, AuditFilter{From: &firstAt, To: &secondAt})
+	if err != nil || byTime.Total != 2 || len(byTime.Items) != 1 || byTime.Items[0].Sequence != 2 {
+		t.Fatalf("audit by time=%+v err=%v", byTime, err)
+	}
+	if _, err := store.ListAuditRecords(ctx, scopeA, Paging{Page: 0, PageSize: 10}, AuditFilter{}); !errors.Is(err, ErrInvalidPaging) {
+		t.Fatalf("invalid audit paging err=%v", err)
+	}
+
+	execScoped(t, pool, tenantA, regionA, `UPDATE audit_record SET after_state = '{"command_id":"cmd-1","state":"TAMPERED"}'::jsonb
+		WHERE id = '11111111-1111-4111-8111-000000000001'`)
+	tampered, err := store.VerifyAuditChain(ctx, scopeA)
+	if err != nil || tampered.Valid || len(tampered.Problems) == 0 {
+		t.Fatalf("tampered verification=%+v err=%v", tampered, err)
+	}
+	execScoped(t, pool, tenantA, regionA, `UPDATE audit_record SET after_state = '{"command_id":"cmd-1","state":"SUCCEEDED"}'::jsonb
+		WHERE id = '11111111-1111-4111-8111-000000000001'`)
+
+	sensitive, err := store.DeviceSensitive(ctx, scopeA, deviceHash)
+	if err != nil || sensitive.Hostname != "finance-ws-014-01" || sensitive.IP != "192.0.2.23" || sensitive.MAC != "00:00:5e:00:53:01" {
+		t.Fatalf("sensitive=%+v err=%v", sensitive, err)
+	}
+	if _, err := store.DeviceSensitive(ctx, scopeB, "abcd"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-tenant sensitive err=%v", err)
+	}
+
+	devices, err := store.ListDevices(ctx, scopeA, Paging{Page: 1, PageSize: 10}, DeviceFilter{Status: "ONLINE", Keyword: "abab"})
+	if err != nil || devices.Total != 1 || devices.Items[0].HostnameMasked != l3.MaskHostname("finance-ws-014-01") {
+		t.Fatalf("filtered devices=%+v err=%v", devices, err)
+	}
+	if _, err := store.ListDevices(ctx, scopeA, Paging{Page: 1, PageSize: 10}, DeviceFilter{Status: "SLEEPING"}); !errors.Is(err, ErrInvalidFilter) {
+		t.Fatalf("invalid device status err=%v", err)
+	}
+
+	start := time.Now().Add(-2 * time.Hour)
+	end := time.Now().Add(time.Hour)
+	results, err := store.ListComplianceResults(ctx, scopeA, Paging{Page: 1, PageSize: 10}, ComplianceFilter{
+		Verdict: "FAIL", RiskLevel: "HIGH", DeviceIDHash: "abcd", RuleID: "R-1", StartTime: &start, EndTime: &end,
+	})
+	if err != nil || results.Total != 1 || results.Items[0].ResultID != "r-a-1" || len(results.Items[0].MatchedEvidence) != 1 {
+		t.Fatalf("filtered results=%+v err=%v", results, err)
+	}
+	detail, err := store.GetComplianceResult(ctx, scopeA, "r-a-2")
+	if err != nil || detail.Verdict != "PASS" {
+		t.Fatalf("result detail=%+v err=%v", detail, err)
+	}
+	if _, err := store.GetComplianceResult(ctx, scopeA, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing result err=%v", err)
+	}
+	actions, err := store.ListActions(ctx, scopeA, Paging{Page: 1, PageSize: 10}, ActionFilter{State: "EFFECTIVE"})
+	if err != nil || actions.Total != 2 {
+		t.Fatalf("filtered actions=%+v err=%v", actions, err)
+	}
+	if _, err := store.ListActions(ctx, scopeA, Paging{Page: 1, PageSize: 10}, ActionFilter{State: "BROKEN"}); !errors.Is(err, ErrInvalidFilter) {
+		t.Fatalf("invalid action state err=%v", err)
+	}
+}
+
+func openQueryIntegrationSchema(t *testing.T) (*pgxpool.Pool, *l3.EnvelopeService) {
+	t.Helper()
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN 未设置，跳过 PostgreSQL 集成测试")
+	}
+	ctx := context.Background()
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	schema := fmt.Sprintf("query_it_%d", time.Now().UnixNano())
+	if config.ConnConfig.RuntimeParams == nil {
+		config.ConnConfig.RuntimeParams = make(map[string]string)
+	}
+	config.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatalf("connect postgres: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+	})
+	for _, statement := range schemaStatements {
+		if _, err := pool.Exec(ctx, statement); err != nil {
+			t.Fatalf("apply schema: %v", err)
+		}
+	}
+	kms, err := l3.NewLocalFakeKMS(map[string][]byte{"query-integration": []byte("query-integration-kek-0123456789abcdef")})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	cipher, err := l3.NewEnvelopeService(kms, "query-integration", nil)
+	if err != nil {
+		t.Fatalf("new L3 cipher: %v", err)
+	}
+	return pool, cipher
+}
+
+func execScoped(t *testing.T, pool *pgxpool.Pool, tenantID, regionID, query string, args ...any) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin scoped tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
+		set_config('tcgp.region_id', $2, true)`, tenantID, regionID); err != nil {
+		t.Fatalf("set scope: %v", err)
+	}
+	if _, err := tx.Exec(ctx, query, args...); err != nil {
+		t.Fatalf("exec scoped sql: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit scoped tx: %v", err)
+	}
+}
+
+func mustEncrypt(t *testing.T, cipher *l3.EnvelopeService, value string) []byte {
+	t.Helper()
+	result, err := cipher.Encrypt(context.Background(), value)
+	if err != nil {
+		t.Fatalf("encrypt %q: %v", value, err)
+	}
+	return result
+}
+
+func insertAuditChainRecord(t *testing.T, pool *pgxpool.Pool, id string, record auditChainRecord) {
+	t.Helper()
+	execScoped(t, pool, record.TenantID, record.RegionID, `INSERT INTO audit_record
+		(id, tenant_id, region_id, chain_scope, seq_no, actor, action, resource,
+		 before_state, after_state, result, trace_id, prev_hash, hash, occurred_at)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, $10::text::jsonb,
+			$11, NULLIF($12, ''), $13, $14, $15)`,
+		id, record.TenantID, record.RegionID, record.ChainScope, record.Sequence,
+		record.Actor, record.Action, record.Resource, string(record.BeforeState), string(record.AfterState),
+		record.Result, record.TraceID, record.PreviousHash, record.Hash, record.OccurredAt)
+}
+
 var schemaStatements = []string{
 	`CREATE TABLE device (
 		id UUID PRIMARY KEY,
@@ -163,9 +413,46 @@ var schemaStatements = []string{
 	`CREATE POLICY rls_action ON action USING (
 		tenant_id = NULLIF(current_setting('tcgp.tenant_id', true), '')::uuid
 		AND region_id = NULLIF(current_setting('tcgp.region_id', true), '')::uuid)`,
+	`CREATE TABLE event_record (
+		event_id TEXT PRIMARY KEY,
+		tenant_id UUID NOT NULL,
+		region_id UUID NOT NULL,
+		event_type TEXT NOT NULL,
+		source_id TEXT NOT NULL,
+		device_id_hash BYTEA,
+		event_time TIMESTAMPTZ NOT NULL,
+		ingest_time TIMESTAMPTZ NOT NULL,
+		trace_id VARCHAR(64),
+		payload_hash BYTEA
+	)`,
+	`CREATE TABLE audit_record (
+		id UUID PRIMARY KEY,
+		tenant_id UUID NOT NULL,
+		region_id UUID NOT NULL,
+		chain_scope VARCHAR(64) NOT NULL,
+		seq_no BIGINT NOT NULL,
+		actor VARCHAR(128) NOT NULL,
+		action VARCHAR(64) NOT NULL,
+		resource VARCHAR(256) NOT NULL,
+		before_state JSONB,
+		after_state JSONB,
+		result VARCHAR(32) NOT NULL,
+		trace_id VARCHAR(64),
+		prev_hash BYTEA NOT NULL,
+		hash BYTEA NOT NULL,
+		occurred_at TIMESTAMPTZ NOT NULL
+	)`,
+	`CREATE POLICY rls_event_record ON event_record USING (
+		tenant_id = NULLIF(current_setting('tcgp.tenant_id', true), '')::uuid
+		AND region_id = NULLIF(current_setting('tcgp.region_id', true), '')::uuid)`,
+	`CREATE POLICY rls_audit_record ON audit_record USING (
+		tenant_id = NULLIF(current_setting('tcgp.tenant_id', true), '')::uuid
+		AND region_id = NULLIF(current_setting('tcgp.region_id', true), '')::uuid)`,
 	`ALTER TABLE device ENABLE ROW LEVEL SECURITY`,
 	`ALTER TABLE compliance_result ENABLE ROW LEVEL SECURITY`,
 	`ALTER TABLE action ENABLE ROW LEVEL SECURITY`,
+	`ALTER TABLE event_record ENABLE ROW LEVEL SECURITY`,
+	`ALTER TABLE audit_record ENABLE ROW LEVEL SECURITY`,
 }
 
 var seedStatements = []string{
