@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -22,6 +23,20 @@ func TestSanitizeOutboxErrorTruncatesAndRedactsCredentials(t *testing.T) {
 	}
 	if !strings.Contains(text, "[redacted]") {
 		t.Fatalf("sanitized error lacks redaction marker: %q", text)
+	}
+}
+
+// #150 性能基线：逐条同步投递不得等待 kafka-go 默认 1s BatchTimeout。
+func TestNewKafkaProducerUsesLowBatchTimeout(t *testing.T) {
+	producer := NewKafkaProducer([]string{"127.0.0.1:9092"}, "")
+	if producer == nil || producer.writer == nil {
+		t.Fatal("producer is nil")
+	}
+	if producer.writer.BatchTimeout != 5*time.Millisecond {
+		t.Fatalf("BatchTimeout = %v, want 5ms", producer.writer.BatchTimeout)
+	}
+	if producer.topic != defaultOutboxTopic {
+		t.Fatalf("topic = %q, want %q", producer.topic, defaultOutboxTopic)
 	}
 }
 
