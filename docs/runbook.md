@@ -242,6 +242,16 @@ bash scripts/release/smoke-staging.sh
 
 脚本导出上述环境变量，依次执行 `make smoke`、授权 smoke、Web smoke、恢复 smoke；后三类命令经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。当前 `make smoke` 的真实 Syslog/HTTP Pull 主链仍按 GAP-01/Task 5 重验，Web 入库浏览器回归按 GAP-07/Task 7 重验；脚本名称或最终 PASS 文案本身不构成证据。本轮未执行该脚本，当前没有真实 staging 验证结论；执行后必须留存当前 SHA、环境、变更单号及四类检查的原始输出。
 
+### 3.5 恢复演练（本地真实主链，非集群恢复验收）
+
+前置条件：Docker CLI 与可用 daemon、Go、Python3；脚本使用独立 Compose 项目 `tcgp-recovery-drill`、独立端口（默认控制面 28180、数据面 28181、Syslog 11524、PostgreSQL 25442），结束后默认清理容器与卷；设置 `DRILL_KEEP_STACK=1` 可保留现场。脚本通过覆盖层 `tests/e2e/docker-compose.recovery.yml` 让控制面使用独立 `tcgp_control` 库执行真实 Flyway 迁移（无 demo profile），并按以下顺序验证：空库/重复迁移与不可逆声明、真实 Syslog/HTTP Pull 主链、设备拒绝与回读补偿、控制面与数据面真实重启、命令 PENDING/RUNNING/RETRYING/COMPENSATING 跨进程恢复、重试耗尽、DLQ 跨重启持久与幂等重放、审计内容篡改/删尾/整链删除检测与告警、审计待补写事件跨重启自动落链。原始日志、Go 集成测试输出、数据库快照与最终校验写入 `.artifacts/recovery/`：
+
+```bash
+bash scripts/release/recovery-drill.sh
+```
+
+演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代真实 Kubernetes staging、真实设备、外部 KMS 或跨区域灾备验证。通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
+
 ## 4. 回滚
 
 ```bash
