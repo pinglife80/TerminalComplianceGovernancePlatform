@@ -11,7 +11,7 @@
 
 ## 1. 里程碑验收标准
 
-> 验收日期：2026-12-21；验收基线：`main@4bfcecc`；演示与实测数据见第 6 节。
+> 验收日期：2026-12-21；验收基线：`main@4bfcecc`；第 6 节演示与实测数据采集于 2026-12-19 `main@794668c`，其后变更由单测、E2E 与 CI 覆盖。
 
 - [x] 模拟终端产生违规事件后，10 秒内生成检测结果（本地环境放宽口径需记录）。
   - 证据：E2E `happy` 用例端到端 `duration_ms=12`（重复执行首轮 79ms），远低于 10 秒；检测链路单测覆盖 `DETECTION_P95_BUDGET=100ms`（见 [runbook](runbook.md) §2 与第 6 节）。
@@ -57,11 +57,11 @@
 - [x] `git init -b main` 完成，首个提交通过 G1。
 - [x] 远端仓库创建（public），默认分支 `main`。
 - [x] 导入 `.github/labels.txt` 的 20 个标签。
-- [x] 应用 `protection.json`，必需检查为 `verify`、`secret-scan`。
+- [x] 通过 GitHub API 应用分支保护（配置模板见 playbook `protection.json`），2026-12-21 复核必需检查为 `verify`、`secret-scan`、`docs`、`compliance`。
 - [x] 开启 secret scanning、Dependabot alerts 与 CodeQL。
 - [x] `gh api` 查询确认保护规则生效。
 
-**验收证据**：[Issue #8](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/8) 验收评论与 [PR #10](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/10)；分支保护、安全开关由 GitHub API 复核，主干 CI run `50308278489` 通过。
+**验收证据**：[Issue #8](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/8) 验收评论与 [PR #10](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/10)；分支保护、安全开关由 GitHub API 复核（2026-12-21：4 项必需检查、strict、线性历史、管理员同样受限；secret scanning 与 push protection 已启用），主干 CI run `50308278489` 通过。
 
 ### M1-02 固化工程约定与统一门禁
 
@@ -75,13 +75,13 @@
 **验收标准**
 
 - [x] `make verify` 在本机缺工具时输出 SKIP 并退出 0；`make verify-strict` 在缺工具时退出非 0。
-- [x] `pre-commit run --all-files` 通过，覆盖空白、EOF、YAML/JSON/TOML、大小写冲突、私钥、gitleaks、ruff 与 gofmt。
+- [x] `pre-commit run --all-files` 通过，覆盖 16 个 hook：空白、EOF、行尾、YAML/JSON/TOML、合并冲突、大小写冲突、符号链接、私钥、大文件、禁止直提 `main`、gitleaks、ruff、gofmt 与 commitlint。
 - [x] Helm 模板在 `check-yaml` 中排除，改由 CI 的 `helm lint` 校验。
 - [x] commitlint 对不合规 commit-msg 返回非 0。
 - [x] README 的快速开始命令经一次干净环境验证。
 - [x] `docs/adr/` 模板与 0001–0005 可被索引。
 
-**验收证据**：[Issue #43](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/43) 验收评论与 [PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61)，包含 SKIP/strict、15 个 pre-commit hooks、commitlint 正反例、README/干净 CI runner 与 ADR 索引实测。
+**验收证据**：[Issue #43](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/43) 验收评论与 [PR #61](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/61)，包含 SKIP/strict、16 个 pre-commit hooks、commitlint 正反例、README/干净 CI runner 与 ADR 索引实测。
 
 ### M1-03 接入 CI、CodeQL、Dependabot 与自动发布
 
@@ -478,13 +478,14 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 
 - release-please 版本 PR [#63](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/63) 已于 2026-12-19 合并，自动创建 [v0.3.0 tag 与 Release](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.3.0)。
 - 制品发布工作流 [run 50390689422](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50390689422) 经 `prod` 环境审批后成功；`make release-check TAG=v0.3.0` 全项 PASS，3 个镜像、3 份 SBOM、前端包、Chart 与 digest 清单均已核验。
+- M1 收口后按常规流程发布 [v0.4.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.4.0)（2026-12-21，[PR #90](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/90)）；容器镜像仍需在 `release` 工作流手动指定 tag 并经 `prod` 环境审批。
 
 ## 7. 复盘与改进项
 
 | # | 问题 | 改进项 | Issue | 优先级 |
 |---|---|---|---|---|
 | 1 | 审计只有 API，门户没有审计页，审计员无法自助查询 | 新增审计查询页并展示链校验结果 | [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79) | `p:1` |
-| 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则 | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80) | `p:1` |
+| 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则（本地已完成） | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)（已关闭）；生产 APM、外部告警通道与 ServiceMonitor 见 runbook §7 与 M2-03 | `p:1` |
 | 3 | D4 真机实验环境缺失，生产域名/证书/值班表未补齐 | 设备到位后完成真机下发回读；M2 第 2 周补齐生产运维信息 | [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) | `p:1` |
 
 ## 8. 决策收口结论
