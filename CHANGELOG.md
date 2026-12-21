@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.3.0...v0.4.0) (2026-12-21)
+
+
+### 新功能
+
+* **detection:** 补齐区域库持久化与 Kafka/Outbox 投递 ([#102](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/102)) ([650495a](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/650495ab1d62ae5930857352f0eeb789bad65018))
+
+
+### 修复
+
+* **release:** 修正前端包校验的 pipefail 误判并收口 v0.3.0 记录 ([#88](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/88)) ([#89](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/89)) ([05dcfc4](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/05dcfc42daf5c25e423538fcc78b472cb61016dd))
+
 ## [0.3.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.2.4...v0.3.0) (2026-12-18)
 
 
