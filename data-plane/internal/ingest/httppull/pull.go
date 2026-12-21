@@ -132,7 +132,7 @@ func (s *Source) dispatch(ctx context.Context, body []byte, traceID string) (int
 			continue
 		}
 		raw := ingest.RawEvent{
-			EventID:    ingest.NewEventID(),
+			EventID:    recordEventID(s.ID, record),
 			SourceID:   s.ID,
 			SourceType: ingest.SourceTypeHTTPPull,
 			Protocol:   "http",
@@ -149,6 +149,21 @@ func (s *Source) dispatch(ctx context.Context, body []byte, traceID string) (int
 		delivered++
 	}
 	return delivered, nil
+}
+
+func recordEventID(sourceID string, record []byte) string {
+	var object map[string]json.RawMessage
+	if json.Unmarshal(record, &object) == nil {
+		for _, key := range []string{"event_id", "eventId"} {
+			var eventID string
+			if raw, ok := object[key]; ok && json.Unmarshal(raw, &eventID) == nil {
+				if eventID = strings.TrimSpace(eventID); eventID != "" && len(eventID) <= 128 {
+					return eventID
+				}
+			}
+		}
+	}
+	return ingest.StableEventID(sourceID, record)
 }
 
 // splitRecords 兼容 JSON 数组、{records|events|data: []} 包装、单对象与 NDJSON。

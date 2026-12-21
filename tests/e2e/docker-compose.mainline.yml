@@ -1,0 +1,47 @@
+services:
+  postgres:
+    ports: !override []
+
+  kafka:
+    ports: !override []
+
+  control-plane:
+    ports: !override
+      - "${E2E_CONTROL_PORT:-28080}:8080"
+
+  data-plane:
+    environment:
+      DEMO_MODE: "false"
+      INGEST_SYSLOG_UDP_ADDR: ":1514"
+      INGEST_SYSLOG_SOURCE_ID: syslog-e2e
+      INGEST_PULL_URL: http://pull-fixture:9000/records
+      INGEST_PULL_SOURCE_ID: http-pull-e2e
+      INGEST_PULL_INTERVAL: 200ms
+      INGEST_HTTP_TIMEOUT: 3s
+      DETECTION_OUTBOX_INTERVAL: 100ms
+      DETECTION_OUTBOX_BACKOFF: 50ms
+      ENFORCEMENT_ENABLED: "true"
+      ENFORCEMENT_ADAPTER: simulator
+      ENFORCEMENT_CONSUMER_GROUP: data-plane-mainline-e2e
+      ENFORCEMENT_BLOCK_TARGET: any
+      ENFORCEMENT_MAX_ATTEMPTS: "${E2E_ENFORCEMENT_MAX_ATTEMPTS:-3}"
+      ENFORCEMENT_BACKOFF: "${E2E_ENFORCEMENT_BACKOFF:-100ms}"
+      ENFORCEMENT_COMMAND_LEASE: 2s
+      ENFORCEMENT_SIMULATOR_FAULT: "${E2E_SIMULATOR_FAULT:-}"
+      ENFORCEMENT_SIMULATOR_FAULT_TIMES: "0"
+      ENFORCEMENT_SIMULATOR_READBACK_MISMATCH: "${E2E_SIMULATOR_READBACK_MISMATCH:-false}"
+    ports: !override
+      - "${E2E_DATA_PLANE_PORT:-28081}:8081"
+      - "${E2E_SYSLOG_PORT:-11514}:1514/udp"
+
+  pull-fixture:
+    image: python:3.12-alpine
+    command: ["python", "/fixture.py"]
+    environment:
+      RECORDS_PATH: /artifacts/http-records.json
+    volumes:
+      - "${ROOT_DIR}/tests/e2e/http_pull_fixture.py:/fixture.py:ro"
+      - "${ROOT_DIR}/.artifacts/e2e:/artifacts"
+    depends_on:
+      data-plane:
+        condition: service_started

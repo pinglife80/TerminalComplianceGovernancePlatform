@@ -1,5 +1,6 @@
-# 区域 Argo CD Application 模板：复制到各区域配置仓库/目录后替换 __PLACEHOLDER__。
+# 区域 Argo CD Application 模板：复制到各区域配置仓库/目录后替换全部 __PLACEHOLDER__。
 # 每个区域独立一个 Application，目标集群使用该区域 K3s 的 API Server 地址或 Argo CD 注册的集群名。
+# targetRevision 必须是不可变 Release 提交 SHA；应用与迁移镜像均固定到批准的 sha256 digest。
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -25,7 +26,7 @@ spec:
       - ApplyOutOfSyncOnly=true
   source:
     repoURL: https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git
-    targetRevision: main
+    targetRevision: __RELEASE_COMMIT_SHA__
     path: deploy/helm/tcgp
     helm:
       releaseName: tcgp-data-plane
@@ -36,3 +37,5 @@ spec:
           value: __REGION_ID__
         - name: image.digest
           value: __DATA_PLANE_DIGEST__
+        - name: migrations.image.digest
+          value: __FLYWAY_DIGEST__

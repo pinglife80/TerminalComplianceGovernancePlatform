@@ -1,9 +1,14 @@
 package com.tcgp.controlplane.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.when;
 
+import com.tcgp.controlplane.audit.AuditHashChain;
 import com.tcgp.controlplane.audit.AuditRecord;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.bff.DataPlaneClient;
 import com.tcgp.controlplane.security.TenantContextFilter;
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +25,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTestRestTemplate
@@ -35,9 +41,18 @@ class DemoAuditControllerIntegrationTest {
     @Autowired
     private InMemoryAuditSink auditSink;
 
+    @MockitoBean
+    private DataPlaneClient dataPlaneClient;
+
     @BeforeEach
     void clear() {
         auditSink.clear();
+        when(dataPlaneClient.listAuditRecords(
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 200, 0));
+        when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
+                .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
+                        true, "region:" + REGION, 0, AuditHashChain.GENESIS_HASH, List.of()));
     }
 
     @Test

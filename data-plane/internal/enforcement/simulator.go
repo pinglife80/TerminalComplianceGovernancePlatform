@@ -28,11 +28,13 @@ type faultPlan struct {
 // Simulator 是内存版模拟设备：支持 ACL 下发、查询回读与失败注入三种模式。
 // 同一 command_id 重复下发只生效一次，重复调用返回首次结果且 Changed=false。
 type Simulator struct {
-	mu      sync.Mutex
-	now     func() time.Time
-	state   map[string][]ACLEntry
-	applied map[string]ExecutionResult
-	faults  map[string][]faultPlan
+	mu               sync.Mutex
+	now              func() time.Time
+	state            map[string][]ACLEntry
+	applied          map[string]ExecutionResult
+	faults           map[string][]faultPlan
+	readbackMismatch bool
+	mismatched       map[string]ACLEntry
 }
 
 var _ Adapter = (*Simulator)(nil)
@@ -49,13 +51,19 @@ func WithClock(now func() time.Time) SimulatorOption {
 	}
 }
 
+// WithReadbackMismatch 让成功下发后的回读持续隐藏目标项，直到补偿完成。
+func WithReadbackMismatch(enabled bool) SimulatorOption {
+	return func(s *Simulator) { s.readbackMismatch = enabled }
+}
+
 // NewSimulator 创建空状态的模拟设备集合。
 func NewSimulator(options ...SimulatorOption) *Simulator {
 	simulator := &Simulator{
-		now:     time.Now,
-		state:   make(map[string][]ACLEntry),
-		applied: make(map[string]ExecutionResult),
-		faults:  make(map[string][]faultPlan),
+		now:        time.Now,
+		state:      make(map[string][]ACLEntry),
+		applied:    make(map[string]ExecutionResult),
+		faults:     make(map[string][]faultPlan),
+		mismatched: make(map[string]ACLEntry),
 	}
 	for _, option := range options {
 		option(simulator)
@@ -160,6 +168,9 @@ func (s *Simulator) Apply(ctx context.Context, action Action) (ExecutionResult, 
 	result.ErrorKind = ErrorKindNone
 	result.Changed = changed
 	s.applied[action.CommandID] = result
+	if s.readbackMismatch {
+		s.mismatched[action.DeviceIDHash] = entry
+	}
 	return result, nil
 }
 
@@ -177,7 +188,17 @@ func (s *Simulator) Readback(ctx context.Context, deviceIDHash string) ([]ACLEnt
 	if fault := s.takeFaultLocked(deviceIDHash); fault != FaultNone {
 		return nil, faultError(fault)
 	}
-	return sortedEntries(s.state[deviceIDHash]), nil
+	entries := s.state[deviceIDHash]
+	if hidden, ok := s.mismatched[deviceIDHash]; ok {
+		filtered := make([]ACLEntry, 0, len(entries))
+		for _, entry := range entries {
+			if entry != hidden {
+				filtered = append(filtered, entry)
+			}
+		}
+		entries = filtered
+	}
+	return sortedEntries(entries), nil
 }
 
 // Verify 读取设备实际状态并与期望状态比对生成差异。
@@ -238,6 +259,7 @@ func (s *Simulator) Rollback(ctx context.Context, action Action, snapshot []ACLE
 		s.state[action.DeviceIDHash] = remaining
 	}
 	delete(s.applied, action.CommandID)
+	delete(s.mismatched, action.DeviceIDHash)
 	return nil
 }
 

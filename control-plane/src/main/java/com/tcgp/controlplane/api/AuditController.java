@@ -46,6 +46,8 @@ public class AuditController {
             @RequestParam(required = false) String actor,
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String resource,
+            @RequestParam(required = false) @Size(max = 128) String traceId,
+            @RequestParam(required = false) @Size(max = 128) String deviceIdHash,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(200) int pageSize,
             @RequestParam(required = false) @Size(max = 512) String cursor,
@@ -65,7 +67,9 @@ public class AuditController {
                         page,
                         pageSize,
                         cursor,
-                        limit == null ? 0 : limit));
+                        limit == null ? 0 : limit),
+                traceId,
+                deviceIdHash);
     }
 
     @GetMapping("/api/v1/audit:verify")

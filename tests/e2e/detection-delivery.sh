@@ -65,7 +65,7 @@ for event in events:
         if not data.get(field):
             raise SystemExit(f"FAIL 事件缺少 {field}")
     payload = json.dumps(event, ensure_ascii=False)
-    for forbidden in ("00:11:22:33:44:55", "10.20.30.40"):
+    for forbidden in ("00:00:5e:00:53:01", "192.0.2.40"):
         if forbidden in payload:
             raise SystemExit(f"FAIL Kafka 事件包含 L3 明文: {forbidden}")
 print(f"PASS 区域库结果/Outbox/Kafka 契约与脱敏验证，样本={len(events)}")

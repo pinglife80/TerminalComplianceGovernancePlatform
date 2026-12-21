@@ -1,0 +1,16 @@
+# 单集群 staging 控制面覆盖层：叠加 center-control-plane.yaml 使用。
+deploymentProfile: staging
+replicaCount: 1
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+config:
+  # staging 三个角色在同一名称空间，可使用 ClusterIP Service 名称。
+  DATA_PLANE_URL: http://tcgp-data-plane:8081
+  SPRING_PROFILES_ACTIVE: ""

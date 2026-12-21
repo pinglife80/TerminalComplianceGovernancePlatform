@@ -229,6 +229,7 @@ export default function RuntimePage() {
             <StatsCard title="数据面指标 /api/v1/metrics" data={dataPlane.metrics} />
           </Space>
 
+          {overview?.demoEnabled ? (
           <Card
             size="small"
             title="端到端演示链路（事件 → 检测 → 阻断 → 回读 → 审计）"
@@ -363,6 +364,7 @@ export default function RuntimePage() {
               ) : null}
             </Space>
           </Card>
+          ) : null}
         </Space>
       </AsyncPage>
     </Space>

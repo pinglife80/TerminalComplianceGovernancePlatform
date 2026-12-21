@@ -32,18 +32,39 @@
 | 区域对账差异 | 0 条未解释 | 控制面 `tcgp_reconciliation_diff`；数据面 `enforcement_reconciliation_differences_total` |
 | 审计链校验 | 每日通过 | `GET /api/v1/audit:verify`，定时任务每小时执行 |
 
-## M1 实测基线（2026-12-19）
+## M1 真实主链当前证据（2026-12-22，最终冻结待 #154）
 
-| 指标 | 实测值 | 采集方式 |
+审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；以下为 2026-12-22 在整改堆叠 PR #156～#167 的独立基线提交上执行的真实主链、恢复演练与覆盖率证据，最终合并 SHA 与全量冻结由 #154 记录。不得用 demo、模块单测或未来 M2/R3 指标替代。
+
+| 证据项 | 当前实测值 | 采集方式与证据 |
 |---|---|---|
-| 检测到处置端到端 | 12ms（首轮 79ms） | E2E happy 用例 `duration_ms` |
+| 单区域 2,000 终端真实主链 | 2,000 事件 / 2,000 结果 / 2,000 EFFECTIVE 命令 / 2,000 终态审计；Syslog 1,000 + HTTP Pull 1,000；90s 窗口（约 22.2 事件/秒） | `bash scripts/release/perf-baseline.sh`（基线 `86a53e6`），报告 [perf-baseline.md](perf-baseline.md) |
+| 检测时延（事件时间→结果） | P50 29.758ms / P95 223.054ms / P99 237.936ms，Max 275.935ms（NFR-PERF-01 P95≤10s、P99≤30s） | 主链 PostgreSQL 逐事件原始明细 `perf-events.csv`、`perf-summary.json` |
+| 处置回读时延（决策→生效） | P50 149.009ms / P95 202.073ms / P99 221.364ms，Max 278.019ms（NFR-PERF-02 P95≤5s） | `action.attempt_finished_at - compliance_result.evaluated_at`，阈值由 `scripts/release/perf_analyze.py` 强制 |
+| Outbox/Kafka 投递与积压 | 发布 P50 94.296ms / P95 144.136ms / P99 156.095ms；峰值未发布 5 条、峰值积压年龄 148.649ms；最终未发布 0；投递失败/重试 0 | `timeseries.csv`、`db-summary.json`、`data-plane-metrics.json` |
+| 错误率与处置成功率 | 处置成功率 1.0000（2000/2000）；端到端失败率、采集错误率、检测错误率、处置失败/回滚率均为 0；死信 0、告警 0 | `perf-summary.json`、`enforcement-stats.json` |
+| API 读接口 P95 | `/api/v1/compliance-results` 5.825ms；`/api/v1/actions` 12.867ms（NFR-PERF-04 ≤300ms） | 每端点 20 次采样 `api-latency.csv` |
+| 资源峰值 | 数据面 CPU 21.99% / 内存 13.59MiB；PostgreSQL CPU 131.07% / 内存 59.98MiB；Kafka CPU 234.0% / 398.3MiB；控制面 CPU 0.79% / 内存 250.9MiB（8 vCPU / 30GiB 单机） | `resources.csv`、`environment.txt` |
+| 恢复演练 | 空库/重复迁移控制面 2/区域 8 不变；控制面与数据面真实重启；PENDING/RUNNING/RETRYING/COMPENSATING 恢复、设备拒绝/回读补偿/重试耗尽；DLQ 跨重启保留与幂等重放；审计内容篡改/删尾/整链删除与告警；待补写跨重启且无业务写入自动落链；最终双链 `valid=true` | `bash scripts/release/recovery-drill.sh`（基线 `86a53e6`），报告 [recovery-drill.md](recovery-drill.md) |
+| 核心域覆盖率 | 数据面合计 75.29%（detection 76.64%、query 79.23%、enforcement 71.45%、ingest 75.13%、pipeline 72.46%、normalize 83.25%、identity 86.72%、l3 74.52%）；控制面 175 tests 通过且 JaCoCo ≥70% check 通过；算法 98.39% | CI `coverage`/`verify` job（PR #162），`scripts/release/coverage-dataplane.sh` |
+| CI 门禁 | `verify`、`db-migration`、`isolation-redaction`、`e2e-mainline`（真实 `make smoke` + Playwright journey/states）、`coverage`、`docs`、`secret-scan`、`compliance` 在堆叠分支 CI 通过；机器人 PR 使用等价路径白名单门禁 | GitHub Actions run、`scripts/check_pr.py` 与 `scripts/test_check_pr.py` |
+
+**边界**：以上为单区域本地 Compose + 模拟适配器/本地 fake KMS 的真实主链基线，不代表 NFR-PERF-03 的 50,000 EPS 目标、真实硬件或 Kubernetes staging 已验收；真实集群验证仍按 #148 外部阻塞单列，最终 SHA 与验收勾选以 #154 为准。
+
+R1 退出口径仍为系统设计 §14.1 的单区域 2,000 终端验收。任何口径调整均须先通过 ADR/设计变更，不得静默豁免。
+
+## 历史 demo 实测（2026-12-19，非当前 M1 退出证据）
+
+| 指标 | 历史 demo 实测值 | 采集方式 |
+|---|---|---|
+| 检测到处置端到端 | 12ms（首轮 79ms） | demo E2E happy 用例 `duration_ms`；不代表真实主链性能 |
 | 处置成功率 | 33.3%（2 成功 / 2 失败 / 2 回滚） | 演示主动注入失败，非生产口径 |
 | 对账差异 | 4 条，均由演示注入的回读不一致产生 | `GET /api/v1/metrics` |
 | 审计链 | `valid=true`，链长 12 | `GET /api/v1/audit:verify` |
 | 追踪透传 | `X-Trace-Id` 原样回写 | 控制面响应头 |
-| CI 门禁 | `verify`、`secret-scan` 通过 | [PR #78 checks](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78/checks) |
+| CI 门禁 | `verify`、`secret-scan` 通过 | 历史 [PR #78 checks](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/pull/78/checks)，不代替当前 SHA 重验 |
 
-完整命令与原始输出见 [milestone-1-issues.md](milestone-1-issues.md) 第 6 节。
+历史完整命令与原始输出见 [milestone-1-issues.md](milestone-1-issues.md) 第 6 节。
 
 ## 复盘节奏
 

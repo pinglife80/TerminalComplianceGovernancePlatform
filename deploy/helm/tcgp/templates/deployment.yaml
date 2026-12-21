@@ -1,4 +1,4 @@
-{{- include "tcgp.validateRole" . -}}
+{{- include "tcgp.validateRelease" . -}}
 {{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -23,6 +23,7 @@ spec:
       labels:
         {{- include "tcgp.selectorLabels" . | nindent 8 }}
         tcgp.io/role: {{ .Values.role }}
+        tcgp.io/component: application
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -47,6 +48,11 @@ spec:
             - name: http
               containerPort: {{ include "tcgp.containerPort" . }}
               protocol: TCP
+            {{- range .Values.extraPorts }}
+            - name: {{ .name }}
+              containerPort: {{ .containerPort }}
+              protocol: {{ .protocol | default "TCP" }}
+            {{- end }}
           {{- if or .Values.config .Values.existingSecret .Values.extraEnvFrom }}
           envFrom:
             {{- if .Values.config }}
@@ -109,6 +115,11 @@ spec:
             - name: nginx-run
               mountPath: /var/run
             {{- end }}
+            {{- if .Values.detectionRules.enabled }}
+            - name: detection-rules
+              mountPath: {{ .Values.detectionRules.mountPath }}
+              readOnly: true
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -124,6 +135,12 @@ spec:
           emptyDir: {}
         - name: nginx-run
           emptyDir: {}
+        {{- end }}
+        {{- if .Values.detectionRules.enabled }}
+        - name: detection-rules
+          configMap:
+            name: {{ include "tcgp.fullname" . }}-detection-rules
+            defaultMode: 0444
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

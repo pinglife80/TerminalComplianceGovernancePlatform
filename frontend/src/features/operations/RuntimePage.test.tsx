@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderPortal } from "../../test/renderPortal";
 
@@ -30,4 +30,50 @@ describe("M1 运行验证页", () => {
     expect(screen.getByRole("button", { name: "运行演示链路" })).toBeDisabled();
   });
 
+  it("非 DEMO 环境隐藏演示链路触发入口", async () => {
+    const defaultFetch = vi.mocked(globalThis.fetch).getMockImplementation();
+    if (!defaultFetch) {
+      throw new Error("缺少默认 BFF 测试桩");
+    }
+    const regionId = "22222222-2222-4222-8222-222222222222";
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/bff/runtime") {
+        return new Response(
+          JSON.stringify({
+            tenantId: "11111111-1111-4111-8111-111111111111",
+            regionId,
+            partial: false,
+            dataPlaneReachable: true,
+            demoEnabled: false,
+            controlPlane: { status: "UP", metrics: { rulesTotal: 1, reconciliationDiff: 0 } },
+            dataPlane: {
+              health: { status: "UP", region: regionId },
+              ingest: { received: 12, normalized: 10, deadLetters: 2 },
+              detection: { evaluated: 10, results: 3 },
+              enforcement: { commands: 2, succeeded: 2, failed: 0 },
+              metrics: { service: "data-plane", region: regionId },
+            },
+            collectedAt: new Date().toISOString(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return defaultFetch(input, init);
+    });
+
+    try {
+      renderPortal(["/runtime"], "operator");
+
+      expect(await screen.findByText("控制面状态")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "运行演示链路" })).not.toBeInTheDocument();
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    } finally {
+      vi.mocked(globalThis.fetch).mockImplementation(defaultFetch);
+    }
+  });
 });
