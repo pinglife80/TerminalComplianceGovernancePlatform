@@ -90,12 +90,23 @@ func (p *ResultProcessor) ProcessMessage(ctx context.Context, payload []byte) (C
 	return p.Process(ctx, event)
 }
 
+type resultMessageSource interface {
+	FetchMessage(context.Context) (kafka.Message, error)
+	CommitMessages(context.Context, ...kafka.Message) error
+}
+
+type resultMessageProcessor interface {
+	ProcessMessage(context.Context, []byte) (Command, bool, error)
+}
+
 // KafkaResultConsumer 使用消费组提供至少一次结果消费，审计成功后才提交 offset。
 type KafkaResultConsumer struct {
-	reader    *kafka.Reader
-	processor *ResultProcessor
-	retryWait time.Duration
-	logger    *log.Logger
+	reader          *kafka.Reader
+	processor       *ResultProcessor
+	retryWait       time.Duration
+	commitBatchSize int
+	commitIdle      time.Duration
+	logger          *log.Logger
 }
 
 func NewKafkaResultConsumer(brokers []string, topic, group string, processor *ResultProcessor) *KafkaResultConsumer {
@@ -108,7 +119,9 @@ func NewKafkaResultConsumer(brokers []string, topic, group string, processor *Re
 			MinBytes: 1, MaxBytes: 10 << 20, CommitInterval: 0,
 			StartOffset: kafka.FirstOffset,
 		}),
-		processor: processor, retryWait: time.Second, logger: log.Default(),
+		processor: processor, retryWait: time.Second,
+		commitBatchSize: 100, commitIdle: 200 * time.Millisecond,
+		logger: log.Default(),
 	}
 }
 
@@ -116,45 +129,15 @@ func (c *KafkaResultConsumer) Run(ctx context.Context) error {
 	if c == nil || c.reader == nil || c.processor == nil {
 		return errors.New("enforcement: kafka result consumer is not initialized")
 	}
-	for ctx.Err() == nil {
-		message, err := c.reader.FetchMessage(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			c.logRetry("fetch", "", err)
-			if err := sleepWithContext(ctx, c.retryWait); err != nil {
-				return nil
-			}
-			continue
-		}
-		for {
-			_, _, err = c.processor.ProcessMessage(ctx, message.Value)
-			if err == nil {
-				break
-			}
-			if ctx.Err() != nil {
-				return nil
-			}
-			c.logRetry("process", string(message.Key), err)
-			if err := sleepWithContext(ctx, c.retryWait); err != nil {
-				return nil
-			}
-		}
-		for {
-			if err = c.reader.CommitMessages(ctx, message); err == nil {
-				break
-			}
-			if ctx.Err() != nil {
-				return nil
-			}
-			c.logRetry("commit", string(message.Key), err)
-			if err := sleepWithContext(ctx, c.retryWait); err != nil {
-				return nil
-			}
-		}
+	batchSize := c.commitBatchSize
+	if batchSize <= 0 {
+		batchSize = 100
 	}
-	return nil
+	idle := c.commitIdle
+	if idle <= 0 {
+		idle = 200 * time.Millisecond
+	}
+	return runResultConsumer(ctx, c.reader, c.processor, c.retryWait, batchSize, idle, c.logger)
 }
 
 func (c *KafkaResultConsumer) Close() error {
@@ -165,8 +148,172 @@ func (c *KafkaResultConsumer) Close() error {
 }
 
 func (c *KafkaResultConsumer) logRetry(operation, key string, err error) {
-	if c.logger != nil {
-		c.logger.Printf("enforcement result consumer %s failed key=%s error=%v",
+	logRetry(c.logger, operation, key, err)
+}
+
+func logRetry(logger *log.Logger, operation, key string, err error) {
+	if logger != nil {
+		logger.Printf("enforcement result consumer %s failed key=%s error=%v",
 			operation, strings.TrimSpace(key), err)
+	}
+}
+
+type fetchedResult struct {
+	message kafka.Message
+	err     error
+}
+
+// runResultConsumer 将 Kafka 拉取与命令处理解耦，并按批量/空闲窗口提交 offset：
+// 每条命令处理成功后仍等待可配置窗口再合并提交，既保持至少一次语义，也避免
+// 逐条同步提交 offset 把吞吐限制在每秒数十条、放大 2,000 终端场景的处置时延。
+func runResultConsumer(
+	ctx context.Context,
+	source resultMessageSource,
+	processor resultMessageProcessor,
+	retryWait time.Duration,
+	batchSize int,
+	commitIdle time.Duration,
+	logger *log.Logger,
+) error {
+	if source == nil || processor == nil {
+		return errors.New("enforcement: kafka result consumer is not initialized")
+	}
+	if retryWait <= 0 {
+		retryWait = time.Second
+	}
+	if batchSize <= 0 {
+		batchSize = 100
+	}
+	if commitIdle <= 0 {
+		commitIdle = 200 * time.Millisecond
+	}
+
+	fetchCtx, cancelFetch := context.WithCancel(ctx)
+	defer cancelFetch()
+	stream := make(chan fetchedResult, batchSize*2)
+	go func() {
+		defer close(stream)
+		for {
+			message, err := source.FetchMessage(fetchCtx)
+			if err != nil {
+				if fetchCtx.Err() != nil {
+					return
+				}
+				select {
+				case stream <- fetchedResult{err: err}:
+				case <-fetchCtx.Done():
+					return
+				}
+				if sleepWithContext(fetchCtx, retryWait) != nil {
+					return
+				}
+				continue
+			}
+			select {
+			case stream <- fetchedResult{message: message}:
+			case <-fetchCtx.Done():
+				return
+			}
+		}
+	}()
+
+	pending := make([]kafka.Message, 0, batchSize)
+	var idleTimer *time.Timer
+	var idleC <-chan time.Time
+	stopIdle := func() {
+		if idleTimer != nil {
+			idleTimer.Stop()
+			idleTimer = nil
+			idleC = nil
+		}
+	}
+	startIdle := func() {
+		if idleTimer == nil {
+			idleTimer = time.NewTimer(commitIdle)
+			idleC = idleTimer.C
+		}
+	}
+	commitPending := func(commitCtx context.Context) bool {
+		if len(pending) == 0 {
+			return true
+		}
+		for {
+			err := source.CommitMessages(commitCtx, pending...)
+			if err == nil {
+				pending = pending[:0]
+				stopIdle()
+				return true
+			}
+			if commitCtx.Err() != nil {
+				return false
+			}
+			logRetry(logger, "commit", "", err)
+			if sleepWithContext(commitCtx, retryWait) != nil {
+				return false
+			}
+		}
+	}
+	processMessage := func(message kafka.Message) bool {
+		for {
+			if _, _, err := processor.ProcessMessage(ctx, message.Value); err == nil {
+				return true
+			} else if ctx.Err() != nil {
+				return false
+			} else {
+				logRetry(logger, "process", string(message.Key), err)
+			}
+			if sleepWithContext(ctx, retryWait) != nil {
+				return false
+			}
+		}
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			// 进程正常退出时尽力提交已处理消息；失败时由至少一次语义幂等重放。
+			if len(pending) > 0 {
+				flushCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = source.CommitMessages(flushCtx, pending...)
+				cancel()
+			}
+			stopIdle()
+			return nil
+		case item, ok := <-stream:
+			if !ok {
+				if !commitPending(ctx) {
+					stopIdle()
+					return nil
+				}
+				stopIdle()
+				return nil
+			}
+			if item.err != nil {
+				logRetry(logger, "fetch", "", item.err)
+				continue
+			}
+			if !processMessage(item.message) {
+				if len(pending) > 0 {
+					flushCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+					_ = source.CommitMessages(flushCtx, pending...)
+					cancel()
+				}
+				stopIdle()
+				return nil
+			}
+			pending = append(pending, item.message)
+			startIdle()
+			if len(pending) >= batchSize {
+				if !commitPending(ctx) {
+					stopIdle()
+					return nil
+				}
+			}
+		case <-idleC:
+			if !commitPending(ctx) {
+				stopIdle()
+				return nil
+			}
+		}
 	}
 }
