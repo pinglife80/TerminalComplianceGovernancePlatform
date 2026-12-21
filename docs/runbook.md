@@ -2,7 +2,7 @@
 
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
-> 当前边界（2026-12-21）：M1 处于“重新验收中”。Compose demo 与历史输出不等于真实主链验收；本文生产部署、证书与外部服务内容仅描述已有配置或目标约定，不代表已在真实集群验证。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
+> 当前边界（2026-12-22）：M1 仍处于“重新验收中”，最终合并 SHA 与全量证据待 #154 冻结。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的当前基线 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书与外部服务内容仅描述已有配置或目标约定，不代表已在真实集群验证。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
 
 ## 1. 本地启动
 
@@ -409,7 +409,9 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 ### 7.2 当前本地与静态基础
 
 - Prometheus/Grafana 与 SLO 告警已在本地 Compose `observability` profile 落地；Alertmanager 本地仅演示路由与静默，不代表外部通知可达。
-- 前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA 与 Argo CD 清单是现有静态部署基线；当前没有真实 staging/生产集群验证结论，必须经 Task 9/11.4 重验后才能记录环境结论。
+- 真实单区域 Compose 主链已通过 `make smoke`、Playwright journey/states 与 CI `e2e-mainline` 验证；恢复演练与 2,000 终端基线分别见 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)，均由脚本生成当前 SHA 的原始日志与数据库快照。
+- CI 已将 `db-migration`、`isolation-redaction`、`e2e-mainline`（真实主链 + Web）、`coverage` 接入 workflow；`compliance` 对 release-please/Dependabot 改为允许路径白名单的等价门禁并有单测。分支保护实际必需检查列表需在最终合并前由管理员核对并留证（#149）。
+- 前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA 与 Argo CD 清单是现有静态部署基线；当前没有真实 staging/生产集群验证结论，必须经 #148 真实环境与 #154 全量重验后才能记录环境结论。`python3 scripts/release/test_helm.py`、`bash scripts/release/test-migrations.sh` 与 `helm lint/template` 只属于本地静态/一次性验证。
 
 ### 7.3 外部未就绪项
 
