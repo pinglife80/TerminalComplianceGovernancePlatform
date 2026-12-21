@@ -271,16 +271,69 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: data-plane/go.mod
-      - name: Test PostgreSQL result and Outbox persistence
+      - name: Test PostgreSQL result and Outbox persistence as migration role
         working-directory: data-plane
         env:
-          TEST_POSTGRES_DSN: postgres://tcgp:tcgp@127.0.0.1:5432/tcgp_region?sslmode=disable
+          TEST_POSTGRES_DSN: postgres://tcgp_migrate:tcgp_migrate_dev_only@127.0.0.1:5432/tcgp_region?sslmode=disable
         run: go test ./internal/detection ./internal/query -run 'Postgres|Outbox|TenantIsolation' -count=1
-      - name: Test command and DLQ persistence as application role
+      - name: Test command, DLQ and pipeline persistence as application role
         working-directory: data-plane
         env:
           TEST_POSTGRES_DSN: postgres://tcgp_app:tcgp_app_dev_only@127.0.0.1:5432/tcgp_region?sslmode=disable
-        run: go test -race ./internal/enforcement ./internal/ingest -run 'Postgres' -count=1
+        run: go test -race ./internal/enforcement ./internal/ingest/... ./internal/pipeline -run 'Postgres' -count=1
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Data-plane core domain coverage with real PostgreSQL roles
+        run: bash scripts/release/coverage-dataplane.sh
+
+  e2e-mainline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Start mainline dependencies
+        env:
+          ROOT_DIR: ${{ github.workspace }}
+          COMPOSE_PROJECT_NAME: tcgp-mainline-e2e
+        run: |
+          docker compose -f deploy/compose/docker-compose.dev.yml \
+            -f tests/e2e/docker-compose.mainline.yml \
+            up -d --build postgres kafka control-plane
+      - name: Run real mainline smoke
+        run: make smoke
+      - name: Run Playwright journey against real mainline
+        env:
+          BFF_PROXY_TARGET: http://127.0.0.1:28080
+        run: pnpm --dir frontend test:e2e:journey
+      - name: Run Playwright states and axe
+        env:
+          BFF_PROXY_TARGET: http://127.0.0.1:28080
+        run: pnpm --dir frontend test:e2e:states
+      - name: Dump compose logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose/docker-compose.dev.yml -f tests/e2e/docker-compose.mainline.yml logs --tail=200 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-e2e-evidence
+          path: |
+            .artifacts/e2e/
+            frontend/.artifacts/web/
+          if-no-files-found: ignore
 
   secret-scan:
     runs-on: ubuntu-latest
