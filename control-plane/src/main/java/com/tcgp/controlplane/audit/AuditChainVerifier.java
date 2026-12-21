@@ -1,37 +1,75 @@
 package com.tcgp.controlplane.audit;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
-/**
- * 审计链完整性校验：序号连续、前序哈希连续、记录哈希可复算。
- */
+/** 审计链内容、序号、前序哈希及独立头/长度/尾锚点校验。 */
 public final class AuditChainVerifier {
 
     private AuditChainVerifier() {
     }
 
     public static VerificationReport verify(List<AuditRecord> records) {
+        return verifyInternal(records, List.of(), false);
+    }
+
+    public static VerificationReport verify(
+            List<AuditRecord> records, List<AuditChainAnchor> anchors) {
+        return verifyInternal(records, anchors, true);
+    }
+
+    private static VerificationReport verifyInternal(
+            List<AuditRecord> records, List<AuditChainAnchor> anchors, boolean requireAnchors) {
         Map<String, List<AuditRecord>> chains = new LinkedHashMap<>();
         for (AuditRecord record : records) {
-            String key = record.tenantId() + "|" + record.chainScope();
-            chains.computeIfAbsent(key, ignored -> new ArrayList<>()).add(record);
+            chains.computeIfAbsent(key(record.tenantId(), record.chainScope()), ignored -> new ArrayList<>())
+                    .add(record);
+        }
+        Map<String, AuditChainAnchor> anchorByChain = new LinkedHashMap<>();
+        for (AuditChainAnchor anchor : anchors) {
+            anchorByChain.put(key(anchor.tenantId(), anchor.chainScope()), anchor);
         }
 
+        Set<String> keys = new LinkedHashSet<>();
+        keys.addAll(chains.keySet());
+        keys.addAll(anchorByChain.keySet());
         List<ChainStatus> statuses = new ArrayList<>();
-        for (List<AuditRecord> chain : chains.values()) {
-            statuses.add(verifyChain(chain));
+        for (String key : keys) {
+            List<AuditRecord> chain = chains.getOrDefault(key, List.of()).stream()
+                    .sorted(Comparator.comparingLong(AuditRecord::seqNo))
+                    .toList();
+            AuditChainAnchor anchor = anchorByChain.get(key);
+            statuses.add(verifyChain(chain, anchor, requireAnchors));
         }
         boolean valid = statuses.stream().allMatch(ChainStatus::valid);
         return new VerificationReport(valid, List.copyOf(statuses));
     }
 
-    private static ChainStatus verifyChain(List<AuditRecord> chain) {
-        AuditRecord first = chain.get(0);
+    private static ChainStatus verifyChain(
+            List<AuditRecord> chain, AuditChainAnchor anchor, boolean requireAnchor) {
         List<String> problems = new ArrayList<>();
+        if (chain.isEmpty()) {
+            UUID tenantId = anchor.tenantId();
+            String scope = anchor.chainScope();
+            if (anchor.expectedLength() > 0) {
+                problems.add("整链删除或记录不可见: 锚定长度 " + anchor.expectedLength() + ", 实际 0");
+            }
+            return new ChainStatus(
+                    tenantId,
+                    scope,
+                    0,
+                    AuditHashChain.GENESIS_HASH,
+                    problems.isEmpty(),
+                    List.copyOf(problems));
+        }
+
+        AuditRecord first = chain.get(0);
         long expectedSeq = 1;
         AuditRecord previous = null;
         for (AuditRecord record : chain) {
@@ -56,14 +94,44 @@ public final class AuditChainVerifier {
             expectedSeq = record.seqNo() + 1;
             previous = record;
         }
-        String rootHash = previous == null ? AuditHashChain.GENESIS_HASH : previous.hash();
+        verifyAnchor(chain, anchor, requireAnchor, problems);
         return new ChainStatus(
                 first.tenantId(),
                 first.chainScope(),
                 chain.size(),
-                rootHash,
+                previous.hash(),
                 problems.isEmpty(),
                 List.copyOf(problems));
+    }
+
+    private static void verifyAnchor(
+            List<AuditRecord> chain,
+            AuditChainAnchor anchor,
+            boolean requireAnchor,
+            List<String> problems) {
+        if (anchor == null) {
+            if (requireAnchor) {
+                problems.add("独立链锚点缺失");
+            }
+            return;
+        }
+        AuditRecord first = chain.get(0);
+        AuditRecord last = chain.get(chain.size() - 1);
+        if (chain.size() != anchor.expectedLength()) {
+            problems.add("链长度与独立锚点不符: 期望 " + anchor.expectedLength() + ", 实际 " + chain.size());
+        }
+        if (!Long.valueOf(first.seqNo()).equals(anchor.headSeqNo())
+                || !first.hash().equals(anchor.headHash())) {
+            problems.add("链头与独立锚点不符");
+        }
+        if (!Long.valueOf(last.seqNo()).equals(anchor.tailSeqNo())
+                || !last.hash().equals(anchor.tailHash())) {
+            problems.add("链尾与独立锚点不符，可能发生尾部删除或篡改");
+        }
+    }
+
+    private static String key(UUID tenantId, String chainScope) {
+        return tenantId + "|" + chainScope;
     }
 
     public record ChainStatus(

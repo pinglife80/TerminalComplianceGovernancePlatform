@@ -9,6 +9,8 @@ import com.tcgp.controlplane.audit.AuditQueryResult;
 import com.tcgp.controlplane.audit.AuditRecord;
 import com.tcgp.controlplane.audit.InMemoryAuditAlertSink;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.rule.RuleRegressionService.ExpectedOutcome;
+import com.tcgp.controlplane.rule.RuleRegressionService.RegressionSample;
 import com.tcgp.controlplane.rule.RuleReleaseService.RuleRelease;
 import com.tcgp.controlplane.security.Role;
 import com.tcgp.controlplane.security.TenantContextFilter;
@@ -142,9 +144,93 @@ class AuditChainIntegrationTest {
         });
     }
 
+    @Test
+    void cursorPaginationIsStableReplayableAndAuditedWithoutChangingTheResultSet() {
+        auditSink.record(event(
+                "alice", "cursor.test", "rule:R-CURSOR", "first",
+                Instant.parse("2026-01-01T01:00:00Z")));
+        auditSink.record(event(
+                "alice", "cursor.test", "rule:R-CURSOR", "second",
+                Instant.parse("2026-01-01T02:00:00Z")));
+        auditSink.record(event(
+                "alice", "cursor.test", "rule:R-CURSOR", "third",
+                Instant.parse("2026-01-01T03:00:00Z")));
+
+        AuditQueryResult firstPage = auditQuery("/api/v1/audit?action=cursor.test&limit=1");
+        assertThat(firstPage.records()).singleElement()
+                .satisfies(record -> assertThat(record.reason()).isEqualTo("third"));
+        assertThat(firstPage.nextCursor()).isNotBlank();
+        assertThat(firstPage.limit()).isEqualTo(1);
+
+        AuditQueryResult secondPage = auditQuery(
+                "/api/v1/audit?action=cursor.test&limit=1&cursor=" + firstPage.nextCursor());
+        assertThat(secondPage.records()).singleElement()
+                .satisfies(record -> assertThat(record.reason()).isEqualTo("second"));
+        assertThat(secondPage.nextCursor()).isNotBlank();
+
+        AuditQueryResult replayedFirstPage = auditQuery("/api/v1/audit?action=cursor.test&limit=1");
+        assertThat(replayedFirstPage.records())
+                .extracting(AuditRecord::reason)
+                .containsExactly("third");
+        assertThat(replayedFirstPage.nextCursor()).isEqualTo(firstPage.nextCursor());
+        assertThat(auditSink.records())
+                .filteredOn(record -> record.action().equals("audit.query"))
+                .hasSize(3);
+    }
+
+    @Test
+    void maximumPageNumberReturnsAnEmptyPageInsteadOfOverflowing() {
+        auditSink.record(event(
+                "alice", "large.page", "rule:R-LARGE", "only",
+                Instant.parse("2026-01-01T01:00:00Z")));
+
+        AuditQueryResult result = auditQuery(
+                "/api/v1/audit?action=large.page&page=2147483647&pageSize=200");
+
+        assertThat(result.total()).isEqualTo(1);
+        assertThat(result.page()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(result.pageSize()).isEqualTo(200);
+        assertThat(result.records()).isEmpty();
+        assertThat(result.nextCursor()).isNull();
+    }
+
+    @Test
+    void invalidCursorReturnsTheStandardValidationErrorBody() {
+        HttpHeaders requestHeaders = headers("VIEWER", "req-invalid-cursor", "query-agent");
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/audit?cursor=not-a-valid-cursor&limit=1",
+                HttpMethod.GET,
+                new HttpEntity<>(null, requestHeaders),
+                String.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        ObjectNode error = (ObjectNode) MAPPER.readTree(response.getBody());
+        assertThat(error.size()).isEqualTo(5);
+        assertThat(error.get("code").asString()).isEqualTo("VAL_422");
+        assertThat(error.get("message").asString()).isNotBlank();
+        assertThat(error.get("details").isArray()).isTrue();
+        assertThat(error.get("traceId").asString()).isEqualTo("req-invalid-cursor");
+        assertThat(error.get("retryable").asBoolean()).isFalse();
+    }
+
+    private AuditQueryResult auditQuery(String url) {
+        ResponseEntity<AuditQueryResult> response = restTemplate.exchange(
+                url,
+                HttpMethod.GET,
+                new HttpEntity<>(null, headers("VIEWER", "req-cursor-query", "query-agent")),
+                AuditQueryResult.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        return response.getBody();
+    }
+
     private void publish(String ruleId, String name, String requestId, String userAgent) {
         ObjectNode body = MAPPER.createObjectNode();
         body.set("rule", MAPPER.readTree(rule(ruleId, name)));
+        body.set("samples", MAPPER.valueToTree(List.of(
+                sample("命中", "{ \"device\": { \"type\": \"storage\" } }", "FAIL", "LOW", "ALLOW"),
+                sample("不命中", "{ \"device\": { \"type\": \"printer\" } }", "PASS", "LOW", "NONE"),
+                sample("边界", "{ \"device\": {} }", "UNKNOWN", "LOW", "NONE"))));
         ResponseEntity<RuleRelease> response = restTemplate.exchange(
                 "/api/v1/rules:release",
                 HttpMethod.POST,
@@ -169,6 +255,12 @@ class AuditChainIntegrationTest {
                 "req-seed",
                 "seed-agent",
                 at);
+    }
+
+    private static RegressionSample sample(
+            String name, String eventJson, String verdict, String risk, String action) {
+        return new RegressionSample(
+                name, MAPPER.readTree(eventJson), List.of(), new ExpectedOutcome(verdict, risk, action));
     }
 
     private static String rule(String id, String name) {
@@ -202,6 +294,7 @@ class AuditChainIntegrationTest {
         }
         if (requestId != null) {
             headers.set(TenantContextFilter.HEADER_REQUEST_ID, requestId);
+            headers.set("Idempotency-Key", requestId);
         }
         if (userAgent != null) {
             headers.set(HttpHeaders.USER_AGENT, userAgent);

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -38,52 +39,56 @@ public class RuleReleaseController {
     @PostMapping("/api/v1/rules:release")
     public ResponseEntity<?> release(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody PublishRequest request) {
         authorizationService.require(
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         try {
-            return ResponseEntity.ok(releaseService.publish(context, request));
+            return ResponseEntity.ok(releaseService.publish(context, request, idempotencyKey));
         } catch (RuleValidationException ex) {
-            return unprocessable(ex);
+            return unprocessable(ex, context.requestId());
         }
     }
 
     @PostMapping("/api/v1/rules:approve")
     public ResponseEntity<?> approve(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody ApproveRequest request) {
         authorizationService.require(
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         try {
-            return ResponseEntity.ok(releaseService.approve(context, request));
+            return ResponseEntity.ok(releaseService.approve(context, request, idempotencyKey));
         } catch (RuleValidationException ex) {
-            return unprocessable(ex);
+            return unprocessable(ex, context.requestId());
         }
     }
 
     @PostMapping("/api/v1/rules:ack")
     public ResponseEntity<?> ack(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody AckRequest request) {
         authorizationService.require(
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         try {
-            return ResponseEntity.ok(releaseService.ack(context, request));
+            return ResponseEntity.ok(releaseService.ack(context, request, idempotencyKey));
         } catch (RuleValidationException ex) {
-            return unprocessable(ex);
+            return unprocessable(ex, context.requestId());
         }
     }
 
     @PostMapping("/api/v1/rules:rollback")
     public ResponseEntity<?> rollback(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody RollbackRequest request) {
         authorizationService.require(
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         try {
-            return ResponseEntity.ok(releaseService.rollback(context, request));
+            return ResponseEntity.ok(releaseService.rollback(context, request, idempotencyKey));
         } catch (RuleValidationException ex) {
-            return unprocessable(ex);
+            return unprocessable(ex, context.requestId());
         }
     }
 
@@ -112,8 +117,8 @@ public class RuleReleaseController {
     }
 
     private static ResponseEntity<RuleController.RuleValidationResponse> unprocessable(
-            RuleValidationException ex) {
-        return ResponseEntity.unprocessableEntity()
-                .body(new RuleController.RuleValidationResponse(false, ex.errors()));
+            RuleValidationException ex, String traceId) {
+        return ResponseEntity.status(422)
+                .body(RuleController.RuleValidationResponse.invalid(ex.errors(), traceId));
     }
 }

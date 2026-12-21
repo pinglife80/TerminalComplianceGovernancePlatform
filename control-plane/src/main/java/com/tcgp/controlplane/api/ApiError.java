@@ -1,6 +1,5 @@
 package com.tcgp.controlplane.api;
 
-import java.time.Instant;
 import java.util.List;
 
 /**
@@ -9,12 +8,18 @@ import java.util.List;
 public record ApiError(
         String code,
         String message,
-        List<String> details,
+        List<Detail> details,
         String traceId,
-        boolean retryable,
-        Instant timestamp) {
+        boolean retryable) {
 
     public ApiError {
         details = details == null ? List.of() : List.copyOf(details);
+    }
+
+    public record Detail(String field, String reason) {
+    }
+
+    public static ApiError of(String code, String message, String traceId, boolean retryable) {
+        return new ApiError(code, message, List.of(), traceId, retryable);
     }
 }

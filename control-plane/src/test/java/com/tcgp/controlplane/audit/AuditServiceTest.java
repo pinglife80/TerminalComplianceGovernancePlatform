@@ -71,6 +71,29 @@ class AuditServiceTest {
         }
 
         @Override
+        public List<AuditChainAnchor> anchors() {
+            if (stored.isEmpty()) {
+                return List.of();
+            }
+            AuditRecord first = stored.get(0);
+            AuditRecord last = stored.get(stored.size() - 1);
+            return List.of(new AuditChainAnchor(
+                    first.tenantId(),
+                    first.regionId(),
+                    first.chainScope(),
+                    first.seqNo(),
+                    first.hash(),
+                    stored.size(),
+                    last.seqNo(),
+                    last.hash()));
+        }
+
+        @Override
+        public List<AuditChainAnchor> anchors(UUID tenantId, UUID regionId) {
+            return anchors();
+        }
+
+        @Override
         public AuditQueryResult query(AuditQuery query) {
             return new AuditQueryResult(stored, stored.size(), query.page(), query.pageSize());
         }
@@ -84,7 +107,8 @@ class AuditServiceTest {
     private static final class NoopAuditSink implements AuditSink {
 
         @Override
-        public void record(AuditEvent event) {
+        public AuditWriteResult record(UUID eventId, AuditEvent event) {
+            return new AuditWriteResult(eventId, AuditWriteResult.Status.PERSISTED);
         }
     }
 }

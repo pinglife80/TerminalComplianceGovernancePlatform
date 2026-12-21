@@ -44,7 +44,10 @@ public class RuleController {
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         List<RuleValidationError> errors = validator.validate(context, dsl);
         RuleValidationResponse body = new RuleValidationResponse(errors.isEmpty(), errors);
-        return errors.isEmpty() ? ResponseEntity.ok(body) : ResponseEntity.unprocessableEntity().body(body);
+        return errors.isEmpty()
+                ? ResponseEntity.ok(body)
+                : ResponseEntity.status(422)
+                        .body(RuleValidationResponse.invalid(errors, context.requestId()));
     }
 
     @PostMapping("/api/v1/rules:regression")
@@ -57,11 +60,36 @@ public class RuleController {
             RegressionReport report = regressionService.run(context, request);
             return ResponseEntity.ok(report);
         } catch (RuleValidationException ex) {
-            return ResponseEntity.unprocessableEntity()
-                    .body(new RuleValidationResponse(false, ex.errors()));
+            return ResponseEntity.status(422)
+                    .body(RuleValidationResponse.invalid(ex.errors(), context.requestId()));
         }
     }
 
-    public record RuleValidationResponse(boolean valid, List<RuleValidationError> errors) {
+    public record RuleValidationResponse(
+            boolean valid,
+            List<RuleValidationError> errors,
+            String code,
+            String message,
+            List<ApiError.Detail> details,
+            String traceId,
+            boolean retryable) {
+
+        public RuleValidationResponse(boolean valid, List<RuleValidationError> errors) {
+            this(valid, errors, null, null, List.of(), null, false);
+        }
+
+        public static RuleValidationResponse invalid(
+                List<RuleValidationError> errors, String traceId) {
+            return new RuleValidationResponse(
+                    false,
+                    errors,
+                    "VAL_422",
+                    "规则校验失败",
+                    errors.stream()
+                            .map(error -> new ApiError.Detail(error.path(), error.message()))
+                            .toList(),
+                    traceId,
+                    false);
+        }
     }
 }

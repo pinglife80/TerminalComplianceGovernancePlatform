@@ -90,36 +90,36 @@ class RuleCompilerTest {
 
     @Test
     void evaluatesInListAgainstTenantScopedSnapshot() {
-        catalog.register(RuleFixtures.TENANT_A, "WL-TRUSTED", true, Set.of("10.0.0.1", "10.0.0.2"));
+        catalog.register(RuleFixtures.TENANT_A, "WL-TRUSTED", true, Set.of("192.0.2.1", "192.0.2.2"));
         CompiledRule compiled = compile(RuleFixtures.ruleWithCondition(
                 "{ \"in_list\": { \"list\": \"WL-TRUSTED\", \"field\": \"device.ip\" } }"));
 
         assertThat(compiled.predicate().evaluate(RuleExecutionContext.of(
-                RuleFixtures.json("{ \"device\": { \"ip\": \"10.0.0.2\" } }"))))
+                RuleFixtures.json("{ \"device\": { \"ip\": \"192.0.2.2\" } }"))))
                 .isEqualTo(PredicateVerdict.MATCH);
         assertThat(compiled.predicate().evaluate(RuleExecutionContext.of(
-                RuleFixtures.json("{ \"device\": { \"ip\": \"10.0.0.9\" } }"))))
+                RuleFixtures.json("{ \"device\": { \"ip\": \"192.0.2.9\" } }"))))
                 .isEqualTo(PredicateVerdict.NO_MATCH);
     }
 
     @Test
     void evaluatesCidrAndMacOui() {
         CompiledRule cidr = compile(RuleFixtures.ruleWithCondition(
-                "{ \"field\": \"device.ip\", \"op\": \"cidr\", \"value\": \"10.0.0.0/8\" }"));
+                "{ \"field\": \"device.ip\", \"op\": \"cidr\", \"value\": \"192.0.2.0/25\" }"));
         CompiledRule oui = compile(RuleFixtures.ruleWithCondition(
-                "{ \"field\": \"device.mac\", \"op\": \"matches\", \"value\": \"^AA:BB:CC:.*\" }"));
+                "{ \"field\": \"device.mac\", \"op\": \"matches\", \"value\": \"^00:00:5E:00:53:0.*\" }"));
 
         assertThat(cidr.predicate().evaluate(RuleExecutionContext.of(
-                RuleFixtures.json("{ \"device\": { \"ip\": \"10.1.2.3\" } }"))))
+                RuleFixtures.json("{ \"device\": { \"ip\": \"192.0.2.3\" } }"))))
                 .isEqualTo(PredicateVerdict.MATCH);
         assertThat(cidr.predicate().evaluate(RuleExecutionContext.of(
-                RuleFixtures.json("{ \"device\": { \"ip\": \"11.0.0.1\" } }"))))
+                RuleFixtures.json("{ \"device\": { \"ip\": \"192.0.2.129\" } }"))))
                 .isEqualTo(PredicateVerdict.NO_MATCH);
         assertThat(oui.predicate().evaluate(RuleExecutionContext.of(
-                RuleFixtures.json("{ \"device\": { \"mac\": \"AA:BB:CC:01:02:03\" } }"))))
+                RuleFixtures.json("{ \"device\": { \"mac\": \"00:00:5E:00:53:01\" } }"))))
                 .isEqualTo(PredicateVerdict.MATCH);
         assertThat(oui.predicate().evaluate(RuleExecutionContext.of(
-                RuleFixtures.json("{ \"device\": { \"mac\": \"DD:EE:FF:01:02:03\" } }"))))
+                RuleFixtures.json("{ \"device\": { \"mac\": \"00:00:5E:00:53:10\" } }"))))
                 .isEqualTo(PredicateVerdict.NO_MATCH);
     }
 
@@ -155,7 +155,7 @@ class RuleCompilerTest {
     @Test
     void publishCreatesImmutableNewVersions() {
         RuleVersionStore store = new RuleVersionStore(
-                new RuleDslValidator(catalog), compiler, RuleFixtures.MAPPER);
+                new InMemoryRuleVersionRepository(), new RuleDslValidator(catalog), compiler, RuleFixtures.MAPPER);
 
         RuleVersionStore.PublishedRule first = store.publish(context, RuleFixtures.baseRule());
         RuleVersionStore.PublishedRule second = store.publish(context, RuleFixtures.baseRule());
@@ -204,6 +204,335 @@ class RuleCompilerTest {
         assertThatThrownBy(() -> compile(RuleFixtures.ruleWithCondition(
                 "{ \"in_list\": { \"list\": \"WL-TRUSTED\", \"field\": \"device.ip\" } }")))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void evaluatesAnyWithMatchNoMatchAndUnknownOperands() {
+        String condition = """
+                { "any": [
+                  { "field": "device.type", "op": "eq", "value": "storage" },
+                  { "field": "event.type", "op": "eq", "value": "usb.insert" }
+                ] }
+                """;
+
+        assertThat(evaluate(condition,
+                "{ \"device\": { \"type\": \"storage\" }, \"event\": { \"type\": \"other\" } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(condition,
+                "{ \"device\": { \"type\": \"printer\" }, \"event\": { \"type\": \"usb.insert\" } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(condition,
+                "{ \"device\": {}, \"event\": { \"type\": \"usb.insert\" } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(condition,
+                "{ \"device\": {}, \"event\": { \"type\": \"other\" } }"))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluate(condition,
+                "{ \"device\": { \"type\": \"printer\" }, \"event\": { \"type\": \"other\" } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+    }
+
+    @Test
+    void negationPreservesUnknownAndAllRejectsAfterUnknownOperand() {
+        String negated = """
+                { "not": { "field": "device.type", "op": "eq", "value": "storage" } }
+                """;
+
+        assertThat(evaluate(negated, "{ \"device\": { \"type\": \"storage\" } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluate(negated, "{ \"device\": { \"type\": \"printer\" } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(negated, "{ \"device\": {} }"))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(compile(RuleFixtures.baseRule()).predicate().evaluate(RuleExecutionContext.of(
+                RuleFixtures.json("{ \"device\": { \"type\": \"storage\" }, \"event\": { \"type\": \"other\" } }"))))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+    }
+
+    @Test
+    void evaluatesMembershipAndMissingValuesWithoutCoercingThem() {
+        String in = """
+                { "field": "device.type", "op": "in", "value": ["storage", "peripheral"] }
+                """;
+
+        assertThat(evaluate(in, "{ \"device\": { \"type\": \"storage\" } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(in, "{ \"device\": { \"type\": \"printer\" } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluate(in, "{ \"device\": {} }"))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+
+        catalog.register(RuleFixtures.TENANT_A, "WL-TRUSTED", true, Set.of("192.0.2.1"));
+        assertThat(evaluate(
+                "{ \"in_list\": { \"list\": \"WL-TRUSTED\", \"field\": \"device.ip\" } }",
+                "{ \"device\": {} }"))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+    }
+
+    @Test
+    void existsChecksPresenceRatherThanContainerOrTextEmptiness() {
+        String exists = "{ \"field\": \"device.hostname\", \"op\": \"exists\", \"value\": true }";
+
+        assertThat(evaluate(exists, "{ \"device\": { \"hostname\": \"host-01\" } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(exists, "{ \"device\": { \"hostname\": \"\" } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluate(exists, "{ \"device\": { \"hostname\": [] } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluate(exists, "{ \"device\": { \"hostname\": [\"host-01\"] } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(exists, "{ \"device\": { \"hostname\": {} } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluate(exists, "{ \"device\": { \"hostname\": { \"name\": \"host-01\" } } }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(exists, "{ \"device\": { \"hostname\": null } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluate(exists, "{ \"device\": \"not-an-object\" }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(compile(RuleFixtures.ruleWithCondition(exists)).predicate()
+                .evaluate(RuleExecutionContext.of(null)))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+    }
+
+    @Test
+    void comparesNumericValuesAcrossInclusiveAndExclusiveBoundaries() {
+        assertThat(evaluateNumeric("gt", "11", "10")).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateNumeric("gt", "10", "10")).isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateNumeric("ge", "10", "10")).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateNumeric("ge", "9", "10")).isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateNumeric("lt", "9", "10")).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateNumeric("lt", "10", "10")).isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateNumeric("le", "10", "10")).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateNumeric("le", "11", "10")).isEqualTo(PredicateVerdict.NO_MATCH);
+    }
+
+    @Test
+    void scalarEqualityUsesFieldTypesAndReturnsUnknownForInvalidOrderingInput() {
+        assertThat(evaluateNumeric("eq", "10.0", "10")).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateNumeric("ne", "10.0", "10")).isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateNumeric("ne", "11", "10")).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateNumeric("eq", "10", "11")).isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateNumeric("gt", "\"11\"", "10")).isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluateNumeric("gt", "11", "\"10\"")).isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluate(
+                "{ \"field\": \"event.bytes\", \"op\": \"gt\" }",
+                "{ \"event\": { \"bytes\": 11 } }"))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluate(
+                "{ \"field\": \"device.type\", \"op\": \"gt\", \"value\": \"storage\" }",
+                "{ \"device\": { \"type\": \"storage\" } }"))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluate(
+                "{ \"field\": \"device.type\", \"op\": \"unsupported\", \"value\": \"storage\" }",
+                "{ \"device\": { \"type\": \"storage\" } }"))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluate(
+                "{ \"field\": \"device.authorized\", \"op\": \"eq\", \"value\": true }",
+                "{ \"device\": { \"authorized\": \"true\" } }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+    }
+
+    @Test
+    void comparesInstantsAndRejectsMalformedRuntimeValues() {
+        String earlier = "\"2026-06-01T09:00:00Z\"";
+        String reference = "\"2026-06-01T10:00:00Z\"";
+
+        assertThat(evaluateTimestamp("gt", reference, earlier)).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateTimestamp("le", earlier, reference)).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateTimestamp("eq", reference, reference)).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateTimestamp("eq", reference, earlier)).isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateTimestamp("gt", "\"not-a-time\"", earlier))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluateTimestamp("gt", reference, "\"not-a-time\""))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluateTimestamp("gt", "123", earlier)).isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluateTimestamp("gt", reference, "123")).isEqualTo(PredicateVerdict.UNKNOWN);
+        assertThat(evaluateTimestamp("eq", "\"not-a-time\"", reference))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateTimestamp("eq", "123", reference)).isEqualTo(PredicateVerdict.NO_MATCH);
+    }
+
+    @Test
+    void timeWindowAggregatesOnlyEligibleHistoryEntries() {
+        JsonNode event = RuleFixtures.json(
+                "{ \"event\": { \"timestamp\": \"2026-06-01T10:00:00Z\" } }");
+        List<JsonNode> mixedHistory = List.of(
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"2026-06-01T09:30:00Z\", \"bytes\": 2 } }"),
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"2026-06-01T09:30:00Z\", \"bytes\": \"100\" } }"),
+                RuleFixtures.json("{ \"event\": {} }"));
+
+        assertThat(evaluateWindow("sum", event, mixedHistory)).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateWindow("sum", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"2026-06-01T09:30:00Z\", \"bytes\": 0 } }"),
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"2026-06-01T09:30:00Z\", \"bytes\": \"100\" } }"))))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateWindow("sum", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"invalid\", \"bytes\": 100 } }"))))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateWindow("sum", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"bytes\": 3 } }"))))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateWindow("sum", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"timestamp\": 123, \"bytes\": 3 } }"))))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateWindow("sum", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"2026-06-01T10:00:01Z\", \"bytes\": 100 } }"))))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateWindow("sum", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"2026-06-01T09:00:00Z\", \"bytes\": 1 } }"))))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateWindow("rate", event, mixedHistory)).isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateWindow("avg", event, mixedHistory)).isEqualTo(PredicateVerdict.UNKNOWN);
+    }
+
+    @Test
+    void timeWindowDistinctAndMissingReferenceUseDeterministicFallbacks() {
+        JsonNode event = RuleFixtures.json(
+                "{ \"event\": { \"timestamp\": \"2026-06-01T10:00:00Z\" } }");
+
+        assertThat(evaluateWindow("distinct", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"dst_ip\": \"192.0.2.1\" } }"))))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateWindow("distinct", event, List.of(
+                RuleFixtures.json("{ \"event\": { \"dst_ip\": 123 } }"),
+                RuleFixtures.json("{ \"event\": {} }"))))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+
+        JsonNode invalidReference = RuleFixtures.json("{ \"event\": { \"timestamp\": \"invalid\" } }");
+        assertThat(evaluateWindow("sum", invalidReference, List.of(
+                RuleFixtures.json("{ \"event\": { \"timestamp\": \"2020-01-01T00:00:00Z\", \"bytes\": 4 } }"))))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateWindow("count", invalidReference, List.of())).isEqualTo(PredicateVerdict.NO_MATCH);
+    }
+
+    @Test
+    void compilesAbsentOptionalFieldsAndRiskApprovalFallback() {
+        ObjectNode critical = (ObjectNode) RuleFixtures.baseRule();
+        ((ObjectNode) critical.get("window")).remove("effective");
+        ((ObjectNode) critical.get("action")).remove("target");
+        ((ObjectNode) critical.get("action")).put("requireApproval", "yes");
+        critical.put("risk", "CRITICAL");
+
+        CompiledRule criticalRule = compile(critical);
+
+        assertThat(criticalRule.actionTarget()).isNull();
+        assertThat(criticalRule.effectiveFrom()).isNull();
+        assertThat(criticalRule.effectiveTo()).isNull();
+        assertThat(criticalRule.requireApproval()).isTrue();
+        assertThat(criticalRule.effectiveAt(Instant.parse("2030-01-01T00:00:00Z"))).isTrue();
+
+        ObjectNode low = (ObjectNode) RuleFixtures.baseRule();
+        ((ObjectNode) low.get("window")).putNull("effective");
+        ((ObjectNode) low.get("action")).putNull("target");
+        ((ObjectNode) low.get("action")).put("requireApproval", false);
+        low.put("risk", "LOW");
+        CompiledRule lowRule = compile(low);
+        assertThat(lowRule.actionTarget()).isNull();
+        assertThat(lowRule.requireApproval()).isFalse();
+    }
+
+    @Test
+    void contentChecksumIgnoresVersionWithoutMutatingSourceRule() {
+        JsonNode original = RuleFixtures.baseRule();
+        ObjectNode changedVersion = (ObjectNode) RuleFixtures.baseRule();
+        changedVersion.put("version", 99);
+
+        assertThat(compiler.contentChecksum(original)).isEqualTo(compiler.contentChecksum(changedVersion));
+        assertThat(original.get("version").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void compileRejectsInvalidDurationsFieldsAndDisabledLists() {
+        ObjectNode invalidCooldown = (ObjectNode) RuleFixtures.baseRule();
+        ((ObjectNode) invalidCooldown.get("window")).put("cooldown", "invalid");
+        assertThatThrownBy(() -> compile(invalidCooldown))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("cooldown");
+
+        assertThatThrownBy(() -> compile(RuleFixtures.ruleWithCondition(
+                "{ \"time_window\": { \"size\": \"invalid\", \"agg\": \"count\" } }")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("time_window.size");
+        assertThatThrownBy(() -> compile(RuleFixtures.ruleWithCondition(
+                "{ \"field\": \"device.unknown\", \"op\": \"eq\", \"value\": \"x\" }")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("字段未注册");
+
+        catalog.register(RuleFixtures.TENANT_A, "WL-DISABLED", false, Set.of("192.0.2.1"));
+        assertThatThrownBy(() -> compile(RuleFixtures.ruleWithCondition(
+                "{ \"in_list\": { \"list\": \"WL-DISABLED\", \"field\": \"device.ip\" } }")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("未启用");
+    }
+
+    @Test
+    void durationParserAcceptsOnlyPositiveBoundedLongAmountsAndKnownUnits() {
+        assertThat(RuleDurations.parse(null)).isEmpty();
+        assertThat(RuleDurations.parse("1")).isEmpty();
+        assertThat(RuleDurations.parse("0m")).isEmpty();
+        assertThat(RuleDurations.parse("01m")).isEmpty();
+        assertThat(RuleDurations.parse("999999999999999999999s")).isEmpty();
+        assertThat(RuleDurations.parse("1w")).isEmpty();
+        assertThat(RuleDurations.parse("1s")).contains(Duration.ofSeconds(1));
+        assertThat(RuleDurations.parse("2m")).contains(Duration.ofMinutes(2));
+        assertThat(RuleDurations.parse("3h")).contains(Duration.ofHours(3));
+        assertThat(RuleDurations.parse("4d")).contains(Duration.ofDays(4));
+    }
+
+    @Test
+    void cidrParserRejectsHostnamesMalformedPrefixesAndAddressFamilyMismatch() {
+        assertThat(RuleCidr.isLiteral(null)).isFalse();
+        assertThat(RuleCidr.isLiteral("localhost")).isFalse();
+        assertThat(RuleCidr.isLiteral("192.0.2.256")).isFalse();
+        assertThat(RuleCidr.isLiteral("192.0.2")).isFalse();
+        assertThat(RuleCidr.isLiteral("192.0.2.1")).isTrue();
+        assertThat(RuleCidr.isLiteral("2001:db8::1")).isTrue();
+        assertThat(RuleCidr.isLiteral("2001:db8::gg")).isFalse();
+
+        assertThat(RuleCidr.isValid(null)).isFalse();
+        assertThat(RuleCidr.isValid("192.0.2.0")).isFalse();
+        assertThat(RuleCidr.isValid("/24")).isFalse();
+        assertThat(RuleCidr.isValid("192.0.2.0/")).isFalse();
+        assertThat(RuleCidr.isValid("192.0.2.0/24/1")).isFalse();
+        assertThat(RuleCidr.isValid("localhost/24")).isFalse();
+        assertThat(RuleCidr.isValid("192.0.2.0/abc")).isFalse();
+        assertThat(RuleCidr.isValid("192.0.2.0/-1")).isFalse();
+        assertThat(RuleCidr.isValid("192.0.2.0/33")).isFalse();
+        assertThat(RuleCidr.isValid("2001:db8::/129")).isFalse();
+        assertThat(RuleCidr.isValid("192.0.2.0/24")).isTrue();
+        assertThat(RuleCidr.isValid("2001:db8::/32")).isTrue();
+
+        assertThat(RuleCidr.contains(null, "192.0.2.0/24")).isFalse();
+        assertThat(RuleCidr.contains("192.0.2.1", null)).isFalse();
+        assertThat(RuleCidr.contains("2001:db8::1", "192.0.2.0/24")).isFalse();
+        assertThat(RuleCidr.contains("192.0.3.1", "192.0.2.0/24")).isFalse();
+        assertThat(RuleCidr.contains("203.0.113.9", "0.0.0.0/0")).isTrue();
+        assertThat(RuleCidr.contains("192.0.2.129", "192.0.2.128/25")).isTrue();
+        assertThat(RuleCidr.contains("192.0.2.127", "192.0.2.128/25")).isFalse();
+        assertThat(RuleCidr.contains("2001:db8:1::1", "2001:db8::/32")).isTrue();
+    }
+
+    private PredicateVerdict evaluate(String condition, String event) {
+        return compile(RuleFixtures.ruleWithCondition(condition)).predicate()
+                .evaluate(RuleExecutionContext.of(RuleFixtures.json(event)));
+    }
+
+    private PredicateVerdict evaluateNumeric(String operator, String actual, String expected) {
+        return evaluate(
+                "{ \"field\": \"event.bytes\", \"op\": \"" + operator + "\", \"value\": " + expected + " }",
+                "{ \"event\": { \"bytes\": " + actual + " } }");
+    }
+
+    private PredicateVerdict evaluateTimestamp(String operator, String actual, String expected) {
+        return evaluate(
+                "{ \"field\": \"event.timestamp\", \"op\": \"" + operator + "\", \"value\": " + expected + " }",
+                "{ \"event\": { \"timestamp\": " + actual + " } }");
+    }
+
+    private PredicateVerdict evaluateWindow(String aggregation, JsonNode event, List<JsonNode> history) {
+        return compile(RuleFixtures.ruleWithCondition(
+                        "{ \"time_window\": { \"size\": \"1h\", \"agg\": \"" + aggregation + "\" } }"))
+                .predicate().evaluate(new RuleExecutionContext(event, history));
     }
 
     private CompiledRule compile(JsonNode rule) {

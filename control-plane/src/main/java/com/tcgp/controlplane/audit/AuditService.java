@@ -34,7 +34,9 @@ public class AuditService {
                 query.action(),
                 query.resource(),
                 query.page(),
-                query.pageSize());
+                query.pageSize(),
+                query.cursor(),
+                query.limit());
         AuditQueryResult result = queryPort.query(scoped);
         auditSink.record(new AuditEvent(
                 context.tenantId(),
@@ -54,8 +56,9 @@ public class AuditService {
     }
 
     public VerificationReport verify(TenantContext context) {
-        VerificationReport report =
-                AuditChainVerifier.verify(queryPort.records(context.tenantId(), context.regionId()));
+        VerificationReport report = AuditChainVerifier.verify(
+                queryPort.records(context.tenantId(), context.regionId()),
+                queryPort.anchors(context.tenantId(), context.regionId()));
         raiseTamperAlerts(report, context.tenantId(), context.regionId());
         return report;
     }
@@ -64,7 +67,7 @@ public class AuditService {
      * 全量校验各租户链，供定时任务调用。
      */
     public VerificationReport verifyAll() {
-        VerificationReport report = AuditChainVerifier.verify(queryPort.records());
+        VerificationReport report = AuditChainVerifier.verify(queryPort.records(), queryPort.anchors());
         raiseTamperAlerts(report, null, null);
         return report;
     }
@@ -92,6 +95,8 @@ public class AuditService {
                 + ",action=" + query.action()
                 + ",resource=" + query.resource()
                 + ",page=" + query.page()
-                + ",pageSize=" + query.pageSize();
+                + ",pageSize=" + query.pageSize()
+                + ",cursor=" + (query.cursor() == null ? "" : "present")
+                + ",limit=" + query.limit();
     }
 }

@@ -3,16 +3,23 @@ package com.tcgp.controlplane.api;
 import com.tcgp.controlplane.audit.AuditEvent;
 import com.tcgp.controlplane.audit.AuditSink;
 import com.tcgp.controlplane.bff.BffUpstreamException;
+import com.tcgp.controlplane.rule.RuleConflictException;
 import com.tcgp.controlplane.security.AccessDeniedException;
 import com.tcgp.controlplane.security.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * 将授权失败转换为 403 AUTHZ_403，并先写审计再返回，保证越权可追溯。
@@ -54,15 +61,23 @@ public class GlobalExceptionHandler {
         ApiError error = new ApiError(
                 "AUTHZ_403",
                 "无权限或越域访问",
-                java.util.List.of(
-                        "permission=" + ex.permission().id(),
-                        "tenantId=" + ex.requestedTenantId(),
-                        "regionId=" + ex.requestedRegionId(),
-                        "reason=" + ex.reason()),
+                List.of(
+                        new ApiError.Detail("permission", ex.permission().id()),
+                        new ApiError.Detail("tenantId", String.valueOf(ex.requestedTenantId())),
+                        new ApiError.Detail("regionId", String.valueOf(ex.requestedRegionId())),
+                        new ApiError.Detail("reason", ex.reason())),
                 requestId,
-                false,
-                Instant.now());
+                false);
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
+
+    @ExceptionHandler(RuleConflictException.class)
+    public ResponseEntity<ApiError> handleRuleConflict(
+            RuleConflictException ex, HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
     }
 
     @ExceptionHandler(BffUpstreamException.class)
@@ -72,14 +87,39 @@ public class GlobalExceptionHandler {
         String requestId = context != null
                 ? context.requestId()
                 : headerOrNull(request, "X-Request-Id");
-        ApiError error = new ApiError(
+        ApiError error = ApiError.of(
                 ex.code(),
                 ex.getMessage(),
-                List.of(),
                 requestId,
-                true,
-                Instant.now());
+                ex.status() == HttpStatus.SERVICE_UNAVAILABLE || ex.status() == HttpStatus.GATEWAY_TIMEOUT);
         return ResponseEntity.status(ex.status()).body(error);
+    }
+
+    @ExceptionHandler({
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class,
+            MissingRequestHeaderException.class,
+            HttpMessageNotReadableException.class,
+            ConstraintViolationException.class,
+            HandlerMethodValidationException.class,
+            IllegalArgumentException.class
+    })
+    public ResponseEntity<ApiError> handleInvalidArgument(
+            Exception ex, HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null
+                ? context.requestId()
+                : headerOrNull(request, "X-Request-Id");
+        String field = ex instanceof MethodArgumentTypeMismatchException mismatch
+                ? mismatch.getName()
+                : "request";
+        ApiError error = new ApiError(
+                "VAL_422",
+                "请求参数或正文校验失败",
+                List.of(new ApiError.Detail(field, "格式、必填项或取值范围不符合契约")),
+                requestId,
+                false);
+        return ResponseEntity.status(422).body(error);
     }
 
     private static String headerOrNull(HttpServletRequest request, String name) {

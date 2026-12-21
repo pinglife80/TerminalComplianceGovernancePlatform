@@ -117,7 +117,7 @@ class RuleDslValidatorTest {
     @Test
     void semanticRejectsCidrOnNonIpField() {
         JsonNode rule = RuleFixtures.ruleWithCondition(
-                "{ \"field\": \"device.type\", \"op\": \"cidr\", \"value\": \"10.0.0.0/8\" }");
+                "{ \"field\": \"device.type\", \"op\": \"cidr\", \"value\": \"192.0.2.0/24\" }");
 
         assertThat(validator.validate(context, rule))
                 .singleElement()
@@ -127,7 +127,7 @@ class RuleDslValidatorTest {
     @Test
     void semanticRejectsInvalidCidr() {
         JsonNode rule = RuleFixtures.ruleWithCondition(
-                "{ \"field\": \"device.ip\", \"op\": \"cidr\", \"value\": \"10.0.0.0/33\" }");
+                "{ \"field\": \"device.ip\", \"op\": \"cidr\", \"value\": \"192.0.2.0/33\" }");
 
         assertThat(validator.validate(context, rule))
                 .singleElement()
@@ -205,7 +205,7 @@ class RuleDslValidatorTest {
 
     @Test
     void semanticRejectsDisabledList() {
-        catalog.register(RuleFixtures.TENANT_A, "WL-TRUSTED", false, Set.of("10.0.0.1"));
+        catalog.register(RuleFixtures.TENANT_A, "WL-TRUSTED", false, Set.of("192.0.2.1"));
         JsonNode rule = RuleFixtures.ruleWithCondition(
                 "{ \"in_list\": { \"list\": \"WL-TRUSTED\", \"field\": \"device.ip\" } }");
 
@@ -217,7 +217,7 @@ class RuleDslValidatorTest {
     @Test
     void crossTenantListIsTreatedAsMissing() {
         catalog.register(
-                RuleFixtures.TENANT_B, "WL-TRUSTED", true, Set.of("10.0.0.1"));
+                RuleFixtures.TENANT_B, "WL-TRUSTED", true, Set.of("192.0.2.1"));
         JsonNode rule = RuleFixtures.ruleWithCondition(
                 "{ \"in_list\": { \"list\": \"WL-TRUSTED\", \"field\": \"device.ip\" } }");
 
@@ -235,6 +235,25 @@ class RuleDslValidatorTest {
                 .isInstanceOf(AccessDeniedException.class)
                 .satisfies(error -> assertThat(((AccessDeniedException) error).reason())
                         .isEqualTo(AccessDeniedException.DATA_SCOPE_MISMATCH));
+    }
+
+    @Test
+    void crossRegionScopeIsForbidden() {
+        ObjectNode rule = (ObjectNode) RuleFixtures.baseRule();
+        ((ObjectNode) rule.get("scope")).put("region", RuleFixtures.REGION_B.toString());
+
+        assertThatThrownBy(() -> validator.validate(context, rule))
+                .isInstanceOf(AccessDeniedException.class)
+                .satisfies(error -> assertThat(((AccessDeniedException) error).reason())
+                        .isEqualTo(AccessDeniedException.DATA_SCOPE_MISMATCH));
+    }
+
+    @Test
+    void explicitSameRegionScopeIsAllowed() {
+        ObjectNode rule = (ObjectNode) RuleFixtures.baseRule();
+        ((ObjectNode) rule.get("scope")).put("region", RuleFixtures.REGION_A.toString());
+
+        assertThat(validator.validate(context, rule)).isEmpty();
     }
 
     @ParameterizedTest

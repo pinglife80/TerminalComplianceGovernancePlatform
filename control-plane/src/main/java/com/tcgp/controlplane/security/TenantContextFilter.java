@@ -6,7 +6,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,14 +15,13 @@ import java.util.regex.Pattern;
 import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 强制所有业务请求携带租户与区域上下文，缺失或非法直接返回 400，不进入控制器。
+ * 强制所有业务请求携带租户与区域上下文，缺失或非法直接返回 422，不进入控制器。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -151,10 +149,13 @@ public class TenantContextFilter extends OncePerRequestFilter {
     private void reject(
             HttpServletResponse response, String requestId, String code, String message, List<String> details)
             throws IOException {
-        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        response.setStatus(422);
         response.setCharacterEncoding("UTF-8");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        ApiError error = new ApiError(code, message, details, requestId, false, Instant.now());
+        List<ApiError.Detail> errorDetails = details.stream()
+                .map(detail -> new ApiError.Detail("request", detail))
+                .toList();
+        ApiError error = new ApiError(code, message, errorDetails, requestId, false);
         objectMapper.writeValue(response.getWriter(), error);
     }
 

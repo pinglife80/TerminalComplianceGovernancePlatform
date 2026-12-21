@@ -13,6 +13,14 @@ public interface AuditQueryPort {
 
     List<AuditRecord> records(UUID tenantId, UUID regionId);
 
+    default List<AuditChainAnchor> anchors() {
+        return List.of();
+    }
+
+    default List<AuditChainAnchor> anchors(UUID tenantId, UUID regionId) {
+        return List.of();
+    }
+
     AuditQueryResult query(AuditQuery query);
 
     Set<UUID> tenantIds();
