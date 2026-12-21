@@ -310,15 +310,16 @@ PY
 write_journey_env
 
 # 同一生产装配切换显式模拟策略，验证设备拒绝为持久 FAILED。
-write_single_record REJECT
+# 先重建带故障策略的数据面，再投递记录，避免旧进程在重建窗口内提前成功执行。
 restart_dataplane COMMAND_REJECTED false
+write_single_record REJECT
 wait_value "设备拒绝进入 FAILED" "SELECT count(*) FROM action WHERE command_id='${REJECT_COMMAND_ID}' AND state='FAILED';" "1"
 wait_value "设备拒绝写入告警" "SELECT count(*) FROM action_alert WHERE command_id='${REJECT_COMMAND_ID}' AND kind='EXECUTION_FAILED';" "1"
 wait_value "FAILED 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${REJECT_COMMAND_ID}' AND result='FAILURE';" "1"
 
 # 回读持续缺少目标项，编排必须补偿并进入 ROLLED_BACK。
-write_single_record MISMATCH
 restart_dataplane "" true
+write_single_record MISMATCH
 wait_value "回读不一致进入 ROLLED_BACK" "SELECT count(*) FROM action WHERE command_id='${MISMATCH_COMMAND_ID}' AND state='ROLLED_BACK';" "1"
 wait_value "回读不一致写入回滚告警" "SELECT count(*) FROM action_alert WHERE command_id='${MISMATCH_COMMAND_ID}' AND kind='ROLLED_BACK';" "1"
 wait_value "ROLLED_BACK 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${MISMATCH_COMMAND_ID}';" "1"
@@ -333,8 +334,8 @@ print(f"PASS 回读对账指标 {stats}")
 PY
 
 # 第一次超时后杀死进程，等待重试到期再启动；启动恢复必须完成第二次尝试。
-write_single_record RECOVERY
 restart_dataplane TIMEOUT false 2s 2
+write_single_record RECOVERY
 wait_value "超时命令进入可恢复 RETRYING" "SELECT count(*) FROM action WHERE command_id='${RECOVERY_COMMAND_ID}' AND state='RETRYING' AND attempts=1;" "1"
 "${compose[@]}" kill -s KILL data-plane >/dev/null
 sleep 3
