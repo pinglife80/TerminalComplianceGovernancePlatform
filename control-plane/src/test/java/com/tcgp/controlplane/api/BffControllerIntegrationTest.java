@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -79,6 +80,98 @@ class BffControllerIntegrationTest {
                         1,
                         20,
                         1));
+        when(dataPlaneClient.listAuditRecords(
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 200, 0));
+        when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
+                .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
+                        true, "region:" + REGION_ID, 0, "0".repeat(64), List.of()));
+    }
+
+    @Test
+    void auditQueryAggregatesRegionAuditAndForwardsTraceAndDeviceFilters() throws Exception {
+        String deviceHash = "a".repeat(64);
+        when(dataPlaneClient.listAuditRecords(
+                        any(),
+                        eq(TENANT_ID),
+                        eq(REGION_ID),
+                        eq(1),
+                        eq(200),
+                        isNull(),
+                        eq("command.completed"),
+                        eq("cmd-1"),
+                        eq("trace-1"),
+                        eq(deviceHash),
+                        isNull(),
+                        isNull()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(
+                        List.of(new DataPlaneClient.RegionAuditRecord(
+                                "894ec1f0-89fd-4aba-8377-b12b626b51ee",
+                                TENANT_ID.toString(),
+                                REGION_ID.toString(),
+                                "region:" + REGION_ID,
+                                1,
+                                "result-consumer",
+                                "command.completed",
+                                "cmd-1",
+                                MAPPER.readTree("{\"state\":\"PENDING\"}"),
+                                MAPPER.readTree("{\"state\":\"SUCCEEDED\"}"),
+                                "SUCCESS",
+                                "trace-1",
+                                "0".repeat(64),
+                                "a".repeat(64),
+                                Instant.parse("2026-12-21T01:00:00Z"))),
+                        1,
+                        200,
+                        1));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/audit?resource=cmd-1&traceId=trace-1&deviceIdHash=" + deviceHash
+                        + "&action=command.completed",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("AUDITOR")),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"total\":1")
+                .contains("command.completed")
+                .contains("cmd-1")
+                .contains("traceId=trace-1")
+                .contains("\"decision\":\"ALLOW\"");
+        verify(dataPlaneClient).listAuditRecords(
+                any(),
+                eq(TENANT_ID),
+                eq(REGION_ID),
+                eq(1),
+                eq(200),
+                isNull(),
+                eq("command.completed"),
+                eq("cmd-1"),
+                eq("trace-1"),
+                eq(deviceHash),
+                isNull(),
+                isNull());
+    }
+
+    @Test
+    void auditVerificationSeparatesControlPlaneAndRegionChains() {
+        when(dataPlaneClient.verifyAuditChain(any(), eq(TENANT_ID), eq(REGION_ID)))
+                .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
+                        true, "region:" + REGION_ID, 3, "b".repeat(64), List.of()));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/audit:verify",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("AUDITOR")),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"source\":\"control-plane\"")
+                .contains("\"source\":\"data-plane\"")
+                .contains("\"length\":3")
+                .contains("\"valid\":true");
     }
 
     @Test

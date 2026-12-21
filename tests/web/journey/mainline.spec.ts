@@ -43,7 +43,7 @@ test("@journey 真实处置状态关联 ACTION_ID / COMMAND_ID", async ({ page }
   await page.goto("/actions");
 
   await expect(page.getByText(ids.ACTION_ID ?? ids.COMMAND_ID, { exact: true })).toBeVisible();
-  await expect(page.locator(`[title="${ids.COMMAND_ID}"]`)).toBeVisible();
+  await expect(page.locator(`[title="${ids.COMMAND_ID}"]`).first()).toBeVisible();
 });
 
 test("@journey 真实规则发布记录关联 RULE_ID", async ({ page }) => {
