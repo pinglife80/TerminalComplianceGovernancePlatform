@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# 在一次性 Docker PostgreSQL 中验证角色空库迁移、重复执行与表隔离。
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+MIGRATIONS_ROOT="${ROOT_DIR}/deploy/helm/tcgp/files/migrations"
+POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16-alpine}"
+FLYWAY_IMAGE="${FLYWAY_IMAGE:-flyway/flyway:10.20.1}"
+DB_CONTAINER="tcgp-migration-test-$$"
+DB_USER="tcgp"
+DB_PASSWORD="migration-test-only"
+
+command -v docker >/dev/null 2>&1 || {
+  echo "FAIL 缺少 docker，无法执行空库迁移测试" >&2
+  exit 1
+}
+docker info >/dev/null 2>&1 || {
+  echo "FAIL Docker daemon 不可用，无法执行空库迁移测试" >&2
+  exit 1
+}
+
+cleanup() {
+  docker rm -f "${DB_CONTAINER}" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+docker run --detach --name "${DB_CONTAINER}" \
+  --env POSTGRES_USER="${DB_USER}" \
+  --env POSTGRES_PASSWORD="${DB_PASSWORD}" \
+  --env POSTGRES_DB=postgres \
+  "${POSTGRES_IMAGE}" >/dev/null
+
+ready=0
+for _ in $(seq 1 60); do
+  if docker exec "${DB_CONTAINER}" pg_isready -U "${DB_USER}" -d postgres >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "${ready}" != "1" ]]; then
+  echo "FAIL PostgreSQL 未在 60 秒内心跳就绪" >&2
+  exit 1
+fi
+
+for database in tcgp_control tcgp_data; do
+  docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres \
+    -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${database}" >/dev/null
+done
+
+migrate_twice() {
+  local role="$1" database="$2" pass
+  for pass in 1 2; do
+    echo "==> ${role} 空库/重复迁移第 ${pass} 次"
+    docker run --rm --network "container:${DB_CONTAINER}" \
+      --volume "${MIGRATIONS_ROOT}/${role}:/flyway/sql:ro" \
+      --env "FLYWAY_URL=jdbc:postgresql://127.0.0.1:5432/${database}" \
+      --env "FLYWAY_USER=${DB_USER}" \
+      --env "FLYWAY_PASSWORD=${DB_PASSWORD}" \
+      "${FLYWAY_IMAGE}" \
+      -locations=filesystem:/flyway/sql \
+      -connectRetries=10 \
+      -validateOnMigrate=true \
+      migrate
+  done
+}
+
+assert_table() {
+  local database="$1" table="$2" expected="$3" actual
+  actual="$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${database}" \
+    -Atqc "SELECT to_regclass('public.${table}') IS NOT NULL")"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "FAIL ${database}.${table} 存在性=${actual}，预期=${expected}" >&2
+    exit 1
+  fi
+}
+
+assert_migration_count() {
+  local database="$1" expected="$2" actual
+  actual="$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${database}" \
+    -Atqc "SELECT count(*) FROM flyway_schema_history WHERE success")"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "FAIL ${database} 成功迁移数=${actual}，预期=${expected}" >&2
+    exit 1
+  fi
+}
+
+migrate_twice control-plane tcgp_control
+migrate_twice data-plane tcgp_data
+
+assert_migration_count tcgp_control 2
+assert_migration_count tcgp_data 8
+
+for table in rule_version rule_release audit_record audit_chain_anchor audit_pending_event; do
+  assert_table tcgp_control "${table}" t
+done
+for table in device outbox compliance_result action_dead_letter ingest_dead_letter; do
+  assert_table tcgp_control "${table}" f
+done
+
+for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_record; do
+  assert_table tcgp_data "${table}" t
+done
+for table in rule_version rule_release audit_chain_anchor audit_pending_event; do
+  assert_table tcgp_data "${table}" f
+done
+
+echo "PASS control-plane/data-plane 空库迁移各执行两次，角色表隔离且迁移数保持 2/8"

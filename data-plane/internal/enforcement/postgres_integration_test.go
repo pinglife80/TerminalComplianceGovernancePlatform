@@ -248,6 +248,124 @@ func TestPostgresRecoveryHelperProcess(t *testing.T) {
 	}
 }
 
+// STD-DATA-001 / STD-ENF-001：终态审计按 command_id 幂等追加区域哈希链。
+func TestPostgresAuditWriterAppendsIdempotentCommandAuditChain(t *testing.T) {
+	pool := enforcementIntegrationPool(t)
+	scope := randomCommandScope(t)
+	store := enforcement.NewPostgresCommandStore(pool)
+	simulator := enforcement.NewSimulator()
+	orchestrator := enforcement.NewOrchestrator(simulator,
+		enforcement.WithPersistentCommandStore(store), enforcement.WithMaxAttempts(1),
+		enforcement.WithCommandLease(2*time.Second))
+	writer := enforcement.NewPostgresAuditWriter(pool)
+
+	successAction := persistentAction(scope)
+	if _, err := orchestrator.Submit(successAction); err != nil {
+		t.Fatalf("submit success action: %v", err)
+	}
+	successCommand, err := orchestrator.ProcessInScope(context.Background(), scope, successAction.CommandID)
+	if err != nil || successCommand.State != enforcement.StateSucceeded {
+		t.Fatalf("process success command=%+v err=%v", successCommand, err)
+	}
+	if err := writer.RecordCommand(context.Background(), successCommand); err != nil {
+		t.Fatalf("record success audit: %v", err)
+	}
+	if err := writer.RecordCommand(context.Background(), successCommand); err != nil {
+		t.Fatalf("record duplicate audit: %v", err)
+	}
+	if err := writer.RecordCommand(context.Background(), enforcement.Command{
+		Action: successAction, State: enforcement.StateRunning,
+	}); err == nil {
+		t.Fatal("non-terminal command audit must be rejected")
+	}
+
+	failedAction := persistentAction(scope)
+	failedAction.DeviceIDHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	failedAction.Target = "192.0.2.128/25"
+	failedAction.IdempotencyKey = "integration-fail-" + scope.TenantID
+	failedAction.CommandID = enforcement.CommandID(
+		failedAction.DeviceIDHash, failedAction.ActionType, failedAction.Target, failedAction.RuleVersion)
+	// 编排器在 Apply 前先 Readback 快照，两次注入确保设备在 Apply 阶段拒绝命令。
+	simulator.InjectFault(failedAction.DeviceIDHash, enforcement.FaultCommandRejected, 2)
+	if _, err := orchestrator.Submit(failedAction); err != nil {
+		t.Fatalf("submit failed action: %v", err)
+	}
+	failedCommand, err := orchestrator.ProcessInScope(context.Background(), scope, failedAction.CommandID)
+	if !errors.Is(err, enforcement.ErrCommandFailed) || failedCommand.State != enforcement.StateFailed {
+		t.Fatalf("process failed command=%+v err=%v", failedCommand, err)
+	}
+	if err := writer.RecordCommand(context.Background(), failedCommand); err != nil {
+		t.Fatalf("record failed audit: %v", err)
+	}
+
+	rows := auditRowsForScope(t, pool, scope)
+	if len(rows) != 2 {
+		t.Fatalf("audit rows=%d, want 2", len(rows))
+	}
+	if rows[0].sequence != 1 || rows[0].result != "SUCCESS" || rows[0].resource != successAction.CommandID ||
+		rows[0].actor != "result-consumer" || rows[0].action != "command.completed" {
+		t.Fatalf("first audit row=%+v", rows[0])
+	}
+	if rows[1].sequence != 2 || rows[1].result != "FAILURE" || rows[1].resource != failedAction.CommandID ||
+		rows[1].prevHash != rows[0].hash || rows[1].hash == rows[0].hash {
+		t.Fatalf("second audit row=%+v first=%+v", rows[1], rows[0])
+	}
+	if rows[0].prevHash != "0000000000000000000000000000000000000000000000000000000000000000" ||
+		len(rows[0].hash) != 64 || rows[0].beforeState == "" || rows[0].afterState == "" {
+		t.Fatalf("first audit row metadata=%+v", rows[0])
+	}
+}
+
+type commandAuditRow struct {
+	sequence    int64
+	actor       string
+	action      string
+	resource    string
+	result      string
+	beforeState string
+	afterState  string
+	prevHash    string
+	hash        string
+}
+
+func auditRowsForScope(t *testing.T, pool *pgxpool.Pool, scope enforcement.CommandScope) []commandAuditRow {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin audit query: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
+		set_config('tcgp.region_id', $2, true)`, scope.TenantID, scope.RegionID); err != nil {
+		t.Fatalf("set audit query scope: %v", err)
+	}
+	rows, err := tx.Query(ctx, `SELECT seq_no, actor, action, resource, result,
+		before_state::text, after_state::text, encode(prev_hash, 'hex'), encode(hash, 'hex')
+		FROM audit_record WHERE tenant_id = $1 AND region_id = $2 ORDER BY seq_no`,
+		scope.TenantID, scope.RegionID)
+	if err != nil {
+		t.Fatalf("query audit rows: %v", err)
+	}
+	defer rows.Close()
+	result := []commandAuditRow{}
+	for rows.Next() {
+		var row commandAuditRow
+		if err := rows.Scan(&row.sequence, &row.actor, &row.action, &row.resource, &row.result,
+			&row.beforeState, &row.afterState, &row.prevHash, &row.hash); err != nil {
+			t.Fatalf("scan audit row: %v", err)
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate audit rows: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit audit query: %v", err)
+	}
+	return result
+}
+
 func enforcementIntegrationPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")

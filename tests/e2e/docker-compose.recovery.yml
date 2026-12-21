@@ -1,0 +1,36 @@
+# 恢复演练专用覆盖层：控制面使用独立 PostgreSQL 数据库并执行真实迁移，
+# 区域数据面保持真实主链配置。仅用于 #152 恢复演练，不改变默认本地演示栈。
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${E2E_POSTGRES_PORT:-25432}:5432"
+
+  control-db-init:
+    image: postgres:16-alpine
+    environment:
+      PGPASSWORD: tcgp_dev_only
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until psql -h postgres -U tcgp -d tcgp -Atqc 'SELECT 1' >/dev/null 2>&1; do sleep 1; done
+        if [ "$$(psql -h postgres -U tcgp -d tcgp -Atqc "SELECT 1 FROM pg_database WHERE datname='tcgp_control'")" != "1" ]; then
+          psql -h postgres -U tcgp -d tcgp -v ON_ERROR_STOP=1 -c "CREATE DATABASE tcgp_control OWNER tcgp_migrate"
+        fi
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
+
+  control-plane:
+    environment:
+      SPRING_PROFILES_ACTIVE: ""
+      CONTROL_PLANE_DB_URL: jdbc:postgresql://postgres:5432/tcgp_control
+      CONTROL_PLANE_DB_USERNAME: tcgp_migrate
+      CONTROL_PLANE_DB_PASSWORD: tcgp_migrate_dev_only
+      DATA_PLANE_URL: http://data-plane:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      control-db-init:
+        condition: service_completed_successfully
