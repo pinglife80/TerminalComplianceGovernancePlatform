@@ -358,17 +358,19 @@ jobs:
         run: python3 scripts/check_docs.py
 
   compliance:
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     steps:
       - uses: actions/checkout@v4
+      - name: Test PR compliance checker
+        run: python3 -m unittest scripts/test_check_pr.py
       - name: Fetch PR metadata
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: gh pr view "$PR_NUMBER" --json body,labels,files > /tmp/pr.json
+        run: gh pr view "$PR_NUMBER" --json body,labels,files,author,headRefName > /tmp/pr.json
       - name: Check PR compliance
         run: python3 scripts/check_pr.py /tmp/pr.json

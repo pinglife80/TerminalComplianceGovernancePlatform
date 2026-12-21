@@ -2,7 +2,7 @@
 """校验 PR 描述、标签与改动路径是否满足执行契约。
 
 用法：python3 scripts/check_pr.py /tmp/pr.json
-其中 pr.json 来自：gh pr view <number> --json body,labels,files
+其中 pr.json 来自：gh pr view <number> --json body,labels,files,author,headRefName
 """
 
 from __future__ import annotations
@@ -22,6 +22,27 @@ RISK_PATHS = (
     re.compile(r"^algorithm/.*(model|training|inference)", re.I),
     re.compile(r"^deploy/.*(secret|rbac|networkpolicy)", re.I),
 )
+BOT_ALLOWED_PATHS = {
+    "dependabot": (
+        re.compile(r"^frontend/package\.json$"),
+        re.compile(r"^frontend/pnpm-lock\.yaml$"),
+        re.compile(r"^control-plane/pom\.xml$"),
+        re.compile(r"^data-plane/go\.mod$"),
+        re.compile(r"^data-plane/go\.sum$"),
+        re.compile(r"^algorithm/pyproject\.toml$"),
+        re.compile(r"^algorithm/uv\.lock$"),
+        re.compile(r"^\.github/dependabot\.yml$"),
+    ),
+    "release-please": (
+        re.compile(r"^CHANGELOG\.md$"),
+        re.compile(r"^\.release-please-manifest\.json$"),
+        re.compile(r"^deploy/helm/tcgp/Chart\.yaml$"),
+    ),
+}
+BOT_DESCRIPTIONS = {
+    "dependabot": "依赖清单/lockfile 自动更新",
+    "release-please": "版本发布与 CHANGELOG 自动更新",
+}
 
 
 def section(body: str, heading: str) -> str | None:
@@ -33,17 +54,39 @@ def section(body: str, heading: str) -> str | None:
     return match.group(1) if match else None
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print("用法: python3 scripts/check_pr.py <pr.json>")
-        return 2
+def bot_kind(payload: dict) -> str | None:
+    author = ((payload.get("author") or {}).get("login") or "").strip()
+    head_ref = (payload.get("headRefName") or "").strip()
+    if author == "dependabot[bot]" or head_ref.startswith("dependabot/"):
+        return "dependabot"
+    if "release-please" in author or head_ref.startswith("release-please--"):
+        return "release-please"
+    return None
 
-    payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+
+def validate_bot(payload: dict, kind: str) -> list[str]:
+    files = [item.get("path", "") for item in payload.get("files", [])]
+    if not files:
+        return [f"{kind} PR 未返回改动文件，无法完成等价合规检查"]
+    allowed = BOT_ALLOWED_PATHS[kind]
+    unexpected = [path for path in files if not any(pattern.match(path) for pattern in allowed)]
+    if unexpected:
+        return [
+            f"{kind} PR 只能修改 {BOT_DESCRIPTIONS[kind]} 允许路径，发现越界文件: "
+            + ", ".join(sorted(unexpected))
+        ]
+    return []
+
+
+def validate(payload: dict) -> tuple[list[str], str | None]:
     body = payload.get("body") or ""
     labels = {item.get("name", "") for item in payload.get("labels", [])}
     files = [item.get("path", "") for item in payload.get("files", [])]
-    errors: list[str] = []
+    kind = bot_kind(payload)
+    if kind is not None:
+        return validate_bot(payload, kind), kind
 
+    errors: list[str] = []
     if not ISSUE_LINK.search(body):
         errors.append("PR 描述缺少 Closes/Fixes/Resolves #<issue>")
 
@@ -93,13 +136,29 @@ def main() -> int:
     if any(pattern.match(path) for path in files for pattern in RISK_PATHS):
         if "risk:high" not in labels:
             errors.append("改动处置/审计/安全/规则/模型/迁移/密钥路径时必须带 risk:high 标签")
+    return errors, None
 
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("用法: python3 scripts/check_pr.py <pr.json>")
+        return 2
+
+    payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    errors, bot = validate(payload)
     if errors:
         for error in errors:
             print(f"FAIL: {error}")
         print(f"check_pr: {len(errors)} 项失败")
         return 1
 
+    if bot is not None:
+        files = len(payload.get("files", []))
+        print(
+            f"PASS: {bot} 机器人 PR 适用等价合规门禁（{BOT_DESCRIPTIONS[bot]}，"
+            f"仅允许路径内 {files} 个文件）"
+        )
+        return 0
     print("PASS: PR 描述、标签与改动路径满足执行契约")
     return 0
 
