@@ -19,6 +19,9 @@ cd "${ROOT_DIR}"
 mkdir -p "${ARTIFACT_DIR}"
 export ROOT_DIR COMPOSE_PROJECT_NAME
 compose=(docker compose -f "${COMPOSE_FILE}" -f "${COMPOSE_OVERRIDE}")
+if [[ -n "${COMPOSE_EXTRA_OVERRIDE:-}" ]]; then
+  compose+=(-f "${COMPOSE_EXTRA_OVERRIDE}")
+fi
 
 for tool in docker python3 curl; do
   if ! command -v "${tool}" >/dev/null 2>&1; then

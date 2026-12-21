@@ -53,6 +53,23 @@ if [[ -z "${PORT}" ]]; then
   exit 1
 fi
 
+# 初始化阶段会先启动临时实例再关闭，pg_isready 可能命中临时实例；需等待正式实例稳定可查询。
+psql_ready=0
+for _ in $(seq 1 60); do
+  if docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d tcgp_coverage -Atqc 'SELECT 1' >/dev/null 2>&1; then
+    sleep 2
+    if docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d tcgp_coverage -Atqc 'SELECT 1' >/dev/null 2>&1; then
+      psql_ready=1
+      break
+    fi
+  fi
+  sleep 1
+done
+if [[ "${psql_ready}" != "1" ]]; then
+  echo "FAIL PostgreSQL 初始化后未稳定可用" >&2
+  exit 1
+fi
+
 docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d tcgp_coverage -v ON_ERROR_STOP=1 \
   < "${ROOT_DIR}/data-plane/tests/init_roles.sql" >/dev/null
 
