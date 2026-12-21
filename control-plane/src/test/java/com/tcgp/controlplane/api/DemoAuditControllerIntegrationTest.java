@@ -78,10 +78,10 @@ class DemoAuditControllerIntegrationTest {
     @Test
     void redactsL3InAuditRecordsAndQueryResponse() {
         String body = """
-                {"action":"enforcement.block","resource":"device:00:ee:dd:cc:bb:aa",
-                 "beforeState":"src 10.1.2.3 mac 00:11:22:33:44:55",
-                 "afterState":"dst 10.9.8.7 mac 00:aa:bb:cc:dd:ee",
-                 "decision":"ALLOW","reason":"host 10.0.0.9 changed to 00:aa:bb:cc:dd:ee"}
+                {"action":"enforcement.block","resource":"device:00:00:5e:00:53:03",
+                 "beforeState":"src 192.0.2.3 mac 00:00:5e:00:53:01",
+                 "afterState":"dst 192.0.2.7 mac 00:00:5e:00:53:02",
+                 "decision":"ALLOW","reason":"host 192.0.2.9 changed to 00:00:5e:00:53:02"}
                 """;
 
         ResponseEntity<String> recorded = restTemplate.exchange(
@@ -92,9 +92,9 @@ class DemoAuditControllerIntegrationTest {
         assertThat(recorded.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
 
         assertThat(auditSink.records(TENANT, REGION)).singleElement().satisfies(record -> {
-            assertThat(record.beforeState()).contains("10.1.x.x", "00:11:22:xx:xx:xx");
-            assertThat(record.afterState()).contains("10.9.x.x", "00:aa:bb:xx:xx:xx");
-            assertThat(record.reason()).contains("10.0.x.x", "00:aa:bb:xx:xx:xx");
+            assertThat(record.beforeState()).contains("192.0.x.x", "00:00:5e:xx:xx:xx");
+            assertThat(record.afterState()).contains("192.0.x.x", "00:00:5e:xx:xx:xx");
+            assertThat(record.reason()).contains("192.0.x.x", "00:00:5e:xx:xx:xx");
         });
 
         ResponseEntity<String> queried = restTemplate.exchange(
@@ -104,11 +104,11 @@ class DemoAuditControllerIntegrationTest {
                 String.class);
         assertThat(queried.getStatusCode()).isEqualTo(HttpStatus.OK);
         for (String plaintext : new String[]{
-                "10.1.2.3", "10.9.8.7", "10.0.0.9",
-                "00:11:22:33:44:55", "00:aa:bb:cc:dd:ee", "00:ee:dd:cc:bb:aa"}) {
+                "192.0.2.3", "192.0.2.7", "192.0.2.9",
+                "00:00:5e:00:53:01", "00:00:5e:00:53:02", "00:00:5e:00:53:03"}) {
             assertThat(queried.getBody()).doesNotContain(plaintext);
         }
-        assertThat(queried.getBody()).contains("10.1.x.x", "00:11:22:xx:xx:xx");
+        assertThat(queried.getBody()).contains("192.0.x.x", "00:00:5e:xx:xx:xx");
     }
 
     @Test
@@ -135,6 +135,7 @@ class DemoAuditControllerIntegrationTest {
         headers.set(TenantContextFilter.HEADER_ROLES, roles);
         headers.set(TenantContextFilter.HEADER_USER, user);
         headers.set(TenantContextFilter.HEADER_REQUEST_ID, requestId);
+        headers.set("Idempotency-Key", requestId);
         return headers;
     }
 }

@@ -1,0 +1,340 @@
+openapi: 3.0.3
+info:
+  title: TCGP Rule Governance BFF API
+  version: 1.1.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: rules
+paths:
+  /api/v1/rules:validate:
+    post:
+      operationId: validateRule
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RuleDocument"}
+      responses:
+        "200": {$ref: "#/components/responses/Validation"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:regression:
+    post:
+      operationId: runRuleRegression
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RegressionRequest"}
+      responses:
+        "200":
+          description: 回归报告
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RegressionReport"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:release:
+    post:
+      operationId: releaseRule
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PublishRequest"}
+      responses:
+        "200": {$ref: "#/components/responses/Release"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:approve:
+    post:
+      operationId: approveRule
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApproveRequest"}
+      responses:
+        "200": {$ref: "#/components/responses/Release"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:ack:
+    post:
+      operationId: ackRule
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AckRequest"}
+      responses:
+        "200": {$ref: "#/components/responses/Release"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:rollback:
+    post:
+      operationId: rollbackRule
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RollbackRequest"}
+      responses:
+        "200": {$ref: "#/components/responses/Release"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:releases:
+    get:
+      operationId: listRuleReleases
+      tags: [rules]
+      responses:
+        "200":
+          description: 最新发布列表
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/RuleRelease"}}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/rules:desired-state:
+    get:
+      operationId: getRuleDesiredState
+      tags: [rules]
+      responses:
+        "200":
+          description: 区域期望状态
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RuleDesiredState"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/rules:diff:
+    get:
+      operationId: getRuleDiff
+      tags: [rules]
+      responses:
+        "200":
+          description: 规则对账差异
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/RuleReleaseDiff"}}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 同键 24 小时内返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+    Validation:
+      description: DSL 校验结果
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/RuleValidationResponse"}
+    ValidationError:
+      description: 标准错误并保留已废弃的 valid/errors 字段供 v1 客户端迁移
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/RuleValidationResponse"}
+    Release:
+      description: 发布记录
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/RuleRelease"}
+  schemas:
+    RuleDocument:
+      type: object
+      additionalProperties: true
+    RuleValidationError:
+      type: object
+      required: [path, code, message]
+      properties:
+        path: {type: string}
+        code: {type: string}
+        message: {type: string}
+      additionalProperties: false
+    ErrorDetail:
+      type: object
+      required: [field, reason]
+      properties:
+        field: {type: string}
+        reason: {type: string}
+      additionalProperties: false
+    RuleValidationResponse:
+      type: object
+      required: [valid, errors, code, message, details, traceId, retryable]
+      properties:
+        valid: {type: boolean, deprecated: true}
+        errors:
+          type: array
+          deprecated: true
+          items: {$ref: "#/components/schemas/RuleValidationError"}
+        code: {type: string, nullable: true}
+        message: {type: string, nullable: true}
+        details:
+          type: array
+          items: {$ref: "#/components/schemas/ErrorDetail"}
+        traceId: {type: string, nullable: true}
+        retryable: {type: boolean}
+      additionalProperties: false
+    RegressionRequest:
+      type: object
+      required: [rule, samples]
+      properties:
+        rule: {$ref: "#/components/schemas/RuleDocument"}
+        samples:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: false
+    RegressionReport:
+      type: object
+      required: [ruleId, ruleVersion, engineVersion, total, passed, failed, diffs]
+      properties:
+        ruleId: {type: string}
+        ruleVersion: {type: integer}
+        engineVersion: {type: string}
+        total: {type: integer}
+        passed: {type: integer}
+        failed: {type: integer}
+        diffs:
+          type: array
+          items:
+            type: object
+            required: [sample, path, expected, actual]
+            properties:
+              sample: {type: string}
+              path: {type: string}
+              expected: {type: string}
+              actual: {type: string}
+            additionalProperties: false
+      additionalProperties: false
+    PublishRequest:
+      type: object
+      required: [rule]
+      properties:
+        rule: {$ref: "#/components/schemas/RuleDocument"}
+        approvalId: {type: string}
+        samples:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: false
+    ApproveRequest:
+      type: object
+      required: [releaseId]
+      properties:
+        releaseId: {type: string, format: uuid}
+      additionalProperties: false
+    AckRequest:
+      type: object
+      required: [ruleId, actualVersion, checksum]
+      properties:
+        ruleId: {type: string}
+        desiredVersion: {type: integer, format: int64, nullable: true}
+        actualVersion: {type: integer, minimum: 0}
+        outcome: {type: string, nullable: true}
+        checksum: {type: string}
+      additionalProperties: false
+    RollbackRequest:
+      type: object
+      required: [ruleId]
+      properties:
+        ruleId: {type: string}
+        targetVersion: {type: integer, nullable: true}
+      additionalProperties: false
+    RuleReleaseStatus:
+      type: string
+      enum: [VALIDATED, DISTRIBUTING, ACKED, ACTIVE, FAILED, ROLLED_BACK]
+    RuleRelease:
+      type: object
+      required: [releaseId, tenantId, regionId, ruleId, ruleVersion, desiredVersion, checksum, contentFingerprint, status, requiresApproval, createdAt, updatedAt, dsl]
+      properties:
+        releaseId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        ruleId: {type: string}
+        ruleVersion: {type: integer}
+        desiredVersion: {type: integer, format: int64}
+        checksum: {type: string}
+        contentFingerprint: {type: string}
+        status: {$ref: "#/components/schemas/RuleReleaseStatus"}
+        requiresApproval: {type: boolean}
+        approvedBy: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        dsl: {$ref: "#/components/schemas/RuleDocument"}
+      additionalProperties: false
+    DesiredRuleRelease:
+      type: object
+      required: [ruleId, ruleVersion, desiredVersion, checksum, status, rule]
+      properties:
+        ruleId: {type: string}
+        ruleVersion: {type: integer}
+        desiredVersion: {type: integer, format: int64}
+        checksum: {type: string}
+        status: {$ref: "#/components/schemas/RuleReleaseStatus"}
+        rule: {$ref: "#/components/schemas/RuleDocument"}
+      additionalProperties: false
+    RuleDesiredState:
+      type: object
+      required: [tenantId, regionId, releases]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        releases:
+          type: array
+          items: {$ref: "#/components/schemas/DesiredRuleRelease"}
+      additionalProperties: false
+    RuleReleaseDiff:
+      type: object
+      required: [regionId, ruleId, desiredVersion, desiredRuleVersion, inSync, status]
+      properties:
+        regionId: {type: string, format: uuid}
+        ruleId: {type: string}
+        desiredVersion: {type: integer, format: int64}
+        desiredRuleVersion: {type: integer}
+        actualVersion: {type: integer, nullable: true}
+        actualDesiredVersion: {type: integer, format: int64, nullable: true}
+        inSync: {type: boolean}
+        status: {$ref: "#/components/schemas/RuleReleaseStatus"}
+      additionalProperties: false

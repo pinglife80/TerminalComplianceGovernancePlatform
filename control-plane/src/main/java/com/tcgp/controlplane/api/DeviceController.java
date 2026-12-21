@@ -4,8 +4,11 @@ import com.tcgp.controlplane.bff.DataPlaneClient;
 import com.tcgp.controlplane.security.AuthorizationService;
 import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/v1/devices")
+@Validated
 public class DeviceController {
 
     private final AuthorizationService authorizationService;
@@ -35,8 +39,8 @@ public class DeviceController {
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
             @RequestParam(required = false) UUID tenantId,
             @RequestParam(required = false) UUID regionId,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(defaultValue = "1") @Min(1) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(200) int pageSize,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword) {
         UUID targetTenantId = tenantId != null ? tenantId : context.tenantId();

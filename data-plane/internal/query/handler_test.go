@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -42,6 +44,14 @@ func (f *fakeLister) ListComplianceResults(_ context.Context, scope Scope, pagin
 		return Page[ComplianceResult]{}, f.err
 	}
 	return Page[ComplianceResult]{Items: []ComplianceResult{{ResultID: "r1"}}, Page: paging.Page, PageSize: paging.PageSize, Total: 24}, nil
+}
+
+func (f *fakeLister) GetComplianceResult(_ context.Context, scope Scope, resultID string) (ComplianceResult, error) {
+	f.scope = scope
+	if f.err != nil {
+		return ComplianceResult{}, f.err
+	}
+	return ComplianceResult{ResultID: resultID, TenantID: scope.TenantID, RegionID: scope.RegionID}, nil
 }
 
 func (f *fakeLister) ListActions(_ context.Context, scope Scope, paging Paging, filter ActionFilter) (Page[Action], error) {
@@ -81,8 +91,8 @@ func TestDeviceSensitiveHandlerReturnsRequestedField(t *testing.T) {
 	reader := &fakeSensitiveReader{value: DeviceSensitive{
 		DeviceIDHash: hash,
 		Hostname:     "finance-ws-014-01",
-		IP:           "10.20.31.23",
-		MAC:          "00:11:22:33:44:55",
+		IP:           "192.0.2.23",
+		MAC:          "00:00:5E:00:53:01",
 	}}
 	recorder := httptest.NewRecorder()
 	request := requestWithContext(t, "/api/v1/devices/"+hash+"/sensitive?field=ip")
@@ -100,7 +110,7 @@ func TestDeviceSensitiveHandlerReturnsRequestedField(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if body["field"] != "ip" || body["value"] != "10.20.31.23" {
+	if body["field"] != "ip" || body["value"] != "192.0.2.23" {
 		t.Fatalf("body = %+v", body)
 	}
 }
@@ -120,7 +130,7 @@ func TestDeviceSensitiveHandlerValidatesInputAndMapsErrors(t *testing.T) {
 			target:   "/api/v1/devices/" + validHash + "/sensitive?field=ssn",
 			pathHash: validHash,
 			reader:   &fakeSensitiveReader{},
-			status:   http.StatusBadRequest,
+			status:   http.StatusUnprocessableEntity,
 			code:     codeInvalidArgument,
 		},
 		{
@@ -128,7 +138,7 @@ func TestDeviceSensitiveHandlerValidatesInputAndMapsErrors(t *testing.T) {
 			target:   "/api/v1/devices/not-a-hash/sensitive?field=hostname",
 			pathHash: "not-a-hash",
 			reader:   &fakeSensitiveReader{},
-			status:   http.StatusBadRequest,
+			status:   http.StatusUnprocessableEntity,
 			code:     codeInvalidArgument,
 		},
 		{
@@ -163,7 +173,7 @@ func TestDeviceSensitiveHandlerValidatesInputAndMapsErrors(t *testing.T) {
 func TestComplianceResultsHandlerPassesScopePagingAndFilters(t *testing.T) {
 	lister := &fakeLister{}
 	recorder := httptest.NewRecorder()
-	request := requestWithContext(t, "/api/v1/compliance-results?page=2&pageSize=10&verdict=FAIL&riskLevel=HIGH")
+	request := requestWithContext(t, "/api/v1/compliance-results?page=2&pageSize=10&verdict=FAIL&riskLevel=HIGH&deviceIdHash=abc123&ruleId=R-1&startTime=2026-12-01T00:00:00Z&endTime=2026-12-21T00:00:00Z")
 
 	NewComplianceResultsHandler(lister).ServeHTTP(recorder, request)
 
@@ -176,8 +186,13 @@ func TestComplianceResultsHandlerPassesScopePagingAndFilters(t *testing.T) {
 	if lister.paging != (Paging{Page: 2, PageSize: 10}) {
 		t.Fatalf("paging = %+v", lister.paging)
 	}
-	if lister.compliance != (ComplianceFilter{Verdict: "FAIL", RiskLevel: "HIGH"}) {
+	if lister.compliance.Verdict != "FAIL" || lister.compliance.RiskLevel != "HIGH" ||
+		lister.compliance.DeviceIDHash != "abc123" || lister.compliance.RuleID != "R-1" {
 		t.Fatalf("filter = %+v", lister.compliance)
+	}
+	if lister.compliance.StartTime == nil || lister.compliance.StartTime.Format(time.RFC3339) != "2026-12-01T00:00:00Z" ||
+		lister.compliance.EndTime == nil || lister.compliance.EndTime.Format(time.RFC3339) != "2026-12-21T00:00:00Z" {
+		t.Fatalf("time filter = %+v", lister.compliance)
 	}
 	var page Page[ComplianceResult]
 	if err := json.Unmarshal(recorder.Body.Bytes(), &page); err != nil {
@@ -185,6 +200,65 @@ func TestComplianceResultsHandlerPassesScopePagingAndFilters(t *testing.T) {
 	}
 	if page.Total != 24 || len(page.Items) != 1 {
 		t.Fatalf("page = %+v", page)
+	}
+}
+
+func TestComplianceResultHandlerReturnsDetailAndMapsNotFound(t *testing.T) {
+	lister := &fakeLister{}
+	recorder := httptest.NewRecorder()
+	request := requestWithContext(t, "/api/v1/compliance-results/res-1")
+	request.SetPathValue("resultId", "res-1")
+	NewComplianceResultHandler(lister).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"resultId":"res-1"`) {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	notFound := &fakeLister{err: ErrNotFound}
+	recorder = httptest.NewRecorder()
+	request = requestWithContext(t, "/api/v1/compliance-results/missing")
+	request.SetPathValue("resultId", "missing")
+	NewComplianceResultHandler(notFound).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestPagingAcceptsLowerAndUpperBounds(t *testing.T) {
+	lister := &fakeLister{}
+	recorder := httptest.NewRecorder()
+	NewDevicesHandler(lister).ServeHTTP(recorder, requestWithContext(t, "/api/v1/devices?page=1&pageSize=200"))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if lister.paging != (Paging{Page: 1, PageSize: 200}) {
+		t.Fatalf("paging = %+v", lister.paging)
+	}
+}
+
+type blockingLister struct {
+	*fakeLister
+}
+
+func (l *blockingLister) ListActions(ctx context.Context, _ Scope, _ Paging, _ ActionFilter) (Page[Action], error) {
+	<-ctx.Done()
+	return Page[Action]{}, ctx.Err()
+}
+
+func TestHangingStoreReturnsTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	request := requestWithContext(t, "/api/v1/actions").WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	NewActionsHandler(&blockingLister{fakeLister: &fakeLister{}}).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want 504, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var body errorResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body.Code != codeTimeout || !body.Retryable {
+		t.Fatalf("body = %+v", body)
 	}
 }
 
@@ -212,8 +286,8 @@ func TestHandlersRequireTenantContext(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			NewDevicesHandler(&fakeLister{}).ServeHTTP(recorder, request)
 
-			if recorder.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400", recorder.Code)
+			if recorder.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422", recorder.Code)
 			}
 			var body errorResponse
 			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -243,8 +317,8 @@ func TestHandlersRejectInvalidFilters(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			testCase.handler.ServeHTTP(recorder, requestWithContext(t, testCase.target))
-			if recorder.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400", recorder.Code)
+			if recorder.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422", recorder.Code)
 			}
 		})
 	}
@@ -255,8 +329,8 @@ func TestHandlerMapsStoreFailureToInternalError(t *testing.T) {
 	lister := &fakeLister{err: errors.New("connection refused")}
 	NewActionsHandler(lister).ServeHTTP(recorder, requestWithContext(t, "/api/v1/actions"))
 
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", recorder.Code)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", recorder.Code)
 	}
 	var body errorResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -269,7 +343,7 @@ func TestHandlerMapsStoreFailureToInternalError(t *testing.T) {
 
 func TestDeviceStatusMapping(t *testing.T) {
 	cases := map[string]string{
-		"ACTIVE": "ONLINE", "INACTIVE": "OFFLINE", "QUARANTINED": "QUARANTINED", "UNKNOWN": "UNKNOWN", "": "UNKNOWN",
+		"ACTIVE": "ONLINE", "INACTIVE": "OFFLINE", "QUARANTINED": "QUARANTINED", "BLOCKED": "BLOCKED", "UNKNOWN": "UNKNOWN", "": "UNKNOWN",
 	}
 	for input, want := range cases {
 		if got := deviceStatusFromDB(input); got != want {

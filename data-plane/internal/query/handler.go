@@ -19,8 +19,9 @@ const (
 	codeContextRequired = "TENANT_CONTEXT_REQUIRED"
 	codeContextInvalid  = "TENANT_CONTEXT_INVALID"
 	codeInvalidArgument = "VAL_422"
-	codeNotFound        = "NOT_FOUND"
-	codeInternal        = "QUERY_500"
+	codeNotFound        = "RES_404"
+	codeInternal        = "DEP_503"
+	codeTimeout         = "TIMEOUT_504"
 
 	requestTimeout = 5 * time.Second
 )
@@ -34,6 +35,7 @@ type SensitiveReader interface {
 type Lister interface {
 	ListDevices(context.Context, Scope, Paging, DeviceFilter) (Page[Device], error)
 	ListComplianceResults(context.Context, Scope, Paging, ComplianceFilter) (Page[ComplianceResult], error)
+	GetComplianceResult(context.Context, Scope, string) (ComplianceResult, error)
 	ListActions(context.Context, Scope, Paging, ActionFilter) (Page[Action], error)
 }
 
@@ -46,7 +48,7 @@ func NewDevicesHandler(lister Lister) http.Handler {
 		}
 		status := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
 		if status != "" && !validDeviceStatuses[status] {
-			writeError(w, http.StatusBadRequest, codeInvalidArgument, "status 取值非法")
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "status 取值非法")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
@@ -68,12 +70,26 @@ func NewComplianceResultsHandler(lister Lister) http.Handler {
 		}
 		verdict := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("verdict")))
 		if verdict != "" && !validVerdicts[verdict] {
-			writeError(w, http.StatusBadRequest, codeInvalidArgument, "verdict 取值非法")
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "verdict 取值非法")
 			return
 		}
 		riskLevel := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("riskLevel")))
 		if riskLevel != "" && !validRiskLevels[riskLevel] {
-			writeError(w, http.StatusBadRequest, codeInvalidArgument, "riskLevel 取值非法")
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "riskLevel 取值非法")
+			return
+		}
+		startTime, err := timeParam(r, "startTime")
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "startTime 必须为 RFC3339 时间")
+			return
+		}
+		endTime, err := timeParam(r, "endTime")
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "endTime 必须为 RFC3339 时间")
+			return
+		}
+		if startTime != nil && endTime != nil && startTime.After(*endTime) {
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "startTime 必须早于或等于 endTime")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
@@ -82,9 +98,60 @@ func NewComplianceResultsHandler(lister Lister) http.Handler {
 			Verdict:      verdict,
 			RiskLevel:    riskLevel,
 			DeviceIDHash: r.URL.Query().Get("deviceIdHash"),
+			RuleID:       r.URL.Query().Get("ruleId"),
+			StartTime:    startTime,
+			EndTime:      endTime,
 		})
 		writePage(w, page, err)
 	})
+}
+
+// NewComplianceResultHandler 返回单条检测结果详情。
+func NewComplianceResultHandler(lister Lister) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope, err := scopeFromRequest(r)
+		if err != nil {
+			code := codeContextRequired
+			if errors.Is(err, errContextInvalid) {
+				code = codeContextInvalid
+			}
+			writeError(w, http.StatusUnprocessableEntity, code, err.Error())
+			return
+		}
+		resultID := strings.TrimSpace(r.PathValue("resultId"))
+		if resultID == "" || len(resultID) > 128 {
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "resultId 长度必须在 1 到 128 之间")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		result, err := lister.GetComplianceResult(ctx, scope, resultID)
+		if errors.Is(err, ErrNotFound) {
+			writeError(w, http.StatusNotFound, codeNotFound, "检测结果不存在")
+			return
+		}
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				writeError(w, http.StatusGatewayTimeout, codeTimeout, "区域查询超时")
+				return
+			}
+			writeError(w, http.StatusServiceUnavailable, codeInternal, "区域查询失败")
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
+}
+
+func timeParam(r *http.Request, name string) (*time.Time, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return nil, nil
+	}
+	value, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
 }
 
 // NewActionsHandler 返回处置指令列表只读端点。
@@ -96,7 +163,7 @@ func NewActionsHandler(lister Lister) http.Handler {
 		}
 		state := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("state")))
 		if state != "" && !validActionStates[state] {
-			writeError(w, http.StatusBadRequest, codeInvalidArgument, "state 取值非法")
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "state 取值非法")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
@@ -116,17 +183,17 @@ func NewDeviceSensitiveHandler(reader SensitiveReader) http.Handler {
 			if errors.Is(err, errContextInvalid) {
 				code = codeContextInvalid
 			}
-			writeError(w, http.StatusBadRequest, code, err.Error())
+			writeError(w, http.StatusUnprocessableEntity, code, err.Error())
 			return
 		}
 		deviceIDHash := strings.ToLower(strings.TrimSpace(r.PathValue("deviceIdHash")))
 		if !isHex64(deviceIDHash) {
-			writeError(w, http.StatusBadRequest, codeInvalidArgument, "deviceIdHash 必须为 64 位十六进制")
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "deviceIdHash 必须为 64 位十六进制")
 			return
 		}
 		field := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("field")))
 		if field != "hostname" && field != "ip" && field != "mac" {
-			writeError(w, http.StatusBadRequest, codeInvalidArgument, "field 必须为 hostname、ip 或 mac")
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "field 必须为 hostname、ip 或 mac")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
@@ -137,7 +204,11 @@ func NewDeviceSensitiveHandler(reader SensitiveReader) http.Handler {
 				writeError(w, http.StatusNotFound, codeNotFound, "设备不存在")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, codeInternal, "区域查询失败")
+			if errors.Is(err, context.DeadlineExceeded) {
+				writeError(w, http.StatusGatewayTimeout, codeTimeout, "区域查询超时")
+				return
+			}
+			writeError(w, http.StatusServiceUnavailable, codeInternal, "区域查询失败")
 			return
 		}
 		value := sensitive.Hostname
@@ -174,12 +245,12 @@ func prepare(w http.ResponseWriter, r *http.Request) (Scope, Paging, bool) {
 		if errors.Is(err, errContextInvalid) {
 			code = codeContextInvalid
 		}
-		writeError(w, http.StatusBadRequest, code, err.Error())
+		writeError(w, http.StatusUnprocessableEntity, code, err.Error())
 		return Scope{}, Paging{}, false
 	}
 	paging, err := pagingFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, codeInvalidArgument, err.Error())
+		writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, err.Error())
 		return Scope{}, Paging{}, false
 	}
 	return scope, paging, true
@@ -188,11 +259,15 @@ func prepare(w http.ResponseWriter, r *http.Request) (Scope, Paging, bool) {
 func writePage[T any](w http.ResponseWriter, page Page[T], err error) {
 	if err != nil {
 		if errors.Is(err, ErrInvalidFilter) || errors.Is(err, ErrInvalidPaging) {
-			writeError(w, http.StatusBadRequest, codeInvalidArgument, err.Error())
+			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, err.Error())
+			return
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			writeError(w, http.StatusGatewayTimeout, codeTimeout, "区域查询超时")
 			return
 		}
 		// 错误信息不含 SQL 或连接串，避免向调用方泄露内部地址。
-		writeError(w, http.StatusInternalServerError, codeInternal, "区域查询失败")
+		writeError(w, http.StatusServiceUnavailable, codeInternal, "区域查询失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
@@ -246,13 +321,24 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+type errorDetail struct {
+	Field  string `json:"field"`
+	Reason string `json:"reason"`
+}
+
 type errorResponse struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code      string        `json:"code"`
+	Message   string        `json:"message"`
+	Details   []errorDetail `json:"details"`
+	TraceID   string        `json:"traceId"`
+	Retryable bool          `json:"retryable"`
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, errorResponse{Code: code, Message: message})
+	writeJSON(w, status, errorResponse{
+		Code: code, Message: message, Details: []errorDetail{}, TraceID: "",
+		Retryable: status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout,
+	})
 }
 
 var validVerdicts = map[string]bool{"PASS": true, "FAIL": true, "UNKNOWN": true}
