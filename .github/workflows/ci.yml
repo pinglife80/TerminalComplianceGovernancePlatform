@@ -282,6 +282,13 @@ jobs:
           TEST_POSTGRES_DSN: postgres://tcgp_app:tcgp_app_dev_only@127.0.0.1:5432/tcgp_region?sslmode=disable
         run: go test -race ./internal/enforcement ./internal/ingest/... ./internal/pipeline -run 'Postgres' -count=1
 
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Data-plane core domain coverage with real PostgreSQL roles
+        run: bash scripts/release/coverage-dataplane.sh
+
   e2e-mainline:
     runs-on: ubuntu-latest
     steps:
