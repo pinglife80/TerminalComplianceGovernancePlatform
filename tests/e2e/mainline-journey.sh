@@ -269,10 +269,11 @@ PY
 }
 
 # 启动真实入口并发送同一 Syslog 报文两次；HTTP fixture 也会被周期重复拉取。
-wait_control_health
-publish_mainline_rule
+# compose up 可能重建控制面容器，因此规则发布必须在容器稳定后执行。
 "${compose[@]}" up -d --build data-plane pull-fixture >/dev/null
 wait_health
+wait_control_health
+publish_mainline_rule
 python3 - "${ARTIFACT_DIR}/syslog-message.txt" "${E2E_SYSLOG_PORT:-11514}" <<'PY'
 import socket
 import sys
