@@ -252,6 +252,16 @@ bash scripts/release/recovery-drill.sh
 
 演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代真实 Kubernetes staging、真实设备、外部 KMS 或跨区域灾备验证。2026-12-22 已在 `280ccba` 基线执行通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
 
+### 3.6 2,000 终端真实主链性能基线
+
+前置条件：Docker CLI 与可用 daemon、Python3；脚本使用独立 Compose 项目 `tcgp-perf-baseline`、独立端口（默认控制面 28280、数据面 28281、Syslog 11534），结束后默认清理容器与卷；`PERF_KEEP_STACK=1` 可保留现场。脚本先发布真实规则，再以 1,000 个合成终端经 Syslog UDP、1,000 个合成终端经 HTTP Pull（按计划时间始终只交付一次，避免重复拉取污染）在同一计划窗口内各产生 1 条未授权 USB 事件，持续采样 Outbox 未发布数量、PostgreSQL/Kafka/数据面资源并输出逐事件原始 CSV：
+
+```bash
+bash scripts/release/perf-baseline.sh
+```
+
+默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。
+
 ## 4. 回滚
 
 ```bash
