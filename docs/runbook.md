@@ -2,7 +2,7 @@
 
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
-> 当前边界（2026-12-21）：M1 处于“重新验收中”。Compose demo 与历史输出不等于真实主链验收；本文生产部署、证书与外部服务内容仅描述已有配置或目标约定，不代表已在真实集群验证。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
+> 当前边界（2026-12-22）：M1 仍处于“重新验收中”，最终合并 SHA 与全量证据待 #154 冻结。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的当前基线 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书与外部服务内容仅描述已有配置或目标约定，不代表已在真实集群验证。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
 
 ## 1. 本地启动
 
@@ -223,7 +223,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在 `280ccba` 基线的恢复演练中执行通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在 `86a53e6` 基线的恢复演练中执行通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（目标入口，真实环境未就绪）
 
@@ -250,7 +250,17 @@ bash scripts/release/smoke-staging.sh
 bash scripts/release/recovery-drill.sh
 ```
 
-演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代真实 Kubernetes staging、真实设备、外部 KMS 或跨区域灾备验证。2026-12-22 已在 `280ccba` 基线执行通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
+演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代真实 Kubernetes staging、真实设备、外部 KMS 或跨区域灾备验证。2026-12-22 已在 `86a53e6` 基线执行通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
+
+### 3.6 2,000 终端真实主链性能基线
+
+前置条件：Docker CLI 与可用 daemon、Python3；脚本使用独立 Compose 项目 `tcgp-perf-baseline`、独立端口（默认控制面 28280、数据面 28281、Syslog 11534），结束后默认清理容器与卷；`PERF_KEEP_STACK=1` 可保留现场。脚本先发布真实规则，再以 1,000 个合成终端经 Syslog UDP、1,000 个合成终端经 HTTP Pull（按计划时间始终只交付一次，避免重复拉取污染）在同一计划窗口内各产生 1 条未授权 USB 事件，持续采样 Outbox 未发布数量、PostgreSQL/Kafka/数据面资源并输出逐事件原始 CSV：
+
+```bash
+bash scripts/release/perf-baseline.sh
+```
+
+默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。2026-12-22 已在 `86a53e6` 基线执行 2,000 终端基线通过，实测 P95/P99、积压与资源数据见 [2,000 终端性能基线报告](perf-baseline.md)。
 
 ## 4. 回滚
 
@@ -399,7 +409,9 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 ### 7.2 当前本地与静态基础
 
 - Prometheus/Grafana 与 SLO 告警已在本地 Compose `observability` profile 落地；Alertmanager 本地仅演示路由与静默，不代表外部通知可达。
-- 前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA 与 Argo CD 清单是现有静态部署基线；当前没有真实 staging/生产集群验证结论，必须经 Task 9/11.4 重验后才能记录环境结论。
+- 真实单区域 Compose 主链已通过 `make smoke`、Playwright journey/states 与 CI `e2e-mainline` 验证；恢复演练与 2,000 终端基线分别见 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)，均由脚本生成当前 SHA 的原始日志与数据库快照。
+- CI 已将 `db-migration`、`isolation-redaction`、`e2e-mainline`（真实主链 + Web）、`coverage` 接入 workflow；`compliance` 对 release-please/Dependabot 改为允许路径白名单的等价门禁并有单测。分支保护实际必需检查列表需在最终合并前由管理员核对并留证（#149）。
+- 前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA 与 Argo CD 清单是现有静态部署基线；当前没有真实 staging/生产集群验证结论，必须经 #148 真实环境与 #154 全量重验后才能记录环境结论。`python3 scripts/release/test_helm.py`、`bash scripts/release/test-migrations.sh` 与 `helm lint/template` 只属于本地静态/一次性验证。
 
 ### 7.3 外部未就绪项
 
