@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -349,5 +350,149 @@ func TestDeviceStatusMapping(t *testing.T) {
 		if got := deviceStatusFromDB(input); got != want {
 			t.Fatalf("deviceStatusFromDB(%q) = %q, want %q", input, got, want)
 		}
+	}
+}
+
+type fakeOperationalLister struct {
+	auditFilter  AuditFilter
+	verifyScope  Scope
+	verification AuditChainVerification
+	err          error
+}
+
+func (f *fakeOperationalLister) ListEvents(_ context.Context, _ Scope, paging Paging, _ string) (Page[EventRecord], error) {
+	return Page[EventRecord]{Page: paging.Page, PageSize: paging.PageSize}, f.err
+}
+
+func (f *fakeOperationalLister) ListAuditRecords(_ context.Context, _ Scope, paging Paging, filter AuditFilter) (Page[AuditRecord], error) {
+	f.auditFilter = filter
+	if f.err != nil {
+		return Page[AuditRecord]{}, f.err
+	}
+	return Page[AuditRecord]{
+		Items: []AuditRecord{{
+			ID: "894ec1f0-89fd-4aba-8377-b12b626b51ee", TenantID: testTenantID, RegionID: testRegionID,
+			ChainScope: "region:" + testRegionID, Sequence: 1, Actor: "result-consumer",
+			Action: "command.completed", Resource: "cmd-1", Result: "SUCCESS", TraceID: "trace-1", Hash: strings.Repeat("a", 64),
+		}},
+		Page: paging.Page, PageSize: paging.PageSize, Total: 1,
+	}, nil
+}
+
+func (f *fakeOperationalLister) VerifyAuditChain(_ context.Context, scope Scope) (AuditChainVerification, error) {
+	f.verifyScope = scope
+	if f.err != nil {
+		return AuditChainVerification{}, f.err
+	}
+	return f.verification, nil
+}
+
+func TestAuditRecordsHandlerForwardsRegionAuditFilters(t *testing.T) {
+	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	lister := &fakeOperationalLister{verification: AuditChainVerification{Valid: true}}
+	recorder := httptest.NewRecorder()
+	target := "/api/v1/audit-records?actor=result-consumer&action=command.completed&resource=cmd-1" +
+		"&traceId=trace-1&deviceIdHash=" + hash +
+		"&from=2026-12-21T00:00:00Z&to=2026-12-21T23:59:59Z&page=2&pageSize=10"
+	NewAuditRecordsHandler(lister).ServeHTTP(recorder, requestWithContext(t, target))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", recorder.Code, recorder.Body.String())
+	}
+	filter := lister.auditFilter
+	if filter.Actor != "result-consumer" || filter.Action != "command.completed" || filter.Resource != "cmd-1" ||
+		filter.TraceID != "trace-1" || filter.DeviceIDHash != hash || filter.From == nil || filter.To == nil {
+		t.Fatalf("filter = %+v", filter)
+	}
+	if !strings.Contains(recorder.Body.String(), `"id":"894ec1f0-89fd-4aba-8377-b12b626b51ee"`) {
+		t.Fatalf("response missing audit id: %s", recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"traceId":"trace-1"`) {
+		t.Fatalf("response missing trace id: %s", recorder.Body.String())
+	}
+}
+
+func TestAuditRecordsHandlerRejectsInvalidFilters(t *testing.T) {
+	cases := []string{
+		"/api/v1/audit-records?deviceIdHash=not-a-hash",
+		"/api/v1/audit-records?from=2026-12-21",
+		"/api/v1/audit-records?from=2026-12-22T00:00:00Z&to=2026-12-21T00:00:00Z",
+	}
+	for _, target := range cases {
+		recorder := httptest.NewRecorder()
+		NewAuditRecordsHandler(&fakeOperationalLister{}).ServeHTTP(recorder, requestWithContext(t, target))
+		if recorder.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s status = %d, want 422", target, recorder.Code)
+		}
+	}
+}
+
+func TestAuditVerifyHandlerReturnsRegionChainStatus(t *testing.T) {
+	lister := &fakeOperationalLister{verification: AuditChainVerification{
+		Valid: true, ChainScope: "region:" + testRegionID, Length: 3,
+		RootHash: strings.Repeat("b", 64), Problems: []string{},
+	}}
+	recorder := httptest.NewRecorder()
+	NewAuditVerifyHandler(lister).ServeHTTP(recorder, requestWithContext(t, "/api/v1/audit-records:verify"))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", recorder.Code, recorder.Body.String())
+	}
+	if lister.verifyScope != (Scope{TenantID: testTenantID, RegionID: testRegionID}) {
+		t.Fatalf("scope = %+v", lister.verifyScope)
+	}
+	var body AuditChainVerification
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !body.Valid || body.ChainScope != "region:"+testRegionID || body.Length != 3 || body.RootHash != strings.Repeat("b", 64) {
+		t.Fatalf("body = %+v", body)
+	}
+}
+
+func TestVerifyAuditRecordsRecomputesHashAndDetectsTamper(t *testing.T) {
+	occurredAt := time.Date(2026, 12, 21, 17, 48, 38, 628598000, time.UTC)
+	record := auditChainRecord{
+		TenantID: testTenantID, RegionID: testRegionID, ChainScope: "region:" + testRegionID,
+		Sequence: 1, Actor: "result-consumer", Action: "command.completed",
+		Resource:     "cmd-6512505bd1dceaa967c45b185065773a",
+		BeforeState:  []byte(`{"state": "PENDING", "command_id": "cmd-6512505bd1dceaa967c45b185065773a"}`),
+		AfterState:   []byte(`{"state": "SUCCEEDED", "attempts": 1, "command_id": "cmd-6512505bd1dceaa967c45b185065773a", "last_error": ""}`),
+		Result:       "SUCCESS",
+		TraceID:      "45009b71efe15e504adfc6e3e80cb7ea",
+		OccurredAt:   occurredAt,
+		PreviousHash: make([]byte, 32),
+	}
+	wantHash := "dd15a04412ac5fd65b2dea4bbd68a22b55e7d0a7e4606ccd868da8bd5a2c25e2"
+	computed, err := auditRecordHash(record)
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	if hex.EncodeToString(computed) != wantHash {
+		t.Fatalf("hash = %s, want %s", hex.EncodeToString(computed), wantHash)
+	}
+	record.Hash = computed
+	verification := verifyAuditRecords(testRegionID, []auditChainRecord{record})
+	if !verification.Valid || verification.Length != 1 || verification.RootHash != wantHash {
+		t.Fatalf("verification = %+v", verification)
+	}
+
+	tampered := record
+	tampered.AfterState = []byte(`{"state": "FAILED"}`)
+	verification = verifyAuditRecords(testRegionID, []auditChainRecord{tampered})
+	if verification.Valid || len(verification.Problems) == 0 {
+		t.Fatalf("tampered verification = %+v", verification)
+	}
+
+	second := auditChainRecord{
+		TenantID: testTenantID, RegionID: testRegionID, ChainScope: "region:" + testRegionID,
+		Sequence: 3, Actor: "result-consumer", Action: "command.completed", Resource: "cmd-2",
+		Result: "SUCCESS", OccurredAt: occurredAt.Add(time.Second),
+		PreviousHash: record.Hash,
+	}
+	second.Hash, _ = auditRecordHash(second)
+	verification = verifyAuditRecords(testRegionID, []auditChainRecord{record, second})
+	if verification.Valid {
+		t.Fatalf("sequence gap should fail: %+v", verification)
 	}
 }

@@ -103,12 +103,13 @@ components:
   schemas:
     RuntimeOverview:
       type: object
-      required: [tenantId, regionId, partial, dataPlaneReachable, controlPlane, dataPlane, collectedAt]
+      required: [tenantId, regionId, partial, dataPlaneReachable, controlPlane, dataPlane, demoEnabled, collectedAt]
       properties:
         tenantId: {type: string, format: uuid}
         regionId: {type: string, format: uuid}
         partial: {type: boolean}
         dataPlaneReachable: {type: boolean}
+        demoEnabled: {type: boolean, description: 仅控制面加载 demo Profile 时为 true；非 DEMO 环境隐藏演示触发入口}
         controlPlane:
           type: object
           required: [status, metrics]

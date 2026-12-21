@@ -9,6 +9,7 @@ RECORDS_FILE="${ARTIFACT_DIR}/http-records.json"
 COMPOSE_FILE="${COMPOSE_FILE:-deploy/compose/docker-compose.dev.yml}"
 COMPOSE_OVERRIDE="${COMPOSE_OVERRIDE:-tests/e2e/docker-compose.mainline.yml}"
 DATA_BASE="${DATA_BASE:-http://localhost:28081}"
+CONTROL_BASE="${CONTROL_BASE:-http://localhost:28080}"
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-tcgp-mainline-e2e}"
 TENANT_ID="${DETECTION_TENANT_ID:-11111111-1111-4111-8111-111111111111}"
 REGION_ID="${REGION_ID:-22222222-2222-4222-8222-222222222222}"
@@ -134,6 +135,76 @@ wait_health() {
   return 1
 }
 
+wait_control_health() {
+  for ((attempt = 0; attempt < WAIT_ATTEMPTS; attempt++)); do
+    if curl -fsS --max-time 2 "${CONTROL_BASE}/api/v1/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "FAIL control-plane 健康检查超时" >&2
+  return 1
+}
+
+publish_mainline_rule() {
+  python3 - "${CONTROL_BASE}" "${ROOT_DIR}/tests/e2e/rules/R-DEMO-001.json" \
+    "${TENANT_ID}" "${REGION_ID}" "${RUN_ID}" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.request
+
+base, rule_path, tenant, region, run_id = sys.argv[1:6]
+with open(rule_path, encoding="utf-8") as handle:
+    rule = json.load(handle)
+samples = [
+    {
+        "name": "命中",
+        "event": {"device": {"type": "storage", "authorized": False}, "event": {"type": "usb.insert"}},
+        "history": [],
+        "expected": {"verdict": "FAIL", "risk": "HIGH", "action": "BLOCK"},
+    },
+    {
+        "name": "不命中",
+        "event": {"device": {"type": "storage", "authorized": True}, "event": {"type": "usb.insert"}},
+        "history": [],
+        "expected": {"verdict": "PASS", "risk": "HIGH", "action": "NONE"},
+    },
+    {
+        "name": "边界",
+        "event": {"device": {"type": "storage"}, "event": {"type": "usb.insert"}},
+        "history": [],
+        "expected": {"verdict": "UNKNOWN", "risk": "HIGH", "action": "NONE"},
+    },
+]
+payload = json.dumps({"rule": rule, "samples": samples, "approvalId": "AP-MAINLINE-E2E"}).encode("utf-8")
+request = urllib.request.Request(
+    base + "/api/v1/rules:release",
+    data=payload,
+    method="POST",
+    headers={
+        "Content-Type": "application/json",
+        "X-Tenant-Id": tenant,
+        "X-Region-Id": region,
+        "X-Roles": "ADMIN",
+        "X-User-Id": "mainline-e2e",
+        "X-Request-Id": "mainline-rule-" + run_id,
+        "Idempotency-Key": "mainline-rule-release-" + run_id,
+    },
+)
+try:
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = json.loads(response.read().decode("utf-8"))
+except urllib.error.HTTPError as error:
+    raise SystemExit(f"FAIL 规则发布失败 HTTP {error.code}: {error.read().decode('utf-8', 'replace')}")
+if body.get("ruleId") != "R-DEMO-001":
+    raise SystemExit(f"FAIL 规则发布响应缺少 R-DEMO-001: {body}")
+if body.get("status") not in ("DISTRIBUTING", "ACTIVE"):
+    raise SystemExit(f"FAIL 规则发布未进入下发状态: {body}")
+print(f"PASS 真实规则发布 R-DEMO-001 status={body.get('status')} desiredVersion={body.get('desiredVersion')}")
+PY
+}
+
 write_single_record() {
   local prefix="$1" event_var="${1}_EVENT_ID" mac_var="${1}_MAC"
   python3 - "${RECORDS_FILE}" "${!event_var}" "${!mac_var}" <<'PY'
@@ -198,8 +269,11 @@ PY
 }
 
 # 启动真实入口并发送同一 Syslog 报文两次；HTTP fixture 也会被周期重复拉取。
+# compose up 可能重建控制面容器，因此规则发布必须在容器稳定后执行。
 "${compose[@]}" up -d --build data-plane pull-fixture >/dev/null
 wait_health
+wait_control_health
+publish_mainline_rule
 python3 - "${ARTIFACT_DIR}/syslog-message.txt" "${E2E_SYSLOG_PORT:-11514}" <<'PY'
 import socket
 import sys

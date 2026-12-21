@@ -171,6 +171,51 @@ public class DataPlaneClient {
                 .body(new ParameterizedTypeReference<DataPlanePage<ActionItem>>() {}));
     }
 
+    public DataPlanePage<RegionAuditRecord> listAuditRecords(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String actor,
+            String action,
+            String resource,
+            String traceId,
+            String deviceIdHash,
+            Instant from,
+            Instant to) {
+        return execute(() -> client.get()
+                .uri(builder -> {
+                    builder.path("/api/v1/audit-records")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "actor", actor);
+                    queryParam(builder, "action", action);
+                    queryParam(builder, "resource", resource);
+                    queryParam(builder, "traceId", traceId);
+                    queryParam(builder, "deviceIdHash", deviceIdHash);
+                    if (from != null) {
+                        builder.queryParam("from", from);
+                    }
+                    if (to != null) {
+                        builder.queryParam("to", to);
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<DataPlanePage<RegionAuditRecord>>() {}));
+    }
+
+    public RegionAuditChainVerification verifyAuditChain(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> client.get()
+                .uri("/api/v1/audit-records:verify")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(RegionAuditChainVerification.class));
+    }
+
     /**
      * 读取单个 L3 明文字段。调用方必须先完成 device:sensitive:read 授权并写入审计。
      */
@@ -362,4 +407,28 @@ public class DataPlaneClient {
             String rollbackState,
             Instant createdAt,
             Instant updatedAt) {}
+
+    public record RegionAuditRecord(
+            String id,
+            String tenantId,
+            String regionId,
+            String chainScope,
+            long sequence,
+            String actor,
+            String action,
+            String resource,
+            tools.jackson.databind.JsonNode beforeState,
+            tools.jackson.databind.JsonNode afterState,
+            String result,
+            String traceId,
+            String previousHash,
+            String hash,
+            Instant occurredAt) {}
+
+    public record RegionAuditChainVerification(
+            boolean valid,
+            String chainScope,
+            long length,
+            String rootHash,
+            List<String> problems) {}
 }
