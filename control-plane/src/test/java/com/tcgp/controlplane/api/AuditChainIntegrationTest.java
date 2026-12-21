@@ -1,6 +1,9 @@
 package com.tcgp.controlplane.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.when;
 
 import com.tcgp.controlplane.audit.AuditChainVerifier.VerificationReport;
 import com.tcgp.controlplane.audit.AuditEvent;
@@ -9,6 +12,7 @@ import com.tcgp.controlplane.audit.AuditQueryResult;
 import com.tcgp.controlplane.audit.AuditRecord;
 import com.tcgp.controlplane.audit.InMemoryAuditAlertSink;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.bff.DataPlaneClient;
 import com.tcgp.controlplane.rule.RuleRegressionService.ExpectedOutcome;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionSample;
 import com.tcgp.controlplane.rule.RuleReleaseService.RuleRelease;
@@ -30,6 +34,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -50,10 +55,19 @@ class AuditChainIntegrationTest {
     @Autowired
     private InMemoryAuditAlertSink alertSink;
 
+    @MockitoBean
+    private DataPlaneClient dataPlaneClient;
+
     @BeforeEach
     void clear() {
         auditSink.clear();
         alertSink.clear();
+        when(dataPlaneClient.listAuditRecords(
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 200, 0));
+        when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
+                .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
+                        true, "region:" + REGION_A, 0, AuditHashChain.GENESIS_HASH, List.of()));
     }
 
     @Test
@@ -101,10 +115,16 @@ class AuditChainIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().valid()).isTrue();
-        assertThat(response.getBody().chains()).singleElement().satisfies(status -> {
+        assertThat(response.getBody().chains()).anySatisfy(status -> {
+            assertThat(status.source()).isEqualTo("control-plane");
             assertThat(status.chainScope()).isEqualTo("region:" + REGION_A);
             assertThat(status.length()).isEqualTo(2);
             assertThat(status.rootHash()).isEqualTo(chain.get(1).hash());
+        });
+        assertThat(response.getBody().chains()).anySatisfy(status -> {
+            assertThat(status.source()).isEqualTo("data-plane");
+            assertThat(status.chainScope()).isEqualTo("region:" + REGION_A);
+            assertThat(status.length()).isZero();
         });
         assertThat(alertSink.alerts()).isEmpty();
     }

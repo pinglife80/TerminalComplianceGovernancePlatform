@@ -22,6 +22,8 @@ paths:
         - {name: actor, in: query, required: false, schema: {type: string}}
         - {name: action, in: query, required: false, schema: {type: string}}
         - {name: resource, in: query, required: false, schema: {type: string}}
+        - {name: traceId, in: query, required: false, schema: {type: string, maxLength: 128}}
+        - {name: deviceIdHash, in: query, required: false, schema: {type: string, maxLength: 128}, description: 按设备 HMAC 摘要关联真实区域处置审计}
         - {name: cursor, in: query, required: false, schema: {type: string, maxLength: 512}}
         - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
         - {name: page, in: query, required: false, deprecated: true, schema: {type: integer, minimum: 1, default: 1}}
@@ -35,6 +37,8 @@ paths:
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
   /api/v1/audit:verify:
     get:
       operationId: verifyAuditChain
@@ -47,6 +51,8 @@ paths:
               schema: {$ref: "#/components/schemas/AuditVerification"}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -95,10 +101,11 @@ components:
       additionalProperties: false
     AuditChainStatus:
       type: object
-      required: [tenantId, chainScope, length, rootHash, valid, problems]
+      required: [tenantId, chainScope, source, length, rootHash, valid, problems]
       properties:
         tenantId: {type: string, format: uuid}
         chainScope: {type: string}
+        source: {type: string, enum: [control-plane, data-plane], description: 控制面链与区域数据面链分别校验}
         length: {type: integer, format: int64, minimum: 0}
         rootHash: {type: string}
         valid: {type: boolean}

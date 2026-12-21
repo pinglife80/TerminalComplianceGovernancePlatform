@@ -345,6 +345,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       regionId,
       partial: false,
       dataPlaneReachable: true,
+      demoEnabled: true,
       controlPlane: { status: "UP", metrics: { rulesTotal: 1, reconciliationDiff: 0 } },
       dataPlane: {
         health: { status: "UP", region: regionId },
