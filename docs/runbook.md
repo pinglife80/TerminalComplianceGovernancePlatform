@@ -216,6 +216,8 @@ helm rollback tcgp-frontend <REVISION> -n tcgp-staging --wait
 ```
 Argo CD 管理的生产环境通过回退 Git 中的镜像 digest/values 触发同步，禁止在集群内手工修改资源。
 
+- 发布前可运行 `scripts/release/test-migrations.sh` 与 `scripts/release/test_helm.py` 校验角色迁移与 Helm 渲染。
+
 - 回滚后必须重跑 `make smoke` 与区域对账检查。
 - 数据库迁移只允许向前兼容；禁止在回滚中使用破坏性 down 脚本。
 - 处置类变更回滚前先确认无进行中的阻断指令，避免状态悬挂。
