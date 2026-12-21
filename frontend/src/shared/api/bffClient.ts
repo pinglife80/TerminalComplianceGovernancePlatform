@@ -317,6 +317,13 @@ export interface AuditListResult {
   failedRegions: string[];
 }
 
+export interface AuditChainSegment {
+  valid: boolean;
+  recordCount: number;
+  rootHash: string | null;
+  problems: string[];
+}
+
 export interface AuditChainVerification {
   valid: boolean;
   chainScope: string;
@@ -326,6 +333,8 @@ export interface AuditChainVerification {
   rootHash: string | null;
   checkedAt: string;
   failureReason: string | null;
+  controlPlane: AuditChainSegment;
+  region: AuditChainSegment;
 }
 
 type BackendAuditRecord = AuditComponents["schemas"]["AuditRecord"];
@@ -363,6 +372,8 @@ export interface ListAuditEventsParams {
   actor?: string;
   action?: string;
   resource?: string;
+  traceId?: string;
+  deviceIdHash?: string;
   page?: number;
   pageSize?: number;
 }
@@ -377,6 +388,8 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
     actor,
     action,
     resource,
+    traceId,
+    deviceIdHash,
     page = 1,
     pageSize = 20,
   } = params;
@@ -398,6 +411,12 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
   }
   if (resource?.trim()) {
     query.set("resource", resource.trim());
+  }
+  if (traceId?.trim()) {
+    query.set("traceId", traceId.trim());
+  }
+  if (deviceIdHash?.trim()) {
+    query.set("deviceIdHash", deviceIdHash.trim());
   }
   const body = await requestJson<BackendAuditPage>("/api/v1/audit", query, {
     tenantId,
@@ -434,30 +453,40 @@ export async function verifyAuditChain(
     { tenantId, regionId, role },
   );
   const chainScope = `region:${regionId}`;
-  const chain = body.chains.find((item) => item.chainScope === chainScope);
+  const hasSource = body.chains.some((item) => Boolean(item.source));
+  const regionChain = body.chains.find((item) =>
+    hasSource
+      ? item.source === "data-plane" && item.chainScope === chainScope
+      : item.chainScope === chainScope,
+  );
+  const controlChain = body.chains.find(
+    (item) => item.source === "control-plane" && item.chainScope === chainScope,
+  );
   const checkedAt = new Date().toISOString();
-  if (!chain) {
-    return {
-      valid: body.valid,
-      chainScope,
-      fromSequence: 0,
-      toSequence: 0,
-      recordCount: 0,
-      rootHash: null,
-      checkedAt,
-      failureReason: body.valid ? null : "审计链校验未通过",
-    };
-  }
-  const recordCount = chain.length;
+  const segment = (
+    item: (typeof body.chains)[number] | undefined,
+  ): AuditChainSegment => ({
+    valid: item ? item.valid : true,
+    recordCount: item?.length ?? 0,
+    rootHash: item?.rootHash ?? null,
+    problems: item?.problems ?? [],
+  });
+  const region = segment(regionChain);
+  const controlPlane = segment(controlChain);
+  const recordCount = region.recordCount;
+  const problems = [...controlPlane.problems, ...region.problems];
+  const valid = body.valid && body.chains.every((item) => item.valid);
   return {
-    valid: body.valid && chain.valid,
-    chainScope,
+    valid,
+    chainScope: regionChain?.chainScope ?? controlChain?.chainScope ?? chainScope,
     fromSequence: recordCount > 0 ? 1 : 0,
     toSequence: recordCount,
     recordCount,
-    rootHash: chain.rootHash,
+    rootHash: region.rootHash,
     checkedAt,
-    failureReason: chain.valid ? null : chain.problems.join("; "),
+    failureReason: valid ? null : problems.join("; ") || "审计链校验未通过",
+    controlPlane,
+    region,
   };
 }
 

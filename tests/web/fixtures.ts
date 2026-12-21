@@ -194,6 +194,7 @@ function runtime(empty = false, partial = false) {
     regionId: REGION_ID,
     partial,
     dataPlaneReachable: !empty && !partial,
+    demoEnabled: true,
     controlPlane: {
       status: empty ? "UNKNOWN" : "UP",
       metrics: {
