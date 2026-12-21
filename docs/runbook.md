@@ -255,6 +255,7 @@ helm rollback tcgp-frontend <REVISION> -n tcgp-staging --wait
 Argo CD 管理的生产环境通过回退 Git 中的镜像 digest/values 触发同步，禁止在集群内手工修改资源。
 
 - 发布前可运行 `scripts/release/test-migrations.sh` 与 `scripts/release/test_helm.py` 校验角色迁移与 Helm 渲染。
+- 覆盖率门禁：控制面 `mvn verify` 的 JaCoCo check 强制指令覆盖率 ≥70%；算法 `pytest --cov-fail-under=70`；数据面运行 `bash scripts/release/coverage-dataplane.sh`（真实 PostgreSQL 迁移与 `tcgp_migrate`/`tcgp_app` 角色，按核心包真实加权语句覆盖率强制各包及合计 ≥70%，不跨分组拼接口径）。
 
 - 回滚后必须重跑 `make smoke` 与区域对账检查。
 - 数据库迁移只允许向前兼容；禁止在回滚中使用破坏性 down 脚本。
