@@ -1,0 +1,107 @@
+openapi: 3.0.3
+info:
+  title: TCGP Device BFF API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: devices
+paths:
+  /api/v1/devices:
+    get:
+      operationId: listDevices
+      tags: [devices]
+      parameters:
+        - {name: tenantId, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: regionId, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, required: false, schema: {$ref: "#/components/schemas/DeviceStatus"}}
+        - {name: keyword, in: query, required: false, schema: {type: string, maxLength: 128}}
+      responses:
+        "200":
+          description: 脱敏设备分页
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DevicePage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/sensitive:
+    get:
+      operationId: revealDeviceSensitive
+      tags: [devices]
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, maxLength: 128}}
+        - {name: field, in: query, required: true, schema: {type: string, enum: [hostname, ip, mac]}}
+      responses:
+        "200":
+          description: 单字段明文；调用已鉴权并审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SensitiveReveal"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    DeviceStatus:
+      type: string
+      enum: [ONLINE, OFFLINE, QUARANTINED, BLOCKED, UNKNOWN]
+    DeviceSummary:
+      type: object
+      required: [deviceIdHash, hostnameMasked, ipMasked, status, riskLevel, lastSeenAt]
+      properties:
+        deviceIdHash: {type: string}
+        hostnameMasked: {type: string}
+        ipMasked: {type: string}
+        status: {$ref: "#/components/schemas/DeviceStatus"}
+        riskLevel: {type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL]}
+        lastSeenAt: {type: string, format: date-time}
+      additionalProperties: false
+    DevicePage:
+      type: object
+      required: [items, page, pageSize, total, partial, failedRegions]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DeviceSummary"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+        partial: {type: boolean}
+        failedRegions: {type: array, items: {type: string}}
+      additionalProperties: false
+    SensitiveReveal:
+      type: object
+      required: [deviceIdHash, field, value, auditRecorded, auditStatus, revealedAt]
+      properties:
+        deviceIdHash: {type: string}
+        field: {type: string, enum: [hostname, ip, mac]}
+        value: {type: string, description: 单独授权后返回的字段值，不进入列表或日志}
+        auditRecorded: {type: boolean, description: 仅 auditStatus 为 PERSISTED 时为 true}
+        auditStatus:
+          type: string
+          description: 审计写入结果；只有 PERSISTED 表示已落审计链，QUEUED 表示等待补写
+          enum: [PERSISTED, QUEUED, RETRY_EXHAUSTED, BUFFER_OVERFLOW, UNAVAILABLE]
+        revealedAt: {type: string, format: date-time}
+      additionalProperties: false

@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""Task 9 部署基线的 Helm 不可变渲染与角色配置正反例。"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CHART = ROOT / "deploy/helm/tcgp"
+VALUES = CHART / "values"
+HELM = os.environ.get("HELM_BIN", "helm")
+ROLES = ("control-plane", "data-plane", "frontend")
+ROLE_VALUES = {
+    "control-plane": "center-control-plane.yaml",
+    "data-plane": "region-data-plane.yaml",
+    "frontend": "center-frontend.yaml",
+}
+DIGESTS = {
+    "control-plane": "sha256:" + "a" * 64,
+    "data-plane": "sha256:" + "c" * 64,
+    "frontend": "sha256:" + "d" * 64,
+}
+FLYWAY_DIGEST = "sha256:" + "b" * 64
+EXTERNAL_DATA_PLANE_URL = "https://region-gateway.example.com"
+
+
+def helm_command(
+    role: str,
+    *,
+    overlays: tuple[str, ...] = (),
+    settings: tuple[tuple[str, str], ...] = (),
+    use_role_values: bool = True,
+) -> list[str]:
+    command = [HELM, "template", f"tcgp-{role}", str(CHART), "--namespace", "tcgp"]
+    if use_role_values:
+        command.extend(("--values", str(VALUES / ROLE_VALUES[role])))
+    for overlay in overlays:
+        command.extend(("--values", str(VALUES / overlay)))
+    for key, value in settings:
+        command.extend(("--set", f"{key}={value}"))
+    return command
+
+
+def run_helm(
+    role: str,
+    *,
+    overlays: tuple[str, ...] = (),
+    settings: tuple[tuple[str, str], ...] = (),
+    use_role_values: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        helm_command(
+            role,
+            overlays=overlays,
+            settings=settings,
+            use_role_values=use_role_values,
+        ),
+        cwd=ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+
+
+def valid_settings(role: str, *, include_url: bool = True) -> tuple[tuple[str, str], ...]:
+    settings = [("image.digest", DIGESTS[role])]
+    if role != "frontend":
+        settings.append(("migrations.image.digest", FLYWAY_DIGEST))
+    if role == "control-plane" and include_url:
+        settings.append(("config.DATA_PLANE_URL", EXTERNAL_DATA_PLANE_URL))
+    return tuple(settings)
+
+
+def render(
+    role: str,
+    *,
+    overlays: tuple[str, ...] = (),
+    settings: tuple[tuple[str, str], ...] = (),
+    use_role_values: bool = True,
+) -> list[dict]:
+    result = run_helm(
+        role,
+        overlays=overlays,
+        settings=settings,
+        use_role_values=use_role_values,
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"helm template 应成功但失败：\n{result.stderr}")
+    return [document for document in yaml.safe_load_all(result.stdout) if document]
+
+
+def document(documents: list[dict], kind: str, name: str) -> dict:
+    for item in documents:
+        if item.get("kind") == kind and item.get("metadata", {}).get("name") == name:
+            return item
+    raise AssertionError(f"渲染结果缺少 {kind}/{name}")
+
+
+def container_images(documents: list[dict]) -> list[str]:
+    images = []
+    for item in documents:
+        if item.get("kind") not in {"Deployment", "Job"}:
+            continue
+        pod_spec = item["spec"]["template"]["spec"]
+        images.extend(container["image"] for container in pod_spec.get("containers", []))
+    return images
+
+
+class HelmReleaseTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not shutil.which(HELM):
+            raise RuntimeError(f"缺少 helm：{HELM}；可通过 HELM_BIN 指定绝对路径")
+        cls.production = {
+            role: render(role, settings=valid_settings(role)) for role in ROLES
+        }
+        cls.staging = {
+            role: render(
+                role,
+                overlays=(f"staging-{role}.yaml",),
+                settings=valid_settings(role, include_url=False),
+            )
+            for role in ROLES
+        }
+
+    def expect_failure(
+        self,
+        role: str,
+        expected: str,
+        *,
+        settings: tuple[tuple[str, str], ...] = (),
+        overlays: tuple[str, ...] = (),
+        use_role_values: bool = True,
+    ) -> None:
+        result = run_helm(
+            role,
+            overlays=overlays,
+            settings=settings,
+            use_role_values=use_role_values,
+        )
+        self.assertNotEqual(result.returncode, 0, "helm template 应按预期失败")
+        self.assertIn(expected, result.stderr)
+
+    def assert_immutable_images(self, documents: list[dict]) -> None:
+        images = container_images(documents)
+        self.assertTrue(images)
+        for image in images:
+            self.assertRegex(image, r"^[^@]+@sha256:[0-9a-f]{64}$")
+            self.assertNotIn("latest", image)
+
+    def test_development_allows_explicit_tag_but_not_latest(self) -> None:
+        documents = render(
+            "control-plane",
+            settings=(("image.tag", "v0.0.0-test"),),
+            use_role_values=False,
+        )
+        deployment = document(documents, "Deployment", "tcgp-control-plane")
+        image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
+        self.assertTrue(image.endswith(":v0.0.0-test"), image)
+        self.expect_failure(
+            "control-plane",
+            "禁止使用 latest",
+            settings=(("image.tag", "latest"),),
+            use_role_values=False,
+        )
+
+    def test_each_production_role_requires_application_digest(self) -> None:
+        for role in ROLES:
+            with self.subTest(role=role):
+                settings = tuple(
+                    item for item in valid_settings(role) if item[0] != "image.digest"
+                )
+                self.expect_failure(role, "image.digest", settings=settings)
+
+    def test_backend_migration_jobs_require_digest(self) -> None:
+        for role in ("control-plane", "data-plane"):
+            with self.subTest(role=role):
+                settings = tuple(
+                    item
+                    for item in valid_settings(role)
+                    if item[0] != "migrations.image.digest"
+                )
+                self.expect_failure(role, "migrations.image.digest", settings=settings)
+
+    def test_invalid_application_and_migration_digests_fail(self) -> None:
+        for role in ROLES:
+            with self.subTest(role=role, image="application"):
+                settings = tuple(
+                    (key, "sha256:INVALID") if key == "image.digest" else (key, value)
+                    for key, value in valid_settings(role)
+                )
+                self.expect_failure(role, "image.digest 必须", settings=settings)
+        for role in ("control-plane", "data-plane"):
+            with self.subTest(role=role, image="migration"):
+                settings = tuple(
+                    (key, "sha256:INVALID")
+                    if key == "migrations.image.digest"
+                    else (key, value)
+                    for key, value in valid_settings(role)
+                )
+                self.expect_failure(role, "migrations.image.digest 必须", settings=settings)
+
+    def test_valid_production_and_staging_images_are_immutable(self) -> None:
+        for role in ROLES:
+            with self.subTest(profile="production", role=role):
+                self.assert_immutable_images(self.production[role])
+            with self.subTest(profile="staging", role=role):
+                self.assert_immutable_images(self.staging[role])
+
+    def test_migration_configmaps_are_role_scoped(self) -> None:
+        control = document(
+            self.production["control-plane"],
+            "ConfigMap",
+            "tcgp-control-plane-migrations",
+        )["data"]
+        data = document(
+            self.production["data-plane"],
+            "ConfigMap",
+            "tcgp-data-plane-migrations",
+        )["data"]
+        self.assertEqual(
+            set(control),
+            {"V1__create_rule_lifecycle_tables.sql", "V2__audit_persistence.sql"},
+        )
+        self.assertEqual(len(data), 8)
+        self.assertIn("V8__task4_persistence_and_rls.sql", data)
+        self.assertNotIn("V8__task4_persistence_and_rls.sql", control)
+        self.assertNotIn("CREATE TABLE device", "\n".join(control.values()))
+        self.assertIn("CREATE TABLE action_dead_letter", data["V8__task4_persistence_and_rls.sql"])
+        self.assertNotIn("CREATE TABLE IF NOT EXISTS rule_version", "\n".join(data.values()))
+
+    def test_chart_sql_copies_match_role_sources(self) -> None:
+        source_roots = {
+            "control-plane": ROOT / "control-plane/src/main/resources/db/migration",
+            "data-plane": ROOT / "data-plane/migrations",
+        }
+        for role, source_root in source_roots.items():
+            chart_root = CHART / "files/migrations" / role
+            self.assertEqual(
+                {path.name for path in chart_root.glob("*.sql")},
+                {path.name for path in source_root.glob("*.sql")},
+            )
+            for source in source_root.glob("*.sql"):
+                self.assertEqual((chart_root / source.name).read_bytes(), source.read_bytes())
+
+    def test_production_rejects_empty_plaintext_and_clusterip_urls(self) -> None:
+        base = valid_settings("control-plane", include_url=False)
+        self.expect_failure("control-plane", "必须显式配置", settings=base)
+        for url in (
+            "http://region-gateway.example.com",
+            "https://tcgp-data-plane",
+            "https://tcgp-data-plane:8081",
+            "https://tcgp-data-plane.tcgp.svc.cluster.local",
+        ):
+            with self.subTest(url=url):
+                self.expect_failure(
+                    "control-plane",
+                    "DATA_PLANE_URL",
+                    settings=base + (("config.DATA_PLANE_URL", url),),
+                )
+        config = document(
+            self.production["control-plane"], "ConfigMap", "tcgp-control-plane-config"
+        )
+        self.assertEqual(config["data"]["DATA_PLANE_URL"], EXTERNAL_DATA_PLANE_URL)
+
+    def test_staging_uses_same_namespace_service_discovery(self) -> None:
+        config = document(
+            self.staging["control-plane"], "ConfigMap", "tcgp-control-plane-config"
+        )
+        self.assertEqual(config["data"]["DATA_PLANE_URL"], "http://tcgp-data-plane:8081")
+        self.expect_failure(
+            "control-plane",
+            "单集群 staging",
+            overlays=("staging-control-plane.yaml",),
+            settings=valid_settings("control-plane", include_url=False)
+            + (("config.DATA_PLANE_URL", ""),),
+        )
+
+    def test_network_policies_include_required_egress_and_syslog_ingress(self) -> None:
+        required_ports = {
+            "control-plane": {53, 443, 5432},
+            "data-plane": {22, 53, 443, 830, 5432, 9092, 9093},
+            "frontend": {53, 8080},
+        }
+        for role in ROLES:
+            with self.subTest(role=role):
+                policy = document(
+                    self.production[role], "NetworkPolicy", f"tcgp-{role}"
+                )["spec"]
+                self.assertEqual(set(policy["policyTypes"]), {"Ingress", "Egress"})
+                self.assertTrue(policy["egress"])
+                ports = {
+                    port["port"]
+                    for rule in policy["egress"]
+                    for port in rule.get("ports", [])
+                }
+                self.assertTrue(required_ports[role].issubset(ports), ports)
+                self.assertTrue(all(rule.get("to") for rule in policy["egress"]))
+        data_policy = document(
+            self.production["data-plane"], "NetworkPolicy", "tcgp-data-plane"
+        )["spec"]
+        syslog = {
+            (port["port"], port["protocol"])
+            for rule in data_policy["ingress"]
+            for port in rule.get("ports", [])
+        }
+        self.assertIn((5514, "TCP"), syslog)
+        self.assertIn((5514, "UDP"), syslog)
+
+    def test_production_empty_egress_fails_for_each_role(self) -> None:
+        for role in ROLES:
+            with self.subTest(role=role):
+                self.expect_failure(
+                    role,
+                    "NetworkPolicy 必须显式配置必要 egress",
+                    settings=valid_settings(role) + (("networkPolicy.egress", "null"),),
+                )
+
+    def test_hpa_pdb_and_topology_positive_cases(self) -> None:
+        for role in ROLES:
+            with self.subTest(role=role):
+                documents = self.production[role]
+                hpa = document(documents, "HorizontalPodAutoscaler", f"tcgp-{role}")
+                metric_types = {metric["type"] for metric in hpa["spec"]["metrics"]}
+                self.assertIn("Resource", metric_types)
+                if role != "frontend":
+                    self.assertIn("External", metric_types)
+                pdb = document(documents, "PodDisruptionBudget", f"tcgp-{role}")
+                self.assertEqual(
+                    pdb["spec"]["selector"]["matchLabels"]["tcgp.io/component"],
+                    "application",
+                )
+                deployment = document(documents, "Deployment", f"tcgp-{role}")
+                self.assertTrue(deployment["spec"]["template"]["spec"]["topologySpreadConstraints"])
+
+    def test_backend_hpa_requires_business_metrics(self) -> None:
+        for role in ("control-plane", "data-plane"):
+            with self.subTest(role=role):
+                self.expect_failure(
+                    role,
+                    "业务指标",
+                    settings=valid_settings(role) + (("autoscaling.metrics", "null"),),
+                )
+
+    def test_production_hpa_requires_pdb_and_spread_constraints(self) -> None:
+        for role in ROLES:
+            with self.subTest(role=role, gate="pdb"):
+                self.expect_failure(
+                    role,
+                    "必须同时启用 PDB",
+                    settings=valid_settings(role)
+                    + (("podDisruptionBudget.enabled", "false"),),
+                )
+            with self.subTest(role=role, gate="topology"):
+                self.expect_failure(
+                    role,
+                    "topologySpreadConstraints",
+                    settings=valid_settings(role)
+                    + (("topologySpreadConstraints", "null"),),
+                )
+
+    def test_staging_is_single_replica_and_mounts_synthetic_rules(self) -> None:
+        for role in ROLES:
+            with self.subTest(role=role):
+                documents = self.staging[role]
+                self.assertFalse(any(item.get("kind") == "HorizontalPodAutoscaler" for item in documents))
+                self.assertFalse(any(item.get("kind") == "PodDisruptionBudget" for item in documents))
+                deployment = document(documents, "Deployment", f"tcgp-{role}")
+                self.assertEqual(deployment["spec"]["replicas"], 1)
+        data_deployment = document(
+            self.staging["data-plane"], "Deployment", "tcgp-data-plane"
+        )
+        container = data_deployment["spec"]["template"]["spec"]["containers"][0]
+        env = {item["name"]: item["value"] for item in container["env"]}
+        self.assertEqual(env["DEMO_MODE"], "false")
+        self.assertIn(
+            {"name": "detection-rules", "mountPath": "/etc/tcgp/rules", "readOnly": True},
+            container["volumeMounts"],
+        )
+        rules = document(
+            self.staging["data-plane"], "ConfigMap", "tcgp-data-plane-detection-rules"
+        )
+        self.assertIn("R-STAGING-001.json", rules["data"])
+        frontend = document(self.staging["frontend"], "Ingress", "tcgp-frontend")
+        self.assertEqual(frontend["spec"]["rules"][0]["host"], "staging.tcgp.example.com")
+
+    def test_release_scripts_fail_before_cluster_access(self) -> None:
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "CONTROL_DIGEST": "latest",
+                "DATA_DIGEST": DIGESTS["data-plane"],
+                "FRONTEND_DIGEST": DIGESTS["frontend"],
+                "FLYWAY_DIGEST": FLYWAY_DIGEST,
+            }
+        )
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/release/deploy-staging.sh")],
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CONTROL_DIGEST", result.stderr)
+
+        environment.update({"KUBE_CONTEXT": "unused", "REGION_ID": "region-test", "DATA_DIGEST": "latest"})
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/release/rollout-region.sh")],
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DATA_DIGEST", result.stderr)
+
+        environment.update(
+            {
+                "CONTROL_BASE": "http://127.0.0.1:18080",
+                "DATA_BASE": "http://127.0.0.1:18081",
+                "WEB_BASE_URL": "http://127.0.0.1:18082",
+            }
+        )
+        environment.pop("AUTHORIZATION_SMOKE_CMD", None)
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/release/smoke-staging.sh")],
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AUTHORIZATION_SMOKE_CMD 必填", result.stderr)
+
+    def test_argocd_uses_release_sha_and_all_required_parameters(self) -> None:
+        center = yaml.safe_load((ROOT / "deploy/argocd/application-center.yaml").read_text())
+        self.assertEqual(len(center["spec"]["sources"]), 2)
+        for source in center["spec"]["sources"]:
+            self.assertEqual(source["targetRevision"], "__RELEASE_COMMIT_SHA__")
+        control_parameters = {
+            item["name"]: item["value"]
+            for item in center["spec"]["sources"][0]["helm"]["parameters"]
+        }
+        self.assertEqual(control_parameters["image.digest"], "__CONTROL_PLANE_DIGEST__")
+        self.assertEqual(control_parameters["migrations.image.digest"], "__FLYWAY_DIGEST__")
+        self.assertEqual(
+            control_parameters["config.DATA_PLANE_URL"], "__REGION_DATA_PLANE_HTTPS_URL__"
+        )
+        frontend_parameters = {
+            item["name"]: item["value"]
+            for item in center["spec"]["sources"][1]["helm"]["parameters"]
+        }
+        self.assertEqual(frontend_parameters["image.digest"], "__FRONTEND_DIGEST__")
+        region = yaml.safe_load(
+            (ROOT / "deploy/argocd/application-region-template.yaml").read_text()
+        )
+        self.assertEqual(region["spec"]["source"]["targetRevision"], "__RELEASE_COMMIT_SHA__")
+        region_parameters = {
+            item["name"]: item["value"]
+            for item in region["spec"]["source"]["helm"]["parameters"]
+        }
+        self.assertEqual(region_parameters["image.digest"], "__DATA_PLANE_DIGEST__")
+        self.assertEqual(region_parameters["migrations.image.digest"], "__FLYWAY_DIGEST__")
+
+    def test_release_entrypoints_use_roles_and_complete_smoke(self) -> None:
+        deploy = (ROOT / "scripts/release/deploy-staging.sh").read_text()
+        for role in ROLES:
+            self.assertIn(f"staging-{role}.yaml", deploy)
+        self.assertIn(" template ", deploy)
+        smoke = (ROOT / "scripts/release/smoke-staging.sh").read_text()
+        self.assertIn("smoke", smoke)
+        self.assertIn("make -C", smoke)
+        for variable in ("AUTHORIZATION_SMOKE_CMD", "WEB_SMOKE_CMD", "RECOVERY_SMOKE_CMD"):
+            self.assertIn(f"{variable} 必填", smoke)
+        self.assertNotIn("SKIP", smoke)
+        region = (ROOT / "scripts/release/rollout-region.sh").read_text()
+        self.assertIn("region-data-plane.yaml", region)
+        self.assertNotIn("tcgp-control-plane", region)
+        self.assertNotIn("CONTROL_DIGEST", region)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

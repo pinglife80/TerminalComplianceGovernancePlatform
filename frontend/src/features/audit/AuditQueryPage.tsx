@@ -4,7 +4,6 @@ import type { CSSProperties, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   listAuditEvents,
-  parsePageState,
   verifyAuditChain,
   type AuditEvent,
 } from "../../shared/api/bffClient";
@@ -24,6 +23,7 @@ const AUDIT_ACTION_OPTIONS = [
   { value: "rule.release.rollback", label: "rule.release.rollback" },
   { value: "device.sensitive.reveal", label: "device.sensitive.reveal" },
   { value: "enforcement.execute", label: "enforcement.execute" },
+  { value: "command.completed", label: "command.completed" },
   { value: "audit.query", label: "audit.query" },
   { value: "audit.verify", label: "audit.verify" },
 ] as const;
@@ -45,12 +45,13 @@ export default function AuditQueryPage() {
   const { token } = theme.useToken();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const state = parsePageState(searchParams.get("state"));
   const from = searchParams.get("from") ?? undefined;
   const to = searchParams.get("to") ?? undefined;
   const actor = searchParams.get("actor") ?? undefined;
   const action = searchParams.get("action") ?? undefined;
   const resource = searchParams.get("resource") ?? undefined;
+  const traceId = searchParams.get("traceId") ?? undefined;
+  const deviceIdHash = searchParams.get("deviceIdHash") ?? undefined;
   const page = Number(searchParams.get("page") ?? "1") || 1;
   const canRead = can("audit:read");
 
@@ -73,17 +74,7 @@ export default function AuditQueryPage() {
   };
 
   const resetFilters = () => {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams();
-        const currentState = previous.get("state");
-        if (currentState) {
-          next.set("state", currentState);
-        }
-        return next;
-      },
-      { replace: true },
-    );
+    setSearchParams(new URLSearchParams(), { replace: true });
   };
 
   const query = useQuery({
@@ -92,12 +83,13 @@ export default function AuditQueryPage() {
       tenant.id,
       region.id,
       role.id,
-      state,
       from,
       to,
       actor,
       action,
       resource,
+      traceId,
+      deviceIdHash,
       page,
     ],
     queryFn: () =>
@@ -105,12 +97,13 @@ export default function AuditQueryPage() {
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state,
         from,
         to,
         actor,
         action,
         resource,
+        traceId,
+        deviceIdHash,
         page,
         pageSize: PAGE_SIZE,
       }),
@@ -118,13 +111,12 @@ export default function AuditQueryPage() {
   });
 
   const chainQuery = useQuery({
-    queryKey: ["audit-chain", tenant.id, region.id, role.id, state],
+    queryKey: ["audit-chain", tenant.id, region.id, role.id],
     queryFn: () =>
       verifyAuditChain({
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state,
       }),
     enabled: canRead,
   });
@@ -213,8 +205,17 @@ export default function AuditQueryPage() {
     },
   ];
 
-  const hasFilter = Boolean(from || to || actor || action || resource);
+  const hasFilter = Boolean(from || to || actor || action || resource || traceId || deviceIdHash);
   const chain = chainQuery.data;
+  const chainSegmentStatus = (segment: { valid: boolean; recordCount: number; problems: string[] }) => {
+    if (!segment.valid) {
+      return <Tag color="red">异常</Tag>;
+    }
+    if (segment.recordCount === 0) {
+      return <Tag>无记录</Tag>;
+    }
+    return <Tag color="green">正常</Tag>;
+  };
 
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
@@ -279,14 +280,36 @@ export default function AuditQueryPage() {
             />,
           )}
           {filterField(
-            "资源",
+            "资源 / 命令 ID",
             <Input
               aria-label="按资源筛选"
-              placeholder="资源"
+              placeholder="资源或命令 ID"
               allowClear
-              style={{ width: 180 }}
+              style={{ width: 200 }}
               value={resource ?? ""}
               onChange={(event) => updateParam("resource", event.target.value || undefined)}
+            />,
+          )}
+          {filterField(
+            "Trace ID",
+            <Input
+              aria-label="按 Trace ID 筛选"
+              placeholder="Trace ID"
+              allowClear
+              style={{ width: 190 }}
+              value={traceId ?? ""}
+              onChange={(event) => updateParam("traceId", event.target.value || undefined)}
+            />,
+          )}
+          {filterField(
+            "设备摘要",
+            <Input
+              aria-label="按设备摘要筛选"
+              placeholder="设备 HMAC 摘要"
+              allowClear
+              style={{ width: 210 }}
+              value={deviceIdHash ?? ""}
+              onChange={(event) => updateParam("deviceIdHash", event.target.value || undefined)}
             />,
           )}
           <Button onClick={resetFilters} style={{ alignSelf: "flex-end" }}>
@@ -361,10 +384,48 @@ export default function AuditQueryPage() {
                   label: "校验时间",
                   children: formatDateTime(chain.checkedAt),
                 },
+                {
+                  key: "controlPlaneChain",
+                  label: "控制面链",
+                  children: (
+                    <Space size={6}>
+                      {chainSegmentStatus(chain.controlPlane)}
+                      <Typography.Text type="secondary">
+                        {chain.controlPlane.recordCount} 条
+                      </Typography.Text>
+                    </Space>
+                  ),
+                },
+                {
+                  key: "regionChain",
+                  label: "区域审计链",
+                  children: (
+                    <Space size={6}>
+                      {chainSegmentStatus(chain.region)}
+                      <Typography.Text type="secondary">
+                        {chain.region.recordCount} 条
+                      </Typography.Text>
+                    </Space>
+                  ),
+                },
               ]}
             />
           ) : null}
         </Card>
+      ) : null}
+
+      {query.data && chainQuery.error ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="部分审计模块加载失败"
+          description="哈希链校验暂时不可用，已成功加载的审计事件列表继续保留。"
+          action={
+            <Button size="small" onClick={() => void chainQuery.refetch()}>
+              重试链校验
+            </Button>
+          }
+        />
       ) : null}
 
       <AsyncPage
@@ -377,7 +438,7 @@ export default function AuditQueryPage() {
         emptyTitle={hasFilter ? "没有符合筛选条件的审计事件" : "当前数据范围暂无审计事件"}
         emptyDescription={
           hasFilter
-            ? "请调整时间、用户、动作或资源条件后重试。"
+            ? "请调整时间、用户、动作、资源、Trace ID 或设备摘要条件后重试。"
             : `${tenant.name} / ${region.name} 尚未产生审计事件。`
         }
         partial={query.data?.partial ?? false}

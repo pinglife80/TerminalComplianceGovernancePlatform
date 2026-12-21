@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   listDevices,
-  parsePageState,
   revealDeviceSensitive,
   type DeviceStatus,
   type DeviceSummary,
@@ -38,7 +37,6 @@ export default function DeviceListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [auditNotice, setAuditNotice] = useState<string | null>(null);
 
-  const state = parsePageState(searchParams.get("state"));
   const status = (searchParams.get("status") as DeviceStatus | null) ?? undefined;
   const keyword = searchParams.get("keyword") ?? "";
   const page = Number(searchParams.get("page") ?? "1") || 1;
@@ -64,13 +62,12 @@ export default function DeviceListPage() {
   };
 
   const query = useQuery({
-    queryKey: ["devices", tenant.id, region.id, role.id, state, status, keyword, page],
+    queryKey: ["devices", tenant.id, region.id, role.id, status, keyword, page],
     queryFn: () =>
       listDevices({
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state,
         status,
         keyword,
         page,
@@ -100,18 +97,16 @@ export default function DeviceListPage() {
           masked={record.hostnameMasked}
           canReveal={canRevealSensitive}
           permission="device:sensitive:read"
-          onReveal={async () =>
-            (
-              await revealDeviceSensitive({
-                tenantId: tenant.id,
-                regionId: region.id,
-                role: role.id,
-                deviceIdHash: record.deviceIdHash,
-                field: "hostname",
-              })
-            ).value
+          onReveal={() =>
+            revealDeviceSensitive({
+              tenantId: tenant.id,
+              regionId: region.id,
+              role: role.id,
+              deviceIdHash: record.deviceIdHash,
+              field: "hostname",
+            })
           }
-          onAudited={setAuditNotice}
+          onNotice={setAuditNotice}
         />
       ),
     },
@@ -125,18 +120,16 @@ export default function DeviceListPage() {
           masked={record.ipMasked}
           canReveal={canRevealSensitive}
           permission="device:sensitive:read"
-          onReveal={async () =>
-            (
-              await revealDeviceSensitive({
-                tenantId: tenant.id,
-                regionId: region.id,
-                role: role.id,
-                deviceIdHash: record.deviceIdHash,
-                field: "ip",
-              })
-            ).value
+          onReveal={() =>
+            revealDeviceSensitive({
+              tenantId: tenant.id,
+              regionId: region.id,
+              role: role.id,
+              deviceIdHash: record.deviceIdHash,
+              field: "ip",
+            })
           }
-          onAudited={setAuditNotice}
+          onNotice={setAuditNotice}
         />
       ),
     },

@@ -21,6 +21,12 @@ paths:
       tags:
         - enforcement
       parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: regionId
           in: query
           required: true

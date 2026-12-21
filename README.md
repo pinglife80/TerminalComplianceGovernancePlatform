@@ -1,12 +1,15 @@
 # 终端合规治理平台（TCGP）
 
-中心治理、区域自治、闭环处置的终端合规治理基础设施。当前处于 P0 工程初始化阶段，设计基线为《终端合规治理平台系统设计方案》V1.4。
+中心治理、区域自治、闭环处置的终端合规治理基础设施。当前处于 **M1 重新验收中**，设计基线为《终端合规治理平台系统设计方案》V1.4；历史验收与 demo 输出不作为当前完成证明。
 
 ## 1. 状态与要求
 
 - 项目等级：L3
-- 前端：React 18 + TypeScript + Ant Design 5，pnpm
-- 控制面：Java 17 + Spring Boot 3.1，Maven
+- 当前实现审查基线：`main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`（2026-12-21 Git 复核）
+- 当前整改验证：堆叠 PR #156～#167（真实主链、审计闭环、契约与前端、部署/CI、覆盖率、恢复演练、性能基线、文档同步）；最终合并 SHA 与全量冻结证据由 #154 记录
+- 当前有效本地证据：真实主链与恢复演练见 [docs/recovery-drill.md](docs/recovery-drill.md)，2,000 终端性能基线见 [docs/perf-baseline.md](docs/perf-baseline.md)，最终命令矩阵与遗留风险见 [docs/final-acceptance.md](docs/final-acceptance.md)；真实 Kubernetes staging 仍按 #148 外部阻塞单列，历史 demo 输出不作为验收证据
+- 前端：React 19 + TypeScript + Ant Design 6，pnpm
+- 控制面：Java 17 + Spring Boot 4.2，Maven
 - 数据面：Go 1.26
 - 算法：Python 3.11，uv
 - 编排：Kubernetes 1.26+ / K3s，Helm
@@ -32,7 +35,7 @@ make verify
 | `algorithm/` | Python 算法服务 |
 | `contracts/` | OpenAPI / Proto / 事件 Schema |
 | `deploy/` | Helm、Argo CD、本地 Compose |
-| `infra/` | Terraform（待 D1 部署决策） |
+| `infra/` | Terraform（D1 已关闭，按 ADR-0005 采用中心托管 K8s + 区域 K3s；云厂商与机房待采购） |
 | `tests/` | E2E、性能、混沌、安全 |
 | `docs/` | 流程、设计基线、ADR、Runbook、决策与里程碑 |
 | `assets/` | 脱敏截图与文档核验证据 |

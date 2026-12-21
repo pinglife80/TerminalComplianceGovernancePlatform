@@ -1,15 +1,15 @@
 # 单个 Chart 通过 role 区分中心控制面、区域数据面与门户前端，避免维护多套模板。
 # 生产基线 values 见 deploy/helm/tcgp/values/。
 role: control-plane # control-plane | data-plane | frontend
+deploymentProfile: development # development | staging | production
 
 replicaCount: 1
 revisionHistoryLimit: 5
 
 image:
   repository: ghcr.io/pinglife80/tcgp-control-plane
-  # 留空时使用 Chart.appVersion（随 release-please 同步）。
+  # 开发环境可显式使用 tag；staging/production 必须提供 digest。
   tag: ""
-  # 生产环境必须固定 digest，例如 sha256:...；设置后优先于 tag。
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -29,6 +29,8 @@ service:
 
 # 留空时使用 service.port。
 containerPort: ""
+# 额外 Service/容器端口，例如区域 Syslog TCP/UDP。
+extraPorts: []
 
 # 非敏感配置写入 ConfigMap 并以 envFrom 注入；禁止把密钥/连接串放入 values。
 config: {}
@@ -37,6 +39,11 @@ env: {}
 # 引用由 External Secrets / Sealed Secrets 生成的 Secret，键名即环境变量名。
 existingSecret: ""
 extraEnvFrom: []
+
+# staging 可挂载 Chart 内合成规则；生产规则由区域发布链路下发。
+detectionRules:
+  enabled: false
+  mountPath: /etc/tcgp/rules
 
 probes:
   readiness:
@@ -113,11 +120,13 @@ networkPolicy:
     - ingress-nginx
   # 额外来源（NetworkPolicyPeer 列表），例如跨命名空间的控制面/前端访问。
   additionalFrom: []
+  # NetworkPolicyEgressRule 列表；启用策略时必须显式放行业务必要流量。
+  egress: []
 
 podDisruptionBudget:
   enabled: false
   minAvailable: ""
-  maxUnavailable: 1
+  maxUnavailable: ""
 
 autoscaling:
   enabled: false
@@ -125,7 +134,7 @@ autoscaling:
   maxReplicas: 6
   targetCPUUtilizationPercentage: 70
   targetMemoryUtilizationPercentage: ""
-  # 生产需同时参考 CPU 与业务指标（如 Kafka 积压/队列长度），可覆盖此列表。
+  # 业务指标与 CPU/内存共同追加到 HPA，不会覆盖资源指标。
   metrics: []
   behavior: {}
 
@@ -135,6 +144,7 @@ migrations:
   image:
     repository: flyway/flyway
     tag: "10.20.1"
+    digest: ""
     pullPolicy: IfNotPresent
   existingSecret: ""
   connectRetries: 10

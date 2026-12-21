@@ -8,14 +8,15 @@ import (
 )
 
 type Config struct {
-	Addr      string
-	RegionID  string
-	Version   string
-	Ingest    Ingest
-	Detection Detection
-	L3        L3
-	Delivery  Delivery
-	Demo      Demo
+	Addr        string
+	RegionID    string
+	Version     string
+	Ingest      Ingest
+	Detection   Detection
+	L3          L3
+	Delivery    Delivery
+	Enforcement Enforcement
+	Demo        Demo
 }
 
 // Delivery 配置检测结果的区域库与 Outbox 投递；DSN 为空时保留本地 NDJSON 模式。
@@ -28,6 +29,21 @@ type Delivery struct {
 	PublishAttempts int
 	StoreAttempts   int
 	Backoff         time.Duration
+}
+
+// Enforcement 配置真实结果消费与 M1 模拟厂商适配器。
+type Enforcement struct {
+	Enabled                bool
+	ConsumerGroup          string
+	BlockTarget            string
+	Adapter                string
+	MaxAttempts            int
+	Backoff                time.Duration
+	CommandLease           time.Duration
+	SimulatorFault         string
+	SimulatorFaultTimes    int
+	SimulatorFaultDevice   string
+	SimulatorReadbackDrift bool
 }
 
 // Demo 是本地 E2E 演示配置，默认关闭，生产环境不得启用。
@@ -117,6 +133,19 @@ func Load() Config {
 			PublishAttempts: intEnv("DETECTION_OUTBOX_PUBLISH_ATTEMPTS", 3),
 			StoreAttempts:   intEnv("DETECTION_STORE_ATTEMPTS", 3),
 			Backoff:         durationEnv("DETECTION_OUTBOX_BACKOFF", 100*time.Millisecond),
+		},
+		Enforcement: Enforcement{
+			Enabled:                envBool("ENFORCEMENT_ENABLED", true),
+			ConsumerGroup:          env("ENFORCEMENT_CONSUMER_GROUP", "data-plane-enforcement"),
+			BlockTarget:            env("ENFORCEMENT_BLOCK_TARGET", "any"),
+			Adapter:                env("ENFORCEMENT_ADAPTER", "simulator"),
+			MaxAttempts:            intEnv("ENFORCEMENT_MAX_ATTEMPTS", 6),
+			Backoff:                durationEnv("ENFORCEMENT_BACKOFF", time.Second),
+			CommandLease:           durationEnv("ENFORCEMENT_COMMAND_LEASE", 30*time.Second),
+			SimulatorFault:         env("ENFORCEMENT_SIMULATOR_FAULT", ""),
+			SimulatorFaultTimes:    intEnv("ENFORCEMENT_SIMULATOR_FAULT_TIMES", 0),
+			SimulatorFaultDevice:   env("ENFORCEMENT_SIMULATOR_FAULT_DEVICE_ID_HASH", ""),
+			SimulatorReadbackDrift: envBool("ENFORCEMENT_SIMULATOR_READBACK_MISMATCH", false),
 		},
 		Demo: Demo{
 			Enabled:         envBool("DEMO_MODE", false),

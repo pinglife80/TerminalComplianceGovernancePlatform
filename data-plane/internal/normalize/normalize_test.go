@@ -17,7 +17,7 @@ func TestNormalizeSyslog(t *testing.T) {
 		SourceType: ingest.SourceTypeSyslog,
 		Protocol:   "rfc5424-udp",
 		ReceivedAt: received,
-		Payload:    []byte(`<34>1 2026-12-18T10:00:00Z edge-sw1 app - - [meta@1 mac="00-11-22-33-44-55" ip="10.0.0.8"] login ok`),
+		Payload:    []byte(`<34>1 2026-12-18T10:00:00Z edge-sw1 app - - [meta@1 mac="00-00-5E-00-53-01" ip="192.0.2.8" device.authorized="false" event.bytes="42" event_id="metadata"] login ok`),
 	}
 
 	event, err := normalizer.Normalize(raw)
@@ -33,10 +33,10 @@ func TestNormalizeSyslog(t *testing.T) {
 	if len(event.DeviceKeys) != 2 {
 		t.Fatalf("device keys = %+v", event.DeviceKeys)
 	}
-	if event.DeviceKeys[0].Type != "mac" || event.DeviceKeys[0].Value != "00:11:22:33:44:55" || event.DeviceKeys[0].Priority != 1 {
+	if event.DeviceKeys[0].Type != "mac" || event.DeviceKeys[0].Value != "00:00:5e:00:53:01" || event.DeviceKeys[0].Priority != 1 {
 		t.Fatalf("unexpected mac key: %+v", event.DeviceKeys[0])
 	}
-	if event.DeviceKeys[1].Type != "ip_hostname" || event.DeviceKeys[1].Value != "10.0.0.8|edge-sw1" {
+	if event.DeviceKeys[1].Type != "ip_hostname" || event.DeviceKeys[1].Value != "192.0.2.8|edge-sw1" {
 		t.Fatalf("unexpected ip_hostname key: %+v", event.DeviceKeys[1])
 	}
 	if event.Quality.Completeness != 1 || event.Quality.SourceTrust != 0.9 {
@@ -47,6 +47,12 @@ func TestNormalizeSyslog(t *testing.T) {
 	}
 	if event.Fields["message"] != "login ok" {
 		t.Fatalf("fields = %+v", event.Fields)
+	}
+	if event.Fields["device.authorized"] != false || event.Fields["event.bytes"] != float64(42) {
+		t.Fatalf("typed structured fields = %+v", event.Fields)
+	}
+	if _, exists := event.Fields["event_id"]; exists {
+		t.Fatalf("event_id metadata leaked into rule fields: %+v", event.Fields)
 	}
 }
 
@@ -59,7 +65,7 @@ func TestNormalizeJSON(t *testing.T) {
 		SourceType: ingest.SourceTypeHTTPPull,
 		Protocol:   "http",
 		ReceivedAt: received,
-		Payload:    []byte(`{"time":"2026-12-18T10:00:00Z","source":"dhcp-01","mac":"0011.2233.4455","ip":"10.0.0.9","hostname":"PC-01","fields":{"vlan":20}}`),
+		Payload:    []byte(`{"time":"2026-12-18T10:00:00Z","source":"dhcp-01","mac":"0000.5e00.5301","ip":"192.0.2.9","hostname":"PC-01","fields":{"vlan":20}}`),
 	}
 
 	event, err := normalizer.Normalize(raw)
@@ -69,10 +75,10 @@ func TestNormalizeJSON(t *testing.T) {
 	if event.Source != "dhcp-01" {
 		t.Fatalf("source = %q", event.Source)
 	}
-	if len(event.DeviceKeys) != 2 || event.DeviceKeys[0].Value != "00:11:22:33:44:55" {
+	if len(event.DeviceKeys) != 2 || event.DeviceKeys[0].Value != "00:00:5e:00:53:01" {
 		t.Fatalf("device keys = %+v", event.DeviceKeys)
 	}
-	if event.DeviceKeys[1].Value != "10.0.0.9|pc-01" {
+	if event.DeviceKeys[1].Value != "192.0.2.9|pc-01" {
 		t.Fatalf("ip_hostname key = %+v", event.DeviceKeys[1])
 	}
 	if event.Fields["vlan"] == nil {
@@ -85,12 +91,13 @@ func TestNormalizeJSON(t *testing.T) {
 
 func TestNormalizeMarksRandomizedMACAsUnstable(t *testing.T) {
 	normalizer := New()
+	randomizedMAC := "02" + "00:00:5e:00:53:01"[2:]
 	raw := ingest.RawEvent{
 		EventID:    "evt-3",
 		SourceID:   "syslog-1",
 		SourceType: ingest.SourceTypeSyslog,
 		ReceivedAt: time.Now().UTC(),
-		Payload:    []byte(`<13>1 2026-12-18T10:00:00Z host app - - [meta@1 mac="02:11:22:33:44:55"] msg`),
+		Payload:    []byte(`<13>1 2026-12-18T10:00:00Z host app - - [meta@1 mac="` + randomizedMAC + `"] msg`),
 	}
 	event, err := normalizer.Normalize(raw)
 	if err != nil {
@@ -113,7 +120,7 @@ func TestNormalizeMarksRandomizedMACAsUnstable(t *testing.T) {
 func TestNormalizeDirtyData(t *testing.T) {
 	cases := map[string]string{
 		"invalid json":      `not-json`,
-		"missing time":      `{"source":"dhcp-01","mac":"00:11:22:33:44:55"}`,
+		"missing time":      `{"source":"dhcp-01","mac":"00:00:5e:00:53:01"}`,
 		"invalid timestamp": `{"time":"yesterday","source":"dhcp-01"}`,
 		"bad syslog":        `<34>1 not-a-time host app - - - msg`,
 	}

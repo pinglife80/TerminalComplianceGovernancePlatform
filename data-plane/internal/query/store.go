@@ -44,6 +44,9 @@ type ComplianceFilter struct {
 	Verdict      string
 	RiskLevel    string
 	DeviceIDHash string
+	RuleID       string
+	StartTime    *time.Time
+	EndTime      *time.Time
 }
 
 // DeviceFilter 是设备筛选条件；Keyword 只匹配设备摘要，不接触 L3 明文。
@@ -150,6 +153,15 @@ func (s *PostgresStore) ListComplianceResults(
 	appendEqual("verdict", filter.Verdict)
 	appendEqual("risk_level", filter.RiskLevel)
 	appendEqual("encode(device_id_hash, 'hex')", strings.ToLower(filter.DeviceIDHash))
+	appendEqual("rule_id", filter.RuleID)
+	if filter.StartTime != nil {
+		args = append(args, *filter.StartTime)
+		conditions = append(conditions, fmt.Sprintf("evaluated_at >= $%d", len(args)))
+	}
+	if filter.EndTime != nil {
+		args = append(args, *filter.EndTime)
+		conditions = append(conditions, fmt.Sprintf("evaluated_at <= $%d", len(args)))
+	}
 	where := strings.Join(conditions, " AND ")
 
 	tx, err := s.begin(ctx, scope)
@@ -198,6 +210,41 @@ func (s *PostgresStore) ListComplianceResults(
 		return Page[ComplianceResult]{}, fmt.Errorf("query: commit compliance result query: %w", err)
 	}
 	return Page[ComplianceResult]{Items: items, Page: paging.Page, PageSize: paging.PageSize, Total: total}, nil
+}
+
+// GetComplianceResult 在租户与区域数据域内读取单条脱敏检测结果。
+func (s *PostgresStore) GetComplianceResult(
+	ctx context.Context, scope Scope, resultID string) (ComplianceResult, error) {
+	tx, err := s.begin(ctx, scope)
+	if err != nil {
+		return ComplianceResult{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var item ComplianceResult
+	var evidence []byte
+	err = tx.QueryRow(ctx, `
+		SELECT result_id, tenant_id::text, region_id::text, encode(device_id_hash, 'hex'),
+		       verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at
+		FROM compliance_result
+		WHERE tenant_id = $1 AND region_id = $2 AND result_id = $3`,
+		scope.TenantID, scope.RegionID, resultID).Scan(
+		&item.ResultID, &item.TenantID, &item.RegionID, &item.DeviceIDHash,
+		&item.Verdict, &item.RiskLevel, &item.RuleID, &item.RuleVersion,
+		&evidence, &item.EvaluatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ComplianceResult{}, ErrNotFound
+	}
+	if err != nil {
+		return ComplianceResult{}, fmt.Errorf("query: get compliance result: %w", err)
+	}
+	if err := json.Unmarshal(evidence, &item.MatchedEvidence); err != nil {
+		return ComplianceResult{}, fmt.Errorf("query: decode matched evidence: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ComplianceResult{}, fmt.Errorf("query: commit compliance result detail: %w", err)
+	}
+	return item, nil
 }
 
 // ListDevices 查询设备资产摘要。列表只返回 *** 占位，L3 明文不进入该接口。
@@ -478,6 +525,10 @@ func deviceStatusFromDB(status string) string {
 		return "OFFLINE"
 	case "QUARANTINED":
 		return "QUARANTINED"
+	case "BLOCKED":
+		return "BLOCKED"
+	case "UNKNOWN":
+		return "UNKNOWN"
 	default:
 		return "UNKNOWN"
 	}
