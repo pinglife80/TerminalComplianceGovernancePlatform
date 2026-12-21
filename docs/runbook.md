@@ -260,7 +260,7 @@ bash scripts/release/recovery-drill.sh
 bash scripts/release/perf-baseline.sh
 ```
 
-默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。
+默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。2026-12-22 已在 `fe31e3e` 基线执行 2,000 终端基线通过，实测 P95/P99、积压与资源数据见 [2,000 终端性能基线报告](perf-baseline.md)。
 
 ## 4. 回滚
 
