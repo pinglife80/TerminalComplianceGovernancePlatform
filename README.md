@@ -6,7 +6,7 @@
 
 - 项目等级：L3
 - 当前实现审查基线：`main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`（2026-12-21 Git 复核）
-- 当前整改验证：堆叠 PR #156～#167（真实主链、审计闭环、契约与前端、部署/CI、覆盖率、恢复演练、性能基线、文档同步）；最终合并 SHA 与全量冻结证据由 #154 记录
+- 当前整改验证：PR #156～#168（真实主链、审计闭环、契约与前端、部署/CI、覆盖率、恢复演练、性能基线、文档同步）；已合并入 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce`，main CI run [50894355706](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50894355706) 全绿，`main` 分支保护 8 项必需检查已生效；#148 真实 Kubernetes staging 外部阻塞未解除，M1 仍保持“重新验收中”
 - 当前有效本地证据：真实主链与恢复演练见 [docs/recovery-drill.md](docs/recovery-drill.md)，2,000 终端性能基线见 [docs/perf-baseline.md](docs/perf-baseline.md)，最终命令矩阵与遗留风险见 [docs/final-acceptance.md](docs/final-acceptance.md)；真实 Kubernetes staging 仍按 #148 外部阻塞单列，历史 demo 输出不作为验收证据
 - 前端：React 19 + TypeScript + Ant Design 6，pnpm
 - 控制面：Java 17 + Spring Boot 4.2，Maven

@@ -5,9 +5,9 @@
 | 文档编号 | TCGP-M1-001 |
 | 版本 | V1.5 |
 | 里程碑 | M1：单区域合规阻断闭环 |
-| 当前状态 | **重新验收中**（2026-12-21 起，历史完成结论暂停；2026-12-22 建立新 Issue 追踪） |
+| 当前状态 | **重新验收中**（2026-12-21 起，历史完成结论暂停；2026-12-22 建立新 Issue 追踪；整改 PR 栈已合并入 `main@72b5d0d`，main CI run 50894355706 全绿，仅余 #148 真实 Kubernetes staging 外部阻塞） |
 | 当前追踪入口 | [#155 M1 验收总览与依赖跟踪](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/155)；执行 Issue 为 #143～#154 |
-| 当前实现基线 | 审查基线 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`（2026-12-21 Git 复核）；整改验证见堆叠 PR #156～#167（真实主链、审计闭环、契约与前端、部署/CI、覆盖率、恢复演练、性能基线、文档同步），最终合并 SHA 由 #154 冻结 |
+| 当前实现基线 | 审查基线 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`（2026-12-21 Git 复核）；整改验证见 PR #156～#168（真实主链、审计闭环、契约与前端、部署/CI、覆盖率、恢复演练、性能基线、文档同步），已合并入 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce` 并通过 main CI run 50894355706；#148 外部阻塞未解除，M1 仍为“重新验收中” |
 | 当前环境状态 | 2026-12-22 已在本地单区域真实 Compose + PostgreSQL/Kafka 栈执行主链、恢复演练与 2,000 终端性能基线并归档当前基线 SHA 的原始证据；真实 Kubernetes staging 仍按 #148 外部阻塞；历史 demo 输出不构成最终 SHA 的验收证据 |
 | 目标 | 1 区域 / 1 租户 / 1 模拟厂商，打通“采集 → 标准化 → 检测 → 处置 → 回读 → 审计” |
 | 依赖决策 | D1–D8，未关闭项按《决策清单》默认口径执行 |
@@ -66,34 +66,34 @@ R1 退出仍执行系统设计 §14.1 的“单区域 2,000 终端验收通过�
 | Issue | 工作包与关联缺口 | 主责与协作角色 | 当前状态与依赖 |
 |---|---|---|---|
 | [#155](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/155) | M1 验收总览与依赖跟踪 | M1 验收负责人；全部负责人协作 | **跟踪中**；汇总 #143～#154，不单独替代任何执行证据 |
-| [#143](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/143) | Syslog/HTTP Pull 真实单区域主链；GAP-01、03 | 数据面主责；控制面、QA 协作 | **本地主链与 CI 验证通过，待最终合并冻结**；`make smoke`、双入口、重复/拒绝/回读不一致/重启恢复证据见 PR #159、`docs/recovery-drill.md` 与 `e2e-mainline` CI |
-| [#144](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/144) | 区域审计到 BFF/Web 闭环；GAP-01 | 控制面主责；数据面、前端协作 | **实现与验证通过，待最终合并冻结**；双链聚合、Trace/设备过滤与链校验边界见 PR #164 与 Playwright journey/states |
-| [#145](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/145) | BFF 契约、生成类型与公共语义；GAP-06 | 契约主责；控制面、前端协作 | **实现与验证通过，待最终合并冻结**；`make contract-check STRICT=1`、生成漂移与运行时契约测试通过，见 PR #157 |
-| [#146](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/146) | 六页五态与真实 Playwright 验收；GAP-01、07 | 前端主责；QA 协作 | **实现与验证通过，待最终合并冻结**；六页五态、角色/axe/BLOCKED 与真实主链浏览器旅程进入 `e2e-mainline`，见 PR #158 |
-| [#147](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/147) | 持久化、租户隔离与数据最小化；GAP-02～05、08 | 安全与数据面主责；控制面协作 | **实现与当前 SHA 回归通过，待最终合并冻结**；控制面/区域持久化、RLS 角色、KMS 轮换与 Outbox 顺序测试及恢复演练通过，见 PR #156 与 `docs/recovery-drill.md` |
+| [#143](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/143) | Syslog/HTTP Pull 真实单区域主链；GAP-01、03 | 数据面主责；控制面、QA 协作 | **本地主链与 CI 验证通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；`make smoke`、双入口、重复/拒绝/回读不一致/重启恢复证据见 PR #159、`docs/recovery-drill.md` 与 `e2e-mainline` CI |
+| [#144](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/144) | 区域审计到 BFF/Web 闭环；GAP-01 | 控制面主责；数据面、前端协作 | **实现与验证通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；双链聚合、Trace/设备过滤与链校验边界见 PR #164 与 Playwright journey/states |
+| [#145](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/145) | BFF 契约、生成类型与公共语义；GAP-06 | 契约主责；控制面、前端协作 | **实现与验证通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；`make contract-check STRICT=1`、生成漂移与运行时契约测试通过，见 PR #157 |
+| [#146](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/146) | 六页五态与真实 Playwright 验收；GAP-01、07 | 前端主责；QA 协作 | **实现与验证通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；六页五态、角色/axe/BLOCKED 与真实主链浏览器旅程进入 `e2e-mainline`，见 PR #158 |
+| [#147](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/147) | 持久化、租户隔离与数据最小化；GAP-02～05、08 | 安全与数据面主责；控制面协作 | **实现与当前 SHA 回归通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；控制面/区域持久化、RLS 角色、KMS 轮换与 Outbox 顺序测试及恢复演练通过，见 PR #156 与 `docs/recovery-drill.md` |
 | [#148](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/148) | 真实 Kubernetes staging 部署；GAP-05、09 | SRE 主责；QA、控制面、数据面协作 | **外部阻塞（未完成）**；本机无可用 Kubernetes staging 集群/Kubeconfig 与批准镜像 digest，标签 `status:blocked`；静态 Helm/迁移/反例验证已通过但不能替代真实集群验收 |
 | [#149](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/149) | 真实主链、Web、隔离、契约和覆盖率 CI 门禁；GAP-06、07、09、10 | SRE/CI 主责；仓库管理员、各端协作 | **门禁实现与机器人等价校验已补齐，待分支保护确认/留证**；`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage` 已加入 workflow 并通过，`compliance` 不再排除机器人 PR 而改用路径白名单等价校验（见 PR #161/#162 与 `scripts/test_check_pr.py`） |
-| [#150](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/150) | 2,000 终端真实主链性能基线；GAP-10 | 性能与数据面主责；SRE、算法协作 | **基线完成并通过，待最终合并冻结**；2,000 终端真实主链 P95/P99、错误率、成功率、Outbox 积压与资源证据见 PR #166 与 `docs/perf-baseline.md` |
-| [#151](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/151) | 三端核心域覆盖率 ≥70%；GAP-10 | 三端技术负责人分别负责；QA 核验 | **覆盖率与 CI 阈值完成并通过，待最终合并冻结**；数据面 75.29%、控制面 JaCoCo/175 tests、算法 98.39%，见 PR #162 与 `coverage` CI job |
-| [#152](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/152) | 迁移、重启、DLQ、审计恢复演练；GAP-02～05、08、09 | QA 主责；数据面、SRE、控制面协作 | **演练完成并通过，待最终合并冻结**；逐项前置/故障/恢复/最终状态与原始日志见 PR #165 与 `docs/recovery-drill.md` |
+| [#150](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/150) | 2,000 终端真实主链性能基线；GAP-10 | 性能与数据面主责；SRE、算法协作 | **基线完成并通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；2,000 终端真实主链 P95/P99、错误率、成功率、Outbox 积压与资源证据见 PR #166 与 `docs/perf-baseline.md` |
+| [#151](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/151) | 三端核心域覆盖率 ≥70%；GAP-10 | 三端技术负责人分别负责；QA 核验 | **覆盖率与 CI 阈值完成并通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；数据面 75.29%、控制面 JaCoCo/175 tests、算法 98.39%，见 PR #162 与 `coverage` CI job |
+| [#152](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/152) | 迁移、重启、DLQ、审计恢复演练；GAP-02～05、08、09 | QA 主责；数据面、SRE、控制面协作 | **演练完成并通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；逐项前置/故障/恢复/最终状态与原始日志见 PR #165 与 `docs/recovery-drill.md` |
 | [#153](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/153) | 文档、十二类缺口复盘与变更跟踪；GAP-11、12 | 文档主责；各 Issue 负责人协作 | **文档同步中**；README、metrics、milestone、Runbook、决策/内审/设备说明与需求矩阵已按当前证据更新，最终冻结证据由 #154 补齐 |
 | [#154](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/154) | 最终全量验收与 SHA/CI/证据冻结；全部 GAP | M1 验收负责人；仓库管理员、全部负责人协作 | **开放**；须等待 #148 外部环境或明确阻塞结论、#149 分支保护确认与全部变更合并后，冻结最终 SHA、CI run 与全量验收记录 |
 
 统一关闭规则：每个 Issue 必须附当前 SHA、可重复命令、原始输出和必要环境记录；不得以 DEMO、静态文件存在、历史 CI、内存单测或跳过测试替代真实验收。GAP 是否关闭以其关闭验证方式和对应执行 Issue 的共同证据为准。
 
-### 1.4 当前整改验证证据摘要（2026-12-22，最终冻结待 #154）
+### 1.4 当前整改验证证据摘要（2026-12-22，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706）
 
 | 验证域 | 当前基线 / 证据 | 状态 |
 |---|---|---|
-| 真实主链与失败/重复/重启 | `bash tests/e2e/mainline-journey.sh` / `make smoke`（PR #159）；Syslog+HTTP Pull、重复幂等、FAILED/ROLLED_BACK、TIMEOUT→RETRYING→SIGKILL→重启恢复、Outbox/Kafka 落库与双链审计；CI `e2e-mainline` 通过 | 本地与 CI 通过；随最终合并冻结 |
-| 区域审计闭环与 Web | PR #164；`/api/v1/audit` 聚合控制面与区域链、`/api/v1/audit:verify` 双链来源区分；Playwright journey 6 passed、states/axe 40 passed | 本地与 CI 通过；随最终合并冻结 |
-| 控制面/区域持久化、RLS、KMS、Outbox | PR #156/#157；控制面 PostgreSQL 规则/审计/待补写、真实重启与滚动重启测试、`db-migration`（`tcgp_migrate`/`tcgp_app`）与 `isolation-redaction` 通过；KMS 轮换/历史读取与 Outbox 同设备顺序测试通过 | 本地与 CI 通过；随最终合并冻结 |
+| 真实主链与失败/重复/重启 | `bash tests/e2e/mainline-journey.sh` / `make smoke`（PR #159）；Syslog+HTTP Pull、重复幂等、FAILED/ROLLED_BACK、TIMEOUT→RETRYING→SIGKILL→重启恢复、Outbox/Kafka 落库与双链审计；CI `e2e-mainline` 通过 | 已合并入 `main@72b5d0d` 并通过 main CI run 50894355706 |
+| 区域审计闭环与 Web | PR #164；`/api/v1/audit` 聚合控制面与区域链、`/api/v1/audit:verify` 双链来源区分；Playwright journey 6 passed、states/axe 40 passed | 已合并入 `main@72b5d0d` 并通过 main CI run 50894355706 |
+| 控制面/区域持久化、RLS、KMS、Outbox | PR #156/#157；控制面 PostgreSQL 规则/审计/待补写、真实重启与滚动重启测试、`db-migration`（`tcgp_migrate`/`tcgp_app`）与 `isolation-redaction` 通过；KMS 轮换/历史读取与 Outbox 同设备顺序测试通过 | 已合并入 `main@72b5d0d` 并通过 main CI run 50894355706 |
 | 契约与 BFF | `make contract-check STRICT=1`（7 OpenAPI / 3 Proto / 2 Event）、生成漂移、运行时契约与 BFF 集成测试通过；契约兼容性见 PR #157 | 通过 |
 | 五态与浏览器验收 | 六页 loading/empty/forbidden/partial/timeout、局部失败隔离、角色矩阵、L3 明文确认、BLOCKED 与 axe 用例通过并进入 `e2e-mainline` CI（PR #158/#161） | 通过 |
 | 迁移、恢复、DLQ、审计演练 | `bash scripts/release/recovery-drill.sh`（基线 `86a53e6`）：迁移 2/8 重复不变；控制面/数据面真实重启；命令状态与补偿、DLQ 跨重启与幂等重放、审计篡改/删尾/整链删除、待补写自动落链全部 PASS，报告见 [recovery-drill.md](recovery-drill.md) | 通过；绑定基线 SHA，最终 #154 复跑 |
 | 2,000 终端性能基线 | `bash scripts/release/perf-baseline.sh`（基线 `86a53e6`）：2,000 终端（Syslog 1,000 + HTTP Pull 1,000）全部有效，检测 P95 223.054ms/P99 237.936ms、处置 P95 202.073ms、成功率 1.0000、错误率 0、最终 Outbox 积压 0、API P95 ≤ 12.867ms，报告见 [perf-baseline.md](perf-baseline.md) | 通过；绑定基线 SHA，最终 #154 复跑 |
 | 三端核心域覆盖率 | 数据面 75.29%（各核心包均 ≥70%，真实 PG 角色）、控制面 175 tests + JaCoCo ≥70% check、算法 98.39%，CI `coverage` job 强制每包与合计 ≥70% | 通过 |
-| CI 必需门禁与机器人等价校验 | workflow 新增 `e2e-mainline`、`coverage`，`db-migration`/`isolation-redaction`/`verify` 覆盖契约生成漂移；`compliance` 不再跳过 release-please/Dependabot，改用允许路径白名单等价校验并有 `scripts/test_check_pr.py` 单测；分支保护实际必需检查配置见 #149 证据（最终合并前核对） | 部分完成：分支保护实际设置与最终 CI 证据待收口 |
+| CI 必需门禁与机器人等价校验 | workflow 新增 `e2e-mainline`、`coverage`，`db-migration`/`isolation-redaction`/`verify` 覆盖契约生成漂移；`compliance` 不再跳过 release-please/Dependabot，改用允许路径白名单等价校验并有 `scripts/test_check_pr.py` 单测；分支保护实际必需检查配置见 #149 证据（8 项 required checks 已通过 API 更新生效） | 完成：main CI run 50894355706 全绿（#148 外部阻塞仍开放） |
 | 真实 Kubernetes staging | #148 仍为外部阻塞：当前环境无可用 staging 集群/Kubeconfig 与批准 digest；本地 Helm lint/template、不可变 digest 反例与迁移脚本验证通过 | **未完成（外部阻塞）** |
 | 最终 SHA/CI/证据冻结 | #154 待执行完整命令矩阵并冻结最终 SHA、CI run、原始证据与遗留风险 | **开放** |
 
@@ -556,18 +556,18 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 
 | 跟踪标识（级别 / 任务） | 缺口与根因 | 改进项与关闭验证 | 当前状态 |
 |---|---|---|---|
-| GAP-01（P0 / Task 5、7） | 正式 E2E 依赖 `POST /api/v1/demo/journey` 旁路，真实 Syslog/HTTP Pull 未以同一事件贯穿检测、持久化处置、回读、审计和 Web；历史 12ms/79ms 只是 demo 数据 | 移除正式验收对 demo 旁路的依赖，分别由 Syslog、HTTP Pull 驱动真实 `make smoke`，按 `event_id`/`trace_id` 核对 Outbox/Kafka、唯一命令、回读、device/action/audit 与六页面，保存真实主链和浏览器原始报告 | **验证通过，待最终合并冻结**；2026-12-22 真实 `make smoke`、双入口主链、双链审计、Playwright journey/states 与 `e2e-mainline` CI 均通过；#143/#144/#146 交付，PR #159/#164/#158 |
-| GAP-02（P0 / Task 2、3） | 规则版本/发布、期望状态、控制面审计及待重试事件仍以进程内存为状态源，重启或多副本下无法保证历史、链与补写一致 | 将上述状态接入持久化事务与恢复流程；执行真实控制面重启、滚动重启和多副本测试，验证无新业务写入时审计仍自动补写 | **恢复演练与重启验证通过，待最终合并冻结**；控制面独立 `tcgp_control` 持久库真实重启、待补写跨重启自动落链（seq=2）及滚动重启测试通过；#147/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
-| GAP-03（P0 / Task 4、5） | 命令、执行尝试、执行 DLQ 和告警默认使用内存，恢复只覆盖当前进程；已有持久化服务接口不等于已接入生产主链 | 将持久化命令、尝试、DLQ 与告警接入真实数据面；重启后验证 PENDING/RUNNING/RETRYING、断网、重试耗尽、Saga 补偿及重复事件幂等 | **主链与恢复演练通过，待最终合并冻结**；真实数据面重启、FAILED/ROLLED_BACK、TIMEOUT→RETRYING→SIGKILL→重启、并发租约单副本生效及跨进程状态恢复测试通过；#143/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
-| GAP-04（P1 / Task 2、3） | 发布失败回归门禁、区域状态隔离、ACK checksum、自主审计补写及尾部/整链删除检测不完整，局部实现未形成完整反例闭环 | 阻断失败样例发布；完成区域 A/B 拉取、ACK、回滚隔离和错误 checksum 反例；让篡改、序号缺口、尾部删除、整链删除均触发可观测告警 | **反例与恢复演练通过，待最终合并冻结**；内容篡改/删尾/整链删除均 `valid=false` 且 `AUDIT_CHAIN_TAMPERED` 告警计数 3，失败回归与 ACK 反例通过；#147/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
+| GAP-01（P0 / Task 5、7） | 正式 E2E 依赖 `POST /api/v1/demo/journey` 旁路，真实 Syslog/HTTP Pull 未以同一事件贯穿检测、持久化处置、回读、审计和 Web；历史 12ms/79ms 只是 demo 数据 | 移除正式验收对 demo 旁路的依赖，分别由 Syslog、HTTP Pull 驱动真实 `make smoke`，按 `event_id`/`trace_id` 核对 Outbox/Kafka、唯一命令、回读、device/action/audit 与六页面，保存真实主链和浏览器原始报告 | **验证通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；2026-12-22 真实 `make smoke`、双入口主链、双链审计、Playwright journey/states 与 `e2e-mainline` CI 均通过；#143/#144/#146 交付，PR #159/#164/#158 |
+| GAP-02（P0 / Task 2、3） | 规则版本/发布、期望状态、控制面审计及待重试事件仍以进程内存为状态源，重启或多副本下无法保证历史、链与补写一致 | 将上述状态接入持久化事务与恢复流程；执行真实控制面重启、滚动重启和多副本测试，验证无新业务写入时审计仍自动补写 | **恢复演练与重启验证通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；控制面独立 `tcgp_control` 持久库真实重启、待补写跨重启自动落链（seq=2）及滚动重启测试通过；#147/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
+| GAP-03（P0 / Task 4、5） | 命令、执行尝试、执行 DLQ 和告警默认使用内存，恢复只覆盖当前进程；已有持久化服务接口不等于已接入生产主链 | 将持久化命令、尝试、DLQ 与告警接入真实数据面；重启后验证 PENDING/RUNNING/RETRYING、断网、重试耗尽、Saga 补偿及重复事件幂等 | **主链与恢复演练通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；真实数据面重启、FAILED/ROLLED_BACK、TIMEOUT→RETRYING→SIGKILL→重启、并发租约单副本生效及跨进程状态恢复测试通过；#143/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
+| GAP-04（P1 / Task 2、3） | 发布失败回归门禁、区域状态隔离、ACK checksum、自主审计补写及尾部/整链删除检测不完整，局部实现未形成完整反例闭环 | 阻断失败样例发布；完成区域 A/B 拉取、ACK、回滚隔离和错误 checksum 反例；让篡改、序号缺口、尾部删除、整链删除均触发可观测告警 | **反例与恢复演练通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；内容篡改/删尾/整链删除均 `valid=false` 且 `AUDIT_CHAIN_TAMPERED` 告警计数 3，失败回归与 ACK 反例通过；#147/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
 | GAP-05（P1 / Task 4、9） | 审查发现迁移 owner 与应用账号未分离，表 owner 或高权限应用角色可能绕过 RLS；仅检查表归属不能证明数据库隔离生效 | Compose、CI 与目标环境使用非 owner、非超级用户、非 `BYPASSRLS` 应用账号；执行空库/重复迁移及 `verify_rls.sql` 跨租户/区域反例。`test-migrations.sh` 不能替代应用角色 RLS 验证 | **本地/CI 数据库反例与迁移验证通过；真实集群目标环境外部阻塞**；`db-migration` 使用 `tcgp_migrate`/`tcgp_app` 非 owner 角色通过；#147 已交付，#148 staging 仍 `status:blocked` |
-| GAP-06（P1 / Task 6） | 实际 BFF 与 OpenAPI/生成类型漂移，过滤、详情、错误、幂等、分页、超时和 BLOCKED 语义不一致，生成检查未覆盖全部运行时行为 | 对齐契约、BFF 与生成类型；通过 `make contract-check STRICT=1`、生成漂移及运行时契约测试，覆盖极值分页、A→B→原键重放 A、挂起下游和 BLOCKED 端到端映射 | **契约与生成漂移检查通过，待最终合并冻结**；`make contract-check STRICT=1`、生成漂移与运行时契约测试通过；#145/#149 交付，PR #157/#161 |
-| GAP-07（P1 / Task 7） | 五态主要依赖 URL/fetch 桩和一次性 Web 验证，缺少入库浏览器回归；局部失败会隐藏成功模块，历史页面结果不能代表持续回归 | 将 Playwright 旅程纳入 CI，六页面分别验证真实 loading/empty/forbidden/partial/timeout，修复局部失败隔离并保存 HTML/JUnit、截图和追踪 | **浏览器回归进入 CI 并通过，待最终合并冻结**；Playwright journey 6 passed、states/axe 40 passed 在 `e2e-mainline` CI 运行，规则局部失败保留成功模块；#146/#149 交付，PR #158/#161 |
-| GAP-08（P1 / Task 4、8） | 采集 DLQ 易失且不可受控重放，身份/HMAC/L3 密钥职责未完全分离，Outbox 设备分区与多 relay 顺序保证不足 | 持久化采集死信并验证跨重启幂等重放；完成 fake KMS 版本、轮换、历史读取测试；以 `device_id_hash` 验证多 relay 下同设备顺序与至少一次投递 | **DLQ/密钥/顺序测试与恢复演练通过，待最终合并冻结**；死信跨数据面重启保留、真实 PG 应用角色幂等重放、KMS 轮换/历史读取与多 relay 顺序测试通过；#147/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
+| GAP-06（P1 / Task 6） | 实际 BFF 与 OpenAPI/生成类型漂移，过滤、详情、错误、幂等、分页、超时和 BLOCKED 语义不一致，生成检查未覆盖全部运行时行为 | 对齐契约、BFF 与生成类型；通过 `make contract-check STRICT=1`、生成漂移及运行时契约测试，覆盖极值分页、A→B→原键重放 A、挂起下游和 BLOCKED 端到端映射 | **契约与生成漂移检查通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；`make contract-check STRICT=1`、生成漂移与运行时契约测试通过；#145/#149 交付，PR #157/#161 |
+| GAP-07（P1 / Task 7） | 五态主要依赖 URL/fetch 桩和一次性 Web 验证，缺少入库浏览器回归；局部失败会隐藏成功模块，历史页面结果不能代表持续回归 | 将 Playwright 旅程纳入 CI，六页面分别验证真实 loading/empty/forbidden/partial/timeout，修复局部失败隔离并保存 HTML/JUnit、截图和追踪 | **浏览器回归进入 CI 并通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；Playwright journey 6 passed、states/axe 40 passed 在 `e2e-mainline` CI 运行，规则局部失败保留成功模块；#146/#149 交付，PR #158/#161 |
+| GAP-08（P1 / Task 4、8） | 采集 DLQ 易失且不可受控重放，身份/HMAC/L3 密钥职责未完全分离，Outbox 设备分区与多 relay 顺序保证不足 | 持久化采集死信并验证跨重启幂等重放；完成 fake KMS 版本、轮换、历史读取测试；以 `device_id_hash` 验证多 relay 下同设备顺序与至少一次投递 | **DLQ/密钥/顺序测试与恢复演练通过，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；死信跨数据面重启保留、真实 PG 应用角色幂等重放、KMS 轮换/历史读取与多 relay 顺序测试通过；#147/#152 交付，见 [recovery-drill.md](recovery-drill.md) |
 | GAP-09（P1 / Task 9） | 中心/区域迁移、`DATA_PLANE_URL`、staging values 与生产 digest 配置存在确定性错误，静态清单和历史发布记录未形成目标环境证据 | 通过 Helm lint/template、角色空库/重复迁移和缺 digest 反例；使用 `test-migrations.sh` 辅助核对角色 SQL，再在真实 staging 用批准 digest 执行 `smoke-staging.sh` 的真实主链、授权、Web、恢复检查 | **静态/迁移验证通过；真实 Kubernetes staging 外部阻塞未完成**；`test-migrations.sh`、`test_helm.py`、helm lint/template 与缺失 digest 反例通过；#148 仍 `status:blocked`，不得以静态验证冒充集群验收 |
-| GAP-10（P1 / Task 10） | M1-16 排除性能压测与 R1 的 2,000 终端退出口径冲突，当前没有真实主链性能及控制面、数据面、算法核心域覆盖率报告 | 按 §1.1 留存 2,000 终端 P95/P99、错误率、处置成功率、Outbox 积压原始报告；核心域覆盖率 ≥70% 或取得正式豁免，不用 demo 时延替代 | **性能与覆盖率达标，待最终合并冻结**；2,000 终端基线（检测 P95 223.054ms/P99 237.936ms、处置 P95 202.073ms、成功率 1.0000、最终积压 0）见 [perf-baseline.md](perf-baseline.md)；数据面 75.29%、控制面 JaCoCo、算法 98.39% 进入 CI；#150/#151 交付，PR #166/#162 |
+| GAP-10（P1 / Task 10） | M1-16 排除性能压测与 R1 的 2,000 终端退出口径冲突，当前没有真实主链性能及控制面、数据面、算法核心域覆盖率报告 | 按 §1.1 留存 2,000 终端 P95/P99、错误率、处置成功率、Outbox 积压原始报告；核心域覆盖率 ≥70% 或取得正式豁免，不用 demo 时延替代 | **性能与覆盖率达标，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706**；2,000 终端基线（检测 P95 223.054ms/P99 237.936ms、处置 P95 202.073ms、成功率 1.0000、最终积压 0）见 [perf-baseline.md](perf-baseline.md)；数据面 75.29%、控制面 JaCoCo、算法 98.39% 进入 CI；#150/#151 交付，PR #166/#162 |
 | GAP-11（P2 / Task 1、11） | M1/M2 基线、README/内审状态及系统设计需求矩阵曾把历史证据、后续目标写成当前事实，造成文档间漂移 | 统一当前 SHA 与历史证据边界，同步 README、M2、Runbook、metrics、决策、内审和系统设计；执行文档检查并人工核对状态、基线与需求范围 | **文档同步完成，最终冻结随 #154**；README、metrics、Runbook、决策/内审/M2、系统设计矩阵已同步当前状态与边界并通过 `check_docs.py`；#153 持续跟踪 |
-| GAP-12（P2 / Task 11） | Runbook 曾将自治、自动建 Issue、OIDC/KMS 等目标能力误写为现状，原复盘漏记 demo 旁路、内存持久化、一次性 Web 验证、部署错误和文档漂移 | 按现状/目标/外部阻塞改写 Runbook，在本节登记十二类缺口及验证方式；执行 `python3 scripts/check_docs.py`，未重验项不得提前关闭 | **已登记、同步并保留外部阻塞标注**；Runbook 现状/目标/外部阻塞分栏，`check_docs.py` 通过；M1 完成勾选仍待 #154 在最终 SHA 上复核 |
+| GAP-12（P2 / Task 11） | Runbook 曾将自治、自动建 Issue、OIDC/KMS 等目标能力误写为现状，原复盘漏记 demo 旁路、内存持久化、一次性 Web 验证、部署错误和文档漂移 | 按现状/目标/外部阻塞改写 Runbook，在本节登记十二类缺口及验证方式；执行 `python3 scripts/check_docs.py`，未重验项不得提前关闭 | **已登记、同步并保留外部阻塞标注**；Runbook 现状/目标/外部阻塞分栏，`check_docs.py` 通过；代码基线 `72b5d0d` 已通过 main CI run 50894355706 复核；M1 完成勾选仍因 #148 外部阻塞不恢复 |
 
 ### 7.2 历史改进记录（不替代当前缺口重验）
 

@@ -32,9 +32,9 @@
 | 区域对账差异 | 0 条未解释 | 控制面 `tcgp_reconciliation_diff`；数据面 `enforcement_reconciliation_differences_total` |
 | 审计链校验 | 每日通过 | `GET /api/v1/audit:verify`，定时任务每小时执行 |
 
-## M1 真实主链当前证据（2026-12-22，最终冻结待 #154）
+## M1 真实主链当前证据（2026-12-22，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706；#148 外部阻塞未解除）
 
-审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；以下为 2026-12-22 在整改堆叠 PR #156～#167 的独立基线提交上执行的真实主链、恢复演练与覆盖率证据，最终合并 SHA 与全量冻结由 #154 记录。不得用 demo、模块单测或未来 M2/R3 指标替代。
+审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；以下为 2026-12-22 在整改验证基线 `86a53e6`（PR #156～#168）上执行的真实主链、恢复演练与覆盖率证据，整改 PR 栈已合并入 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce` 并通过 main CI run [50894355706](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50894355706)；#148 真实 Kubernetes staging 外部阻塞未解除，M1 仍为“重新验收中”。不得用 demo、模块单测或未来 M2/R3 指标替代。
 
 | 证据项 | 当前实测值 | 采集方式与证据 |
 |---|---|---|

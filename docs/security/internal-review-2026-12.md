@@ -7,7 +7,7 @@
 | 评审范围 | M1 控制面、数据面、前端门户、接口契约、CI 与部署配置 |
 | 评审人 | 架构组、安全负责人 |
 | 关联 Issue | D8 外部复核资源、[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) |
-| 当前复核 | 2026-12-22：M1 仍处于“重新验收中”，最终合并 SHA 与全量证据待 #154 冻结；当前实现审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`，整改验证见堆叠 PR #156～#167 与 [recovery-drill.md](../recovery-drill.md)、[perf-baseline.md](../perf-baseline.md)；本记录保留历史评审与已关闭事项，不作为当前 M1 完成证据 |
+| 当前复核 | 2026-12-22：M1 仍处于“重新验收中”（#148 外部阻塞未解除），代码基线已冻结为 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce` 并通过 main CI run 50894355706；当前实现审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`，整改验证见 PR #156～#168（已合并入 `main@72b5d0d`）与 [recovery-drill.md](../recovery-drill.md)、[perf-baseline.md](../perf-baseline.md)；本记录保留历史评审与已关闭事项，不作为当前 M1 完成证据 |
 
 ## 1. 评审方法
 
