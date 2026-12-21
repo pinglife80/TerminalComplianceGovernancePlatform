@@ -1,12 +1,13 @@
 # 终端合规治理平台（TCGP）
 
-中心治理、区域自治、闭环处置的终端合规治理基础设施。当前处于 P0 工程初始化阶段，设计基线为《终端合规治理平台系统设计方案》V1.4。
+中心治理、区域自治、闭环处置的终端合规治理基础设施。当前处于 **M1 重新验收中**，设计基线为《终端合规治理平台系统设计方案》V1.4；历史验收与 demo 输出不作为当前完成证明。
 
 ## 1. 状态与要求
 
 - 项目等级：L3
-- 前端：React 18 + TypeScript + Ant Design 5，pnpm
-- 控制面：Java 17 + Spring Boot 3.1，Maven
+- 当前实现审查基线：`main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`（2026-12-21 Git 复核）
+- 前端：React 19 + TypeScript + Ant Design 6，pnpm
+- 控制面：Java 17 + Spring Boot 4.2，Maven
 - 数据面：Go 1.26
 - 算法：Python 3.11，uv
 - 编排：Kubernetes 1.26+ / K3s，Helm
@@ -32,7 +33,7 @@ make verify
 | `algorithm/` | Python 算法服务 |
 | `contracts/` | OpenAPI / Proto / 事件 Schema |
 | `deploy/` | Helm、Argo CD、本地 Compose |
-| `infra/` | Terraform（待 D1 部署决策） |
+| `infra/` | Terraform（D1 已关闭，按 ADR-0005 采用中心托管 K8s + 区域 K3s；云厂商与机房待采购） |
 | `tests/` | E2E、性能、混沌、安全 |
 | `docs/` | 流程、设计基线、ADR、Runbook、决策与里程碑 |
 | `assets/` | 脱敏截图与文档核验证据 |

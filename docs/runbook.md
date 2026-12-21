@@ -2,6 +2,8 @@
 
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
+> 当前边界（2026-12-21）：M1 处于“重新验收中”。Compose demo 与历史输出不等于真实主链验收；本文生产部署、证书与外部服务内容仅描述已有配置或目标约定，不代表已在真实集群验证。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
+
 ## 1. 本地启动
 
 ```bash
@@ -19,9 +21,9 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
 数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
 
-门户 Web 验收（M1）：前端 6 个页面分别为设备资产、检测结果、处置状态、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**` 并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`，无敏感查看）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链。
+门户 Web 联调（M1 重新验收中）：前端 6 个页面分别为设备资产、检测结果、处置状态、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**` 并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`，无敏感查看）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链。
 如需源码方式单独启动，数据面示例：
-`DEMO_MODE=true DEMO_CONTROL_PLANE_URL=http://localhost:8080 DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111 REGION_ID=22222222-2222-4222-8222-222222222222 DETECTION_RULES_PATH=../tests/e2e/rules DETECTION_IDENTITY_PEPPER=<32 字节以上> go run ./cmd/dataplane`。
+`DEMO_MODE=true DEMO_CONTROL_PLANE_URL=http://localhost:8080 DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111 REGION_ID=22222222-2222-4222-8222-222222222222 DETECTION_RULES_PATH=../tests/e2e/rules DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。
 采集接入默认关闭，按需设置以下环境变量：
 
 | 变量 | 默认 | 说明 |
@@ -34,7 +36,10 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `INGEST_OUTPUT_PATH` | 空 | 标准化事件 NDJSON 输出文件；为空时仅计数 |
 | `DETECTION_RULES_PATH` | 空 | 规则 JSON 文件或目录；为空时关闭检测 |
 | `DETECTION_TENANT_ID` | `tenant-local` | 检测作用域租户，规则 `scope.tenant` 需匹配或为 `*` |
-| `DETECTION_IDENTITY_PEPPER` | 空 | 身份派生 pepper，至少 32 字节；启用检测时必需，生产从 KMS 注入 |
+| `DETECTION_IDENTITY_PEPPER` | 空 | 仅用于 device_id 的身份派生 pepper，至少 32 字节；启用检测时必需；生产目标为经外部 KMS/Vault 适配注入，该适配尚未完成 |
+| `DETECTION_HMAC_KEY` | 空 | 独立的字段/审计 HMAC 主密钥，至少 32 字节；不得复用 identity pepper |
+| `L3_FAKE_KMS_KEY_ID` / `L3_FAKE_KMS_KEK` | 空 | M1 本地/测试 L3 区域密钥域与 KEK；配置 PostgreSQL 时必需，生产外部 KMS 适配尚未完成 |
+| `L3_LEGACY_DECRYPTION_KEY` | 空 | 可选旧格式只读密钥，用于历史读取和懒重加密；不得回落到 identity pepper |
 | `POSTGRES_DSN` / `KAFKA_BROKERS` | 空 | 两者同时配置时启用区域 PostgreSQL + Outbox + Kafka 持久化模式 |
 | `DETECTION_OUTBOX_TOPIC` | `detected.results` | 检测结果 Kafka topic；CloudEvents type 为 `tcgp.compliance.result.v1` |
 | `DETECTION_OUTBOX_INTERVAL` / `DETECTION_OUTBOX_BATCH_SIZE` | `1s` / `100` | relay 轮询间隔与单批读取上限 |
@@ -45,10 +50,12 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `DETECTION_BUDGET` / `DETECTION_P95_BUDGET` | `2s` / `100ms` | 单事件评估预算与 P95 基线 |
 
 检测默认关闭。本地启用示例：
-`DETECTION_RULES_PATH=../control-plane/src/main/resources/rules/samples DETECTION_IDENTITY_PEPPER=<32 字节以上> go run ./cmd/dataplane`。
+`DETECTION_RULES_PATH=../control-plane/src/main/resources/rules/samples DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。
 规则按 ID 取最高版本；同一 `event_id + rule_id + rule_version` 只产生一条结果。
 
-配置 `POSTGRES_DSN` 与 `KAFKA_BROKERS` 后，`tenant_id`/`region_id` 必须为 UUID。检测结果与完整 CloudEvent 在同一事务分别写入 `compliance_result`、`outbox`，relay 再投递 Kafka 并回填 `published_at`。数据库唯一约束保证进程重启后的幂等；Kafka 采用至少一次语义，消费方按 `result_id` 去重。Kafka 失败保留 Outbox、累计 `attempts/last_error` 并持续重试，不在业务事务内远程发布。
+配置 `POSTGRES_DSN` 与 `KAFKA_BROKERS` 后，`tenant_id`/`region_id` 必须为 UUID。检测结果与完整 CloudEvent 在同一事务分别写入 `compliance_result`、`outbox`，relay 再投递 Kafka 并回填 `published_at`。数据库唯一约束保证进程重启后的幂等；Kafka 采用至少一次语义，消费方按 `result_id` 去重；设备事件使用稳定 `device_id_hash` 分区键，relay 通过数据库会话级设备锁保证多副本下同设备首投顺序。Kafka 失败保留 Outbox、累计 `attempts/last_error` 并持续重试，不在业务事务内远程发布。
+
+Compose 使用独立 `tcgp_migrate` 执行 Flyway，数据面仅以 `tcgp_app` 连接；两者均为非超级用户、非 `BYPASSRLS`，应用账号不是表 owner。`db-roles` 一次性服务通过 `data-plane/tests/init_roles.sql` 幂等初始化角色，已有数据卷也会在迁移前完成授权。Task 4 提供 `enforcement.PostgresCommandStore` 与 `ingest.PostgresDeadLetterStore`/`DeadLetterReplayer` 服务接口：命令恢复必须传租户/区域作用域，采集 DLQ 查询分页上限为 200，重放保留 `event_id` 并要求下游按该 ID 幂等；尚未接入 Task 5 的生产主链或公开 HTTP 重放端点。真实应用角色反例脚本为 `data-plane/tests/verify_rls.sql`。
 
 排障时先查未发布数量与错误摘要，再查 `detection_outbox_*` 指标；`DetectionProcessingErrors` 覆盖评估/结果写入错误，`DetectionOutboxPublishFailed` 覆盖单轮 Kafka 投递最终失败。修复 PostgreSQL/Kafka 后无需重放 NDJSON：
 ```sql
@@ -74,7 +81,7 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
   http://localhost:8080/api/v1/audit:verify | jq .
 ```
 
-`make smoke` 在健康检查后执行 E2E 旅程，覆盖未授权 USB 接入的检测、阻断、回读与审计可见；并注入设备拒绝、回读不一致两类失败。随后查询区域 PostgreSQL 并消费 Kafka，断言结果落库、Outbox 已发布、CloudEvents 契约与 L3 脱敏。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。
+`make smoke` 的历史 demo 旅程在健康检查后覆盖未授权 USB 接入的检测、阻断、回读与审计可见，并注入设备拒绝、回读不一致两类失败；随后查询区域 PostgreSQL 并消费 Kafka，断言结果落库、Outbox 已发布、CloudEvents 契约与 L3 脱敏。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。该 demo 旅程仅作辅助演示，不能替代真实主链验收；M1 重验须按 Task 5 接通真实 Syslog/HTTP Pull 主链，并在 Task 11.4 记录当前 SHA 的真实 `make smoke` 结果，本文不预先声明该重验已通过。
 
 算法：`cd algorithm && uv run pytest`。
 
@@ -144,6 +151,8 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    gh release download <tag> --pattern 'sbom-*.spdx.json'
    gh release download <tag> --pattern 'release-digests.txt'
    ```
+> 以下 staging/生产步骤是目标操作约定。真实集群、域名证书和外部凭据尚未就绪，当前没有 staging/生产集群验证结论；实际执行后必须补充当前 SHA、环境与命令证据。
+
 6. staging 部署（必须使用 Release 中的 digest）：
    ```bash
    TAG=v0.2.2 \
@@ -165,7 +174,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    ```
 8. 每档观察至少 30 分钟：错误率、P95 时延、处置成功率、对账差异。
 
-### 3.1 生产域名与证书
+### 3.1 生产域名与证书目标约定（外部环境未就绪）
 
 | 项 | 值 |
 |---|---|
@@ -174,15 +183,15 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 | 区域数据面 | `<region>-data.tcgp.example.com` |
 | staging | `staging.tcgp.example.com`、`<region>-staging.tcgp.example.com` |
 
-- `example.com` 为占位域名，备案与采购完成后替换为真实域名；替换时同步 Ingress、证书以及冒烟/回滚脚本中的 `CONTROL_URL`、`DATA_URL`。
-- TLS 在入口 Ingress 或云负载均衡终止，仅开放 HTTPS；HTTP 请求返回 301 跳转 HTTPS。
-- 证书由 ACME（Let's Encrypt）自动签发，使用 cert-manager `ClusterIssuer`；单域名走 HTTP-01，泛域名走 DNS-01。
-- 私钥与 ACME 账户密钥存放于集群 Secret（生产接入 Vault/KMS，见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文。
-- 证书有效期 90 天，到期前 30 天自动续期；续期失败由 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。
+- `example.com` 为占位域名，备案与采购完成后替换为真实域名；替换时同步 Ingress、证书以及冒烟/回滚脚本中的 `CONTROL_URL`、`DATA_URL`。#85 关闭仅表示该约定与值班流程已收口，不表示真实域名或证书已签发。
+- 目标 TLS 在入口 Ingress 或云负载均衡终止，仅开放 HTTPS；HTTP 请求返回 301 跳转 HTTPS。
+- 目标采用 ACME（Let's Encrypt）与 cert-manager `ClusterIssuer` 自动签发；单域名走 HTTP-01，泛域名走 DNS-01。该链路尚未在真实集群部署验证。
+- 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；外部 KMS/Vault 适配尚未完成，不能仅凭 Secret 引用宣称落地。
+- 目标证书有效期 90 天、到期前 30 天自动续期；续期失败的目标路径为 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。外部 IM 通道与演练由 M2-03 验收。
 
-### 3.2 Kubernetes 生产部署（Helm + Argo CD）
+### 3.2 Kubernetes 生产部署目标（Helm + Argo CD，未做真实集群验证）
 
-Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。本地/CI 与生产共用镜像和清单，环境差异只落在 values/Secret 上。
+Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。本地/CI 与生产目标共用镜像和清单，环境差异只落在 values/Secret 上。当前仅将现有 Chart/Argo CD 文件作为静态部署基线，不得据此宣称真实集群已部署或验证。
 
 1. 本地校验 Chart（CI 与 `publish-chart` 执行相同检查）：
    ```bash
@@ -199,10 +208,39 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    ```
 2. 部署前在目标命名空间准备 Secret（由 External Secrets / Sealed Secrets 生成，禁止提交到 Git）：
    - 控制面：`tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`（`FLYWAY_URL`/`FLYWAY_USER`/`FLYWAY_PASSWORD`）
-   - 数据面：`tcgp-data-plane-secrets`（`POSTGRES_DSN`/`KAFKA_BROKERS`/`DETECTION_IDENTITY_PEPPER` 等）、`tcgp-region-db-migrations`
+   - 数据面：`tcgp-data-plane-secrets`（`POSTGRES_DSN`/`KAFKA_BROKERS`/`DETECTION_IDENTITY_PEPPER`/`DETECTION_HMAC_KEY`/本地测试 `L3_FAKE_KMS_KEK` 等）、`tcgp-region-db-migrations`
 3. 用 `release-digests.txt` 为各组件指定 `image.digest`，禁止 `latest`；`migrations.enabled=true` 时 Flyway Job 作为 Helm/Argo CD PreSync hook 在业务 Pod 就绪前执行，迁移失败会阻断发布。
 4. 通过 Argo CD 应用 `deploy/argocd/application-center.yaml` 与各区域复制替换后的 `application-region-template.yaml` 部署；自动同步关闭 prune、保留 selfHeal 检测漂移，删除资源需人工确认。目录约定见 [deploy/argocd/README.md](../deploy/argocd/README.md)。
-5. 生产 values 显式关闭 demo Profile、`DEMO_MODE=false`；网关/Ingress 终止 TLS，前向认证与 OIDC 接入后，移除本地 `X-Roles` 信任头。域名与证书占位按 §3.1 替换。
+5. 生产 values 目标是显式关闭 demo Profile、`DEMO_MODE=false`，并由网关/Ingress 终止 TLS。真实 OIDC 接入尚未完成，禁止把替换 values/Secret 视为已接入；必须完成身份适配、组映射、令牌校验、break-glass 流程、桩请求头禁用及目标环境验证后，方可移除本地 `X-Roles` 信任头。域名与证书占位按 §3.1 替换。
+
+### 3.3 一次性数据库迁移验证（非集群验收）
+
+前置条件：本机具有 Docker CLI、可用 Docker daemon，并能拉取 PostgreSQL/Flyway 镜像。脚本读取 Chart 内的 `control-plane`、`data-plane` 迁移目录，可用 `POSTGRES_IMAGE`（默认 `postgres:16-alpine`）与 `FLYWAY_IMAGE`（默认 `flyway/flyway:10.20.1`）覆盖镜像：
+
+```bash
+POSTGRES_IMAGE=postgres:16-alpine \
+FLYWAY_IMAGE=flyway/flyway:10.20.1 \
+bash scripts/release/test-migrations.sh
+```
+
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。本轮仅登记用法，未执行该脚本；后续通过记录必须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+
+### 3.4 staging 核心旅程验证（目标入口，真实环境未就绪）
+
+前置条件：真实 staging 已部署且控制面、数据面、Web 地址可达，调用方已准备授权、Web、恢复三类真实 smoke 命令及其依赖，本机具有 `make`。必填 `CONTROL_BASE`、`DATA_BASE`、`WEB_BASE_URL` 与三个 `*_SMOKE_CMD`；`NAMESPACE` 默认 `tcgp-staging`，`KUBE_CONTEXT` 默认空。健康地址默认取 `${CONTROL_BASE}/api/v1/health`、`${DATA_BASE}/api/v1/health`，Web 地址默认取 `WEB_BASE_URL`，可分别用 `CONTROL_URL`、`DATA_URL`、`WEB_URL` 覆盖。
+
+```bash
+# 配置模板：所有占位值与三类子命令都必须替换为真实环境值和可执行命令。
+CONTROL_BASE='https://<control-staging-host>' \
+DATA_BASE='https://<data-staging-host>' \
+WEB_BASE_URL='https://<web-staging-host>' \
+AUTHORIZATION_SMOKE_CMD='<真实授权 smoke 命令>' \
+WEB_SMOKE_CMD='<真实 Web smoke 命令>' \
+RECOVERY_SMOKE_CMD='<真实恢复 smoke 命令>' \
+bash scripts/release/smoke-staging.sh
+```
+
+脚本导出上述环境变量，依次执行 `make smoke`、授权 smoke、Web smoke、恢复 smoke；后三类命令经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。当前 `make smoke` 的真实 Syslog/HTTP Pull 主链仍按 GAP-01/Task 5 重验，Web 入库浏览器回归按 GAP-07/Task 7 重验；脚本名称或最终 PASS 文案本身不构成证据。本轮未执行该脚本，当前没有真实 staging 验证结论；执行后必须留存当前 SHA、环境、变更单号及四类检查的原始输出。
 
 ## 4. 回滚
 
@@ -269,10 +307,10 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 
 | 现象 | 首查 | 处置 |
 |---|---|---|
-| 区域离线 | 节点心跳、网络链路 | 区域进入自治模式，恢复后 5 分钟内对账 |
+| 区域离线 | 节点心跳、网络链路 | 当前 M1 不承诺区域自治；暂停高风险变更，恢复后人工核对版本与状态。72 小时自治及恢复后 5 分钟对账是 M2-05 目标 |
 | Kafka 积压 | 消费位点、分区倾斜、下游时延 | 扩容消费者或限流上游，禁止直接重置位点 |
 | 处置不生效 | 回读结果、设备可达性、适配器日志 | 触发补偿回滚并升级告警，禁止重复下发同一 `command_id` |
-| 中心不可达 | 控制面健康、数据库连接 | 区域按最后已知配置运行，禁止手工修改本地策略 |
+| 中心不可达 | 控制面健康、数据库连接 | 当前 M1 不宣称可按最后已知配置持续自动处置；禁止手工修改本地策略，恢复后执行人工对账。自动降级与对账由 M2-05 实现并验收 |
 | 审计链断裂 | 链域与序号连续性 | 立即冻结相关审计写入，按规范重建并记录事件 |
 
 ### 5.1 SLO 告警处置与静默
@@ -323,24 +361,41 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 | 二级升级 | `tcgp-escalation@example.com` | 安全与网络负责人，处理跨区域、设备与证书异常 | 30 分钟未恢复升级 |
 | 三级升级 | `tcgp-leadership@example.com` | 数据主权、批量误阻断、审计不可用等重大事件 | 立即上报 |
 
-- 值班按周轮换，每周一 10:00（Asia/Shanghai）交接，覆盖 7×24。
-- 告警统一发送至 IM 群 `tcgp-alerts`；P0/P1 同时抄送一级邮箱组。
+- 值班目标按周轮换，每周一 10:00（Asia/Shanghai）交接，覆盖 7×24；#85 关闭表示该约定已确认，实际人员排班仍在内部值班系统维护。
+- 外部告警目标统一发送至 IM 群 `tcgp-alerts`，P0/P1 同时抄送一级邮箱组；当前仅有本地 Alertmanager 路由演示，真实外部通道与可达性由 M2-03 验收。
 - 邮箱组与 IM 群均为别名占位，实际人员名单在内部值班系统维护，不入库。
 
 ### 6.2 升级与复盘
 
-- 一级响应：平台告警自动创建 Issue 并标注 `p:0`。
+- 一级响应：值班人员根据告警人工创建或更新 `p:0` Issue；当前没有告警自动创建 Issue 能力，后续如建设该集成须单独验收。
 - 二级升级：30 分钟未恢复，通知安全与网络负责人。
 - 三级升级：涉及数据主权、批量误阻断或审计不可用时立即上报。
 - 所有处置必须留审计记录，事后 48 小时内补复盘。
 
-## 7. 待补
+## 7. 决策闭环、外部阻塞与目标能力
 
-- D1 已确认（ADR-0005）；真实集群、命名空间与云厂商信息在采购落地后补充。
-- D2、D3、D5、D8 已确认：身份源见 ADR-0006，中间件见 ADR-0007，合规口径见 `docs/compliance-baseline.md`，内部安全评审见 `docs/security/internal-review-2026-12.md`。
-- D4 已完成真机验证（TC-D4-01~08），适配器与脱敏夹具见 `docs/device-lab.md`；[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) 已关闭。
-- Prometheus/Grafana 与 SLO 告警已在本地 compose `observability` profile 落地；生产 APM、外部告警通道与 Helm ServiceMonitor 待采购或 M2 集群落地后补充。
-- 生产部署基线（前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA、Argo CD 清单）已落地；真实集群/Kubeconfig、域名证书、OIDC 与 KMS/Vault 凭据落地后仅需替换 values/Secret 并同步 Argo CD。
+### 7.1 已关闭事项（非当前阻塞）
+
+- D1 已确认（ADR-0005），部署形态为中心托管 K8s + 区域 K3s；该决策不证明真实集群已经部署或验证。
+- D2、D3、D5、D8 已确认：身份源方案见 ADR-0006，中间件见 ADR-0007，合规口径见 `docs/compliance-baseline.md`，历史内部安全评审见 `docs/security/internal-review-2026-12.md`。D2 决策关闭不等于 OIDC 已实现。
+- D4 已完成首个受支持档位的真机验证（TC-D4-01~08），适配器、验证边界与脱敏夹具见 `docs/device-lab.md`；[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) 已关闭，不再作为真机到位阻塞。
+- [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) 已关闭，域名/证书/值班约定不再重复列为当前阻塞；真实人员与敏感值仍在内部系统或 Secret 维护。
+
+### 7.2 当前本地与静态基础
+
+- Prometheus/Grafana 与 SLO 告警已在本地 Compose `observability` profile 落地；Alertmanager 本地仅演示路由与静默，不代表外部通知可达。
+- 前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA 与 Argo CD 清单是现有静态部署基线；当前没有真实 staging/生产集群验证结论，必须经 Task 9/11.4 重验后才能记录环境结论。
+
+### 7.3 外部未就绪项
+
+- 真实集群/Kubeconfig、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待外部环境就绪，按 [M2 清单 §4.2](milestone-2-issues.md#42-外部未就绪项当前外部阻塞) 单列跟踪。
+- 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；外部输入就绪后仍须完成应用适配和目标环境验证。
+
+### 7.4 目标能力（非当前现状）
+
+- 区域断网 72 小时自治、恢复后 5 分钟对账及连续失败升级属于 M2-05，当前不得作为故障处置的既有能力依赖。
+- 告警由值班人员人工创建/更新 Issue；自动建 Issue 不是当前能力。
+- 真实 OIDC 与外部 KMS/Vault **不是仅替换 values/Secret**：OIDC 需完成认证、组映射、令牌校验、break-glass 与桩头禁用验证；KMS/Vault 需完成密钥适配、版本/轮换、历史数据读取、故障与回滚验证。完成前只能使用明确隔离的本地开发桩/fake KMS，不得宣称生产接入完成。
 
 ## 8. 项目看板
 
