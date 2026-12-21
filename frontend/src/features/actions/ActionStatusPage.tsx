@@ -3,7 +3,6 @@ import { Button, Card, Space, Tag, Typography } from "antd";
 import { useSearchParams } from "react-router-dom";
 import {
   listActions,
-  parsePageState,
   type Action,
   type ActionState,
 } from "../../shared/api/bffClient";
@@ -31,7 +30,6 @@ export default function ActionStatusPage() {
   const { tenant, region, role, can } = usePortal();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const state = parsePageState(searchParams.get("state"));
   const actionState = (searchParams.get("actionState") as ActionState | null) ?? undefined;
   const page = Number(searchParams.get("page") ?? "1") || 1;
   const canRead = can("enforcement:read");
@@ -55,13 +53,12 @@ export default function ActionStatusPage() {
   };
 
   const query = useQuery({
-    queryKey: ["actions", tenant.id, region.id, role.id, state, actionState, page],
+    queryKey: ["actions", tenant.id, region.id, role.id, actionState, page],
     queryFn: () =>
       listActions({
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state,
         actionState,
         page,
         pageSize: PAGE_SIZE,

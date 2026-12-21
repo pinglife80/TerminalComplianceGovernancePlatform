@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "lint": "eslint src --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e:states": "playwright test --config=../tests/web/playwright.config.ts",
+    "test:e2e:journey": "playwright test --config=../tests/web/playwright.journey.config.ts",
+    "test:e2e": "pnpm test:e2e:states && pnpm test:e2e:journey"
   },
   "dependencies": {
     "@ant-design/v5-patch-for-react-19": "1.0.3",
@@ -21,7 +24,9 @@
     "react-router-dom": "7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.11.1",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "^1.58.2",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",

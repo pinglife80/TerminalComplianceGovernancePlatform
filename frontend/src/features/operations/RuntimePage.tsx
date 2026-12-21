@@ -12,10 +12,9 @@ import {
   message,
 } from "antd";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   getRuntimeOverview,
-  parsePageState,
   runDemoJourney,
   type DemoJourneyReport,
   type DemoJourneyStep,
@@ -71,8 +70,6 @@ function StatsCard({ title, data }: { title: string; data?: Record<string, unkno
 export default function RuntimePage() {
   const { tenant, region, role, can } = usePortal();
   const queryClient = useQueryClient();
-  const [searchParams] = useSearchParams();
-  const state = parsePageState(searchParams.get("state"));
   const canRead = can("enforcement:read");
   const canExecute = can("enforcement:execute");
   const [failure, setFailure] = useState("");
@@ -82,13 +79,12 @@ export default function RuntimePage() {
     tenantId: tenant.id,
     regionId: region.id,
     role: role.id,
-    state,
   };
 
   const query = useQuery({
-    queryKey: ["runtime-overview", tenant.id, region.id, role.id, state],
+    queryKey: ["runtime-overview", tenant.id, region.id, role.id],
     queryFn: () => getRuntimeOverview(context),
-    enabled: canRead && state !== "empty",
+    enabled: canRead,
   });
 
   const journeyMutation = useMutation({
@@ -97,7 +93,6 @@ export default function RuntimePage() {
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state: "normal",
         failure: failure || undefined,
       }),
     onSuccess: (result) => {
@@ -115,21 +110,46 @@ export default function RuntimePage() {
   const overview = query.data;
   const dataPlane = overview?.dataPlane ?? {};
   const health = dataPlane.health ?? {};
-  const partial = state === "partial" || Boolean(overview?.partial);
+  const dataPlaneSections = Object.values(dataPlane).filter(
+    (section): section is Record<string, unknown> =>
+      typeof section === "object" && section !== null,
+  );
+  const hasDataPlaneSection = dataPlaneSections.some(
+    (section) =>
+      section &&
+      Object.entries(section).some(([key, value]) => key !== "error" && value !== undefined),
+  );
+  const hasControlPlaneMetrics = Boolean(
+    overview &&
+      (overview.controlPlane.metrics.rulesTotal !== 0 ||
+        overview.controlPlane.metrics.reconciliationDiff !== 0),
+  );
+  const empty = Boolean(
+    overview &&
+      overview.controlPlane.status === "UNKNOWN" &&
+      !hasControlPlaneMetrics &&
+      !hasDataPlaneSection,
+  );
+  const partial = Boolean(
+    overview?.partial ||
+      dataPlaneSections.some(
+        (section) => section && typeof section.error === "string" && section.error.length > 0,
+      ),
+  );
 
   const stepColumns: DataTableColumn<DemoJourneyStep>[] = [
     {
       key: "name",
       title: "步骤",
       width: 140,
-      render: (record) => <Typography.Text code>{record.name}</Typography.Text>,
+      render: (record) => <Typography.Text code>{record.name ?? "未命名步骤"}</Typography.Text>,
     },
     {
       key: "status",
       title: "结果",
       width: 90,
       render: (record) => (
-        <Tag color={record.status === "PASS" ? "green" : "red"}>{record.status}</Tag>
+        <Tag color={record.status === "PASS" ? "green" : "red"}>{record.status ?? "UNKNOWN"}</Tag>
       ),
     },
     {
@@ -145,10 +165,7 @@ export default function RuntimePage() {
         title="M1 运行验证"
         description={`聚合控制面与区域数据面的健康、采集、检测、处置、指标与审计能力，并可从 Web 触发端到端演示链路。当前区域：${region.name}。`}
         extra={
-          <Button
-            onClick={() => void query.refetch()}
-            disabled={!canRead || state === "empty"}
-          >
+          <Button onClick={() => void query.refetch()} disabled={!canRead}>
             刷新
           </Button>
         }
@@ -167,7 +184,7 @@ export default function RuntimePage() {
         forbidden={!canRead}
         forbiddenTitle="无权限访问运行验证"
         loadingLabel="正在聚合控制面与数据面运行状态…"
-        empty={state === "empty"}
+        empty={empty}
         emptyTitle="暂无运行数据"
         emptyDescription={`${tenant.name} / ${region.name} 暂无运行观测数据。`}
         partial={partial}
@@ -329,7 +346,7 @@ export default function RuntimePage() {
                       caption="演示链路步骤"
                       columns={stepColumns}
                       rows={report.steps}
-                      rowKey={(record) => record.name}
+                      rowKey={(record) => record.name ?? JSON.stringify(record)}
                       page={1}
                       pageSize={report.steps.length}
                       total={report.steps.length}

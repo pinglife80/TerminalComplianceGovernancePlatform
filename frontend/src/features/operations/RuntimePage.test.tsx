@@ -1,5 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderPortal } from "../../test/renderPortal";
 
 describe("M1 运行验证页", () => {
@@ -13,6 +13,14 @@ describe("M1 运行验证页", () => {
     fireEvent.click(screen.getByRole("button", { name: "运行演示链路" }));
     expect(await screen.findByText(/演示链路结果：PASS/)).toBeInTheDocument();
     expect(await screen.findByText("演示链路步骤")).toBeInTheDocument();
+
+    const demoRequest = vi.mocked(globalThis.fetch).mock.calls.find(([input]) =>
+      String(input).startsWith("/api/v1/demo/journey"),
+    );
+    expect(demoRequest).toBeDefined();
+    const headers = demoRequest?.[1]?.headers as Record<string, string>;
+    expect(headers["Idempotency-Key"]).toMatch(/^[0-9a-f]{32}$/);
+    expect(headers["Idempotency-Key"].length).toBeLessThanOrEqual(128);
   });
 
   it("审计员只读查看并禁用演示链路触发", async () => {
@@ -22,14 +30,4 @@ describe("M1 运行验证页", () => {
     expect(screen.getByRole("button", { name: "运行演示链路" })).toBeDisabled();
   });
 
-  it.each([
-    ["normal", "控制面状态"],
-    ["empty", "暂无运行数据"],
-    ["forbidden", "无权限访问运行验证"],
-    ["partial", "部分区域数据加载失败"],
-    ["timeout", "请求超时"],
-  ])("在 %s 状态下展示对应视图", async (state, expectedText) => {
-    renderPortal([`/runtime?state=${state}`], "operator");
-    expect(await screen.findByText(expectedText)).toBeInTheDocument();
-  });
 });

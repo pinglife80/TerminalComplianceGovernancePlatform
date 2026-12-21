@@ -23,6 +23,10 @@ body {
   top: 8px;
 }
 
+.ant-tag-green {
+  color: var(--ant-green-7);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

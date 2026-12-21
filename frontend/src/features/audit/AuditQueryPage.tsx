@@ -4,7 +4,6 @@ import type { CSSProperties, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   listAuditEvents,
-  parsePageState,
   verifyAuditChain,
   type AuditEvent,
 } from "../../shared/api/bffClient";
@@ -45,7 +44,6 @@ export default function AuditQueryPage() {
   const { token } = theme.useToken();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const state = parsePageState(searchParams.get("state"));
   const from = searchParams.get("from") ?? undefined;
   const to = searchParams.get("to") ?? undefined;
   const actor = searchParams.get("actor") ?? undefined;
@@ -73,17 +71,7 @@ export default function AuditQueryPage() {
   };
 
   const resetFilters = () => {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams();
-        const currentState = previous.get("state");
-        if (currentState) {
-          next.set("state", currentState);
-        }
-        return next;
-      },
-      { replace: true },
-    );
+    setSearchParams(new URLSearchParams(), { replace: true });
   };
 
   const query = useQuery({
@@ -92,7 +80,6 @@ export default function AuditQueryPage() {
       tenant.id,
       region.id,
       role.id,
-      state,
       from,
       to,
       actor,
@@ -105,7 +92,6 @@ export default function AuditQueryPage() {
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state,
         from,
         to,
         actor,
@@ -118,13 +104,12 @@ export default function AuditQueryPage() {
   });
 
   const chainQuery = useQuery({
-    queryKey: ["audit-chain", tenant.id, region.id, role.id, state],
+    queryKey: ["audit-chain", tenant.id, region.id, role.id],
     queryFn: () =>
       verifyAuditChain({
         tenantId: tenant.id,
         regionId: region.id,
         role: role.id,
-        state,
       }),
     enabled: canRead,
   });
@@ -365,6 +350,20 @@ export default function AuditQueryPage() {
             />
           ) : null}
         </Card>
+      ) : null}
+
+      {query.data && chainQuery.error ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="部分审计模块加载失败"
+          description="哈希链校验暂时不可用，已成功加载的审计事件列表继续保留。"
+          action={
+            <Button size="small" onClick={() => void chainQuery.refetch()}>
+              重试链校验
+            </Button>
+          }
+        />
       ) : null}
 
       <AsyncPage
