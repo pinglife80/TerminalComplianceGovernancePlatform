@@ -10,8 +10,8 @@ repos:
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-yaml
-        # Helm 模板含 Go template 语法，原始 YAML 不合法；由 CI 的 helm lint 校验。
-        exclude: ^deploy/helm/.*/templates/
+        # Helm 模板与 Compose override 含模板/自定义标签，由 helm lint 或 Compose 校验。
+        exclude: ^(deploy/helm/.*/templates/|tests/e2e/docker-compose\..*\.ya?ml)$
       - id: check-json
       - id: check-toml
       - id: check-merge-conflict

@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/tcgp/data-plane/internal/ingest"
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 const (
@@ -168,12 +170,30 @@ func newRawEvent(sourceID, protocol string, now func() time.Time, payload []byte
 	if now == nil {
 		now = time.Now
 	}
+	eventID := ingest.StableEventID(sourceID, payload)
+	if message, err := ParseRFC5424(payload); err == nil {
+		ids := make([]string, 0, len(message.StructuredData))
+		for id := range message.StructuredData {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			for name, value := range message.StructuredData[id] {
+				if strings.EqualFold(name, "event_id") || strings.EqualFold(name, "eventid") {
+					if candidate := strings.TrimSpace(value); candidate != "" && len(candidate) <= 128 {
+						eventID = candidate
+					}
+				}
+			}
+		}
+	}
 	return ingest.RawEvent{
-		EventID:    ingest.NewEventID(),
+		EventID:    eventID,
 		SourceID:   sourceID,
 		SourceType: ingest.SourceTypeSyslog,
 		Protocol:   protocol,
 		ReceivedAt: now().UTC(),
+		TraceID:    observability.NewTraceID(),
 		Payload:    payload,
 	}
 }
