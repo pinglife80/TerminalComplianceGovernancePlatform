@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.4.0...v0.5.0) (2026-12-21)
+
+
+### 新功能
+
+* **deploy:** 补齐生产部署基线（前端容器化、Helm 与 Argo CD） ([#142](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/142)) ([e550a34](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/e550a3400012b5f04521b757aa6d158b083dc614))
+* **enforcement:** 新增华为 VRP 适配器与脱敏夹具 ([#134](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/134)) ([#135](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/135)) ([d9d2034](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/d9d20348634ad45fbca05bbcd8d38df5b0a8ab86))
+* **portal:** 打通 M1 Web 全量验收面并接入真实 BFF 数据 ([#140](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/140)) ([866ab6c](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/866ab6c0d984fb6573dcc47311a096aca46bfc3c))
+
 ## [0.4.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.3.0...v0.4.0) (2026-12-21)
 
 
