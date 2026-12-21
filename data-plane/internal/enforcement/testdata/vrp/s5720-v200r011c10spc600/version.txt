@@ -1,0 +1,16 @@
+Huawei Versatile Routing Platform Software
+VRP (R) software, Version 5.170 (S5720 V200R011C10SPC600)
+Copyright (C) 2000-2018 HUAWEI TECH Co., Ltd.
+HUAWEI S5720S-28P-PWR-LI-AC Routing Switch uptime is 129 weeks, 3 days, 21 hours, 12 minutes
+
+ES5D2V28S0XX 0(Master)  : uptime is 129 weeks, 3 days, 21 hours, 10 minutes
+DDR             Memory Size : 512   M bytes
+FLASH Total     Memory Size : 512   M bytes
+FLASH Available Memory Size : 238   M bytes
+Pcb           Version   : VER.A
+BootROM       Version   : 020b.0a05
+BootLoad      Version   : 020b.0a06
+CPLD          Version   : 0106
+Software      Version   : VRP (R) Software, Version 5.170 (V200R011C10SPC600)
+FLASH         Version   : 0x0
+<DEMO>
