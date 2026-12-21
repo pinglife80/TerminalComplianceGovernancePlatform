@@ -47,6 +47,11 @@ jobs:
             deploy:
               - 'deploy/**'
               - 'infra/**'
+              - 'frontend/Dockerfile'
+              - 'frontend/nginx/**'
+              - 'data-plane/migrations/**'
+              - 'scripts/check_docs.py'
+              - '.github/workflows/release.yml'
 
       - if: steps.filter.outputs.contracts == 'true'
         uses: bufbuild/buf-setup-action@v1
@@ -127,7 +132,17 @@ jobs:
       - if: steps.filter.outputs.deploy == 'true'
         uses: azure/setup-helm@v4
       - if: steps.filter.outputs.deploy == 'true'
-        run: helm lint deploy/helm/*
+        run: |
+          helm lint deploy/helm/tcgp
+          for values in \
+            deploy/helm/tcgp/values/center-control-plane.yaml \
+            deploy/helm/tcgp/values/center-frontend.yaml \
+            deploy/helm/tcgp/values/region-data-plane.yaml; do
+            helm template tcgp-ci deploy/helm/tcgp -f "${values}" > /dev/null
+          done
+          helm template tcgp-frontend deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/center-frontend.yaml \
+            -f deploy/helm/tcgp/values/staging-overrides.yaml > /dev/null
 
   isolation-redaction:
     runs-on: ubuntu-latest

@@ -59,6 +59,9 @@ jobs:
           - name: algorithm
             context: algorithm
             file: algorithm/Dockerfile
+          - name: frontend
+            context: .
+            file: frontend/Dockerfile
     steps:
       - uses: actions/checkout@v4
         with:
@@ -153,7 +156,8 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: |
-          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+          pnpm gen:api
           pnpm build
 
       - name: Package frontend
@@ -179,6 +183,12 @@ jobs:
         run: |
           VERSION="${TAG#v}"
           helm lint deploy/helm/tcgp
+          for values in \
+            deploy/helm/tcgp/values/center-control-plane.yaml \
+            deploy/helm/tcgp/values/center-frontend.yaml \
+            deploy/helm/tcgp/values/region-data-plane.yaml; do
+            helm template tcgp-release deploy/helm/tcgp -f "${values}" > /dev/null
+          done
           helm package deploy/helm/tcgp \
             --version "${VERSION}" \
             --app-version "${VERSION}" \
@@ -206,7 +216,7 @@ jobs:
           {
             echo "## 变了什么"
             echo
-            echo "- 本版本更新控制面、数据面、算法、前端与 Helm Chart 制品，技术明细见仓库 CHANGELOG.md。"
+            echo "- 本版本更新控制面、数据面、算法、前端镜像/静态包与 Helm Chart 制品，技术明细见仓库 CHANGELOG.md。"
             echo
             echo "## 需要用户做什么"
             echo
@@ -214,7 +224,7 @@ jobs:
             for file in digests/*.txt; do
               echo "  - \`$(cat "${file}")\`"
             done
-            echo "- 从 Release assets 获取 \`tcgp-frontend-${TAG}.tar.gz\` 与 \`tcgp-${TAG#v}.tgz\`，并保留上一版本用于回滚。"
+            echo "- 生产使用 \`tcgp-frontend\` 镜像或 Release assets 中的 \`tcgp-frontend-${TAG}.tar.gz\`，Helm Chart 使用 \`tcgp-${TAG#v}.tgz\`，并保留上一版本用于回滚。"
             echo
             echo "## 已知问题"
             echo

@@ -1,0 +1,22 @@
+# staging 环境覆盖层：在中心/区域生产基线之后追加，降低副本并切换预发域名。
+# 用法示例：helm template tcgp-frontend deploy/helm/tcgp \
+#   -f deploy/helm/tcgp/values/center-frontend.yaml \
+#   -f deploy/helm/tcgp/values/staging-overrides.yaml
+replicaCount: 1
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+ingress:
+  hosts:
+    - host: staging.tcgp.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: tcgp-staging-frontend-tls
+      hosts:
+        - staging.tcgp.example.com

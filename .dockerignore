@@ -1,0 +1,8 @@
+.git
+.github
+**/node_modules
+frontend/dist
+frontend/src/api/generated
+control-plane/target
+data-plane/bin
+tests/e2e/logs

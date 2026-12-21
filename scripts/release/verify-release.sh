@@ -45,6 +45,7 @@ required = {
     "sbom-control-plane.spdx.json",
     "sbom-data-plane.spdx.json",
     "sbom-algorithm.spdx.json",
+    "sbom-frontend.spdx.json",
     f"tcgp-frontend-{tag}.tar.gz",
     f"tcgp-{version}.tgz",
 }
@@ -62,7 +63,7 @@ if errors:
     sys.exit(1)
 PY
 then
-  pass "Release 非 draft/prerelease，6 个资产齐全"
+  pass "Release 非 draft/prerelease，7 个资产齐全"
 else
   bad "Release 状态或资产清单不完整"
 fi
@@ -79,7 +80,12 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 errors = []
-for name in ("sbom-control-plane.spdx.json", "sbom-data-plane.spdx.json", "sbom-algorithm.spdx.json"):
+for name in (
+    "sbom-control-plane.spdx.json",
+    "sbom-data-plane.spdx.json",
+    "sbom-algorithm.spdx.json",
+    "sbom-frontend.spdx.json",
+):
     data = json.loads((root / name).read_text(encoding="utf-8"))
     if data.get("spdxVersion") != "SPDX-2.3":
         errors.append(f"{name} 不是 SPDX-2.3")
@@ -90,7 +96,7 @@ if errors:
     sys.exit(1)
 PY
 then
-  pass "3 份 SBOM 均为 SPDX-2.3"
+  pass "4 份 SBOM 均为 SPDX-2.3"
 else
   bad "SBOM 格式校验失败"
 fi
@@ -123,7 +129,7 @@ import re
 import sys
 from pathlib import Path
 
-required = {"control-plane", "data-plane", "algorithm"}
+required = {"control-plane", "data-plane", "algorithm", "frontend"}
 entries = {}
 errors = []
 for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
@@ -152,7 +158,7 @@ if errors:
     sys.exit(1)
 PY
 then
-  pass "3 个镜像 digest 固定且与 Release Notes 一致"
+  pass "4 个镜像 digest 固定且与 Release Notes 一致"
 else
   bad "digest 清单校验失败"
 fi

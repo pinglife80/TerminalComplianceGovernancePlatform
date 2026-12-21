@@ -1,0 +1,39 @@
+# 中心 Argo CD Application：同一 Application 通过多源 Helm 渲染控制面与门户两个 release。
+# 生产镜像 digest 在部署前通过 Release 清单覆盖对应 values 或 Argo CD 参数，禁止使用 latest。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tcgp-center
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: tcgp
+    tcgp.io/environment: production
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: tcgp
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tcgp
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+  sources:
+    - repoURL: https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git
+      targetRevision: main
+      path: deploy/helm/tcgp
+      helm:
+        releaseName: tcgp-control-plane
+        valueFiles:
+          - values/center-control-plane.yaml
+    - repoURL: https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git
+      targetRevision: main
+      path: deploy/helm/tcgp
+      helm:
+        releaseName: tcgp-frontend
+        valueFiles:
+          - values/center-frontend.yaml

@@ -11,7 +11,11 @@ make verify
 make smoke
 ```
 
-前端：`cd frontend && pnpm install && pnpm dev`（端口 5173，`/api` 代理到控制面 `http://localhost:18080`；若按默认 Compose 端口 8080 启动，请同步调整 `frontend/vite.config.ts` 的代理目标）。
+前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。如需 Vite 热更新开发，先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080）。容器内构建也可单独验证：
+```bash
+docker build -f frontend/Dockerfile -t tcgp-frontend:local .
+docker run --rm -p 15173:8080 tcgp-frontend:local
+```
 控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
 数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
 
@@ -123,11 +127,11 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    ```
    workflow 绑定 `prod` Environment，需人工审批后才会继续。
 4. 发布产物：
-   - 镜像（linux/amd64 + linux/arm64）：`tcgp-control-plane`、`tcgp-data-plane`、`tcgp-algorithm`
-   - 前端静态包：`tcgp-frontend-<tag>.tar.gz`
+   - 镜像（linux/amd64 + linux/arm64）：`tcgp-control-plane`、`tcgp-data-plane`、`tcgp-algorithm`、`tcgp-frontend`
+   - 兼容静态包：`tcgp-frontend-<tag>.tar.gz`
    - Helm Chart：`tcgp-<version>.tgz`
-   - 每个镜像的 SPDX JSON SBOM
-   - `release-digests.txt`（镜像 digest 清单）
+   - 每个镜像的 SPDX JSON SBOM（4 份）
+   - `release-digests.txt`（镜像 digest 清单，含 frontend）
    Release Notes 固定按“变了什么 / 需要用户做什么 / 已知问题”生成，并列出 digest。
 5. 验证签名与产物（自检脚本 `scripts/release/verify-release.sh`，可用 `make release-check TAG=<tag>` 调用）：
    ```bash
@@ -145,9 +149,10 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    TAG=v0.2.2 \
    CONTROL_DIGEST=sha256:... \
    DATA_DIGEST=sha256:... \
+   FRONTEND_DIGEST=sha256:... \
    bash scripts/release/deploy-staging.sh
    ```
-   脚本会部署控制面/数据面、等待 rollout，并通过 port-forward 执行冒烟脚本。
+   脚本会部署控制面/数据面/前端、等待 rollout，并通过 port-forward 执行冒烟脚本。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2。
 7. 冒烟通过后按 5% → 25% → 100% 灰度；每个区域执行：
    ```bash
    KUBE_CONTEXT=region-a \
@@ -175,6 +180,30 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 - 私钥与 ACME 账户密钥存放于集群 Secret（生产接入 Vault/KMS，见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文。
 - 证书有效期 90 天，到期前 30 天自动续期；续期失败由 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。
 
+### 3.2 Kubernetes 生产部署（Helm + Argo CD）
+
+Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。本地/CI 与生产共用镜像和清单，环境差异只落在 values/Secret 上。
+
+1. 本地校验 Chart（CI 与 `publish-chart` 执行相同检查）：
+   ```bash
+   helm lint deploy/helm/tcgp
+   for values in \
+     deploy/helm/tcgp/values/center-control-plane.yaml \
+     deploy/helm/tcgp/values/center-frontend.yaml \
+     deploy/helm/tcgp/values/region-data-plane.yaml; do
+     helm template tcgp deploy/helm/tcgp -f "${values}" > /dev/null
+   done
+   helm template tcgp-frontend deploy/helm/tcgp \
+     -f deploy/helm/tcgp/values/center-frontend.yaml \
+     -f deploy/helm/tcgp/values/staging-overrides.yaml > /dev/null
+   ```
+2. 部署前在目标命名空间准备 Secret（由 External Secrets / Sealed Secrets 生成，禁止提交到 Git）：
+   - 控制面：`tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`（`FLYWAY_URL`/`FLYWAY_USER`/`FLYWAY_PASSWORD`）
+   - 数据面：`tcgp-data-plane-secrets`（`POSTGRES_DSN`/`KAFKA_BROKERS`/`DETECTION_IDENTITY_PEPPER` 等）、`tcgp-region-db-migrations`
+3. 用 `release-digests.txt` 为各组件指定 `image.digest`，禁止 `latest`；`migrations.enabled=true` 时 Flyway Job 作为 Helm/Argo CD PreSync hook 在业务 Pod 就绪前执行，迁移失败会阻断发布。
+4. 通过 Argo CD 应用 `deploy/argocd/application-center.yaml` 与各区域复制替换后的 `application-region-template.yaml` 部署；自动同步关闭 prune、保留 selfHeal 检测漂移，删除资源需人工确认。目录约定见 [deploy/argocd/README.md](../deploy/argocd/README.md)。
+5. 生产 values 显式关闭 demo Profile、`DEMO_MODE=false`；网关/Ingress 终止 TLS，前向认证与 OIDC 接入后，移除本地 `X-Roles` 信任头。域名与证书占位按 §3.1 替换。
+
 ## 4. 回滚
 
 ```bash
@@ -182,7 +211,10 @@ helm history tcgp-control-plane -n tcgp-staging
 helm rollback tcgp-control-plane <REVISION> -n tcgp-staging --wait
 helm history tcgp-data-plane -n tcgp-staging
 helm rollback tcgp-data-plane <REVISION> -n tcgp-staging --wait
+helm history tcgp-frontend -n tcgp-staging
+helm rollback tcgp-frontend <REVISION> -n tcgp-staging --wait
 ```
+Argo CD 管理的生产环境通过回退 Git 中的镜像 digest/values 触发同步，禁止在集群内手工修改资源。
 
 - 回滚后必须重跑 `make smoke` 与区域对账检查。
 - 数据库迁移只允许向前兼容；禁止在回滚中使用破坏性 down 脚本。
@@ -308,6 +340,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 - D2、D3、D5、D8 已确认：身份源见 ADR-0006，中间件见 ADR-0007，合规口径见 `docs/compliance-baseline.md`，内部安全评审见 `docs/security/internal-review-2026-12.md`。
 - D4 已完成真机验证（TC-D4-01~08），适配器与脱敏夹具见 `docs/device-lab.md`；[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) 已关闭。
 - Prometheus/Grafana 与 SLO 告警已在本地 compose `observability` profile 落地；生产 APM、外部告警通道与 Helm ServiceMonitor 待采购或 M2 集群落地后补充。
+- 生产部署基线（前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA、Argo CD 清单）已落地；真实集群/Kubeconfig、域名证书、OIDC 与 KMS/Vault 凭据落地后仅需替换 values/Secret 并同步 Argo CD。
 
 ## 8. 项目看板
 

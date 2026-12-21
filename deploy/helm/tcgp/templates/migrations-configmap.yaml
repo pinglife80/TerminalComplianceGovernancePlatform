@@ -1,0 +1,21 @@
+{{- if .Values.migrations.enabled }}
+{{- $files := .Files.Glob "files/migrations/*.sql" }}
+{{- if not $files }}
+{{- fail "migrations.enabled=true 但 Chart 内缺少 files/migrations/*.sql" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "tcgp.fullname" . }}-migrations
+  labels:
+    {{- include "tcgp.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+data:
+  {{- range $path, $_ := $files }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+  {{- end }}
+{{- end }}
