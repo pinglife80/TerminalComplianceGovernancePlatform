@@ -23,8 +23,8 @@ body {
   top: 8px;
 }
 
-.ant-tag-green {
-  color: var(--ant-green-7);
+#root .ant-tag.ant-tag-green {
+  color: #135200;
 }
 
 .sr-only {

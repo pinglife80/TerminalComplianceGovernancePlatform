@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,14 +26,17 @@ public class RuntimeBffController {
     private final AuthorizationService authorizationService;
     private final RuleReleaseService releaseService;
     private final DataPlaneClient dataPlaneClient;
+    private final ObjectProvider<DemoJourneyController> demoJourneyController;
 
     public RuntimeBffController(
             AuthorizationService authorizationService,
             RuleReleaseService releaseService,
-            DataPlaneClient dataPlaneClient) {
+            DataPlaneClient dataPlaneClient,
+            ObjectProvider<DemoJourneyController> demoJourneyController) {
         this.authorizationService = authorizationService;
         this.releaseService = releaseService;
         this.dataPlaneClient = dataPlaneClient;
+        this.demoJourneyController = demoJourneyController;
     }
 
     @GetMapping("/api/v1/bff/runtime")
@@ -71,6 +75,7 @@ public class RuntimeBffController {
                 reachable,
                 controlPlane,
                 dataPlane,
+                demoJourneyController.getIfAvailable() != null,
                 Instant.now());
     }
 
@@ -92,5 +97,6 @@ public class RuntimeBffController {
             boolean dataPlaneReachable,
             Map<String, Object> controlPlane,
             Map<String, Object> dataPlane,
+            boolean demoEnabled,
             Instant collectedAt) {}
 }

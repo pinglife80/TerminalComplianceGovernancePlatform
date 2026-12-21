@@ -368,6 +368,81 @@ class DataPlaneClientTest {
         assertThat(error.code()).isEqualTo("TIMEOUT_504");
     }
 
+    @Test
+    void forwardsAuditFiltersAndDeserializesRegionAuditRecords() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/audit-records"
+                                + "?page=1&pageSize=200&actor=result-consumer&action=command.completed"
+                                + "&resource=cmd-1&traceId=trace-1&deviceIdHash=" + "a".repeat(64)
+                                + "&from=2026-12-20T00:00:00Z&to=2026-12-21T00:00:00Z"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"items":[{"id":"894ec1f0-89fd-4aba-8377-b12b626b51ee",
+                        "tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222",
+                        "chainScope":"region:22222222-2222-4222-8222-222222222222",
+                        "sequence":1,"actor":"result-consumer","action":"command.completed",
+                        "resource":"cmd-1","beforeState":{"state":"PENDING"},
+                        "afterState":{"state":"SUCCEEDED"},"result":"SUCCESS","traceId":"trace-1",
+                        "previousHash":"0000000000000000000000000000000000000000000000000000000000000000",
+                        "hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "occurredAt":"2026-12-21T01:00:00Z"}],
+                        "page":1,"pageSize":200,"total":1}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.DataPlanePage<DataPlaneClient.RegionAuditRecord> page =
+                client.listAuditRecords(
+                        context(),
+                        TENANT_ID,
+                        REGION_ID,
+                        1,
+                        200,
+                        " result-consumer ",
+                        " command.completed ",
+                        " cmd-1 ",
+                        " trace-1 ",
+                        "a".repeat(64),
+                        Instant.parse("2026-12-20T00:00:00Z"),
+                        Instant.parse("2026-12-21T00:00:00Z"));
+
+        server.verify();
+        assertThat(page.total()).isEqualTo(1);
+        assertThat(page.items()).singleElement().satisfies(record -> {
+            assertThat(record.id()).isEqualTo("894ec1f0-89fd-4aba-8377-b12b626b51ee");
+            assertThat(record.action()).isEqualTo("command.completed");
+            assertThat(record.afterState().toString()).contains("\"state\":\"SUCCEEDED\"");
+            assertThat(record.occurredAt()).isEqualTo(Instant.parse("2026-12-21T01:00:00Z"));
+        });
+    }
+
+    @Test
+    void verifiesRegionAuditChainWithTenantAndRegionHeaders() {
+        server.expect(requestTo("http://data-plane/api/v1/audit-records:verify"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"valid":true,"chainScope":"region:22222222-2222-4222-8222-222222222222",
+                        "length":3,"rootHash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "problems":[]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.RegionAuditChainVerification verification =
+                client.verifyAuditChain(context(), TENANT_ID, REGION_ID);
+
+        server.verify();
+        assertThat(verification.valid()).isTrue();
+        assertThat(verification.length()).isEqualTo(3);
+        assertThat(verification.chainScope())
+                .isEqualTo("region:" + REGION_ID);
+    }
+
     private static TenantContext contextWithoutRoles() {
         return new TenantContext(
                 TENANT_ID, REGION_ID, "bob", Set.of(), "req-2", "JUnit");
