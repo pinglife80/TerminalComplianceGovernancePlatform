@@ -48,7 +48,7 @@
 | 项 | 内容 |
 |---|---|
 | 标签 | `type:chore` `area:deploy` `p:0` |
-| 依赖 | 无（结转 [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)） |
+| 依赖 | 无（结转 [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)，所需输入见 [§4.1](#41-w0-解除阻塞需提供的信息)） |
 | 对应规范 | 部署运维规范；[runbook](runbook.md) §7 |
 | 不做范围 | 不申请真实证书私钥入库，不承诺未确认的 SLA |
 
@@ -62,7 +62,7 @@
 | 项 | 内容 |
 |---|---|
 | 标签 | `type:feature` `area:data` `p:0` `risk:high` |
-| 依赖 | 设备到位（结转 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)） |
+| 依赖 | 设备到位（结转 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)，所需输入见 [§4.1](#41-w0-解除阻塞需提供的信息)） |
 | 对应规范 | 设备适配规范；系统设计 §6.5 |
 | 不做范围 | 不覆盖全部厂商，按 D4 约定范围执行 |
 
@@ -260,14 +260,50 @@
 
 ## 4. 依赖与阻塞
 
-| 事项 | 类型 | 现状 | 解除条件 |
-|---|---|---|---|
-| [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) 真机下发回读 | 外部 | blocked | 华为 VRP 设备到位 |
-| [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) 域名/证书/值班 | 外部 | 待提供 | 生产域名、证书与值班人确认 |
-| 3 区域环境与 1 万终端数据 | 外部 | 待提供 | 集群与压测数据就绪 |
-| APM、外部告警通道 | 采购 | 待采购 | 采购完成 |
-| 现网 RADIUS/DHCP/802.1X | 外部 | 待提供 | 对接环境与账号就绪 |
-| 对象存储与日志平台 | 外部 | 待提供 | 存储与保留策略确认 |
+| 事项 | 类型 | 现状 | 准确阻塞点 | 解除条件 |
+|---|---|---|---|---|
+| [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) 真机下发回读 | 外部 | `status:blocked` | 华为 VRP 设备未到货；管理网段与网关未确定 | 设备到位且管理网络就绪（所需输入见 4.1） |
+| [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) 域名/证书/值班 | 外部 | 待提供 | 生产域名、证书签发方式、轮换责任人与值班联系人均未确认 | 所需输入齐备并写入 runbook（见 4.1） |
+| APM、外部告警通道、ServiceMonitor | 采购/集群 | 待采购、待集群 | APM 产品未选型；告警通道未定；生产集群未就绪 | 选型与接收渠道确认，集群可访问 |
+| 3 区域环境与 1 万终端数据 | 外部 | 待提供 | 无 3 区域集群访问方式；无脱敏压测数据 | 集群、配额与数据就绪（见 4.1） |
+| 现网 RADIUS/DHCP/802.1X | 外部 | 待提供 | 对接环境、账号与变更窗口未确认 | 对接窗口与实验账号就绪 |
+| 对象存储与日志平台 | 外部 | 待提供 | 存储产品、保留策略与访问凭证未定 | 存储与保留策略确认 |
+
+### 4.1 W0 解除阻塞需提供的信息
+
+> 凭证、口令与真实联系人一律通过 Secret 或脱敏方式提供，禁止写入仓库、Issue 或 PR。
+
+**#85 生产域名、证书与值班**
+
+| 输入 | 用途 | 备注 |
+|---|---|---|
+| 控制面、门户与数据面接入的生产域名 | 证书与 Ingress 配置 | 含 DNS 管理方式与 TTL |
+| 证书签发方式（公有 CA / ACME / 企业 PKI） | 选择签发与续期方案 | 说明是否需要 CSR 审批 |
+| 证书与私钥存放位置（Secret 名称、命名空间） | 部署与轮换 | 仅提供 Secret 引用，不提供私钥内容 |
+| 轮换周期、责任人与变更窗口 | runbook 与演练 | 含失败回滚流程 |
+| 一级/二级值班联系人与升级时限 | 告警升级 | 可脱敏为角色与渠道 |
+| 告警接收渠道（邮件/IM/短信/电话） | 外部告警通道 | 说明各等级对应渠道 |
+
+**#86 真机验证（华为 VRP）**
+
+| 输入 | 用途 | 备注 |
+|---|---|---|
+| 交换机型号与准确固件版本 | 适配与命令差异 | 例如 V200R 具体版本号 |
+| 管理 IP、管理网段/网关、VLAN、SSH 端口 | 连接与隔离 | 明确是否为隔离实验网段 |
+| 实验账号与权限范围（只读/配置） | 下发与回读 | 凭证走 Secret，不进入仓库 |
+| 堡垒机或跳板接入方式 | 连接路径 | 如适用，注明审计要求 |
+| 可用实验窗口与设备占用时长 | 排期 | 含是否允许重启/保存配置 |
+| 允许变更的配置范围与回滚方式 | 避免影响现网 | 明确禁止项 |
+
+**可观测性与多区域环境**
+
+| 输入 | 用途 | 备注 |
+|---|---|---|
+| APM/日志产品选型与接入凭证 | M2-03 | 说明保留周期与费用归属 |
+| 生产集群 kubeconfig 或访问方式、命名空间与配额 | M2-03、M2-04 | 需 ServiceMonitor 权限 |
+| 3 个区域集群与中心集群的访问方式 | M2-04 | 含网络连通与专线信息 |
+| 1 万终端压测数据来源与脱敏要求 | M2-13 | 可使用合成数据，需确认口径 |
+| 对象存储与日志平台参数 | M2-10 | 含 WORM 支持情况与保留 3 年成本 |
 
 ## 5. 风险
 
