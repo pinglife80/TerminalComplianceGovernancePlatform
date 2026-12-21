@@ -6,6 +6,7 @@ import com.tcgp.controlplane.security.AuthorizationService;
 import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
 import java.time.Instant;
+import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,13 +31,19 @@ public class DemoAuditController {
     }
 
     @PostMapping("/api/v1/demo/audit")
-    public ResponseEntity<DemoAuditResponse> record(
+    public ResponseEntity<?> record(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
             @RequestBody DemoAuditRequest request) {
         authorizationService.require(
                 context, Permission.ENFORCEMENT_EXECUTE, context.tenantId(), context.regionId());
         if (request.action() == null || request.action().isBlank()) {
-            return ResponseEntity.badRequest().build();
+            return ResponseEntity.status(422)
+                    .body(new ApiError(
+                            "VAL_422",
+                            "action 必填",
+                            List.of(new ApiError.Detail("action", "不能为空")),
+                            context.requestId(),
+                            false));
         }
         auditSink.record(new AuditEvent(
                 context.tenantId(),

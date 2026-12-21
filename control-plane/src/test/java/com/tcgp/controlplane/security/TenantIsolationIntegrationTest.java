@@ -60,7 +60,7 @@ class TenantIsolationIntegrationTest {
                         new HttpEntity<>(headers(null, REGION_A.toString(), "ADMIN")),
                         ApiError.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_REQUIRED");
     }
@@ -74,7 +74,7 @@ class TenantIsolationIntegrationTest {
                         new HttpEntity<>(headers(TENANT_A.toString(), null, "ADMIN")),
                         ApiError.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_REQUIRED");
     }
@@ -88,7 +88,7 @@ class TenantIsolationIntegrationTest {
                         new HttpEntity<>(headers("not-a-uuid", REGION_A.toString(), "ADMIN")),
                         ApiError.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_INVALID");
     }

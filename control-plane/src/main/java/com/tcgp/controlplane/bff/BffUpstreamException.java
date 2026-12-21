@@ -3,7 +3,7 @@ package com.tcgp.controlplane.bff;
 import org.springframework.http.HttpStatus;
 
 /**
- * BFF 聚合下游失败，统一映射为 502/504，避免把区域内部错误码直接暴露给门户。
+ * BFF 聚合下游失败，统一映射为标准依赖/超时错误，避免暴露区域内部错误码。
  */
 public class BffUpstreamException extends RuntimeException {
 
