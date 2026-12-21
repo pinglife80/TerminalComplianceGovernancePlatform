@@ -1,0 +1,38 @@
+# 区域 Argo CD Application 模板：复制到各区域配置仓库/目录后替换 __PLACEHOLDER__。
+# 每个区域独立一个 Application，目标集群使用该区域 K3s 的 API Server 地址或 Argo CD 注册的集群名。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tcgp-region-__REGION_CODE__
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: tcgp
+    tcgp.io/environment: production
+    tcgp.io/region: __REGION_CODE__
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: tcgp
+  destination:
+    server: __REGION_CLUSTER_API_SERVER__
+    namespace: tcgp
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+  source:
+    repoURL: https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git
+    targetRevision: main
+    path: deploy/helm/tcgp
+    helm:
+      releaseName: tcgp-data-plane
+      valueFiles:
+        - values/region-data-plane.yaml
+      parameters:
+        - name: env.REGION_ID
+          value: __REGION_ID__
+        - name: image.digest
+          value: __DATA_PLANE_DIGEST__

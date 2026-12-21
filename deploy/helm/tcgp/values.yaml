@@ -1,7 +1,9 @@
-# 单个 Chart 通过 role 区分中心控制面与区域数据面，避免维护两套模板。
-role: control-plane # control-plane | data-plane
+# 单个 Chart 通过 role 区分中心控制面、区域数据面与门户前端，避免维护多套模板。
+# 生产基线 values 见 deploy/helm/tcgp/values/。
+role: control-plane # control-plane | data-plane | frontend
 
 replicaCount: 1
+revisionHistoryLimit: 5
 
 image:
   repository: ghcr.io/pinglife80/tcgp-control-plane
@@ -11,14 +13,51 @@ image:
   digest: ""
   pullPolicy: IfNotPresent
 
-# 区域数据面可用同一 Chart 覆盖：
-# --set role=data-plane
-# --set image.repository=ghcr.io/pinglife80/tcgp-data-plane
-# --set service.port=8081
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
 
 service:
   type: ClusterIP
   port: 8080
+  annotations: {}
+
+# 留空时使用 service.port。
+containerPort: ""
+
+# 非敏感配置写入 ConfigMap 并以 envFrom 注入；禁止把密钥/连接串放入 values。
+config: {}
+# 兼容旧用法；仅放非敏感环境变量，密钥请使用 existingSecret。
+env: {}
+# 引用由 External Secrets / Sealed Secrets 生成的 Secret，键名即环境变量名。
+existingSecret: ""
+extraEnvFrom: []
+
+probes:
+  readiness:
+    path: ""
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    path: ""
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+  startup:
+    enabled: false
+    path: ""
+    failureThreshold: 30
+    periodSeconds: 5
+
+lifecycle: {}
 
 resources:
   requests:
@@ -28,11 +67,79 @@ resources:
     cpu: 500m
     memory: 512Mi
 
-env:
-  REGION_ID: region-local
+podSecurityContext:
+  runAsNonRoot: true
+  # nginx-unprivileged 运行用户为 101；使 emptyDir（/etc/nginx/conf.d）可写以支持 envsubst。
+  fsGroup: 101
+  seccompProfile:
+    type: RuntimeDefault
 
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
+terminationGracePeriodSeconds: 30
+automountServiceAccountToken: false
 podAnnotations: {}
+podLabels: {}
+extraVolumes: []
+extraVolumeMounts: []
 
 nodeSelector: {}
 tolerations: []
 affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  tls: []
+  hosts: []
+
+networkPolicy:
+  enabled: false
+  allowSameNamespace: true
+  ingressControllerNamespaces:
+    - ingress-nginx
+  # 额外来源（NetworkPolicyPeer 列表），例如跨命名空间的控制面/前端访问。
+  additionalFrom: []
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: 1
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: ""
+  # 生产需同时参考 CPU 与业务指标（如 Kafka 积压/队列长度），可覆盖此列表。
+  metrics: []
+  behavior: {}
+
+# 数据库迁移 Job（Flyway）。existingSecret 需包含 FLYWAY_URL/FLYWAY_USER/FLYWAY_PASSWORD。
+migrations:
+  enabled: false
+  image:
+    repository: flyway/flyway
+    tag: "10.20.1"
+    pullPolicy: IfNotPresent
+  existingSecret: ""
+  connectRetries: 10
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 600
+  annotations: {}
+  resources: {}

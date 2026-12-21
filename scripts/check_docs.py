@@ -17,6 +17,8 @@ INDEX = SPEC_DIR / "规范索引.md"
 CHART = ROOT / "deploy" / "helm" / "tcgp" / "Chart.yaml"
 RUNBOOK = ROOT / "docs" / "runbook.md"
 RELEASE_SCRIPTS = ROOT / "scripts" / "release"
+MIGRATIONS = ROOT / "data-plane" / "migrations"
+CHART_MIGRATIONS = ROOT / "deploy" / "helm" / "tcgp" / "files" / "migrations"
 
 MARKDOWN_LINK = re.compile(r"\]\(([^)]+)\)")
 FENCED_CODE = re.compile(r"```.*?```", re.DOTALL)
@@ -93,6 +95,29 @@ def check_runbook_coverage() -> None:
             errors.append(f"runbook 未覆盖发布脚本：scripts/release/{script.name}")
 
 
+def check_chart_migrations_sync() -> None:
+    if not MIGRATIONS.is_dir():
+        errors.append(f"缺少迁移目录：{MIGRATIONS.relative_to(ROOT)}")
+        return
+    if not CHART_MIGRATIONS.is_dir():
+        errors.append(f"缺少 Chart 迁移目录：{CHART_MIGRATIONS.relative_to(ROOT)}")
+        return
+    source = {p.name: p.read_bytes() for p in sorted(MIGRATIONS.glob("*.sql"))}
+    chart = {p.name: p.read_bytes() for p in sorted(CHART_MIGRATIONS.glob("*.sql"))}
+    if not source:
+        errors.append("data-plane/migrations 为空")
+        return
+    missing = sorted(set(source) - set(chart))
+    extra = sorted(set(chart) - set(source))
+    changed = sorted(name for name in set(source) & set(chart) if source[name] != chart[name])
+    if missing:
+        errors.append(f"Chart 迁移脚本缺失：{', '.join(missing)}")
+    if extra:
+        errors.append(f"Chart 迁移脚本多余：{', '.join(extra)}")
+    if changed:
+        errors.append(f"Chart 迁移脚本内容不一致：{', '.join(changed)}")
+
+
 def check_relative_links() -> None:
     paths = list((ROOT / "docs").rglob("*.md")) + list(SPEC_DIR.glob("*.md"))
     for path in paths:
@@ -115,6 +140,7 @@ def main() -> int:
     check_chart_marker()
     check_latest_tags()
     check_runbook_coverage()
+    check_chart_migrations_sync()
     check_relative_links()
 
     if errors:
@@ -123,7 +149,7 @@ def main() -> int:
         print(f"check_docs: {len(errors)} 项失败")
         return 1
 
-    print("PASS: 规范索引、相对链接、Chart marker、latest 标签、runbook 覆盖均通过")
+    print("PASS: 规范索引、相对链接、Chart marker、latest 标签、runbook 覆盖、迁移脚本同步均通过")
     return 0
 
 

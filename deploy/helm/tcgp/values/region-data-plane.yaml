@@ -1,0 +1,74 @@
+# 区域数据面生产基线。每个区域通过独立 values 覆盖 env.REGION_ID 等区域参数。
+role: data-plane
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/pinglife80/tcgp-data-plane
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8081
+
+containerPort: 8081
+
+# 非敏感区域配置；租户/区域标识部署时按区域覆盖。
+env:
+  REGION_ID: "22222222-2222-4222-8222-222222222222"
+  DEMO_MODE: "false"
+
+config:
+  DATA_PLANE_ADDR: ":8081"
+  DETECTION_OUTBOX_TOPIC: detected.results
+
+# 必须包含 POSTGRES_DSN、KAFKA_BROKERS、DETECTION_IDENTITY_PEPPER 等键。
+existingSecret: tcgp-data-plane-secrets
+
+migrations:
+  enabled: true
+  existingSecret: tcgp-region-db-migrations
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+probes:
+  startup:
+    enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 70
+
+# 区域数据面默认仅集群内访问；如需跨域受控查询，按区域独立开启 Ingress 并配置 mTLS/网络白名单。
+ingress:
+  enabled: false
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: true
+  ingressControllerNamespaces: []
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchExpressions:
+        - key: tcgp.io/role
+          operator: In
+          values:
+            - data-plane

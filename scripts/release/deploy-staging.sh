@@ -5,6 +5,7 @@ set -euo pipefail
 TAG="${TAG:?TAG 必填，例如 v0.2.2}"
 CONTROL_DIGEST="${CONTROL_DIGEST:?CONTROL_DIGEST 必填，例如 sha256:...}"
 DATA_DIGEST="${DATA_DIGEST:?DATA_DIGEST 必填，例如 sha256:...}"
+FRONTEND_DIGEST="${FRONTEND_DIGEST:?FRONTEND_DIGEST 必填，例如 sha256:...}"
 NAMESPACE="${NAMESPACE:-tcgp-staging}"
 CHART="${CHART:-deploy/helm/tcgp}"
 REPO_OWNER="${REPO_OWNER:-pinglife80}"
@@ -34,8 +35,19 @@ helm upgrade --install tcgp-data-plane "${CHART}" \
   --set image.tag="${TAG}" \
   --wait --timeout "${HELM_TIMEOUT}"
 
+helm upgrade --install tcgp-frontend "${CHART}" \
+  --namespace "${NAMESPACE}" \
+  --set role=frontend \
+  --set service.port=8080 \
+  --set image.repository="ghcr.io/${REPO_OWNER}/tcgp-frontend" \
+  --set image.digest="${FRONTEND_DIGEST}" \
+  --set image.tag="${TAG}" \
+  --set config.CONTROL_PLANE_URL="http://tcgp-control-plane:8080" \
+  --wait --timeout "${HELM_TIMEOUT}"
+
 kubectl -n "${NAMESPACE}" rollout status deployment/tcgp-control-plane --timeout=300s
 kubectl -n "${NAMESPACE}" rollout status deployment/tcgp-data-plane --timeout=300s
+kubectl -n "${NAMESPACE}" rollout status deployment/tcgp-frontend --timeout=300s
 
 PF_PIDS=()
 cleanup() {

@@ -47,7 +47,7 @@ CI 的 `compliance` job 会自动校验；合并前必须全绿。建议在分�
 
 - 只允许通过 `workflow_dispatch -f tag=vX.Y.Z` 触发制品发布，并必须经过 `prod` Environment 审批。
 - 发布前执行 `make release-check TAG=vX.Y.Z`。
-- 发布后核对 3 个镜像 digest、3 份 SBOM、前端包、Chart 与 `release-digests.txt`，并保留 run URL、审批人与审批时间。
+- 发布后核对 4 个镜像 digest、4 份 SBOM、前端包、Chart 与 `release-digests.txt`，并保留 run URL、审批人与审批时间。
 - 任何人工补产物都必须记录在 Issue/PR 中，并尽快补自动化修复。
 
 ## 6. 停止条件

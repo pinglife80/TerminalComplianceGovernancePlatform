@@ -1,0 +1,40 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $port := include "tcgp.containerPort" . | int -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "tcgp.fullname" . }}
+  labels:
+    {{- include "tcgp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "tcgp.selectorLabels" . | nindent 6 }}
+      tcgp.io/role: {{ .Values.role }}
+  policyTypes:
+    - Ingress
+  ingress:
+    {{- if .Values.networkPolicy.allowSameNamespace }}
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+    {{- end }}
+    {{- range $namespace := .Values.networkPolicy.ingressControllerNamespaces }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $namespace }}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+    {{- end }}
+    {{- range .Values.networkPolicy.additionalFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+    {{- end }}
+{{- end }}

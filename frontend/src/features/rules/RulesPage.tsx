@@ -476,13 +476,21 @@ export default function RulesPage() {
         forbidden={!canRead}
         forbiddenTitle="无权限访问规则治理"
         loadingLabel="正在加载规则发布、期望状态与差异…"
-        empty={empty}
+        empty={false}
         emptyTitle="当前数据范围暂无规则发布"
         emptyDescription={`${tenant.name} / ${region.name} 尚未发布任何规则，可在下方编辑器校验并发布示例规则。`}
         partial={partial}
         failedRegions={partial ? ["区域边缘聚合节点"] : []}
         onRetry={onRetry}
       >
+        {empty ? (
+          <Alert
+            type="info"
+            showIcon
+            message="当前数据范围暂无规则发布"
+            description={`${tenant.name} / ${region.name} 尚未发布任何规则，可在下方编辑器校验并发布示例规则。`}
+          />
+        ) : null}
         <Card
           size="small"
           title="规则 DSL 校验与发布"

@@ -1,0 +1,74 @@
+{{- if .Values.migrations.enabled }}
+{{- $defaultAnnotations := dict
+      "helm.sh/hook" "pre-install,pre-upgrade"
+      "helm.sh/hook-weight" "-5"
+      "helm.sh/hook-delete-policy" "before-hook-creation"
+      "argocd.argoproj.io/hook" "PreSync" -}}
+{{- $annotations := merge (deepCopy (.Values.migrations.annotations | default dict)) $defaultAnnotations -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tcgp.fullname" . }}-migrate
+  labels:
+    {{- include "tcgp.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $annotations | nindent 4 }}
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.migrations.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "tcgp.selectorLabels" . | nindent 8 }}
+        tcgp.io/role: {{ .Values.role }}
+        tcgp.io/component: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: "{{ .Values.migrations.image.repository }}:{{ .Values.migrations.image.tag }}"
+          imagePullPolicy: {{ .Values.migrations.image.pullPolicy }}
+          args:
+            - "-locations=filesystem:/flyway/sql"
+            - "-connectRetries={{ .Values.migrations.connectRetries }}"
+            - "migrate"
+          env:
+            - name: HOME
+              value: /tmp
+          envFrom:
+            - secretRef:
+                name: {{ required "migrations.enabled=true 时必须提供 migrations.existingSecret（含 FLYWAY_URL/FLYWAY_USER/FLYWAY_PASSWORD）" .Values.migrations.existingSecret }}
+          resources:
+            {{- toYaml (.Values.migrations.resources | default (dict "requests" (dict "cpu" "100m" "memory" "256Mi") "limits" (dict "cpu" "500m" "memory" "512Mi"))) | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: migrations
+              mountPath: /flyway/sql
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: migrations
+          configMap:
+            name: {{ include "tcgp.fullname" . }}-migrations
+            defaultMode: 0444
+        - name: tmp
+          emptyDir: {}
+{{- end }}

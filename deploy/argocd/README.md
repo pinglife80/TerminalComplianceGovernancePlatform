@@ -1,12 +1,23 @@
 # deploy/argocd
 
-GitOps 应用清单目录。M1 不启用自动同步，只保留占位与约定。
+GitOps 应用清单目录。生产开启漂移检测但关闭自动 prune，删除资源需人工确认。
 
-约定：
+## 清单
 
-- 中心与每个区域各一个 Argo CD Application，指向 `deploy/helm/tcgp`。
-- 区域通过独立的 values 文件覆盖 `role: data-plane`、`env.REGION_ID`、镜像仓库与资源配额。
-- 生产环境开启 `syncPolicy.automated.prune=false`，变更需人工确认。
-- 密钥与证书不进入 Git，使用 External Secrets 或 Sealed Secrets。
+- `application-center.yaml`：中心 Application，多源 Helm 渲染 `tcgp-control-plane` 与 `tcgp-frontend` 两个 release。
+- `application-region-template.yaml`：区域 Application 模板，复制后替换 `__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`。
 
-M1 待补：`application-center.yaml`、`application-region-template.yaml` 与环境 values 目录。
+## 约定
+
+- 每个中心/区域一个 Argo CD Application，均指向 `deploy/helm/tcgp`。
+- 值文件分层：`deploy/helm/tcgp/values/` 下的角色基线 + （可选）`staging-overrides.yaml` 环境覆盖。
+- 生产镜像必须使用 Release 的 `release-digests.txt` 中 digest 覆盖 `image.digest`（中心控制面、数据面、前端）；禁止使用 `latest`。
+- 生产环境 `syncPolicy.automated.prune=false`，`selfHeal=true` 用于检测并纠正手工漂移；变更需人工确认。
+- 密钥与证书不进入 Git，使用 External Secrets 或 Sealed Secrets 创建以下 Secret 后由 values 引用：
+  - `tcgp-control-plane-secrets`
+  - `tcgp-control-plane-db-migrations`
+  - `tcgp-data-plane-secrets`
+  - `tcgp-region-db-migrations`
+- 迁移 Job 以 Helm/Argo CD PreSync hook 运行，失败会阻断本次同步。
+- 域名与证书占位（`tcgp.example.com`、`staging.tcgp.example.com`）按 [runbook](../../docs/runbook.md) §3.1 替换。
+- Argo CD 需要预先创建 `tcgp` Project（`AppProject`）并授权目标集群与命名空间；本目录不包含高权限集群凭证。
