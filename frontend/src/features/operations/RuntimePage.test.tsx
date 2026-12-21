@@ -35,23 +35,40 @@ describe("M1 运行验证页", () => {
     if (!defaultFetch) {
       throw new Error("缺少默认 BFF 测试桩");
     }
+    const regionId = "22222222-2222-4222-8222-222222222222";
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://localhost");
       if (url.pathname === "/api/v1/bff/runtime") {
-        const response = await defaultFetch(input, init);
-        const body = (await response.json()) as Record<string, unknown>;
-        return new Response(JSON.stringify({ ...body, demoEnabled: false }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({
+            tenantId: "11111111-1111-4111-8111-111111111111",
+            regionId,
+            partial: false,
+            dataPlaneReachable: true,
+            demoEnabled: false,
+            controlPlane: { status: "UP", metrics: { rulesTotal: 1, reconciliationDiff: 0 } },
+            dataPlane: {
+              health: { status: "UP", region: regionId },
+              ingest: { received: 12, normalized: 10, deadLetters: 2 },
+              detection: { evaluated: 10, results: 3 },
+              enforcement: { commands: 2, succeeded: 2, failed: 0 },
+              metrics: { service: "data-plane", region: regionId },
+            },
+            collectedAt: new Date().toISOString(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
       }
       return defaultFetch(input, init);
     });
 
-    renderPortal(["/runtime"], "operator");
+    try {
+      renderPortal(["/runtime"], "operator");
 
-    expect(await screen.findByText("控制面状态")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "运行演示链路" })).not.toBeInTheDocument();
-    vi.mocked(globalThis.fetch).mockImplementation(defaultFetch);
+      expect(await screen.findByText("控制面状态")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "运行演示链路" })).not.toBeInTheDocument();
+    } finally {
+      vi.mocked(globalThis.fetch).mockImplementation(defaultFetch);
+    }
   });
 });
