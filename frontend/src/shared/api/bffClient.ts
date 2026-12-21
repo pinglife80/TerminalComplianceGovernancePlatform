@@ -1,6 +1,6 @@
 import type { components as ActionComponents } from "../../api/generated/actions";
 import type { components as ComplianceComponents } from "../../api/generated/compliance-results";
-import { REGIONS } from "../portal/catalog";
+import { REGIONS, type RoleId } from "../portal/catalog";
 import { PortalForbiddenError, PortalTimeoutError } from "./errors";
 
 export type Action = ActionComponents["schemas"]["Action"];
@@ -25,7 +25,7 @@ export function parsePageState(value: string | null): PageState {
   return matched ? matched.value : "normal";
 }
 
-export type DeviceStatus = "ONLINE" | "OFFLINE" | "QUARANTINED" | "BLOCKED";
+export type DeviceStatus = "ONLINE" | "OFFLINE" | "QUARANTINED" | "BLOCKED" | "UNKNOWN";
 
 export interface DeviceSummary {
   deviceIdHash: string;
@@ -63,48 +63,6 @@ export interface ActionListResult {
   failedRegions: string[];
 }
 
-interface DeviceFixture extends DeviceSummary {
-  hostnamePlain: string;
-  ipPlain: string;
-}
-
-const DEVICE_TEMPLATES = [
-  { hostname: "FIN-WS-014-01", ip: "10.20.31.23", status: "ONLINE", riskLevel: "LOW" },
-  { hostname: "FIN-WS-027-02", ip: "10.20.31.57", status: "QUARANTINED", riskLevel: "HIGH" },
-  { hostname: "OPS-SRV-003-01", ip: "10.20.40.11", status: "ONLINE", riskLevel: "MEDIUM" },
-  { hostname: "LAB-DB-009-02", ip: "10.20.52.9", status: "BLOCKED", riskLevel: "CRITICAL" },
-  { hostname: "EDGE-NODE-002-01", ip: "10.20.60.8", status: "OFFLINE", riskLevel: "LOW" },
-  { hostname: "DEV-BOX-118-03", ip: "10.20.71.118", status: "ONLINE", riskLevel: "MEDIUM" },
-] as const;
-
-const VERDICTS: readonly Verdict[] = ["FAIL", "FAIL", "PASS", "FAIL", "UNKNOWN", "PASS"];
-const COMPLIANCE_RISKS: readonly RiskLevel[] = [
-  "MEDIUM",
-  "HIGH",
-  "LOW",
-  "CRITICAL",
-  "LOW",
-  "LOW",
-];
-
-const ACTION_STATES: readonly ActionState[] = [
-  "EFFECTIVE",
-  "RETRYING",
-  "ROLLED_BACK",
-  "FAILED",
-  "DISPATCHING",
-  "CREATED",
-];
-
-const ACTION_TYPES: readonly ActionType[] = [
-  "QUARANTINE",
-  "BLOCK",
-  "VLAN_MOVE",
-  "PORT_ISOLATE",
-  "QUARANTINE",
-  "BLOCK",
-];
-
 function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, milliseconds);
@@ -123,44 +81,6 @@ async function simulateTransport(state: PageState): Promise<void> {
   await wait(30);
 }
 
-function hashToken(seed: string): string {
-  let hash = 2166136261;
-  for (let index = 0; index < seed.length; index += 1) {
-    hash ^= seed.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-function maskHostname(hostname: string): string {
-  const parts = hostname.split("-");
-  if (parts.length < 2) {
-    return "***";
-  }
-  return [parts[0], "***", parts[parts.length - 1]].join("-");
-}
-
-function maskIp(ip: string): string {
-  const parts = ip.split(".");
-  if (parts.length !== 4) {
-    return "***";
-  }
-  return [parts[0], parts[1], "***", parts[3]].join(".");
-}
-
-function createDeviceFixtures(regionId: string): DeviceFixture[] {
-  return DEVICE_TEMPLATES.map((template, index) => ({
-    deviceIdHash: `hmac:${hashToken(`${regionId}:${index}`)}`,
-    hostnameMasked: maskHostname(template.hostname),
-    ipMasked: maskIp(template.ip),
-    status: template.status,
-    riskLevel: template.riskLevel,
-    lastSeenAt: new Date(Date.now() - index * 7 * 60 * 1000).toISOString(),
-    hostnamePlain: template.hostname,
-    ipPlain: template.ip,
-  }));
-}
-
 function siblingRegionName(tenantId: string, regionId: string): string {
   return (
     REGIONS.find((region) => region.tenantId === tenantId && region.id !== regionId)?.name ??
@@ -168,25 +88,180 @@ function siblingRegionName(tenantId: string, regionId: string): string {
   );
 }
 
-function toSummary(fixture: DeviceFixture): DeviceSummary {
-  return {
-    deviceIdHash: fixture.deviceIdHash,
-    hostnameMasked: fixture.hostnameMasked,
-    ipMasked: fixture.ipMasked,
-    status: fixture.status,
-    riskLevel: fixture.riskLevel,
-    lastSeenAt: fixture.lastSeenAt,
-  };
+const REQUEST_TIMEOUT_MS = 8000;
+
+const ROLE_HEADERS: Record<RoleId, string> = {
+  operator: "OPERATOR",
+  auditor: "AUDITOR",
+  observer: "VIEWER",
+  admin: "ADMIN",
+};
+
+interface PortalRequestContext {
+  tenantId: string;
+  regionId: string;
+  role: RoleId;
+  state: PageState;
 }
 
-function paginate<T>(items: T[], page: number, pageSize: number): T[] {
-  const start = (page - 1) * pageSize;
-  return items.slice(start, start + pageSize);
+interface BffPage<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  partial?: boolean;
+  failedRegions?: string[];
+}
+
+/**
+ * 门户 BFF 客户端边界：页面只请求控制面 `/api/v1/**`，不直连区域数据面。
+ * 租户、区域与角色通过请求头透传，由 BFF 与数据面 RLS 双重校验。
+ */
+async function fetchPage<T>(
+  path: string,
+  params: URLSearchParams,
+  options: PortalRequestContext,
+): Promise<Required<BffPage<T>>> {
+  const { tenantId, regionId, role, state } = options;
+  const page = Number(params.get("page") ?? "1") || 1;
+  const pageSize = Number(params.get("pageSize") ?? "20") || 20;
+
+  if (state === "empty") {
+    await simulateTransport(state);
+    return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
+  }
+  if (state === "forbidden" || state === "timeout") {
+    await simulateTransport(state);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${path}?${params.toString()}`, {
+      headers: {
+        "X-Tenant-Id": tenantId,
+        "X-Region-Id": regionId,
+        "X-Roles": ROLE_HEADERS[role],
+        "X-User-Id": "portal-demo",
+      },
+      signal: controller.signal,
+    });
+    if (response.status === 403) {
+      throw new PortalForbiddenError();
+    }
+    if (response.status === 408 || response.status === 504) {
+      throw new PortalTimeoutError();
+    }
+    if (!response.ok) {
+      let message = `BFF 请求失败（HTTP ${response.status}）`;
+      try {
+        const body = (await response.json()) as { message?: string };
+        if (body.message) {
+          message = body.message;
+        }
+      } catch {
+        // 非 JSON 错误体保持通用提示。
+      }
+      throw new Error(message);
+    }
+    const body = (await response.json()) as BffPage<T>;
+    return {
+      items: body.items,
+      page: body.page,
+      pageSize: body.pageSize,
+      total: body.total,
+      partial: state === "partial" ? true : Boolean(body.partial),
+      failedRegions:
+        state === "partial" ? [siblingRegionName(tenantId, regionId)] : (body.failedRegions ?? []),
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new PortalTimeoutError();
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  acceptStatuses?: number[];
+}
+
+async function requestJson<T>(
+  path: string,
+  params: URLSearchParams | undefined,
+  context: PortalRequestContext,
+  options: RequestOptions = {},
+): Promise<T> {
+  const { tenantId, regionId, role, state } = context;
+  if (state === "forbidden" || state === "timeout") {
+    await simulateTransport(state);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const query = params && params.toString() ? `?${params.toString()}` : "";
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "X-Tenant-Id": tenantId,
+      "X-Region-Id": regionId,
+      "X-Roles": ROLE_HEADERS[role],
+      "X-User-Id": "portal-demo",
+    };
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    const response = await fetch(`${path}${query}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
+    });
+    if (response.status === 403) {
+      throw new PortalForbiddenError();
+    }
+    if (response.status === 408 || response.status === 504) {
+      throw new PortalTimeoutError();
+    }
+    if (!response.ok && !(options.acceptStatuses ?? []).includes(response.status)) {
+      let message = `BFF 请求失败（HTTP ${response.status}）`;
+      try {
+        const body = (await response.json()) as {
+          message?: string;
+          errors?: { message?: string }[];
+        };
+        if (body.message) {
+          message = body.message;
+        } else if (body.errors?.length) {
+          message =
+            body.errors
+              .map((item) => item.message)
+              .filter(Boolean)
+              .join("; ") || message;
+        }
+      } catch {
+        // 非 JSON 错误体保持通用提示。
+      }
+      throw new Error(message);
+    }
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new PortalTimeoutError();
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface ListDevicesParams {
   tenantId: string;
   regionId: string;
+  role: RoleId;
   state: PageState;
   status?: DeviceStatus;
   keyword?: string;
@@ -194,42 +269,31 @@ export interface ListDevicesParams {
   pageSize?: number;
 }
 
-/**
- * BFF 客户端边界。M1 使用前端内存数据模拟 BFF 聚合结果，
- * 后续由 control-plane/bff 的 HTTP 实现替换，页面不直连领域服务。
- */
 export async function listDevices(params: ListDevicesParams): Promise<DeviceListResult> {
-  const { tenantId, regionId, state, status, keyword, page = 1, pageSize = 20 } = params;
-  await simulateTransport(state);
-
-  if (state === "empty") {
-    return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
-  }
-
-  const fixtures = createDeviceFixtures(regionId);
-  const normalizedKeyword = keyword?.trim().toLowerCase();
-  const filtered = fixtures.filter((fixture) => {
-    const matchesStatus = status ? fixture.status === status : true;
-    const matchesKeyword = normalizedKeyword
-      ? fixture.hostnameMasked.toLowerCase().includes(normalizedKeyword) ||
-        fixture.deviceIdHash.toLowerCase().includes(normalizedKeyword)
-      : true;
-    return matchesStatus && matchesKeyword;
+  const { tenantId, regionId, role, state, status, keyword, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    regionId,
+    page: String(page),
+    pageSize: String(pageSize),
   });
-
-  return {
-    items: paginate(filtered, page, pageSize).map(toSummary),
-    page,
-    pageSize,
-    total: filtered.length,
-    partial: state === "partial",
-    failedRegions: state === "partial" ? [siblingRegionName(tenantId, regionId)] : [],
-  };
+  if (status) {
+    query.set("status", status);
+  }
+  if (keyword?.trim()) {
+    query.set("keyword", keyword.trim());
+  }
+  return fetchPage<DeviceSummary>("/api/v1/devices", query, {
+    tenantId,
+    regionId,
+    role,
+    state,
+  });
 }
 
 export interface ListComplianceResultsParams {
   tenantId: string;
   regionId: string;
+  role: RoleId;
   state: PageState;
   verdict?: Verdict;
   riskLevel?: RiskLevel;
@@ -237,124 +301,84 @@ export interface ListComplianceResultsParams {
   pageSize?: number;
 }
 
-function createComplianceFixtures(tenantId: string, regionId: string): ComplianceResult[] {
-  return DEVICE_TEMPLATES.map((_, index) => ({
-    resultId: `${regionId}-res-${String(index + 1).padStart(3, "0")}`,
-    tenantId,
-    regionId,
-    deviceIdHash: `hmac:${hashToken(`${regionId}:${index}`)}`,
-    verdict: VERDICTS[index],
-    riskLevel: COMPLIANCE_RISKS[index],
-    ruleId: index % 2 === 0 ? "RULE-DISK-ENCRYPT-001" : "RULE-EDR-HEARTBEAT-004",
-    ruleVersion: "v3",
-    matchedEvidence: [
-      index % 2 === 0 ? "磁盘加密未启用（证据已脱敏）" : "EDR 心跳超过阈值（证据已脱敏）",
-    ],
-    evaluatedAt: new Date(Date.now() - index * 11 * 60 * 1000).toISOString(),
-  }));
-}
-
 export async function listComplianceResults(
   params: ListComplianceResultsParams,
 ): Promise<ComplianceResultListResult> {
-  const { tenantId, regionId, state, verdict, riskLevel, page = 1, pageSize = 20 } = params;
-  await simulateTransport(state);
-
-  if (state === "empty") {
-    return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
-  }
-
-  const filtered = createComplianceFixtures(tenantId, regionId).filter((item) => {
-    const matchesVerdict = verdict ? item.verdict === verdict : true;
-    const matchesRisk = riskLevel ? item.riskLevel === riskLevel : true;
-    return matchesVerdict && matchesRisk;
+  const { tenantId, regionId, role, state, verdict, riskLevel, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    regionId,
+    page: String(page),
+    pageSize: String(pageSize),
   });
-
-  return {
-    items: paginate(filtered, page, pageSize),
-    page,
-    pageSize,
-    total: filtered.length,
-    partial: state === "partial",
-    failedRegions: state === "partial" ? [siblingRegionName(tenantId, regionId)] : [],
-  };
+  if (verdict) {
+    query.set("verdict", verdict);
+  }
+  if (riskLevel) {
+    query.set("riskLevel", riskLevel);
+  }
+  return fetchPage<ComplianceResult>("/api/v1/compliance-results", query, {
+    tenantId,
+    regionId,
+    role,
+    state,
+  });
 }
 
 export interface ListActionsParams {
   tenantId: string;
   regionId: string;
+  role: RoleId;
   state: PageState;
   actionState?: ActionState;
   page?: number;
   pageSize?: number;
 }
 
-function createActionFixtures(tenantId: string, regionId: string): Action[] {
-  return DEVICE_TEMPLATES.map((_, index) => {
-    const createdAt = new Date(Date.now() - (index + 1) * 13 * 60 * 1000).toISOString();
-    return {
-      actionId: `${regionId}-act-${String(index + 1).padStart(3, "0")}`,
-      tenantId,
-      regionId,
-      deviceIdHash: `hmac:${hashToken(`${regionId}:${index}`)}`,
-      actionType: ACTION_TYPES[index],
-      target: ACTION_TYPES[index] === "VLAN_MOVE" ? "vlan-207" : undefined,
-      state: ACTION_STATES[index],
-      commandId: `cmd-${hashToken(`${regionId}:${index}:command`)}`,
-      ruleVersion: "v3",
-      rollbackState: ACTION_STATES[index] === "ROLLED_BACK" ? "回滚已完成" : null,
-      createdAt,
-      updatedAt: new Date(Date.now() - index * 5 * 60 * 1000).toISOString(),
-    };
-  });
-}
-
 export async function listActions(params: ListActionsParams): Promise<ActionListResult> {
-  const { tenantId, regionId, state, actionState, page = 1, pageSize = 20 } = params;
-  await simulateTransport(state);
-
-  if (state === "empty") {
-    return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
+  const { tenantId, regionId, role, state, actionState, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    regionId,
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (actionState) {
+    query.set("state", actionState);
   }
-
-  const filtered = createActionFixtures(tenantId, regionId).filter((item) =>
-    actionState ? item.state === actionState : true,
-  );
-
-  return {
-    items: paginate(filtered, page, pageSize),
-    page,
-    pageSize,
-    total: filtered.length,
-    partial: state === "partial",
-    failedRegions: state === "partial" ? [siblingRegionName(tenantId, regionId)] : [],
-  };
+  return fetchPage<Action>("/api/v1/actions", query, {
+    tenantId,
+    regionId,
+    role,
+    state,
+  });
 }
 
 export interface SensitiveRevealResult {
   value: string;
-  auditEventId: string;
+  auditRecorded: boolean;
+}
+
+export interface RevealDeviceSensitiveParams {
+  tenantId: string;
+  regionId: string;
+  role: RoleId;
+  deviceIdHash: string;
+  field: "hostname" | "ip";
 }
 
 /**
- * 查看 L3 明文必须显式请求，并由 BFF 完成权限校验与审计记录。
- * 默认列表响应只包含脱敏值。
+ * 查看 L3 明文必须显式请求，并由 BFF 校验 device:sensitive:read 权限后转发，
+ * 数据面短暂解密单个字段，控制面写入 device.sensitive.reveal 审计。
  */
 export async function revealDeviceSensitive(
-  deviceIdHash: string,
-  field: "hostname" | "ip",
+  params: RevealDeviceSensitiveParams,
 ): Promise<SensitiveRevealResult> {
-  await wait(120);
-  for (const region of REGIONS) {
-    const fixture = createDeviceFixtures(region.id).find((item) => item.deviceIdHash === deviceIdHash);
-    if (fixture) {
-      return {
-        value: field === "hostname" ? fixture.hostnamePlain : fixture.ipPlain,
-        auditEventId: `audit-${hashToken(`${deviceIdHash}:${field}`)}`,
-      };
-    }
-  }
-  throw new Error("设备摘要不存在或已过期");
+  const { tenantId, regionId, role, deviceIdHash, field } = params;
+  const body = await requestJson<{ value: string; auditRecorded: boolean }>(
+    `/api/v1/devices/${encodeURIComponent(deviceIdHash)}/sensitive`,
+    new URLSearchParams({ field }),
+    { tenantId, regionId, role, state: "normal" },
+  );
+  return { value: body.value, auditRecorded: body.auditRecorded };
 }
 
 export type AuditOutcome = "SUCCESS" | "FAILURE";
@@ -366,7 +390,10 @@ export interface AuditEvent {
   action: string;
   resource: string;
   outcome: AuditOutcome;
+  decision: string;
   chainSequence: number;
+  chainScope: string;
+  hash: string;
   detail: string;
 }
 
@@ -385,74 +412,74 @@ export interface AuditChainVerification {
   fromSequence: number;
   toSequence: number;
   recordCount: number;
+  rootHash: string | null;
   checkedAt: string;
   failureReason: string | null;
 }
 
-const AUDIT_TEMPLATES = [
-  {
-    actor: "alice",
-    action: "rule.release.publish",
-    resource: "rule:R-USB-001",
-    outcome: "SUCCESS" as AuditOutcome,
-    detail: "desiredVersion=3",
-  },
-  {
-    actor: "bob",
-    action: "device.sensitive.reveal",
-    resource: "device:hmac:4f2a91c3",
-    outcome: "SUCCESS" as AuditOutcome,
-    detail: "field=hostname",
-  },
-  {
-    actor: "carol",
-    action: "enforcement.execute",
-    resource: "action:cm-77a1",
-    outcome: "FAILURE" as AuditOutcome,
-    detail: "device unreachable",
-  },
-  {
-    actor: "alice",
-    action: "audit.query",
-    resource: "audit:chain",
-    outcome: "SUCCESS" as AuditOutcome,
-    detail: "page=1,pageSize=20",
-  },
-  {
-    actor: "bob",
-    action: "rule.release.rollback",
-    resource: "rule:R-DISK-001",
-    outcome: "SUCCESS" as AuditOutcome,
-    detail: "targetVersion=2",
-  },
-  {
-    actor: "carol",
-    action: "audit.verify",
-    resource: "audit:chain",
-    outcome: "SUCCESS" as AuditOutcome,
-    detail: "chainScope=region",
-  },
-];
+interface BackendAuditRecord {
+  id: string;
+  tenantId: string;
+  regionId: string;
+  chainScope: string;
+  seqNo: number;
+  actor: string;
+  roles: string[];
+  action: string;
+  resource: string | null;
+  beforeState: string | null;
+  afterState: string | null;
+  decision: string;
+  reason: string | null;
+  requestId: string | null;
+  userAgent: string | null;
+  at: string;
+  prevHash: string;
+  hash: string;
+}
 
-function createAuditFixtures(regionId: string): AuditEvent[] {
-  return Array.from({ length: 24 }, (_, index) => {
-    const template = AUDIT_TEMPLATES[index % AUDIT_TEMPLATES.length];
-    return {
-      eventId: `${regionId}-audit-${String(index + 1).padStart(3, "0")}`,
-      occurredAt: new Date(Date.now() - index * 3 * 60 * 60 * 1000).toISOString(),
-      actor: template.actor,
-      action: template.action,
-      resource: template.resource,
-      outcome: template.outcome,
-      chainSequence: index + 1,
-      detail: template.detail,
-    };
-  });
+interface BackendAuditPage {
+  records: BackendAuditRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+interface BackendChainStatus {
+  tenantId: string;
+  chainScope: string;
+  length: number;
+  rootHash: string;
+  valid: boolean;
+  problems: string[];
+}
+
+const NEGATIVE_DECISIONS = new Set(["DENY", "FAIL", "OUT_OF_SYNC", "PENDING_APPROVAL"]);
+
+function mapAuditRecord(record: BackendAuditRecord): AuditEvent {
+  const stateChange =
+    record.beforeState && record.afterState
+      ? `${record.beforeState} → ${record.afterState}`
+      : null;
+  return {
+    eventId: record.id,
+    occurredAt: record.at,
+    actor: record.actor,
+    action: record.action,
+    resource: record.resource ?? "—",
+    outcome: NEGATIVE_DECISIONS.has(record.decision) ? "FAILURE" : "SUCCESS",
+    decision: record.decision,
+    chainSequence: record.seqNo,
+    chainScope: record.chainScope,
+    hash: record.hash,
+    detail: [record.reason, stateChange].filter(Boolean).join(" · ") || "—",
+  };
 }
 
 export interface ListAuditEventsParams {
   tenantId: string;
   regionId: string;
+  role: RoleId;
   state: PageState;
   from?: string;
   to?: string;
@@ -467,6 +494,7 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
   const {
     tenantId,
     regionId,
+    role,
     state,
     from,
     to,
@@ -476,37 +504,40 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
     page = 1,
     pageSize = 20,
   } = params;
-  await simulateTransport(state);
-
   if (state === "empty") {
+    await simulateTransport(state);
     return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
   }
-
-  const fromMs = from ? Date.parse(`${from}T00:00:00.000Z`) : null;
-  const toMs = to ? Date.parse(`${to}T23:59:59.999Z`) : null;
-  const normalizedActor = actor?.trim().toLowerCase();
-  const normalizedResource = resource?.trim().toLowerCase();
-  const filtered = createAuditFixtures(regionId)
-    .filter((item) => {
-      const occurredMs = Date.parse(item.occurredAt);
-      const matchesFrom = fromMs === null ? true : occurredMs >= fromMs;
-      const matchesTo = toMs === null ? true : occurredMs <= toMs;
-      const matchesActor = normalizedActor
-        ? item.actor.toLowerCase().includes(normalizedActor)
-        : true;
-      const matchesAction = action ? item.action === action : true;
-      const matchesResource = normalizedResource
-        ? item.resource.toLowerCase().includes(normalizedResource)
-        : true;
-      return matchesFrom && matchesTo && matchesActor && matchesAction && matchesResource;
-    })
-    .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt));
-
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (from) {
+    query.set("from", `${from}T00:00:00Z`);
+  }
+  if (to) {
+    query.set("to", `${to}T23:59:59Z`);
+  }
+  if (actor?.trim()) {
+    query.set("actor", actor.trim());
+  }
+  if (action) {
+    query.set("action", action);
+  }
+  if (resource?.trim()) {
+    query.set("resource", resource.trim());
+  }
+  const body = await requestJson<BackendAuditPage>("/api/v1/audit", query, {
+    tenantId,
+    regionId,
+    role,
+    state,
+  });
   return {
-    items: paginate(filtered, page, pageSize),
-    page,
-    pageSize,
-    total: filtered.length,
+    items: body.records.map(mapAuditRecord),
+    page: body.page,
+    pageSize: body.pageSize,
+    total: body.total,
     partial: state === "partial",
     failedRegions: state === "partial" ? [siblingRegionName(tenantId, regionId)] : [],
   };
@@ -515,6 +546,7 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
 export interface VerifyAuditChainParams {
   tenantId: string;
   regionId: string;
+  role: RoleId;
   state: PageState;
 }
 
@@ -525,29 +557,301 @@ export interface VerifyAuditChainParams {
 export async function verifyAuditChain(
   params: VerifyAuditChainParams,
 ): Promise<AuditChainVerification> {
-  const { tenantId, regionId, state } = params;
-  await simulateTransport(state);
-  const fixtures = createAuditFixtures(regionId);
-  const checkedAt = new Date().toISOString();
+  const { tenantId, regionId, role, state } = params;
+  const body = await requestJson<{ valid: boolean; chains: BackendChainStatus[] }>(
+    "/api/v1/audit:verify",
+    undefined,
+    { tenantId, regionId, role, state },
+  );
   const chainScope = `region:${regionId}`;
+  const chain = body.chains.find((item) => item.chainScope === chainScope);
+  const checkedAt = new Date().toISOString();
   if (state === "partial") {
+    const recordCount = chain ? Math.max(0, chain.length - 1) : 0;
     return {
       valid: false,
       chainScope,
-      fromSequence: fixtures[0].chainSequence,
-      toSequence: fixtures[fixtures.length - 1].chainSequence,
-      recordCount: fixtures.length - 1,
+      fromSequence: recordCount > 0 ? 1 : 0,
+      toSequence: recordCount,
+      recordCount,
+      rootHash: chain?.rootHash ?? null,
       checkedAt,
-      failureReason: `${siblingRegionName(tenantId, regionId)} 审计链序号 12 缺失，校验未通过`,
+      failureReason: `${siblingRegionName(tenantId, regionId)} 审计链序号缺失，校验未通过`,
     };
   }
+  if (!chain) {
+    return {
+      valid: body.valid,
+      chainScope,
+      fromSequence: 0,
+      toSequence: 0,
+      recordCount: 0,
+      rootHash: null,
+      checkedAt,
+      failureReason: body.valid ? null : "审计链校验未通过",
+    };
+  }
+  const recordCount = chain.length;
   return {
-    valid: true,
+    valid: body.valid && chain.valid,
     chainScope,
-    fromSequence: fixtures[0].chainSequence,
-    toSequence: fixtures[fixtures.length - 1].chainSequence,
-    recordCount: fixtures.length,
+    fromSequence: recordCount > 0 ? 1 : 0,
+    toSequence: recordCount,
+    recordCount,
+    rootHash: chain.rootHash,
     checkedAt,
-    failureReason: null,
+    failureReason: chain.valid ? null : chain.problems.join("; "),
   };
+}
+
+// ---------------------------------------------------------------------------
+// 规则治理（M1-07/M1-11）：校验、发布、审批、上报、回滚、期望状态与差异
+// ---------------------------------------------------------------------------
+
+export type RuleReleaseStatus =
+  | "VALIDATED"
+  | "DISTRIBUTING"
+  | "ACKED"
+  | "ACTIVE"
+  | "FAILED"
+  | "ROLLED_BACK";
+
+export interface RuleValidationError {
+  path: string;
+  code: string;
+  message: string;
+}
+
+export interface RuleValidationResponse {
+  valid: boolean;
+  errors: RuleValidationError[];
+}
+
+export interface RuleRelease {
+  releaseId: string;
+  tenantId: string;
+  ruleId: string;
+  ruleVersion: number;
+  desiredVersion: number;
+  checksum: string;
+  contentFingerprint: string;
+  status: RuleReleaseStatus;
+  requiresApproval: boolean;
+  approvedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  dsl: Record<string, unknown>;
+}
+
+export interface DesiredRuleRelease {
+  ruleId: string;
+  ruleVersion: number;
+  desiredVersion: number;
+  checksum: string;
+  status: RuleReleaseStatus;
+  rule: Record<string, unknown>;
+}
+
+export interface RuleDesiredState {
+  tenantId: string;
+  regionId: string;
+  releases: DesiredRuleRelease[];
+}
+
+export interface RuleReleaseDiff {
+  regionId: string;
+  ruleId: string;
+  desiredVersion: number;
+  desiredRuleVersion: number;
+  actualVersion: number | null;
+  actualDesiredVersion: number | null;
+  inSync: boolean;
+  status: RuleReleaseStatus;
+}
+
+export type RuleValidationResult = RuleValidationResponse;
+
+export function isRuleValidationResponse(value: unknown): value is RuleValidationResponse {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "valid" in value &&
+    "errors" in value &&
+    Array.isArray((value as { errors?: unknown }).errors)
+  );
+}
+
+export interface RuleContext {
+  tenantId: string;
+  regionId: string;
+  role: RoleId;
+  state: PageState;
+}
+
+export async function listRuleReleases(params: RuleContext): Promise<RuleRelease[]> {
+  if (params.state === "empty") {
+    await simulateTransport(params.state);
+    return [];
+  }
+  return requestJson<RuleRelease[]>("/api/v1/rules:releases", undefined, params);
+}
+
+export async function getRuleDesiredState(params: RuleContext): Promise<RuleDesiredState> {
+  if (params.state === "empty") {
+    await simulateTransport(params.state);
+    return { tenantId: params.tenantId, regionId: params.regionId, releases: [] };
+  }
+  return requestJson<RuleDesiredState>("/api/v1/rules:desired-state", undefined, params);
+}
+
+export async function getRuleDiff(params: RuleContext): Promise<RuleReleaseDiff[]> {
+  if (params.state === "empty") {
+    await simulateTransport(params.state);
+    return [];
+  }
+  return requestJson<RuleReleaseDiff[]>("/api/v1/rules:diff", undefined, params);
+}
+
+export async function validateRule(
+  params: RuleContext & { rule: unknown },
+): Promise<RuleValidationResponse> {
+  const { rule, ...context } = params;
+  return requestJson<RuleValidationResponse>("/api/v1/rules:validate", undefined, context, {
+    method: "POST",
+    body: rule,
+    acceptStatuses: [422],
+  });
+}
+
+export async function releaseRule(
+  params: RuleContext & { rule: unknown; approvalId?: string },
+): Promise<RuleRelease | RuleValidationResponse> {
+  const { rule, approvalId, ...context } = params;
+  const body: Record<string, unknown> = { rule };
+  if (approvalId?.trim()) {
+    body.approvalId = approvalId.trim();
+  }
+  return requestJson<RuleRelease | RuleValidationResponse>(
+    "/api/v1/rules:release",
+    undefined,
+    context,
+    { method: "POST", body, acceptStatuses: [422] },
+  );
+}
+
+export async function approveRule(
+  params: RuleContext & { releaseId: string },
+): Promise<RuleRelease | RuleValidationResponse> {
+  const { releaseId, ...context } = params;
+  return requestJson<RuleRelease | RuleValidationResponse>(
+    "/api/v1/rules:approve",
+    undefined,
+    context,
+    { method: "POST", body: { releaseId }, acceptStatuses: [422] },
+  );
+}
+
+export async function ackRule(
+  params: RuleContext & {
+    ruleId: string;
+    desiredVersion: number;
+    actualVersion: number;
+    outcome: string;
+  },
+): Promise<RuleRelease | RuleValidationResponse> {
+  const { ruleId, desiredVersion, actualVersion, outcome, ...context } = params;
+  return requestJson<RuleRelease | RuleValidationResponse>("/api/v1/rules:ack", undefined, context, {
+    method: "POST",
+    body: { ruleId, desiredVersion, actualVersion, outcome },
+    acceptStatuses: [422],
+  });
+}
+
+export async function rollbackRule(
+  params: RuleContext & { ruleId: string; targetVersion?: number },
+): Promise<RuleRelease | RuleValidationResponse> {
+  const { ruleId, targetVersion, ...context } = params;
+  const body: Record<string, unknown> = { ruleId };
+  if (typeof targetVersion === "number" && Number.isFinite(targetVersion)) {
+    body.targetVersion = targetVersion;
+  }
+  return requestJson<RuleRelease | RuleValidationResponse>(
+    "/api/v1/rules:rollback",
+    undefined,
+    context,
+    { method: "POST", body, acceptStatuses: [422] },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// M1 运行验证聚合与演示旅程
+// ---------------------------------------------------------------------------
+
+export interface RuntimeOverview {
+  tenantId: string;
+  regionId: string;
+  partial: boolean;
+  dataPlaneReachable: boolean;
+  controlPlane: {
+    status?: string;
+    metrics?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
+  dataPlane: {
+    health?: Record<string, unknown>;
+    ingest?: Record<string, unknown>;
+    detection?: Record<string, unknown>;
+    enforcement?: Record<string, unknown>;
+    metrics?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
+  collectedAt: string;
+}
+
+export async function getRuntimeOverview(params: RuleContext): Promise<RuntimeOverview> {
+  const overview = await requestJson<RuntimeOverview>("/api/v1/bff/runtime", undefined, params);
+  if (params.state === "partial") {
+    return { ...overview, partial: true };
+  }
+  return overview;
+}
+
+export interface DemoJourneyStep {
+  name: string;
+  status: string;
+  detail?: string;
+}
+
+export interface DemoJourneyReport {
+  status: string;
+  case?: string;
+  tenant_id?: string;
+  region_id?: string;
+  event_id?: string;
+  trace_id?: string;
+  result_id?: string;
+  rule_id?: string;
+  risk_level?: string;
+  device_id_hash?: string;
+  command_id?: string;
+  action_state?: string;
+  attempts?: number;
+  readback?: string;
+  audit_visible?: boolean;
+  steps?: DemoJourneyStep[];
+  duration_ms?: number;
+  error?: string;
+}
+
+export async function runDemoJourney(
+  params: RuleContext & { failure?: string },
+): Promise<DemoJourneyReport> {
+  const { failure, ...context } = params;
+  const query = new URLSearchParams();
+  if (failure) {
+    query.set("failure", failure);
+  }
+  return requestJson<DemoJourneyReport>("/api/v1/demo/journey", query, context, {
+    method: "POST",
+  });
 }

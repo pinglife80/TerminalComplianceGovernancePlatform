@@ -34,6 +34,9 @@ const (
 const (
 	demoActor       = "e2e-runner"
 	demoBlockTarget = "10.20.30.40/32"
+	demoMAC         = "00:11:22:33:44:55"
+	demoHostname    = "finance-ws-014-01"
+	demoIP          = "10.20.31.23"
 )
 
 // Options 是演示旅程的依赖配置。
@@ -50,6 +53,7 @@ type Options struct {
 	TraceID         string
 	Stats           *enforcement.Stats
 	Runtime         *detection.Runtime
+	Persister       Persister
 }
 
 // Step 是旅程单个步骤的结构化结果。
@@ -117,7 +121,7 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 		TenantID: options.TenantID,
 		RegionID: options.RegionID,
 		TraceID:  traceID,
-		Steps:    make([]Step, 0, 6),
+		Steps:    make([]Step, 0, 8),
 	}
 	if report.Case == "" {
 		report.Case = "happy"
@@ -146,7 +150,7 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 		IngestTime: now.UTC(),
 		TraceID:    traceID,
 		Source:     "e2e",
-		DeviceKeys: []ingest.DeviceKey{{Type: identity.KeyTypeMAC, Value: "00:11:22:33:44:55", Priority: 1}},
+		DeviceKeys: []ingest.DeviceKey{{Type: identity.KeyTypeMAC, Value: demoMAC, Priority: 1}},
 		Fields: map[string]any{
 			"device": map[string]any{"type": "storage", "authorized": false},
 			"event":  map[string]any{"type": "usb.insert"},
@@ -253,6 +257,34 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 		Detail: fmt.Sprintf("command=%s state=%s attempts=%d readback=%s",
 			commandID, command.State, command.Attempts, readback)})
 
+	if options.Persister != nil {
+		err := options.Persister.Persist(ctx, PersistRecord{
+			TenantID:     options.TenantID,
+			RegionID:     options.RegionID,
+			DeviceIDHash: violation.DeviceIDHash,
+			Hostname:     demoHostname,
+			IP:           demoIP,
+			MAC:          demoMAC,
+			ResultID:     violation.ResultID,
+			CommandID:    commandID,
+			ActionType:   string(enforcement.ActionBlock),
+			Target:       demoBlockTarget,
+			ActionState:  actionTableState(command.State),
+			RuleVersion:  violation.RuleVersion,
+			Reason:       enforcementReason(command.State),
+			RequestedBy:  demoActor,
+			OccurredAt:   now.UTC(),
+		})
+		if err != nil {
+			fail(Step{Name: "persist", Status: "FAIL", Detail: err.Error()})
+			report.Status = "FAIL"
+			report.Error = "persist failed"
+			report.DurationMS = time.Since(started).Milliseconds()
+			return report, nil
+		}
+		pass(Step{Name: "persist", Status: "PASS", Detail: "device/action persisted"})
+	}
+
 	if err := postAudit(ctx, options, violation.DeviceIDHash, command.State); err != nil {
 		fail(Step{Name: "audit-write", Status: "FAIL", Detail: err.Error()})
 		report.Status = "FAIL"
@@ -305,11 +337,26 @@ func (a *mismatchedReadback) Readback(ctx context.Context, deviceIDHash string) 
 	return filtered, nil
 }
 
-func postAudit(ctx context.Context, options Options, deviceIDHash string, state enforcement.State) error {
-	reason := "readback matched"
-	if state != enforcement.StateSucceeded {
-		reason = "readback mismatch; compensation applied"
+func actionTableState(state enforcement.State) string {
+	switch state {
+	case enforcement.StateSucceeded:
+		return "EFFECTIVE"
+	case enforcement.StateRolledBack:
+		return "ROLLED_BACK"
+	default:
+		return "FAILED"
 	}
+}
+
+func enforcementReason(state enforcement.State) string {
+	if state == enforcement.StateSucceeded {
+		return "readback matched"
+	}
+	return "readback mismatch; compensation applied"
+}
+
+func postAudit(ctx context.Context, options Options, deviceIDHash string, state enforcement.State) error {
+	reason := enforcementReason(state)
 	payload := map[string]any{
 		"action":      "enforcement.block",
 		"resource":    "device:" + deviceIDHash,

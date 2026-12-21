@@ -10,6 +10,8 @@ const DeviceListPage = lazy(() => import("./features/devices/DeviceListPage"));
 const ComplianceResultsPage = lazy(() => import("./features/compliance/ComplianceResultsPage"));
 const ActionStatusPage = lazy(() => import("./features/actions/ActionStatusPage"));
 const AuditQueryPage = lazy(() => import("./features/audit/AuditQueryPage"));
+const RulesPage = lazy(() => import("./features/rules/RulesPage"));
+const RuntimePage = lazy(() => import("./features/operations/RuntimePage"));
 
 interface AppProvidersProps {
   children: ReactNode;
@@ -75,6 +77,22 @@ export function AppRoutes() {
           element={
             <LazyPage>
               <AuditQueryPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/rules"
+          element={
+            <LazyPage>
+              <RulesPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/runtime"
+          element={
+            <LazyPage>
+              <RuntimePage />
             </LazyPage>
           }
         />

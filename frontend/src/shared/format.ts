@@ -31,6 +31,7 @@ export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = {
   OFFLINE: "离线",
   QUARANTINED: "隔离中",
   BLOCKED: "已阻断",
+  UNKNOWN: "未知",
 };
 
 export const DEVICE_STATUS_COLORS: Record<DeviceStatus, string> = {
@@ -38,6 +39,7 @@ export const DEVICE_STATUS_COLORS: Record<DeviceStatus, string> = {
   OFFLINE: "default",
   QUARANTINED: "orange",
   BLOCKED: "red",
+  UNKNOWN: "default",
 };
 
 export const ACTION_STATE_LABELS: Record<ActionState, string> = {

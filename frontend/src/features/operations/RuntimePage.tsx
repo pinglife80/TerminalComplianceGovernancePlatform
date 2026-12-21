@@ -1,0 +1,353 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Select,
+  Space,
+  Statistic,
+  Tag,
+  Typography,
+  message,
+} from "antd";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  getRuntimeOverview,
+  parsePageState,
+  runDemoJourney,
+  type DemoJourneyReport,
+  type DemoJourneyStep,
+} from "../../shared/api/bffClient";
+import { AsyncPage } from "../../shared/components/AsyncStates";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { PageHeader } from "../../shared/components/PageHeader";
+import { formatDateTime, truncateHash } from "../../shared/format";
+import { usePortal } from "../../shared/portal/PortalContext";
+
+const FAILURE_OPTIONS = [
+  { value: "", label: "正常链路（期望成功生效）" },
+  { value: "command_rejected", label: "指令被设备拒绝（重试后失败）" },
+  { value: "readback_mismatch", label: "回读不一致（触发补偿回滚）" },
+];
+
+function renderValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "—";
+  }
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+function StatsCard({ title, data }: { title: string; data?: Record<string, unknown> }) {
+  const error = data && typeof data.error === "string" ? data.error : null;
+  const entries = Object.entries(data ?? {}).filter(([key]) => key !== "error");
+  return (
+    <Card size="small" title={title}>
+      {error ? (
+        <Alert type="error" showIcon message="加载失败" description={error} />
+      ) : entries.length === 0 ? (
+        <Typography.Text type="secondary">暂无数据</Typography.Text>
+      ) : (
+        <Descriptions
+          size="small"
+          column={2}
+          items={entries.map(([key, value]) => ({
+            key,
+            label: key,
+            children: (
+              <Typography.Text title={renderValue(value)}>{renderValue(value)}</Typography.Text>
+            ),
+          }))}
+        />
+      )}
+    </Card>
+  );
+}
+
+export default function RuntimePage() {
+  const { tenant, region, role, can } = usePortal();
+  const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const state = parsePageState(searchParams.get("state"));
+  const canRead = can("enforcement:read");
+  const canExecute = can("enforcement:execute");
+  const [failure, setFailure] = useState("");
+  const [report, setReport] = useState<DemoJourneyReport | null>(null);
+
+  const context = {
+    tenantId: tenant.id,
+    regionId: region.id,
+    role: role.id,
+    state,
+  };
+
+  const query = useQuery({
+    queryKey: ["runtime-overview", tenant.id, region.id, role.id, state],
+    queryFn: () => getRuntimeOverview(context),
+    enabled: canRead && state !== "empty",
+  });
+
+  const journeyMutation = useMutation({
+    mutationFn: () =>
+      runDemoJourney({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+        state: "normal",
+        failure: failure || undefined,
+      }),
+    onSuccess: (result) => {
+      setReport(result);
+      if (result.status === "PASS") {
+        message.success("演示链路执行成功，设备/处置/审计数据已刷新");
+      } else {
+        message.warning(`演示链路未通过：${result.error ?? result.status}`);
+      }
+      void queryClient.invalidateQueries();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : "演示链路执行失败"),
+  });
+
+  const overview = query.data;
+  const dataPlane = overview?.dataPlane ?? {};
+  const health = dataPlane.health ?? {};
+  const partial = state === "partial" || Boolean(overview?.partial);
+
+  const stepColumns: DataTableColumn<DemoJourneyStep>[] = [
+    {
+      key: "name",
+      title: "步骤",
+      width: 140,
+      render: (record) => <Typography.Text code>{record.name}</Typography.Text>,
+    },
+    {
+      key: "status",
+      title: "结果",
+      width: 90,
+      render: (record) => (
+        <Tag color={record.status === "PASS" ? "green" : "red"}>{record.status}</Tag>
+      ),
+    },
+    {
+      key: "detail",
+      title: "详情",
+      render: (record) => record.detail ?? "—",
+    },
+  ];
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <PageHeader
+        title="M1 运行验证"
+        description={`聚合控制面与区域数据面的健康、采集、检测、处置、指标与审计能力，并可从 Web 触发端到端演示链路。当前区域：${region.name}。`}
+        extra={
+          <Button
+            onClick={() => void query.refetch()}
+            disabled={!canRead || state === "empty"}
+          >
+            刷新
+          </Button>
+        }
+      />
+
+      <Alert
+        type="info"
+        showIcon
+        message="M1 能力验收入口"
+        description="本页展示数据面 /api/v1/health、ingest、detection、enforcement、metrics 与演示旅程结果；可在下方运行链路后跳转设备资产、检测结果、处置状态与审计查询联调验证。"
+      />
+
+      <AsyncPage
+        loading={query.isLoading}
+        error={query.error}
+        forbidden={!canRead}
+        forbiddenTitle="无权限访问运行验证"
+        loadingLabel="正在聚合控制面与数据面运行状态…"
+        empty={state === "empty"}
+        emptyTitle="暂无运行数据"
+        emptyDescription={`${tenant.name} / ${region.name} 暂无运行观测数据。`}
+        partial={partial}
+        failedRegions={partial ? ["区域边缘聚合节点"] : []}
+        onRetry={() => void query.refetch()}
+      >
+        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Card size="small" title="控制面与连通性">
+            <Space size={32} wrap>
+              <Statistic
+                title="控制面状态"
+                value={overview?.controlPlane.status ?? "UNKNOWN"}
+              />
+              <Statistic
+                title="规则总数"
+                value={Number(overview?.controlPlane.metrics?.rulesTotal ?? 0)}
+              />
+              <Statistic
+                title="未同步规则差异"
+                value={Number(overview?.controlPlane.metrics?.reconciliationDiff ?? 0)}
+              />
+              <Space direction="vertical" size={2}>
+                <Typography.Text type="secondary">区域数据面连通性</Typography.Text>
+                <Tag color={overview?.dataPlaneReachable ? "green" : "red"}>
+                  {overview?.dataPlaneReachable ? "可达" : "不可达"}
+                </Tag>
+              </Space>
+              <Space direction="vertical" size={2}>
+                <Typography.Text type="secondary">采集时间</Typography.Text>
+                <Typography.Text>
+                  {overview ? formatDateTime(overview.collectedAt) : "—"}
+                </Typography.Text>
+              </Space>
+            </Space>
+          </Card>
+
+          <Space wrap size="middle" align="stretch">
+            <StatsCard title="数据面健康 /api/v1/health" data={health} />
+            <StatsCard title="接入与标准化 /api/v1/ingest/stats" data={dataPlane.ingest} />
+            <StatsCard title="检测引擎 /api/v1/detection/stats" data={dataPlane.detection} />
+            <StatsCard title="处置执行 /api/v1/enforcement/stats" data={dataPlane.enforcement} />
+            <StatsCard title="数据面指标 /api/v1/metrics" data={dataPlane.metrics} />
+          </Space>
+
+          <Card
+            size="small"
+            title="端到端演示链路（事件 → 检测 → 阻断 → 回读 → 审计）"
+            extra={
+              <Space>
+                <Select
+                  aria-label="选择演示链路失败注入"
+                  value={failure}
+                  options={FAILURE_OPTIONS}
+                  onChange={(value) => setFailure(value)}
+                  style={{ width: 280 }}
+                />
+                <Button
+                  type="primary"
+                  disabled={!canExecute}
+                  loading={journeyMutation.isPending}
+                  onClick={() => journeyMutation.mutate()}
+                >
+                  运行演示链路
+                </Button>
+              </Space>
+            }
+          >
+            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+              {!canExecute ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="当前角色不可触发演示链路"
+                  description="需要 enforcement:execute 权限（OPERATOR 或 ADMIN），请切换角色后重试。"
+                />
+              ) : (
+                <Typography.Text type="secondary">
+                  执行成功后会在区域库写入/更新设备、检测结果关联、处置指令，并在控制面审计链写入执行与审计查询事件。
+                </Typography.Text>
+              )}
+
+              {report ? (
+                <>
+                  <Alert
+                    type={report.status === "PASS" ? "success" : "error"}
+                    showIcon
+                    message={`演示链路结果：${report.status}${report.case ? `（${report.case}）` : ""}`}
+                    description={report.error}
+                  />
+                  <Descriptions
+                    size="small"
+                    column={2}
+                    items={[
+                      {
+                        key: "eventId",
+                        label: "事件 ID",
+                        children: report.event_id ?? "—",
+                      },
+                      {
+                        key: "resultId",
+                        label: "检测结果",
+                        children: report.result_id ?? "—",
+                      },
+                      {
+                        key: "deviceHash",
+                        label: "设备摘要",
+                        children: report.device_id_hash ? (
+                          <Typography.Text code title={report.device_id_hash}>
+                            {truncateHash(report.device_id_hash)}
+                          </Typography.Text>
+                        ) : (
+                          "—"
+                        ),
+                      },
+                      {
+                        key: "rule",
+                        label: "命中规则 / 风险",
+                        children: `${report.rule_id ?? "—"} / ${report.risk_level ?? "—"}`,
+                      },
+                      {
+                        key: "command",
+                        label: "命令 ID",
+                        children: report.command_id ? (
+                          <Typography.Text code title={report.command_id}>
+                            {truncateHash(report.command_id)}
+                          </Typography.Text>
+                        ) : (
+                          "—"
+                        ),
+                      },
+                      {
+                        key: "actionState",
+                        label: "处置状态",
+                        children: report.action_state ?? "—",
+                      },
+                      {
+                        key: "attempts",
+                        label: "尝试次数 / 回读",
+                        children: `${report.attempts ?? "—"} / ${report.readback ?? "—"}`,
+                      },
+                      {
+                        key: "audit",
+                        label: "审计可见",
+                        children: (
+                          <Tag color={report.audit_visible ? "green" : "red"}>
+                            {report.audit_visible ? "可见" : "不可见"}
+                          </Tag>
+                        ),
+                      },
+                      {
+                        key: "duration",
+                        label: "耗时(ms)",
+                        children: report.duration_ms ?? "—",
+                      },
+                    ]}
+                  />
+                  {report.steps?.length ? (
+                    <DataTable<DemoJourneyStep>
+                      caption="演示链路步骤"
+                      columns={stepColumns}
+                      rows={report.steps}
+                      rowKey={(record) => record.name}
+                      page={1}
+                      pageSize={report.steps.length}
+                      total={report.steps.length}
+                      onPageChange={() => undefined}
+                    />
+                  ) : null}
+                  <Space>
+                    <Link to="/devices">查看设备资产</Link>
+                    <Link to="/compliance-results">查看检测结果</Link>
+                    <Link to="/actions">查看处置状态</Link>
+                    <Link to="/audit">查看审计查询</Link>
+                  </Space>
+                </>
+              ) : null}
+            </Space>
+          </Card>
+        </Space>
+      </AsyncPage>
+    </Space>
+  );
+}

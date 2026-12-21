@@ -1,0 +1,303 @@
+package com.tcgp.controlplane.bff;
+
+import com.tcgp.controlplane.security.TenantContext;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 区域数据面只读查询客户端，扮演门户 BFF 的聚合下游。
+ *
+ * <p>设计依据：系统设计 §5.12。控制面只聚合区域数据面的脱敏结果，
+ * 不直连区域数据库；租户、区域与角色上下文通过请求头透传，由数据面 RLS 再次校验。
+ */
+@Component
+public class DataPlaneClient {
+
+    private static final int MAX_PAGE_SIZE = 200;
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final RestClient client;
+
+    @Autowired
+    public DataPlaneClient(@Value("${app.data-plane.url:http://localhost:8081}") String baseUrl) {
+        this(RestClient.builder().baseUrl(baseUrl).build());
+    }
+
+    DataPlaneClient(RestClient client) {
+        this.client = client;
+    }
+
+    public DataPlanePage<DeviceSummary> listDevices(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String status,
+            String keyword) {
+        return execute(() -> client.get()
+                .uri(builder -> {
+                    builder.path("/api/v1/devices")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    if (StringUtils.hasText(status)) {
+                        builder.queryParam("status", status.trim());
+                    }
+                    if (StringUtils.hasText(keyword)) {
+                        builder.queryParam("keyword", keyword.trim());
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<DataPlanePage<DeviceSummary>>() {}));
+    }
+
+    public DataPlanePage<ComplianceResult> listComplianceResults(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String verdict,
+            String riskLevel) {
+        return execute(() -> client.get()
+                .uri(builder -> {
+                    builder.path("/api/v1/compliance-results")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    if (StringUtils.hasText(verdict)) {
+                        builder.queryParam("verdict", verdict.trim());
+                    }
+                    if (StringUtils.hasText(riskLevel)) {
+                        builder.queryParam("riskLevel", riskLevel.trim());
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<DataPlanePage<ComplianceResult>>() {}));
+    }
+
+    public DataPlanePage<ActionItem> listActions(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String state) {
+        return execute(() -> client.get()
+                .uri(builder -> {
+                    builder.path("/api/v1/actions")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    if (StringUtils.hasText(state)) {
+                        builder.queryParam("state", state.trim());
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<DataPlanePage<ActionItem>>() {}));
+    }
+
+    /**
+     * 读取单个 L3 明文字段。调用方必须先完成 device:sensitive:read 授权并写入审计。
+     */
+    public SensitiveValue getDeviceSensitive(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String deviceIdHash,
+            String field) {
+        String normalizedField = field == null ? "" : field.trim().toLowerCase();
+        return execute(() -> client.get()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/sensitive")
+                        .queryParam("field", normalizedField)
+                        .build(deviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(SensitiveValue.class));
+    }
+
+    public Map<String, Object> getHealth(TenantContext context, UUID tenantId, UUID regionId) {
+        return getMap("/api/v1/health", context, tenantId, regionId);
+    }
+
+    public Map<String, Object> getIngestStats(TenantContext context, UUID tenantId, UUID regionId) {
+        return getMap("/api/v1/ingest/stats", context, tenantId, regionId);
+    }
+
+    public Map<String, Object> getDetectionStats(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return getMap("/api/v1/detection/stats", context, tenantId, regionId);
+    }
+
+    public Map<String, Object> getEnforcementStats(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return getMap("/api/v1/enforcement/stats", context, tenantId, regionId);
+    }
+
+    public Map<String, Object> getMetrics(TenantContext context, UUID tenantId, UUID regionId) {
+        return getMap("/api/v1/metrics", context, tenantId, regionId);
+    }
+
+    private Map<String, Object> getMap(String path, TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> client.get()
+                .uri(path)
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /**
+     * 触发数据面演示旅程。422 仍返回报告正文，供门户展示预期失败详情。
+     */
+    public Map<String, Object> runDemoJourney(
+            TenantContext context, UUID tenantId, UUID regionId, String failure) {
+        try {
+            Map<String, Object> body = client.post()
+                    .uri(builder -> {
+                        builder.path("/api/v1/demo/journey");
+                        if (StringUtils.hasText(failure)) {
+                            builder.queryParam("failure", failure.trim());
+                        }
+                        return builder.build();
+                    })
+                    .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+            if (body == null) {
+                throw new BffUpstreamException(
+                        HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面返回空响应");
+            }
+            return body;
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 422) {
+                try {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> parsed =
+                            JSON.readValue(ex.getResponseBodyAsString(), Map.class);
+                    return parsed;
+                } catch (Exception parseError) {
+                    throw new BffUpstreamException(
+                            HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面返回无法解析");
+                }
+            }
+            if (ex.getStatusCode().value() == 408 || ex.getStatusCode().value() == 504) {
+                throw new BffUpstreamException(
+                        HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面查询超时");
+            }
+            throw new BffUpstreamException(
+                    HttpStatus.BAD_GATEWAY,
+                    "BFF_502",
+                    "区域数据面请求失败（HTTP " + ex.getStatusCode().value() + "）");
+        } catch (ResourceAccessException ex) {
+            throw new BffUpstreamException(
+                    HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面不可达或超时");
+        }
+    }
+
+    private static void applyContext(
+            HttpHeaders headers, TenantContext context, UUID tenantId, UUID regionId) {
+        headers.set("X-Tenant-Id", tenantId.toString());
+        headers.set("X-Region-Id", regionId.toString());
+        headers.set("X-User-Id", context.userId());
+        headers.set("X-Request-Id", context.requestId());
+        String roles = context.roles().stream()
+                .map(Enum::name)
+                .sorted()
+                .collect(Collectors.joining(","));
+        if (!roles.isEmpty()) {
+            headers.set("X-Roles", roles);
+        }
+    }
+
+    private static <T> T execute(Supplier<T> call) {
+        try {
+            T body = call.get();
+            if (body == null) {
+                throw new BffUpstreamException(
+                        HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面返回空响应");
+            }
+            return body;
+        } catch (RestClientResponseException ex) {
+            int status = ex.getStatusCode().value();
+            if (status == 408 || status == 504) {
+                throw new BffUpstreamException(
+                        HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面查询超时");
+            }
+            throw new BffUpstreamException(
+                    HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面请求失败（HTTP " + status + "）");
+        } catch (ResourceAccessException ex) {
+            throw new BffUpstreamException(
+                    HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面不可达或超时");
+        }
+    }
+
+    private static int normalizePage(int page) {
+        return Math.max(page, 1);
+    }
+
+    private static int normalizePageSize(int pageSize) {
+        if (pageSize < 1) {
+            return 20;
+        }
+        return Math.min(pageSize, MAX_PAGE_SIZE);
+    }
+
+    /** 数据面统一分页响应。 */
+    public record DataPlanePage<T>(List<T> items, int page, int pageSize, long total) {}
+
+    public record DeviceSummary(
+            String deviceIdHash,
+            String hostnameMasked,
+            String ipMasked,
+            String status,
+            String riskLevel,
+            Instant lastSeenAt) {}
+
+    public record ComplianceResult(
+            String resultId,
+            String tenantId,
+            String regionId,
+            String deviceIdHash,
+            String verdict,
+            String riskLevel,
+            String ruleId,
+            String ruleVersion,
+            List<String> matchedEvidence,
+            Instant evaluatedAt) {}
+
+    public record SensitiveValue(String deviceIdHash, String field, String value) {}
+
+    public record ActionItem(
+            String actionId,
+            String tenantId,
+            String regionId,
+            String deviceIdHash,
+            String actionType,
+            String target,
+            String state,
+            String commandId,
+            String ruleVersion,
+            String rollbackState,
+            Instant createdAt,
+            Instant updatedAt) {}
+}

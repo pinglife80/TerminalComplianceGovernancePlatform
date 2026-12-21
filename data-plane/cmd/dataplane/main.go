@@ -29,13 +29,30 @@ import (
 	"github.com/tcgp/data-plane/internal/normalize"
 	"github.com/tcgp/data-plane/internal/observability"
 	"github.com/tcgp/data-plane/internal/pipeline"
+	"github.com/tcgp/data-plane/internal/query"
 )
 
 func main() {
 	cfg := config.Load()
 	logger := observability.NewLogger(os.Stdout, "data-plane")
 	enforcementStats := enforcement.NewStats()
-	processor, detectionStats, detectionRuntime, outboxRelay, closeSink, err := buildProcessor(cfg)
+
+	var pool *pgxpool.Pool
+	if cfg.Delivery.PostgresDSN != "" {
+		poolCtx, cancelPool := context.WithTimeout(context.Background(), 10*time.Second)
+		var err error
+		pool, err = pgxpool.New(poolCtx, cfg.Delivery.PostgresDSN)
+		if err == nil {
+			err = pool.Ping(poolCtx)
+		}
+		cancelPool()
+		if err != nil {
+			log.Fatalf("connect postgres: %v", err)
+		}
+		defer pool.Close()
+	}
+
+	processor, detectionStats, detectionRuntime, outboxRelay, closeSink, err := buildProcessor(cfg, pool)
 	if err != nil {
 		log.Fatalf("build ingest pipeline: %v", err)
 	}
@@ -75,11 +92,19 @@ func main() {
 	if detectionStats != nil {
 		mux.Handle("/api/v1/detection/stats", detection.NewStatsHandler(detectionStats))
 	}
+	if pool != nil {
+		store := query.NewPostgresStore(pool, []byte(cfg.Detection.IdentityPepper))
+		mux.Handle("GET /api/v1/devices", query.NewDevicesHandler(store))
+		mux.Handle("GET /api/v1/devices/{deviceIdHash}/sensitive", query.NewDeviceSensitiveHandler(store))
+		mux.Handle("GET /api/v1/compliance-results", query.NewComplianceResultsHandler(store))
+		mux.Handle("GET /api/v1/actions", query.NewActionsHandler(store))
+		log.Print("read-only query endpoints enabled: devices, device-sensitive, compliance-results, actions")
+	}
 	if cfg.Demo.Enabled {
 		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" {
 			log.Fatal("demo mode requires DETECTION_RULES_PATH and DETECTION_IDENTITY_PEPPER")
 		}
-		mux.Handle("/api/v1/demo/journey", journey.NewHandler(journey.Options{
+		journeyOptions := journey.Options{
 			TenantID:        cfg.Detection.TenantID,
 			RegionID:        cfg.RegionID,
 			RulesPath:       cfg.Detection.RulesPath,
@@ -89,7 +114,15 @@ func main() {
 			BaseBackoff:     time.Millisecond,
 			Stats:           enforcementStats,
 			Runtime:         detectionRuntime,
-		}))
+		}
+		if pool != nil {
+			persister, err := journey.NewPostgresPersister(pool, []byte(cfg.Detection.IdentityPepper))
+			if err != nil {
+				log.Fatalf("demo journey persister: %v", err)
+			}
+			journeyOptions.Persister = persister
+		}
+		mux.Handle("/api/v1/demo/journey", journey.NewHandler(journeyOptions))
 		log.Printf("demo journey endpoint enabled, control-plane=%s", cfg.Demo.ControlPlaneURL)
 	}
 	server := &http.Server{
@@ -173,7 +206,7 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) {
 	}
 }
 
-func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
+func buildProcessor(cfg config.Config, pool *pgxpool.Pool) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
 	stats := ingest.NewStats()
 	deadLetters := ingest.NewMemoryDeadLetterQueue(cfg.Ingest.DeadLetterSize, cfg.Ingest.MaxSampleBytes)
 
@@ -235,16 +268,9 @@ func buildProcessor(cfg config.Config) (*pipeline.Processor, *detection.Stats, *
 			if cfg.Delivery.KafkaBrokers == "" {
 				return fail(errors.New("KAFKA_BROKERS is required with POSTGRES_DSN"))
 			}
-			poolCtx, cancelPool := context.WithTimeout(context.Background(), 10*time.Second)
-			pool, err := pgxpool.New(poolCtx, cfg.Delivery.PostgresDSN)
-			if err == nil {
-				err = pool.Ping(poolCtx)
+			if pool == nil {
+				return fail(errors.New("postgres pool is required with POSTGRES_DSN"))
 			}
-			cancelPool()
-			if err != nil {
-				return fail(fmt.Errorf("connect detection postgres: %w", err))
-			}
-			closers = append(closers, func() error { pool.Close(); return nil })
 			store = detection.NewRetryStore(detection.NewPostgresStore(pool),
 				cfg.Delivery.StoreAttempts, cfg.Delivery.Backoff)
 			producer := detection.NewKafkaProducer(strings.Split(cfg.Delivery.KafkaBrokers, ","), cfg.Delivery.Topic)

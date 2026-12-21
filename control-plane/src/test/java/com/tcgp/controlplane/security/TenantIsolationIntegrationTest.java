@@ -1,12 +1,17 @@
 package com.tcgp.controlplane.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.when;
 
 import com.tcgp.controlplane.api.ApiError;
 import com.tcgp.controlplane.api.DeviceController.DeviceListResponse;
 import com.tcgp.controlplane.api.HealthResponse;
 import com.tcgp.controlplane.audit.AuditEvent;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.bff.DataPlaneClient;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTestRestTemplate
@@ -35,9 +41,14 @@ class TenantIsolationIntegrationTest {
     @Autowired
     private InMemoryAuditSink auditSink;
 
+    @MockitoBean
+    private DataPlaneClient dataPlaneClient;
+
     @BeforeEach
     void clearAudit() {
         auditSink.clear();
+        when(dataPlaneClient.listDevices(any(), any(), any(), anyInt(), anyInt(), any(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 20, 0));
     }
 
     @Test
@@ -95,8 +106,7 @@ class TenantIsolationIntegrationTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().tenantId()).isEqualTo(TENANT_A);
         assertThat(response.getBody().regionId()).isEqualTo(REGION_A);
-        assertThat(response.getBody().devices()).isEmpty();
-        assertThat(auditSink.events()).isEmpty();
+        assertThat(response.getBody().items()).isEmpty();        assertThat(auditSink.events()).isEmpty();
     }
 
     @Test

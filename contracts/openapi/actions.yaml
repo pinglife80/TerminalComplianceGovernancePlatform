@@ -15,6 +15,53 @@ tags:
     description: 处置指令与审批
 paths:
   /api/v1/actions:
+    get:
+      operationId: listActions
+      summary: 分页查询处置指令
+      tags:
+        - enforcement
+      parameters:
+        - name: regionId
+          in: query
+          required: true
+          description: 区域标识，禁止依赖隐式默认区域
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ActionState"
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+      responses:
+        "200":
+          description: 处置指令分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       operationId: createAction
       summary: 提交处置指令
@@ -321,4 +368,35 @@ components:
           description: 异步操作 ID，用于 GET /operations/{id} 查询进度
         action:
           $ref: "#/components/schemas/Action"
+      additionalProperties: false
+    ActionPage:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Action"
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+        partial:
+          type: boolean
+          description: 是否因部分区域聚合失败而返回部分数据
+        failedRegions:
+          type: array
+          description: 聚合失败的区域名称
+          items:
+            type: string
       additionalProperties: false

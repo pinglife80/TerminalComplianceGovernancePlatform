@@ -34,7 +34,7 @@ const DEVICE_STATUS_OPTIONS: readonly { value: DeviceStatus; label: string }[] =
 ];
 
 export default function DeviceListPage() {
-  const { tenant, region, can } = usePortal();
+  const { tenant, region, role, can } = usePortal();
   const [searchParams, setSearchParams] = useSearchParams();
   const [auditNotice, setAuditNotice] = useState<string | null>(null);
 
@@ -64,11 +64,12 @@ export default function DeviceListPage() {
   };
 
   const query = useQuery({
-    queryKey: ["devices", tenant.id, region.id, state, status, keyword, page],
+    queryKey: ["devices", tenant.id, region.id, role.id, state, status, keyword, page],
     queryFn: () =>
       listDevices({
         tenantId: tenant.id,
         regionId: region.id,
+        role: role.id,
         state,
         status,
         keyword,
@@ -99,7 +100,17 @@ export default function DeviceListPage() {
           masked={record.hostnameMasked}
           canReveal={canRevealSensitive}
           permission="device:sensitive:read"
-          onReveal={async () => (await revealDeviceSensitive(record.deviceIdHash, "hostname")).value}
+          onReveal={async () =>
+            (
+              await revealDeviceSensitive({
+                tenantId: tenant.id,
+                regionId: region.id,
+                role: role.id,
+                deviceIdHash: record.deviceIdHash,
+                field: "hostname",
+              })
+            ).value
+          }
           onAudited={setAuditNotice}
         />
       ),
@@ -114,7 +125,17 @@ export default function DeviceListPage() {
           masked={record.ipMasked}
           canReveal={canRevealSensitive}
           permission="device:sensitive:read"
-          onReveal={async () => (await revealDeviceSensitive(record.deviceIdHash, "ip")).value}
+          onReveal={async () =>
+            (
+              await revealDeviceSensitive({
+                tenantId: tenant.id,
+                regionId: region.id,
+                role: role.id,
+                deviceIdHash: record.deviceIdHash,
+                field: "ip",
+              })
+            ).value
+          }
           onAudited={setAuditNotice}
         />
       ),

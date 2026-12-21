@@ -28,6 +28,8 @@ management:
 
 app:
   version: 0.1.0
+  data-plane:
+    url: ${DATA_PLANE_URL:http://localhost:8081}
 
 logging:
   pattern:

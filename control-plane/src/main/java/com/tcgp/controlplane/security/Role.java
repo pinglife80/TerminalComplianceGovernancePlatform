@@ -20,6 +20,7 @@ public enum Role {
     OPERATOR(EnumSet.of(
             Permission.DEVICE_READ,
             Permission.DEVICE_WRITE,
+            Permission.DEVICE_SENSITIVE_READ,
             Permission.RULE_READ,
             Permission.POLICY_READ,
             Permission.LIST_READ,

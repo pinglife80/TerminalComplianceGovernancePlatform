@@ -301,6 +301,22 @@ public class RuleReleaseService {
         return List.copyOf(diffs);
     }
 
+    /**
+     * 当前租户各规则的最新发布记录（含待审批 VALIDATED），供门户治理页面查看与审批。
+     */
+    public List<RuleRelease> latestReleases(TenantContext context) {
+        List<RuleRelease> result = new ArrayList<>();
+        for (CopyOnWriteArrayList<RuleRelease> history
+                : releasesByTenant.getOrDefault(context.tenantId(), Map.of()).values()) {
+            RuleRelease release = latest(history);
+            if (release != null) {
+                result.add(release);
+            }
+        }
+        result.sort(Comparator.comparing(RuleRelease::updatedAt).reversed());
+        return List.copyOf(result);
+    }
+
     public List<RuleRelease> history(UUID tenantId, String ruleId) {
         return List.copyOf(releasesByTenant
                 .getOrDefault(tenantId, Map.of())

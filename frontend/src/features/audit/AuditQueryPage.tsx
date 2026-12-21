@@ -19,6 +19,8 @@ const PAGE_SIZE = 10;
 
 const AUDIT_ACTION_OPTIONS = [
   { value: "rule.release.publish", label: "rule.release.publish" },
+  { value: "rule.release.approve", label: "rule.release.approve" },
+  { value: "rule.release.ack", label: "rule.release.ack" },
   { value: "rule.release.rollback", label: "rule.release.rollback" },
   { value: "device.sensitive.reveal", label: "device.sensitive.reveal" },
   { value: "enforcement.execute", label: "enforcement.execute" },
@@ -26,8 +28,20 @@ const AUDIT_ACTION_OPTIONS = [
   { value: "audit.verify", label: "audit.verify" },
 ] as const;
 
+const DECISION_COLORS: Record<string, string> = {
+  ALLOW: "green",
+  PUBLISH: "blue",
+  APPROVE: "blue",
+  ACK: "cyan",
+  ROLLBACK: "orange",
+  PENDING_APPROVAL: "gold",
+  OUT_OF_SYNC: "gold",
+  DENY: "red",
+  FAIL: "red",
+};
+
 export default function AuditQueryPage() {
-  const { tenant, region, can } = usePortal();
+  const { tenant, region, role, can } = usePortal();
   const { token } = theme.useToken();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -77,6 +91,7 @@ export default function AuditQueryPage() {
       "audit-events",
       tenant.id,
       region.id,
+      role.id,
       state,
       from,
       to,
@@ -89,6 +104,7 @@ export default function AuditQueryPage() {
       listAuditEvents({
         tenantId: tenant.id,
         regionId: region.id,
+        role: role.id,
         state,
         from,
         to,
@@ -102,8 +118,14 @@ export default function AuditQueryPage() {
   });
 
   const chainQuery = useQuery({
-    queryKey: ["audit-chain", tenant.id, region.id, state],
-    queryFn: () => verifyAuditChain({ tenantId: tenant.id, regionId: region.id, state }),
+    queryKey: ["audit-chain", tenant.id, region.id, role.id, state],
+    queryFn: () =>
+      verifyAuditChain({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+        state,
+      }),
     enabled: canRead,
   });
 
@@ -160,25 +182,33 @@ export default function AuditQueryPage() {
       render: (record) => <Typography.Text title={record.resource}>{record.resource}</Typography.Text>,
     },
     {
-      key: "outcome",
-      title: "结果",
-      width: 90,
+      key: "decision",
+      title: "决策",
+      width: 150,
       render: (record) => (
-        <Tag color={record.outcome === "SUCCESS" ? "green" : "red"}>
-          {record.outcome === "SUCCESS" ? "成功" : "失败"}
-        </Tag>
+        <Tag color={DECISION_COLORS[record.decision] ?? "default"}>{record.decision}</Tag>
       ),
     },
     {
       key: "chainSequence",
       title: "链序号",
-      width: 90,
+      width: 80,
       render: (record) => record.chainSequence,
+    },
+    {
+      key: "hash",
+      title: "记录哈希",
+      width: 130,
+      render: (record) => (
+        <Typography.Text code title={record.hash}>
+          {record.hash ? truncateHash(record.hash) : "—"}
+        </Typography.Text>
+      ),
     },
     {
       key: "detail",
       title: "摘要",
-      width: 200,
+      width: 220,
       render: (record) => record.detail,
     },
   ];
@@ -290,7 +320,7 @@ export default function AuditQueryPage() {
           {chain ? (
             <Descriptions
               size="small"
-              column={5}
+              column={3}
               items={[
                 {
                   key: "valid",
@@ -309,9 +339,23 @@ export default function AuditQueryPage() {
                 {
                   key: "range",
                   label: "序号范围",
-                  children: `${chain.fromSequence} - ${chain.toSequence}`,
+                  children:
+                    chain.recordCount > 0
+                      ? `${chain.fromSequence} - ${chain.toSequence}`
+                      : "—",
                 },
                 { key: "count", label: "记录数", children: chain.recordCount },
+                {
+                  key: "rootHash",
+                  label: "链尾哈希",
+                  children: chain.rootHash ? (
+                    <Typography.Text code title={chain.rootHash}>
+                      {truncateHash(chain.rootHash)}
+                    </Typography.Text>
+                  ) : (
+                    "—"
+                  ),
+                },
                 {
                   key: "checkedAt",
                   label: "校验时间",

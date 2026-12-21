@@ -39,8 +39,9 @@ export function SensitiveValue({
           setPlainValue(value);
           message.success(`${label}明文已展示，审计事件已记录`);
           onAudited?.(`已查看${label}明文，审计事件已记录`);
-        } catch {
-          message.error(`${label}明文获取失败，请稍后重试`);
+        } catch (error) {
+          const reason = error instanceof Error && error.message ? error.message : "请稍后重试";
+          message.error(`${label}明文获取失败：${reason}`);
         } finally {
           setRevealing(false);
         }

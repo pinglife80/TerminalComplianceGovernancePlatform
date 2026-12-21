@@ -6,6 +6,7 @@ package com.tcgp.controlplane.security;
 public enum Permission {
     DEVICE_READ("device", "read"),
     DEVICE_WRITE("device", "write"),
+    DEVICE_SENSITIVE_READ("device", "sensitive:read"),
     RULE_READ("rule", "read"),
     RULE_WRITE("rule", "write"),
     POLICY_READ("policy", "read"),

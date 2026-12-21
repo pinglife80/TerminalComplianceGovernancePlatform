@@ -11,9 +11,11 @@ make verify
 make smoke
 ```
 
-前端：`cd frontend && pnpm install && pnpm dev`（端口 5173，`/api` 代理到 8080）。
-控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点。
-数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。
+前端：`cd frontend && pnpm install && pnpm dev`（端口 5173，`/api` 代理到控制面 `http://localhost:18080`；若按默认 Compose 端口 8080 启动，请同步调整 `frontend/vite.config.ts` 的代理目标）。
+控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
+数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
+
+门户 Web 验收（M1）：前端 6 个页面分别为设备资产、检测结果、处置状态、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**` 并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`，无敏感查看）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链。
 如需源码方式单独启动，数据面示例：
 `DEMO_MODE=true DEMO_CONTROL_PLANE_URL=http://localhost:8080 DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111 REGION_ID=22222222-2222-4222-8222-222222222222 DETECTION_RULES_PATH=../tests/e2e/rules DETECTION_IDENTITY_PEPPER=<32 字节以上> go run ./cmd/dataplane`。
 采集接入默认关闭，按需设置以下环境变量：

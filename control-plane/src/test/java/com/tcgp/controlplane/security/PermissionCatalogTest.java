@@ -22,7 +22,7 @@ class PermissionCatalogTest {
     @Test
     void permissionIdsFollowResourceActionFormat() {
         assertThat(Permission.values())
-                .allSatisfy(permission -> assertThat(permission.id()).matches("^[a-z]+:[a-z]+$"));
+                .allSatisfy(permission -> assertThat(permission.id()).matches("^[a-z]+(:[a-z]+)+$"));
     }
 
     @Test

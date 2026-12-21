@@ -1,0 +1,586 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, Input, Modal, Space, Tag, Typography, message } from "antd";
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  ackRule,
+  approveRule,
+  getRuleDesiredState,
+  getRuleDiff,
+  isRuleValidationResponse,
+  listRuleReleases,
+  parsePageState,
+  releaseRule,
+  rollbackRule,
+  validateRule,
+  type RuleRelease,
+  type RuleReleaseDiff,
+  type RuleReleaseStatus,
+  type RuleValidationResponse,
+} from "../../shared/api/bffClient";
+import { AsyncPage } from "../../shared/components/AsyncStates";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { PageHeader } from "../../shared/components/PageHeader";
+import { formatDateTime, truncateHash } from "../../shared/format";
+import { usePortal } from "../../shared/portal/PortalContext";
+
+const SAMPLE_RULE = `{
+  "id": "R-DEMO-001",
+  "name": "E2E 演示：未授权 USB 存储接入",
+  "version": 1,
+  "dslVersion": 1,
+  "scope": {
+    "tenant": "*",
+    "region": "*"
+  },
+  "when": {
+    "all": [
+      { "field": "device.type", "op": "eq", "value": "storage" },
+      { "field": "device.authorized", "op": "eq", "value": false },
+      { "field": "event.type", "op": "eq", "value": "usb.insert" }
+    ]
+  },
+  "risk": "HIGH",
+  "action": {
+    "type": "BLOCK",
+    "target": "device",
+    "requireApproval": false
+  },
+  "window": {
+    "cooldown": "10m",
+    "effective": {
+      "from": "2026-01-01T00:00:00Z",
+      "to": "2027-12-31T23:59:59Z"
+    }
+  }
+}`;
+
+const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
+  VALIDATED: "gold",
+  DISTRIBUTING: "blue",
+  ACKED: "cyan",
+  ACTIVE: "green",
+  FAILED: "red",
+  ROLLED_BACK: "orange",
+};
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+export default function RulesPage() {
+  const { tenant, region, role, can } = usePortal();
+  const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const state = parsePageState(searchParams.get("state"));
+  const canRead = can("rule:read");
+  const canWrite = can("rule:write");
+  const [editorValue, setEditorValue] = useState(SAMPLE_RULE);
+  const [validation, setValidation] = useState<RuleValidationResponse | null>(null);
+  const [lastMessage, setLastMessage] = useState<string | null>(null);
+
+  const context = {
+    tenantId: tenant.id,
+    regionId: region.id,
+    role: role.id,
+    state,
+  };
+
+  const releasesQuery = useQuery({
+    queryKey: ["rule-releases", tenant.id, region.id, role.id, state],
+    queryFn: () => listRuleReleases(context),
+    enabled: canRead,
+  });
+  const desiredQuery = useQuery({
+    queryKey: ["rule-desired", tenant.id, region.id, role.id, state],
+    queryFn: () => getRuleDesiredState(context),
+    enabled: canRead,
+  });
+  const diffQuery = useQuery({
+    queryKey: ["rule-diff", tenant.id, region.id, role.id, state],
+    queryFn: () => getRuleDiff(context),
+    enabled: canRead,
+  });
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["rule-releases"] });
+    void queryClient.invalidateQueries({ queryKey: ["rule-desired"] });
+    void queryClient.invalidateQueries({ queryKey: ["rule-diff"] });
+    void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+    void queryClient.invalidateQueries({ queryKey: ["audit-chain"] });
+  };
+
+  const parseEditor = (): unknown | null => {
+    try {
+      return JSON.parse(editorValue) as unknown;
+    } catch (error) {
+      message.error(`JSON 解析失败：${errorText(error, "格式无效")}`);
+      return null;
+    }
+  };
+
+  const validateMutation = useMutation({
+    mutationFn: (rule: unknown) => validateRule({ ...context, rule }),
+    onSuccess: (result) => {
+      setValidation(result);
+      if (result.valid) {
+        setLastMessage("DSL 校验通过，可继续发布。");
+      }
+    },
+    onError: (error) => message.error(errorText(error, "规则校验失败")),
+  });
+
+  const releaseMutation = useMutation({
+    mutationFn: (rule: unknown) => releaseRule({ ...context, rule }),
+    onSuccess: (result) => {
+      if (isRuleValidationResponse(result)) {
+        setValidation(result);
+        message.error("规则校验未通过，未发布");
+        return;
+      }
+      setValidation(null);
+      setLastMessage(
+        `规则 ${result.ruleId} v${result.ruleVersion} 已提交发布，状态 ${result.status}，期望版本 ${result.desiredVersion}。`,
+      );
+      message.success(`规则已发布：${result.status}`);
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, "规则发布失败")),
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: (releaseId: string) => approveRule({ ...context, releaseId }),
+    onSuccess: (result) => {
+      if (isRuleValidationResponse(result)) {
+        setValidation(result);
+        return;
+      }
+      setValidation(null);
+      setLastMessage(`发布 ${result.releaseId} 已审批，状态 ${result.status}。`);
+      message.success("审批完成");
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, "审批失败")),
+  });
+
+  const ackMutation = useMutation({
+    mutationFn: (params: {
+      ruleId: string;
+      desiredVersion: number;
+      actualVersion: number;
+      outcome: string;
+    }) => ackRule({ ...context, ...params }),
+    onSuccess: (result, variables) => {
+      if (isRuleValidationResponse(result)) {
+        setValidation(result);
+        return;
+      }
+      setValidation(null);
+      setLastMessage(
+        `规则 ${variables.ruleId} ACK 已上报（outcome=${variables.outcome}），当前状态 ${result.status}。`,
+      );
+      message.success("ACK 已上报");
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, "ACK 上报失败")),
+  });
+
+  const rollbackMutation = useMutation({
+    mutationFn: (ruleId: string) => rollbackRule({ ...context, ruleId }),
+    onSuccess: (result) => {
+      if (isRuleValidationResponse(result)) {
+        setValidation(result);
+        message.error(result.errors.map((item) => item.message).join("；") || "回滚失败");
+        return;
+      }
+      setValidation(null);
+      setLastMessage(
+        `规则 ${result.ruleId} 已回滚到 v${result.ruleVersion}，生成期望版本 ${result.desiredVersion}（${result.status}）。`,
+      );
+      message.success("回滚已提交");
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, "回滚失败")),
+  });
+
+  const handleValidate = () => {
+    const rule = parseEditor();
+    if (rule) {
+      validateMutation.mutate(rule);
+    }
+  };
+
+  const handleRelease = () => {
+    const rule = parseEditor();
+    if (rule) {
+      releaseMutation.mutate(rule);
+    }
+  };
+
+  const handleRollback = (record: RuleRelease) => {
+    Modal.confirm({
+      title: `确认回滚规则 ${record.ruleId}？`,
+      content: `将回滚到上一不可变版本，并生成新的 DISTRIBUTING 期望版本。该操作会写入审计链。`,
+      okText: "确认回滚",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: () => rollbackMutation.mutateAsync(record.ruleId),
+    });
+  };
+
+  const releaseColumns: DataTableColumn<RuleRelease>[] = [
+    {
+      key: "ruleId",
+      title: "规则 ID",
+      width: 140,
+      render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
+    },
+    {
+      key: "ruleVersion",
+      title: "规则版本",
+      width: 90,
+      render: (record) => `v${record.ruleVersion}`,
+    },
+    {
+      key: "desiredVersion",
+      title: "期望版本",
+      width: 90,
+      render: (record) => record.desiredVersion,
+    },
+    {
+      key: "status",
+      title: "状态",
+      width: 130,
+      render: (record) => (
+        <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
+      ),
+    },
+    {
+      key: "requiresApproval",
+      title: "需审批",
+      width: 80,
+      render: (record) => (record.requiresApproval ? "是" : "否"),
+    },
+    {
+      key: "approvedBy",
+      title: "审批人",
+      width: 110,
+      render: (record) => record.approvedBy ?? "—",
+    },
+    {
+      key: "updatedAt",
+      title: "更新时间",
+      width: 190,
+      render: (record) => formatDateTime(record.updatedAt),
+    },
+    {
+      key: "actions",
+      title: "操作",
+      width: 170,
+      render: (record) => (
+        <Space size={4}>
+          {record.status === "VALIDATED" ? (
+            <Button
+              size="small"
+              type="primary"
+              disabled={!canWrite}
+              loading={approveMutation.isPending}
+              onClick={() => approveMutation.mutate(record.releaseId)}
+            >
+              审批
+            </Button>
+          ) : null}
+          <Button
+            size="small"
+            danger
+            disabled={!canWrite || record.status === "VALIDATED"}
+            loading={rollbackMutation.isPending}
+            onClick={() => handleRollback(record)}
+          >
+            回滚
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  const diffColumns: DataTableColumn<RuleReleaseDiff>[] = [
+    {
+      key: "ruleId",
+      title: "规则 ID",
+      width: 140,
+      render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
+    },
+    {
+      key: "desiredVersion",
+      title: "期望版本号",
+      width: 100,
+      render: (record) => record.desiredVersion,
+    },
+    {
+      key: "desiredRuleVersion",
+      title: "期望规则版本",
+      width: 110,
+      render: (record) => `v${record.desiredRuleVersion}`,
+    },
+    {
+      key: "actualVersion",
+      title: "区域实际版本",
+      width: 110,
+      render: (record) => (record.actualVersion == null ? "—" : `v${record.actualVersion}`),
+    },
+    {
+      key: "inSync",
+      title: "对账结果",
+      width: 100,
+      render: (record) => (
+        <Tag color={record.inSync ? "green" : "gold"}>{record.inSync ? "已同步" : "未同步"}</Tag>
+      ),
+    },
+    {
+      key: "status",
+      title: "发布状态",
+      width: 120,
+      render: (record) => (
+        <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
+      ),
+    },
+    {
+      key: "actions",
+      title: "区域上报",
+      width: 200,
+      render: (record) => (
+        <Space size={4}>
+          <Button
+            size="small"
+            disabled={!canWrite}
+            loading={ackMutation.isPending}
+            onClick={() =>
+              ackMutation.mutate({
+                ruleId: record.ruleId,
+                desiredVersion: record.desiredVersion,
+                actualVersion: record.desiredRuleVersion,
+                outcome: "SUCCESS",
+              })
+            }
+          >
+            ACK 生效
+          </Button>
+          <Button
+            size="small"
+            danger
+            disabled={!canWrite}
+            loading={ackMutation.isPending}
+            onClick={() =>
+              ackMutation.mutate({
+                ruleId: record.ruleId,
+                desiredVersion: record.desiredVersion,
+                actualVersion: record.desiredRuleVersion,
+                outcome: "FAILED",
+              })
+            }
+          >
+            上报失败
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  const desiredColumns: DataTableColumn<
+    NonNullable<typeof desiredQuery.data>["releases"][number]
+  >[] = [
+    {
+      key: "ruleId",
+      title: "规则 ID",
+      width: 140,
+      render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
+    },
+    {
+      key: "ruleVersion",
+      title: "规则版本",
+      width: 100,
+      render: (record) => `v${record.ruleVersion}`,
+    },
+    {
+      key: "desiredVersion",
+      title: "期望版本号",
+      width: 110,
+      render: (record) => record.desiredVersion,
+    },
+    {
+      key: "status",
+      title: "状态",
+      width: 130,
+      render: (record) => (
+        <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
+      ),
+    },
+    {
+      key: "checksum",
+      title: "内容校验和",
+      width: 200,
+      render: (record) => (
+        <Typography.Text code title={record.checksum}>
+          {truncateHash(record.checksum)}
+        </Typography.Text>
+      ),
+    },
+  ];
+
+  const releases = releasesQuery.data ?? [];
+  const diffs = diffQuery.data ?? [];
+  const desired = desiredQuery.data?.releases ?? [];
+  const loading = releasesQuery.isLoading || desiredQuery.isLoading || diffQuery.isLoading;
+  const error = releasesQuery.error ?? desiredQuery.error ?? diffQuery.error;
+  const empty = !loading && !error && releases.length === 0 && diffs.length === 0 && desired.length === 0;
+  const partial = state === "partial";
+
+  const onRetry = () => {
+    void releasesQuery.refetch();
+    void desiredQuery.refetch();
+    void diffQuery.refetch();
+  };
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <PageHeader
+        title="规则治理"
+        description={`规则 DSL 校验、发布审批、期望状态下发、区域 ACK 与版本回滚。当前区域：${region.name}。`}
+        extra={
+          <Button onClick={onRetry} disabled={!canRead}>
+            刷新
+          </Button>
+        }
+      />
+
+      <Alert
+        type="info"
+        showIcon
+        message="操作审计提示"
+        description="规则校验、发布、审批、ACK 与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。"
+      />
+
+      {!canWrite && canRead ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="当前角色只读"
+          description="发布、审批、ACK 与回滚需要 rule:write 权限（对应 ADMIN 角色），请切换到“中心管理员”后操作。"
+        />
+      ) : null}
+
+      <AsyncPage
+        loading={loading}
+        error={error}
+        forbidden={!canRead}
+        forbiddenTitle="无权限访问规则治理"
+        loadingLabel="正在加载规则发布、期望状态与差异…"
+        empty={empty}
+        emptyTitle="当前数据范围暂无规则发布"
+        emptyDescription={`${tenant.name} / ${region.name} 尚未发布任何规则，可在下方编辑器校验并发布示例规则。`}
+        partial={partial}
+        failedRegions={partial ? ["区域边缘聚合节点"] : []}
+        onRetry={onRetry}
+      >
+        <Card
+          size="small"
+          title="规则 DSL 校验与发布"
+          extra={
+            <Space>
+              <Button
+                onClick={handleValidate}
+                disabled={!canWrite}
+                loading={validateMutation.isPending}
+              >
+                校验 DSL
+              </Button>
+              <Button
+                type="primary"
+                onClick={handleRelease}
+                disabled={!canWrite}
+                loading={releaseMutation.isPending}
+              >
+                发布规则
+              </Button>
+            </Space>
+          }
+        >
+          <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Typography.Text type="secondary">
+              修改规则内容（例如名称追加 v2）并将版本号改为 2 可发布新版本，用于验证审批、ACK 与回滚流程。
+            </Typography.Text>
+            <Input.TextArea
+              aria-label="规则 DSL JSON"
+              value={editorValue}
+              onChange={(event) => setEditorValue(event.target.value)}
+              autoSize={{ minRows: 12, maxRows: 24 }}
+              spellCheck={false}
+            />
+            {validation ? (
+              validation.valid ? (
+                <Alert type="success" showIcon message="DSL 校验通过" />
+              ) : (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="DSL 校验未通过"
+                  description={
+                    <Space direction="vertical" size={2}>
+                      {validation.errors.map((item, index) => (
+                        <Typography.Text key={`${item.path}-${item.code}-${index}`}>
+                          <Typography.Text code>{item.path}</Typography.Text> [{item.code}]{""}
+                          {item.message}
+                        </Typography.Text>
+                      ))}
+                    </Space>
+                  }
+                />
+              )
+            ) : null}
+            {lastMessage ? <Alert type="info" showIcon message={lastMessage} /> : null}
+          </Space>
+        </Card>
+
+        <Card size="small" title="发布记录（含待审批）">
+          <DataTable<RuleRelease>
+            caption="规则发布记录"
+            columns={releaseColumns}
+            rows={releases}
+            rowKey={(record) => record.releaseId}
+            page={1}
+            pageSize={Math.max(releases.length, 10)}
+            total={releases.length}
+            onPageChange={() => undefined}
+          />
+        </Card>
+
+        <Card size="small" title="区域期望状态与实际对账">
+          <DataTable<RuleReleaseDiff>
+            caption="规则发布差异"
+            columns={diffColumns}
+            rows={diffs}
+            rowKey={(record) => record.ruleId}
+            page={1}
+            pageSize={Math.max(diffs.length, 10)}
+            total={diffs.length}
+            onPageChange={() => undefined}
+          />
+        </Card>
+
+        <Card size="small" title="期望状态（仅已审批可下发版本）">
+          <DataTable<(typeof desired)[number]>
+            caption="规则期望状态"
+            columns={desiredColumns}
+            rows={desired}
+            rowKey={(record) => record.ruleId}
+            page={1}
+            pageSize={Math.max(desired.length, 10)}
+            total={desired.length}
+            onPageChange={() => undefined}
+          />
+        </Card>
+      </AsyncPage>
+    </Space>
+  );
+}

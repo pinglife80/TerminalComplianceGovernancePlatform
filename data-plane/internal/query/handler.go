@@ -1,0 +1,266 @@
+package query
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const (
+	headerTenant = "X-Tenant-Id"
+	headerRegion = "X-Region-Id"
+
+	codeContextRequired = "TENANT_CONTEXT_REQUIRED"
+	codeContextInvalid  = "TENANT_CONTEXT_INVALID"
+	codeInvalidArgument = "VAL_422"
+	codeNotFound        = "NOT_FOUND"
+	codeInternal        = "QUERY_500"
+
+	requestTimeout = 5 * time.Second
+)
+
+// SensitiveReader 是授权后 L3 明文读取依赖。
+type SensitiveReader interface {
+	DeviceSensitive(context.Context, Scope, string) (DeviceSensitive, error)
+}
+
+// Lister 是 BFF 只读查询依赖。
+type Lister interface {
+	ListDevices(context.Context, Scope, Paging, DeviceFilter) (Page[Device], error)
+	ListComplianceResults(context.Context, Scope, Paging, ComplianceFilter) (Page[ComplianceResult], error)
+	ListActions(context.Context, Scope, Paging, ActionFilter) (Page[Action], error)
+}
+
+// NewDevicesHandler 返回设备列表只读端点。
+func NewDevicesHandler(lister Lister) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope, paging, ok := prepare(w, r)
+		if !ok {
+			return
+		}
+		status := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
+		if status != "" && !validDeviceStatuses[status] {
+			writeError(w, http.StatusBadRequest, codeInvalidArgument, "status 取值非法")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		page, err := lister.ListDevices(ctx, scope, paging, DeviceFilter{
+			Status:  status,
+			Keyword: r.URL.Query().Get("keyword"),
+		})
+		writePage(w, page, err)
+	})
+}
+
+// NewComplianceResultsHandler 返回检测结果列表只读端点。
+func NewComplianceResultsHandler(lister Lister) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope, paging, ok := prepare(w, r)
+		if !ok {
+			return
+		}
+		verdict := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("verdict")))
+		if verdict != "" && !validVerdicts[verdict] {
+			writeError(w, http.StatusBadRequest, codeInvalidArgument, "verdict 取值非法")
+			return
+		}
+		riskLevel := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("riskLevel")))
+		if riskLevel != "" && !validRiskLevels[riskLevel] {
+			writeError(w, http.StatusBadRequest, codeInvalidArgument, "riskLevel 取值非法")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		page, err := lister.ListComplianceResults(ctx, scope, paging, ComplianceFilter{
+			Verdict:      verdict,
+			RiskLevel:    riskLevel,
+			DeviceIDHash: r.URL.Query().Get("deviceIdHash"),
+		})
+		writePage(w, page, err)
+	})
+}
+
+// NewActionsHandler 返回处置指令列表只读端点。
+func NewActionsHandler(lister Lister) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope, paging, ok := prepare(w, r)
+		if !ok {
+			return
+		}
+		state := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("state")))
+		if state != "" && !validActionStates[state] {
+			writeError(w, http.StatusBadRequest, codeInvalidArgument, "state 取值非法")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		page, err := lister.ListActions(ctx, scope, paging, ActionFilter{State: state})
+		writePage(w, page, err)
+	})
+}
+
+// NewDeviceSensitiveHandler 返回授权后的单字段 L3 明文查询端点。
+// 该端点仅供控制面 BFF 在完成 RBAC 校验与审计后调用。
+func NewDeviceSensitiveHandler(reader SensitiveReader) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope, err := scopeFromRequest(r)
+		if err != nil {
+			code := codeContextRequired
+			if errors.Is(err, errContextInvalid) {
+				code = codeContextInvalid
+			}
+			writeError(w, http.StatusBadRequest, code, err.Error())
+			return
+		}
+		deviceIDHash := strings.ToLower(strings.TrimSpace(r.PathValue("deviceIdHash")))
+		if !isHex64(deviceIDHash) {
+			writeError(w, http.StatusBadRequest, codeInvalidArgument, "deviceIdHash 必须为 64 位十六进制")
+			return
+		}
+		field := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("field")))
+		if field != "hostname" && field != "ip" && field != "mac" {
+			writeError(w, http.StatusBadRequest, codeInvalidArgument, "field 必须为 hostname、ip 或 mac")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		sensitive, err := reader.DeviceSensitive(ctx, scope, deviceIDHash)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				writeError(w, http.StatusNotFound, codeNotFound, "设备不存在")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, codeInternal, "区域查询失败")
+			return
+		}
+		value := sensitive.Hostname
+		switch field {
+		case "ip":
+			value = sensitive.IP
+		case "mac":
+			value = sensitive.MAC
+		}
+		writeJSON(w, http.StatusOK, map[string]string{
+			"deviceIdHash": deviceIDHash,
+			"field":        field,
+			"value":        value,
+		})
+	})
+}
+
+func isHex64(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, ch := range value {
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func prepare(w http.ResponseWriter, r *http.Request) (Scope, Paging, bool) {
+	scope, err := scopeFromRequest(r)
+	if err != nil {
+		code := codeContextRequired
+		if errors.Is(err, errContextInvalid) {
+			code = codeContextInvalid
+		}
+		writeError(w, http.StatusBadRequest, code, err.Error())
+		return Scope{}, Paging{}, false
+	}
+	paging, err := pagingFromRequest(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidArgument, err.Error())
+		return Scope{}, Paging{}, false
+	}
+	return scope, paging, true
+}
+
+func writePage[T any](w http.ResponseWriter, page Page[T], err error) {
+	if err != nil {
+		if errors.Is(err, ErrInvalidFilter) || errors.Is(err, ErrInvalidPaging) {
+			writeError(w, http.StatusBadRequest, codeInvalidArgument, err.Error())
+			return
+		}
+		// 错误信息不含 SQL 或连接串，避免向调用方泄露内部地址。
+		writeError(w, http.StatusInternalServerError, codeInternal, "区域查询失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+var errContextInvalid = errors.New("租户或区域上下文格式非法，必须为 UUID")
+
+func scopeFromRequest(r *http.Request) (Scope, error) {
+	tenantID := strings.TrimSpace(r.Header.Get(headerTenant))
+	if tenantID == "" {
+		return Scope{}, errors.New("缺少 " + headerTenant + " 请求头")
+	}
+	regionID := strings.TrimSpace(r.Header.Get(headerRegion))
+	if regionID == "" {
+		return Scope{}, errors.New("缺少 " + headerRegion + " 请求头")
+	}
+	if !validUUID(tenantID) || !validUUID(regionID) {
+		return Scope{}, errContextInvalid
+	}
+	return Scope{TenantID: tenantID, RegionID: regionID}, nil
+}
+
+func pagingFromRequest(r *http.Request) (Paging, error) {
+	page, err := intParam(r, "page", 1)
+	if err != nil || page < 1 {
+		return Paging{}, errors.New("page 必须为大于等于 1 的整数")
+	}
+	pageSize, err := intParam(r, "pageSize", defaultPageSize)
+	if err != nil || pageSize < 1 || pageSize > maxPageSize {
+		return Paging{}, errors.New("pageSize 必须在 1 到 200 之间")
+	}
+	return Paging{Page: page, PageSize: pageSize}, nil
+}
+
+func intParam(r *http.Request, name string, fallback int) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	return strconv.Atoi(raw)
+}
+
+func validUUID(value string) bool {
+	var id pgtype.UUID
+	return id.Scan(value) == nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+type errorResponse struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, errorResponse{Code: code, Message: message})
+}
+
+var validVerdicts = map[string]bool{"PASS": true, "FAIL": true, "UNKNOWN": true}
+
+var validRiskLevels = map[string]bool{
+	"LOW": true, "MEDIUM": true, "HIGH": true, "CRITICAL": true,
+}
+
+var validDeviceStatuses = map[string]bool{
+	"ONLINE": true, "OFFLINE": true, "QUARANTINED": true, "BLOCKED": true, "UNKNOWN": true,
+}

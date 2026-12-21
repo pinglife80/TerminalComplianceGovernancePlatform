@@ -24,14 +24,18 @@ const NAV_ITEMS = [
   { key: "/devices", label: "设备资产" },
   { key: "/compliance-results", label: "检测结果" },
   { key: "/actions", label: "处置状态" },
+  { key: "/rules", label: "规则治理" },
   { key: "/audit", label: "审计查询" },
+  { key: "/runtime", label: "M1 运行验证" },
 ];
 
 const PAGE_TITLES: Record<string, string> = {
   "/devices": "设备资产",
   "/compliance-results": "检测结果",
   "/actions": "处置状态",
+  "/rules": "规则治理",
   "/audit": "审计查询",
+  "/runtime": "M1 运行验证",
 };
 
 export default function PortalLayout() {
