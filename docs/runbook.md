@@ -152,7 +152,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    FRONTEND_DIGEST=sha256:... \
    bash scripts/release/deploy-staging.sh
    ```
-   脚本会部署控制面/数据面/前端、等待 rollout，并通过 port-forward 执行冒烟脚本。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2。
+   脚本会部署控制面/数据面/前端、等待 rollout，并通过 port-forward 执行冒烟脚本（`scripts/release/smoke-staging.sh`）。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2。
 7. 冒烟通过后按 5% → 25% → 100% 灰度；每个区域执行：
    ```bash
    KUBE_CONTEXT=region-a \

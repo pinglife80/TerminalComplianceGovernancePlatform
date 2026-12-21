@@ -134,15 +134,36 @@ jobs:
       - if: steps.filter.outputs.deploy == 'true'
         run: |
           helm lint deploy/helm/tcgp
-          for values in \
-            deploy/helm/tcgp/values/center-control-plane.yaml \
-            deploy/helm/tcgp/values/center-frontend.yaml \
-            deploy/helm/tcgp/values/region-data-plane.yaml; do
-            helm template tcgp-ci deploy/helm/tcgp -f "${values}" > /dev/null
-          done
+          digest="sha256:$(printf 'a%.0s' {1..64})"
+          helm template tcgp-control-plane deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/center-control-plane.yaml \
+            --set image.digest="${digest}" --set migrations.image.digest="${digest}" \
+            --set config.DATA_PLANE_URL=https://region-gateway.example.com > /dev/null
+          helm template tcgp-data-plane deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/region-data-plane.yaml \
+            --set image.digest="${digest}" --set migrations.image.digest="${digest}" > /dev/null
           helm template tcgp-frontend deploy/helm/tcgp \
             -f deploy/helm/tcgp/values/center-frontend.yaml \
-            -f deploy/helm/tcgp/values/staging-overrides.yaml > /dev/null
+            --set image.digest="${digest}" > /dev/null
+          helm template tcgp-staging-control deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/center-control-plane.yaml \
+            -f deploy/helm/tcgp/values/staging-control-plane.yaml \
+            --set image.digest="${digest}" --set migrations.image.digest="${digest}" > /dev/null
+          helm template tcgp-staging-data deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/region-data-plane.yaml \
+            -f deploy/helm/tcgp/values/staging-data-plane.yaml \
+            --set image.digest="${digest}" --set migrations.image.digest="${digest}" > /dev/null
+          helm template tcgp-staging-frontend deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/center-frontend.yaml \
+            -f deploy/helm/tcgp/values/staging-frontend.yaml \
+            --set image.digest="${digest}" > /dev/null
+          if helm template tcgp-missing-digest deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/center-control-plane.yaml \
+            --set migrations.image.digest="${digest}" \
+            --set config.DATA_PLANE_URL=https://region-gateway.example.com >/dev/null 2>&1; then
+            echo "FAIL 缺少 image.digest 的生产渲染必须失败" >&2
+            exit 1
+          fi
 
   isolation-redaction:
     runs-on: ubuntu-latest
