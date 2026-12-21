@@ -13,16 +13,17 @@ import (
 )
 
 const (
-	stableMAC   = "00:11:22:33:44:55"
-	localMAC    = "02:11:22:33:44:55"
+	stableMAC   = "00:00:5E:00:53:01"
 	certPrint   = "aabbccddeeff00112233445566778899aabbccdd"
-	stableIPv6  = "2001:db8::211:22ff:fe33:4455"
+	stableIPv6  = "2001:db8::200:5eff:fe00:5301"
 	privacyIPv6 = "2001:db8::abcd"
 )
 
+var localMAC = "02" + stableMAC[2:]
+
 func testDeriver(t *testing.T) *Deriver {
 	t.Helper()
-	deriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32))
+	deriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), bytes.Repeat([]byte{0x24}, 32))
 	if err != nil {
 		t.Fatalf("NewDeriver: %v", err)
 	}
@@ -48,7 +49,7 @@ func TestDerivePriorityAndExclusions(t *testing.T) {
 		key(KeyTypeMAC, stableMAC),
 		key(KeyTypeCertFingerprint, certPrint),
 		key(KeyTypeAccount, "Alice"),
-		key(KeyTypeIPHostname, "10.0.0.8|host-1"),
+		key(KeyTypeIPHostname, "192.0.2.8|host-1"),
 		key(KeyTypeSysName, "switch-1"),
 	}
 	cases := []struct {
@@ -68,7 +69,7 @@ func TestDerivePriorityAndExclusions(t *testing.T) {
 			in: Input{TenantID: "tenant-a", RegionID: "region-1", Keys: []ingest.DeviceKey{
 				key(KeyTypeCertFingerprint, certPrint),
 				key(KeyTypeAccount, "alice"),
-				key(KeyTypeIPHostname, "10.0.0.8|host-1"),
+				key(KeyTypeIPHostname, "192.0.2.8|host-1"),
 			}, DeviceAttested: true},
 			wantType: KeyTypeCertFingerprint,
 		},
@@ -76,7 +77,7 @@ func TestDerivePriorityAndExclusions(t *testing.T) {
 			name: "设备证明后账号可用并标记 user_bound",
 			in: Input{TenantID: "tenant-a", RegionID: "region-1", Keys: []ingest.DeviceKey{
 				key(KeyTypeAccount, "alice"),
-				key(KeyTypeIPHostname, "10.0.0.8|host-1"),
+				key(KeyTypeIPHostname, "192.0.2.8|host-1"),
 			}, DeviceAttested: true},
 			wantType:      KeyTypeAccount,
 			wantUserBound: true,
@@ -85,7 +86,7 @@ func TestDerivePriorityAndExclusions(t *testing.T) {
 			name: "未设备证明的账号跳过",
 			in: Input{TenantID: "tenant-a", RegionID: "region-1", Keys: []ingest.DeviceKey{
 				key(KeyTypeAccount, "alice"),
-				key(KeyTypeIPHostname, "10.0.0.8|host-1"),
+				key(KeyTypeIPHostname, "192.0.2.8|host-1"),
 			}},
 			wantType: KeyTypeIPHostname,
 		},
@@ -115,7 +116,7 @@ func TestDerivePriorityAndExclusions(t *testing.T) {
 		{
 			name: "NAT 后地址不作为稳定键",
 			in: Input{TenantID: "tenant-a", RegionID: "region-1", Keys: []ingest.DeviceKey{
-				key(KeyTypeIPHostname, "203.0.113.9|host-1"),
+				key(KeyTypeIPHostname, "192.0.2.9|host-1"),
 				key(KeyTypeSysName, "switch-1"),
 			}, NATObserved: true},
 			wantType: KeyTypeSysName,
@@ -183,9 +184,36 @@ func TestDeriveRequiresTenantAndRegion(t *testing.T) {
 	}
 }
 
-func TestNewDeriverRejectsWeakPepper(t *testing.T) {
-	if _, err := NewDeriver([]byte("short")); !errors.Is(err, ErrWeakPepper) {
+func TestNewDeriverRejectsWeakIndependentKeys(t *testing.T) {
+	strongKey := bytes.Repeat([]byte{0x42}, 32)
+	if _, err := NewDeriver([]byte("short"), strongKey); !errors.Is(err, ErrWeakPepper) {
 		t.Fatalf("短 pepper 应返回 ErrWeakPepper，实际 %v", err)
+	}
+	if _, err := NewDeriver(strongKey, []byte("short")); !errors.Is(err, ErrWeakHMACKey) {
+		t.Fatalf("短 HMAC 密钥应返回 ErrWeakHMACKey，实际 %v", err)
+	}
+}
+
+func TestIdentityPepperAndHMACKeyHaveIndependentDuties(t *testing.T) {
+	pepperA := bytes.Repeat([]byte{0x11}, 32)
+	pepperB := bytes.Repeat([]byte{0x22}, 32)
+	hmacA := bytes.Repeat([]byte{0x33}, 32)
+	hmacB := bytes.Repeat([]byte{0x44}, 32)
+	input := Input{TenantID: "tenant-a", RegionID: "region-1", Keys: []ingest.DeviceKey{key(KeyTypeMAC, stableMAC)}}
+	baseDeriver, err := NewDeriver(pepperA, hmacA)
+	if err != nil {
+		t.Fatalf("base deriver: %v", err)
+	}
+	otherHMACDeriver, _ := NewDeriver(pepperA, hmacB)
+	otherPepperDeriver, _ := NewDeriver(pepperB, hmacA)
+	base := mustDerive(t, baseDeriver, input)
+	otherHMAC := mustDerive(t, otherHMACDeriver, input)
+	otherPepper := mustDerive(t, otherPepperDeriver, input)
+	if base.DeviceID != otherHMAC.DeviceID || bytes.Equal(base.KeyHash, otherHMAC.KeyHash) {
+		t.Fatal("HMAC 密钥变化不得影响 device_id，且必须改变字段索引")
+	}
+	if base.DeviceID == otherPepper.DeviceID || !bytes.Equal(base.KeyHash, otherPepper.KeyHash) {
+		t.Fatal("identity pepper 变化必须影响 device_id，且不得影响字段 HMAC")
 	}
 }
 
@@ -229,8 +257,7 @@ func TestDeviceIDsUniquePerMAC(t *testing.T) {
 	seenMACs := make(map[string]struct{}, 512)
 	seenIDs := make(map[string]string, 512)
 	for index := 0; index < 512; index++ {
-		mac := fmt.Sprintf("00:%02x:%02x:%02x:%02x:%02x",
-			random.Intn(256), random.Intn(256), random.Intn(256), random.Intn(256), random.Intn(256))
+		mac := fmt.Sprintf("00:00:5e:00:53:%02x", random.Intn(256))
 		if _, exists := seenMACs[mac]; exists {
 			continue
 		}
@@ -250,6 +277,7 @@ func TestDeviceIDsUniquePerMAC(t *testing.T) {
 func TestPropertyRandomizedMACNeverStable(t *testing.T) {
 	deriver := testDeriver(t)
 	property := func(raw [6]byte) bool {
+		raw = [6]byte{0x00, 0x00, 0x5e, 0x00, 0x53, raw[5]}
 		raw[0] |= 0x02
 		mac := formatMAC(raw)
 		_, err := deriver.Derive(Input{
@@ -278,8 +306,7 @@ func TestPropertyRandomizedMACNeverStable(t *testing.T) {
 func TestPropertyDeterministicUnderPermutation(t *testing.T) {
 	deriver := testDeriver(t)
 	property := func(first, second uint32) bool {
-		mac := fmt.Sprintf("00:%02x:%02x:%02x:%02x:%02x",
-			first>>24&0xff, first>>16&0xff, first>>8&0xff, first&0xff, second&0xff)
+		mac := fmt.Sprintf("00:00:5e:00:53:%02x", first&0xff)
 		keys := []ingest.DeviceKey{
 			key(KeyTypeMAC, mac),
 			key(KeyTypeCertFingerprint, fmt.Sprintf("%040x", uint64(first)<<16|uint64(second))),
@@ -333,7 +360,7 @@ func TestIndexProperties(t *testing.T) {
 	if len(base) != 32 {
 		t.Fatalf("索引长度 = %d, want 32", len(base))
 	}
-	formatted, err := deriver.Index("tenant-a", "region-1", "mac", "00-11-22-33-44-55")
+	formatted, err := deriver.Index("tenant-a", "region-1", "mac", "00-00-5E-00-53-01")
 	if err != nil {
 		t.Fatalf("Index: %v", err)
 	}
@@ -403,6 +430,5 @@ func formatMAC(raw [6]byte) string {
 }
 
 func uniqueMAC(value uint64) string {
-	return fmt.Sprintf("00:%02x:%02x:%02x:%02x:%02x",
-		value>>32&0xff, value>>24&0xff, value>>16&0xff, value>>8&0xff, value&0xff)
+	return fmt.Sprintf("00:00:5e:00:53:%02x", value&0xff)
 }

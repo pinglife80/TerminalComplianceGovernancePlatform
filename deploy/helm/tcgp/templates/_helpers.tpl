@@ -48,3 +48,78 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- fail (printf "不支持的 role=%s，可选 control-plane|data-plane|frontend" .Values.role) -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "tcgp.validateRelease" -}}
+{{- include "tcgp.validateRole" . -}}
+{{- $profile := .Values.deploymentProfile -}}
+{{- if not (has $profile (list "development" "staging" "production")) -}}
+{{- fail (printf "不支持的 deploymentProfile=%s，可选 development|staging|production" $profile) -}}
+{{- end -}}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
+{{- if eq $tag "latest" -}}
+{{- fail "禁止使用 latest 镜像标签" -}}
+{{- end -}}
+{{- if and (ne $profile "development") (not .Values.image.digest) -}}
+{{- fail (printf "%s profile 必须为 %s 设置 image.digest；禁止回退到 tag" $profile .Values.role) -}}
+{{- end -}}
+{{- if and .Values.image.digest (not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.image.digest)) -}}
+{{- fail (printf "%s image.digest 必须是 sha256:<64 位小写十六进制>" .Values.role) -}}
+{{- end -}}
+{{- if .Values.migrations.enabled -}}
+{{- if eq .Values.role "frontend" -}}
+{{- fail "frontend 不得启用数据库迁移" -}}
+{{- end -}}
+{{- if eq .Values.migrations.image.tag "latest" -}}
+{{- fail "迁移镜像禁止使用 latest 标签" -}}
+{{- end -}}
+{{- if and (ne $profile "development") (not .Values.migrations.image.digest) -}}
+{{- fail (printf "%s profile 启用迁移时必须设置 migrations.image.digest" $profile) -}}
+{{- end -}}
+{{- if and .Values.migrations.image.digest (not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.migrations.image.digest)) -}}
+{{- fail "migrations.image.digest 必须是 sha256:<64 位小写十六进制>" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.detectionRules.enabled (ne .Values.role "data-plane") -}}
+{{- fail "detectionRules 仅适用于 data-plane" -}}
+{{- end -}}
+{{- if eq .Values.role "control-plane" -}}
+{{- $dataPlaneURL := get .Values.config "DATA_PLANE_URL" | default "" -}}
+{{- if eq $profile "production" -}}
+{{- if not $dataPlaneURL -}}
+{{- fail "生产 control-plane 必须显式配置跨集群 HTTPS config.DATA_PLANE_URL" -}}
+{{- end -}}
+{{- if not (regexMatch "^https://" $dataPlaneURL) -}}
+{{- fail "生产 DATA_PLANE_URL 必须使用跨集群 HTTPS 入口，不得使用集群内明文地址" -}}
+{{- end -}}
+{{- if or (contains ".svc" $dataPlaneURL) (regexMatch "^https://[a-z0-9-]+(:[0-9]+)?(/|$)" $dataPlaneURL) -}}
+{{- fail "生产 DATA_PLANE_URL 不得引用另一集群不可达的 ClusterIP Service 名称" -}}
+{{- end -}}
+{{- else if eq $profile "staging" -}}
+{{- if not (regexMatch "^https?://" $dataPlaneURL) -}}
+{{- fail "单集群 staging 必须显式配置 config.DATA_PLANE_URL" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.autoscaling.enabled -}}
+{{- if lt (.Values.autoscaling.maxReplicas | int) (.Values.autoscaling.minReplicas | int) -}}
+{{- fail "autoscaling.maxReplicas 不得小于 minReplicas" -}}
+{{- end -}}
+{{- if and (eq $profile "production") (ne .Values.role "frontend") (not .Values.autoscaling.metrics) -}}
+{{- fail "生产后端 HPA 必须在 autoscaling.metrics 中配置业务指标" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.podDisruptionBudget.minAvailable .Values.podDisruptionBudget.maxUnavailable -}}
+{{- fail "PDB 的 minAvailable 与 maxUnavailable 只能配置一个" -}}
+{{- end -}}
+{{- if eq $profile "production" -}}
+{{- if and .Values.autoscaling.enabled (not .Values.podDisruptionBudget.enabled) -}}
+{{- fail "生产启用 HPA 时必须同时启用 PDB" -}}
+{{- end -}}
+{{- if and (or .Values.autoscaling.enabled (gt (.Values.replicaCount | int) 1)) (not .Values.topologySpreadConstraints) -}}
+{{- fail "生产多副本必须配置 topologySpreadConstraints" -}}
+{{- end -}}
+{{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.egress) -}}
+{{- fail "生产 NetworkPolicy 必须显式配置必要 egress" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

@@ -48,3 +48,8 @@ kubeconfig*
 
 # E2E 运行日志
 tests/e2e/logs/
+
+# 本地运行产物与过程文档
+.artifacts/
+.trae/
+.coverage

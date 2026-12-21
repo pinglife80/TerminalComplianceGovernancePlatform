@@ -3,6 +3,8 @@ package com.tcgp.controlplane.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.rule.RuleRegressionService.ExpectedOutcome;
+import com.tcgp.controlplane.rule.RuleRegressionService.RegressionSample;
 import com.tcgp.controlplane.rule.RuleReleaseService;
 import com.tcgp.controlplane.rule.RuleReleaseService.DesiredState;
 import com.tcgp.controlplane.rule.RuleReleaseService.ReleaseDiff;
@@ -75,7 +77,32 @@ class RuleReleaseControllerIntegrationTest {
         assertThat(second.releaseId()).isEqualTo(first.releaseId());
         assertThat(second.ruleVersion()).isEqualTo(first.ruleVersion());
         assertThat(second.desiredVersion()).isEqualTo(first.desiredVersion());
-        assertThat(releaseService.history(TENANT_A, "R-REL-102")).hasSize(1);
+        assertThat(releaseService.history(TENANT_A, REGION_A, "R-REL-102")).hasSize(1);
+    }
+
+    @Test
+    void differentRequestsThenOriginalKeyReplaysFirstResponse() {
+        String bodyA = publishBody(rule("R-IDM-201", "ALLOW", "幂等请求 A", false), null);
+        String bodyB = publishBody(rule("R-IDM-202", "ALLOW", "幂等请求 B", false), null);
+        HttpHeaders headersA = headers("ADMIN");
+        headersA.set("Idempotency-Key", "release-idem-A");
+        HttpHeaders headersB = headers("ADMIN");
+        headersB.set("Idempotency-Key", "release-idem-B");
+
+        ResponseEntity<String> first = restTemplate.exchange(
+                "/api/v1/rules:release", HttpMethod.POST, new HttpEntity<>(bodyA, headersA), String.class);
+        ResponseEntity<String> second = restTemplate.exchange(
+                "/api/v1/rules:release", HttpMethod.POST, new HttpEntity<>(bodyB, headersB), String.class);
+        ResponseEntity<String> replayed = restTemplate.exchange(
+                "/api/v1/rules:release", HttpMethod.POST, new HttpEntity<>(bodyA, headersA), String.class);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(second.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(replayed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(replayed.getBody()).isEqualTo(first.getBody());
+        assertThat(replayed.getHeaders().getFirst("Idempotency-Replayed")).isEqualTo("true");
+        assertThat(releaseService.history(TENANT_A, REGION_A, "R-IDM-201")).hasSize(1);
+        assertThat(releaseService.history(TENANT_A, REGION_A, "R-IDM-202")).hasSize(1);
     }
 
     @Test
@@ -173,7 +200,7 @@ class RuleReleaseControllerIntegrationTest {
         assertThat(rolledBack.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
         assertThat(rolledBack.desiredVersion()).isGreaterThan(second.desiredVersion());
 
-        List<RuleRelease> history = releaseService.history(TENANT_A, "R-REL-106");
+        List<RuleRelease> history = releaseService.history(TENANT_A, REGION_A, "R-REL-106");
         assertThat(history).anySatisfy(item -> {
             assertThat(item.ruleVersion()).isEqualTo(second.ruleVersion());
             assertThat(item.status()).isEqualTo(RuleReleaseStatus.ROLLED_BACK);
@@ -231,6 +258,12 @@ class RuleReleaseControllerIntegrationTest {
         body.put("ruleId", ruleId);
         body.put("desiredVersion", desiredVersion);
         body.put("actualVersion", actualVersion);
+        String checksum = releaseService.history(TENANT_A, REGION_A, ruleId).stream()
+                .filter(release -> release.desiredVersion() == desiredVersion)
+                .findFirst()
+                .orElseThrow()
+                .checksum();
+        body.put("checksum", checksum);
         if (outcome != null) {
             body.put("outcome", outcome);
         }
@@ -268,11 +301,29 @@ class RuleReleaseControllerIntegrationTest {
 
     private static String publishBody(String ruleJson, String approvalId) {
         ObjectNode body = MAPPER.createObjectNode();
-        body.set("rule", MAPPER.readTree(ruleJson));
+        var rule = MAPPER.readTree(ruleJson);
+        body.set("rule", rule);
+        body.set("samples", MAPPER.valueToTree(passingSamples(
+                rule.get("risk").asText(), rule.get("action").get("type").asText())));
         if (approvalId != null) {
             body.put("approvalId", approvalId);
         }
         return MAPPER.writeValueAsString(body);
+    }
+
+    private static List<RegressionSample> passingSamples(String risk, String action) {
+        return List.of(
+                sample("命中", "{ \"device\": { \"type\": \"storage\", \"authorized\": false } }",
+                        "FAIL", risk, action),
+                sample("不命中", "{ \"device\": { \"type\": \"printer\", \"authorized\": false } }",
+                        "PASS", risk, "NONE"),
+                sample("边界", "{ \"device\": {} }", "UNKNOWN", risk, "NONE"));
+    }
+
+    private static RegressionSample sample(
+            String name, String eventJson, String verdict, String risk, String action) {
+        return new RegressionSample(
+                name, MAPPER.readTree(eventJson), List.of(), new ExpectedOutcome(verdict, risk, action));
     }
 
     private static String rollbackBody(String ruleId) {
@@ -309,6 +360,7 @@ class RuleReleaseControllerIntegrationTest {
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set(TenantContextFilter.HEADER_TENANT, TENANT_A.toString());
         headers.set(TenantContextFilter.HEADER_REGION, REGION_A.toString());
+        headers.set("Idempotency-Key", UUID.randomUUID().toString());
         if (roles != null) {
             headers.set(TenantContextFilter.HEADER_ROLES, roles);
         }

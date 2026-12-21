@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.context.annotation.Profile;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -43,14 +42,13 @@ public class DemoJourneyController {
                 context, Permission.ENFORCEMENT_EXECUTE, context.tenantId(), context.regionId());
         String normalized = failure == null ? "" : failure.trim();
         if (!ALLOWED_FAILURES.contains(normalized)) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            return ResponseEntity.status(422)
                     .body(new ApiError(
                             "VAL_422",
                             "failure 仅支持 command_rejected 或 readback_mismatch",
-                            List.of("failure=" + failure),
+                            List.of(new ApiError.Detail("failure", "不支持的失败注入类型")),
                             context.requestId(),
-                            false,
-                            Instant.now()));
+                            false));
         }
         Map<String, Object> report = dataPlaneClient.runDemoJourney(
                 context, context.tenantId(), context.regionId(),

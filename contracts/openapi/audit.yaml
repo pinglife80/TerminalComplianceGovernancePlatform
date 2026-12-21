@@ -1,0 +1,122 @@
+openapi: 3.0.3
+info:
+  title: TCGP Audit BFF API
+  version: 1.1.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: audit
+paths:
+  /api/v1/audit:
+    get:
+      operationId: listAuditRecords
+      tags: [audit]
+      description: 新客户端使用 cursor/limit/nextCursor；page/pageSize/total 为 v1 兼容字段。
+      parameters:
+        - {name: from, in: query, required: false, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: false, schema: {type: string, format: date-time}}
+        - {name: actor, in: query, required: false, schema: {type: string}}
+        - {name: action, in: query, required: false, schema: {type: string}}
+        - {name: resource, in: query, required: false, schema: {type: string}}
+        - {name: traceId, in: query, required: false, schema: {type: string, maxLength: 128}}
+        - {name: deviceIdHash, in: query, required: false, schema: {type: string, maxLength: 128}, description: 按设备 HMAC 摘要关联真实区域处置审计}
+        - {name: cursor, in: query, required: false, schema: {type: string, maxLength: 512}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: page, in: query, required: false, deprecated: true, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, deprecated: true, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+      responses:
+        "200":
+          description: 审计游标分页
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuditPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/audit:verify:
+    get:
+      operationId: verifyAuditChain
+      tags: [audit]
+      responses:
+        "200":
+          description: 哈希链校验结果
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuditVerification"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    AuditRecord:
+      type: object
+      required: [id, tenantId, chainScope, seqNo, actor, roles, action, decision, at, prevHash, hash]
+      properties:
+        id: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid, nullable: true}
+        chainScope: {type: string}
+        seqNo: {type: integer, format: int64, minimum: 1}
+        actor: {type: string}
+        roles: {type: array, items: {type: string}, uniqueItems: true}
+        action: {type: string}
+        resource: {type: string, nullable: true}
+        beforeState: {type: string, nullable: true}
+        afterState: {type: string, nullable: true}
+        decision: {type: string}
+        reason: {type: string, nullable: true}
+        requestId: {type: string, nullable: true}
+        userAgent: {type: string, nullable: true}
+        at: {type: string, format: date-time}
+        prevHash: {type: string}
+        hash: {type: string}
+      additionalProperties: false
+    AuditPage:
+      type: object
+      required: [records, nextCursor, limit]
+      properties:
+        records:
+          type: array
+          items: {$ref: "#/components/schemas/AuditRecord"}
+        nextCursor: {type: string, nullable: true}
+        limit: {type: integer, minimum: 0, maximum: 200}
+        total: {type: integer, format: int64, minimum: 0, deprecated: true}
+        page: {type: integer, minimum: 1, deprecated: true}
+        pageSize: {type: integer, minimum: 1, maximum: 200, deprecated: true}
+      additionalProperties: false
+    AuditChainStatus:
+      type: object
+      required: [tenantId, chainScope, source, length, rootHash, valid, problems]
+      properties:
+        tenantId: {type: string, format: uuid}
+        chainScope: {type: string}
+        source: {type: string, enum: [control-plane, data-plane], description: 控制面链与区域数据面链分别校验}
+        length: {type: integer, format: int64, minimum: 0}
+        rootHash: {type: string}
+        valid: {type: boolean}
+        problems: {type: array, items: {type: string}}
+      additionalProperties: false
+    AuditVerification:
+      type: object
+      required: [valid, chains]
+      properties:
+        valid: {type: boolean}
+        chains:
+          type: array
+          items: {$ref: "#/components/schemas/AuditChainStatus"}
+      additionalProperties: false

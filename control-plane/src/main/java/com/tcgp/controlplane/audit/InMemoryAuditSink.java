@@ -1,7 +1,7 @@
 package com.tcgp.controlplane.audit;
 
-import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -9,50 +9,47 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * 开发桩内存审计实现：按 {@code (tenant_id, chain_scope)} 分链，
- * 链内序号单调递增并固化前序哈希，同时供集成测试断言越权审计已记录。
+ * 仅供测试和 demo 的内存审计实现，按 {@code (tenant_id, chain_scope)} 分链。
  */
-@Component
+@Component("auditChainSink")
+@ConditionalOnProperty(name = "tcgp.audit.store", havingValue = "memory")
 public class InMemoryAuditSink implements AuditSink, AuditQueryPort {
 
     private final Map<String, List<AuditRecord>> chains = new LinkedHashMap<>();
+    private final Map<String, AuditChainAnchor> anchors = new LinkedHashMap<>();
     private final List<AuditRecord> records = new ArrayList<>();
 
     @Override
-    public synchronized void record(AuditEvent event) {
+    public synchronized AuditWriteResult record(UUID eventId, AuditEvent event) {
+        Objects.requireNonNull(eventId, "eventId");
         Objects.requireNonNull(event, "event");
+        if (records.stream().anyMatch(record -> record.id().equals(eventId))) {
+            return new AuditWriteResult(eventId, AuditWriteResult.Status.PERSISTED);
+        }
+
         String chainScope = event.chainScope();
         String chainKey = chainKey(event.tenantId(), chainScope);
         List<AuditRecord> chain = chains.computeIfAbsent(chainKey, ignored -> new ArrayList<>());
         AuditRecord last = chain.isEmpty() ? null : chain.get(chain.size() - 1);
         long seqNo = last == null ? 1 : last.seqNo() + 1;
         String prevHash = last == null ? AuditHashChain.GENESIS_HASH : last.hash();
-
-        AuditRecord draft = new AuditRecord(
-                UUID.randomUUID(),
-                event.tenantId(),
-                event.regionId(),
-                chainScope,
-                seqNo,
-                event.actor(),
-                event.roles(),
-                event.action(),
-                event.resource(),
-                event.beforeState(),
-                event.afterState(),
-                event.decision(),
-                event.reason(),
-                event.requestId(),
-                event.userAgent(),
-                event.at() == null ? Instant.now() : event.at(),
-                prevHash,
-                null);
-        AuditRecord stored = withHash(draft, AuditHashChain.computeHash(draft));
+        AuditRecord stored = AuditRecordFactory.create(eventId, event, seqNo, prevHash);
         chain.add(stored);
         records.add(stored);
+        anchors.put(chainKey, new AuditChainAnchor(
+                stored.tenantId(),
+                stored.regionId(),
+                stored.chainScope(),
+                chain.get(0).seqNo(),
+                chain.get(0).hash(),
+                chain.size(),
+                stored.seqNo(),
+                stored.hash()));
+        return new AuditWriteResult(eventId, AuditWriteResult.Status.PERSISTED);
     }
 
     public List<AuditEvent> events() {
@@ -74,6 +71,20 @@ public class InMemoryAuditSink implements AuditSink, AuditQueryPort {
     }
 
     @Override
+    public synchronized List<AuditChainAnchor> anchors() {
+        return List.copyOf(anchors.values());
+    }
+
+    @Override
+    public synchronized List<AuditChainAnchor> anchors(UUID tenantId, UUID regionId) {
+        String scope = scopeOf(regionId);
+        return anchors.values().stream()
+                .filter(anchor -> anchor.tenantId().equals(tenantId))
+                .filter(anchor -> anchor.chainScope().equals(scope))
+                .toList();
+    }
+
+    @Override
     public synchronized AuditQueryResult query(AuditQuery query) {
         String scope = scopeOf(query.regionId());
         List<AuditRecord> matched = records.stream()
@@ -84,11 +95,22 @@ public class InMemoryAuditSink implements AuditSink, AuditQueryPort {
                 .filter(record -> matches(record.actor(), query.actor()))
                 .filter(record -> matches(record.action(), query.action()))
                 .filter(record -> matches(record.resource(), query.resource()))
+                .sorted(Comparator.comparing(AuditRecord::at)
+                        .reversed()
+                        .thenComparing(AuditRecord::seqNo, Comparator.reverseOrder()))
                 .toList();
-        int fromIndex = Math.min((query.page() - 1) * query.pageSize(), matched.size());
-        int toIndex = Math.min(fromIndex + query.pageSize(), matched.size());
+        int limit = query.effectiveLimit();
+        long offset = query.offset();
+        int fromIndex = (int) Math.min(offset, matched.size());
+        int toIndex = (int) Math.min((long) fromIndex + limit, matched.size());
+        String nextCursor = toIndex < matched.size() ? AuditQuery.encodeCursor(toIndex) : null;
         return new AuditQueryResult(
-                matched.subList(fromIndex, toIndex), matched.size(), query.page(), query.pageSize());
+                matched.subList(fromIndex, toIndex),
+                matched.size(),
+                query.resultPage(offset),
+                limit,
+                nextCursor,
+                query.limit());
     }
 
     @Override
@@ -102,6 +124,7 @@ public class InMemoryAuditSink implements AuditSink, AuditQueryPort {
 
     public synchronized void clear() {
         chains.clear();
+        anchors.clear();
         records.clear();
     }
 
@@ -115,27 +138,5 @@ public class InMemoryAuditSink implements AuditSink, AuditQueryPort {
 
     private static String scopeOf(UUID regionId) {
         return regionId == null ? "center" : "region:" + regionId;
-    }
-
-    private static AuditRecord withHash(AuditRecord draft, String hash) {
-        return new AuditRecord(
-                draft.id(),
-                draft.tenantId(),
-                draft.regionId(),
-                draft.chainScope(),
-                draft.seqNo(),
-                draft.actor(),
-                draft.roles(),
-                draft.action(),
-                draft.resource(),
-                draft.beforeState(),
-                draft.afterState(),
-                draft.decision(),
-                draft.reason(),
-                draft.requestId(),
-                draft.userAgent(),
-                draft.at(),
-                draft.prevHash(),
-                hash);
     }
 }

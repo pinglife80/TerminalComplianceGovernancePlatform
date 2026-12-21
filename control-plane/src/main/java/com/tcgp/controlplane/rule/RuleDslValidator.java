@@ -49,6 +49,7 @@ public class RuleDslValidator {
      */
     public List<RuleValidationError> validate(TenantContext context, JsonNode rule) {
         requireSameTenant(context, rule);
+        requireSameRegion(context, rule);
         return validate(context.tenantId(), rule);
     }
 
@@ -93,17 +94,40 @@ public class RuleDslValidator {
         }
     }
 
+    private void requireSameRegion(TenantContext context, JsonNode rule) {
+        if (context == null || rule == null || !rule.isObject()) {
+            return;
+        }
+        JsonNode scope = rule.get("scope");
+        JsonNode region = scope == null || !scope.isObject() ? null : scope.get("region");
+        if (region == null || !region.isTextual()) {
+            return;
+        }
+        String declared = region.asText();
+        if (!"*".equals(declared) && !declared.equals(context.regionId().toString())) {
+            throw new AccessDeniedException(
+                    Permission.RULE_WRITE,
+                    context.tenantId(),
+                    context.regionId(),
+                    AccessDeniedException.DATA_SCOPE_MISMATCH);
+        }
+    }
+
     private static RuleValidationError toSchemaError(Error error) {
         String path = error.getInstanceLocation() == null
                 ? "$"
                 : toJsonPath(error.getInstanceLocation().toString());
         String keyword = error.getKeyword() == null ? "INVALID" : error.getKeyword();
         String message = error.getMessage();
-        if (("required".equals(keyword) || "additionalProperties".equals(keyword))
-                && message != null) {
-            java.util.regex.Matcher matcher = QUOTED_PROPERTY.matcher(message);
-            if (matcher.find()) {
-                String property = matcher.group(1);
+        if ("required".equals(keyword) || "additionalProperties".equals(keyword)) {
+            String property = error.getProperty();
+            if (property == null && message != null) {
+                java.util.regex.Matcher matcher = QUOTED_PROPERTY.matcher(message);
+                if (matcher.find()) {
+                    property = matcher.group(1);
+                }
+            }
+            if (property != null && !property.isBlank()) {
                 path = "$".equals(path) ? "$." + property : path + "." + property;
             }
         }

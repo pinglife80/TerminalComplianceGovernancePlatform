@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Input, Modal, Space, Tag, Typography, message } from "antd";
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useState, type ReactNode } from "react";
 import {
   ackRule,
   approveRule,
@@ -9,7 +8,6 @@ import {
   getRuleDiff,
   isRuleValidationResponse,
   listRuleReleases,
-  parsePageState,
   releaseRule,
   rollbackRule,
   validateRule,
@@ -18,7 +16,7 @@ import {
   type RuleReleaseStatus,
   type RuleValidationResponse,
 } from "../../shared/api/bffClient";
-import { AsyncPage } from "../../shared/components/AsyncStates";
+import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
@@ -68,11 +66,43 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+function RuleQueryCard({
+  title,
+  query,
+  onRetry,
+  children,
+}: {
+  title: string;
+  query: { isLoading: boolean; error: unknown };
+  onRetry: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Card size="small" title={title}>
+      {query.isLoading ? (
+        <PageLoading label={`正在加载${title}…`} />
+      ) : query.error ? (
+        <Alert
+          type="error"
+          showIcon
+          message={`${title}加载失败`}
+          description={errorText(query.error, "请稍后重试")}
+          action={
+            <Button size="small" onClick={onRetry}>
+              重试
+            </Button>
+          }
+        />
+      ) : (
+        children
+      )}
+    </Card>
+  );
+}
+
 export default function RulesPage() {
   const { tenant, region, role, can } = usePortal();
   const queryClient = useQueryClient();
-  const [searchParams] = useSearchParams();
-  const state = parsePageState(searchParams.get("state"));
   const canRead = can("rule:read");
   const canWrite = can("rule:write");
   const [editorValue, setEditorValue] = useState(SAMPLE_RULE);
@@ -83,21 +113,20 @@ export default function RulesPage() {
     tenantId: tenant.id,
     regionId: region.id,
     role: role.id,
-    state,
   };
 
   const releasesQuery = useQuery({
-    queryKey: ["rule-releases", tenant.id, region.id, role.id, state],
+    queryKey: ["rule-releases", tenant.id, region.id, role.id],
     queryFn: () => listRuleReleases(context),
     enabled: canRead,
   });
   const desiredQuery = useQuery({
-    queryKey: ["rule-desired", tenant.id, region.id, role.id, state],
+    queryKey: ["rule-desired", tenant.id, region.id, role.id],
     queryFn: () => getRuleDesiredState(context),
     enabled: canRead,
   });
   const diffQuery = useQuery({
-    queryKey: ["rule-diff", tenant.id, region.id, role.id, state],
+    queryKey: ["rule-diff", tenant.id, region.id, role.id],
     queryFn: () => getRuleDiff(context),
     enabled: canRead,
   });
@@ -431,10 +460,24 @@ export default function RulesPage() {
   const releases = releasesQuery.data ?? [];
   const diffs = diffQuery.data ?? [];
   const desired = desiredQuery.data?.releases ?? [];
-  const loading = releasesQuery.isLoading || desiredQuery.isLoading || diffQuery.isLoading;
-  const error = releasesQuery.error ?? desiredQuery.error ?? diffQuery.error;
-  const empty = !loading && !error && releases.length === 0 && diffs.length === 0 && desired.length === 0;
-  const partial = state === "partial";
+  const queries = [releasesQuery, desiredQuery, diffQuery];
+  const loading = queries.every((query) => query.isLoading);
+  const failedModules = [
+    releasesQuery.error ? "发布记录" : null,
+    desiredQuery.error ? "期望状态" : null,
+    diffQuery.error ? "版本差异" : null,
+  ].filter((module): module is string => module !== null);
+  const allFailed = failedModules.length === queries.length;
+  const error = allFailed
+    ? (releasesQuery.error ?? desiredQuery.error ?? diffQuery.error)
+    : null;
+  const empty =
+    !loading &&
+    failedModules.length === 0 &&
+    releases.length === 0 &&
+    diffs.length === 0 &&
+    desired.length === 0;
+  const partial = !loading && failedModules.length > 0 && !allFailed;
 
   const onRetry = () => {
     void releasesQuery.refetch();
@@ -470,6 +513,20 @@ export default function RulesPage() {
         />
       ) : null}
 
+      {partial ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="部分规则模块加载失败"
+          description={`${failedModules.join("、")}请求失败，已成功加载的模块继续保留。`}
+          action={
+            <Button size="small" onClick={onRetry}>
+              重试
+            </Button>
+          }
+        />
+      ) : null}
+
       <AsyncPage
         loading={loading}
         error={error}
@@ -478,9 +535,9 @@ export default function RulesPage() {
         loadingLabel="正在加载规则发布、期望状态与差异…"
         empty={false}
         emptyTitle="当前数据范围暂无规则发布"
-        emptyDescription={`${tenant.name} / ${region.name} 尚未发布任何规则，可在下方编辑器校验并发布示例规则。`}
-        partial={partial}
-        failedRegions={partial ? ["区域边缘聚合节点"] : []}
+        emptyDescription={`${tenant.name} / ${region.name} 尚未发布任何规则。`}
+        partial={false}
+        failedRegions={[]}
         onRetry={onRetry}
       >
         {empty ? (
@@ -550,7 +607,11 @@ export default function RulesPage() {
           </Space>
         </Card>
 
-        <Card size="small" title="发布记录（含待审批）">
+        <RuleQueryCard
+          title="发布记录（含待审批）"
+          query={releasesQuery}
+          onRetry={() => void releasesQuery.refetch()}
+        >
           <DataTable<RuleRelease>
             caption="规则发布记录"
             columns={releaseColumns}
@@ -561,9 +622,13 @@ export default function RulesPage() {
             total={releases.length}
             onPageChange={() => undefined}
           />
-        </Card>
+        </RuleQueryCard>
 
-        <Card size="small" title="区域期望状态与实际对账">
+        <RuleQueryCard
+          title="区域期望状态与实际对账"
+          query={diffQuery}
+          onRetry={() => void diffQuery.refetch()}
+        >
           <DataTable<RuleReleaseDiff>
             caption="规则发布差异"
             columns={diffColumns}
@@ -574,9 +639,13 @@ export default function RulesPage() {
             total={diffs.length}
             onPageChange={() => undefined}
           />
-        </Card>
+        </RuleQueryCard>
 
-        <Card size="small" title="期望状态（仅已审批可下发版本）">
+        <RuleQueryCard
+          title="期望状态（仅已审批可下发版本）"
+          query={desiredQuery}
+          onRetry={() => void desiredQuery.refetch()}
+        >
           <DataTable<(typeof desired)[number]>
             caption="规则期望状态"
             columns={desiredColumns}
@@ -587,7 +656,7 @@ export default function RulesPage() {
             total={desired.length}
             onPageChange={() => undefined}
           />
-        </Card>
+        </RuleQueryCard>
       </AsyncPage>
     </Space>
   );

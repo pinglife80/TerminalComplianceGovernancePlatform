@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -128,8 +129,8 @@ func TestPostgresStoreAndRelayIntegration(t *testing.T) {
 		if state.Attempts != 3 || state.PublishedAt == nil || state.LastError != nil {
 			t.Fatalf("outbox after recovery = %+v", state)
 		}
-		if producer.lastEvent.ID != state.ID || string(producer.lastEvent.Payload) == "" ||
-			producer.lastEvent.Headers["trace_id"] != result.TraceID {
+		if producer.lastEvent.ID != state.ID || producer.lastEvent.DeviceIDHash != result.DeviceIDHash ||
+			string(producer.lastEvent.Payload) == "" || producer.lastEvent.Headers["trace_id"] != result.TraceID {
 			t.Fatalf("unexpected published event: %+v", producer.lastEvent)
 		}
 		pending, err := relay.LoadPending(t.Context())
@@ -138,6 +139,71 @@ func TestPostgresStoreAndRelayIntegration(t *testing.T) {
 		}
 		if len(pending) != 0 {
 			t.Fatalf("pending events after recovery = %d, want 0", len(pending))
+		}
+	})
+
+	t.Run("multiple relays preserve device order and recover at least once", func(t *testing.T) {
+		fixture := setupPostgresIntegration(t)
+		store := NewPostgresStore(fixture.pool)
+		results := make([]Result, 4)
+		createdAt := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+		for index := range results {
+			result := newPostgresTestResult()
+			result.ResultID = fmt.Sprintf("ordered-result-%d", index)
+			result.EventID = fmt.Sprintf("ordered-event-%d", index)
+			result.DeviceIDHash = strings.Repeat("cd", 32)
+			results[index] = result
+			inserted, err := store.Save(t.Context(), result)
+			if err != nil || !inserted {
+				t.Fatalf("save ordered result %d: inserted=%t err=%v", index, inserted, err)
+			}
+			setOutboxCreatedAt(t, fixture.pool, result, createdAt.Add(time.Duration(index)*time.Second))
+		}
+
+		producer := newOrderedProducer()
+		options := OutboxRelayOptions{MaxAttempts: 1, Logger: log.New(io.Discard, "", 0)}
+		firstRelay := NewPostgresOutboxRelay(fixture.pool, producer, results[0].TenantID, results[0].RegionID, options)
+		secondRelay := NewPostgresOutboxRelay(fixture.openPool(t), producer, results[0].TenantID, results[0].RegionID, options)
+		secondRelayEvents, err := secondRelay.LoadPending(t.Context())
+		if err != nil || len(secondRelayEvents) != len(results) {
+			t.Fatalf("second relay load: events=%d err=%v", len(secondRelayEvents), err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		firstResult := make(chan error, 1)
+		go func() { firstResult <- firstRelay.ProcessOnce(ctx) }()
+		select {
+		case <-producer.firstStarted:
+		case <-ctx.Done():
+			t.Fatalf("wait first relay publish: %v", ctx.Err())
+		}
+		secondResult := make(chan error, 1)
+		go func() { secondResult <- secondRelay.Publish(ctx, secondRelayEvents[0]) }()
+		close(producer.releaseFirst)
+		awaitRelayResult(t, ctx, firstResult)
+		awaitRelayResult(t, ctx, secondResult)
+		if err := secondRelay.ProcessOnce(ctx); err != nil {
+			t.Fatalf("drain second relay: %v", err)
+		}
+
+		delivered, attempts := producer.snapshot()
+		if len(delivered) != len(results) {
+			t.Fatalf("successful deliveries = %v, want %d", delivered, len(results))
+		}
+		for index, result := range results {
+			if delivered[index] != result.ResultID {
+				t.Fatalf("delivery order = %v, want result %q at position %d", delivered, result.ResultID, index)
+			}
+			if attempts[result.ResultID] < 1 {
+				t.Fatalf("result %q was not attempted at least once", result.ResultID)
+			}
+		}
+		if attempts[results[0].ResultID] < 2 {
+			t.Fatalf("failed first result must be retried by another relay, attempts=%d", attempts[results[0].ResultID])
+		}
+		pending, err := secondRelay.LoadPending(t.Context())
+		if err != nil || len(pending) != 0 {
+			t.Fatalf("pending after relay recovery = %d, err=%v", len(pending), err)
 		}
 	})
 }
@@ -368,6 +434,27 @@ func readOutboxState(t *testing.T, pool *pgxpool.Pool, result Result) integratio
 	return state
 }
 
+func setOutboxCreatedAt(t *testing.T, pool *pgxpool.Pool, result Result, createdAt time.Time) {
+	t.Helper()
+	tx, err := pool.BeginTx(t.Context(), pgx.TxOptions{})
+	if err != nil {
+		t.Fatalf("begin outbox timestamp update: %v", err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	if err := setRLSScope(t.Context(), tx, result.TenantID, result.RegionID); err != nil {
+		t.Fatalf("set timestamp scope: %v", err)
+	}
+	if _, err := tx.Exec(t.Context(), `
+		UPDATE outbox SET created_at = $4
+		WHERE tenant_id = $1 AND region_id = $2 AND aggregate_id = $3`,
+		result.TenantID, result.RegionID, result.ResultID, createdAt); err != nil {
+		t.Fatalf("set outbox timestamp: %v", err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatalf("commit outbox timestamp: %v", err)
+	}
+}
+
 func assertOutboxPayload(t *testing.T, state integrationOutboxState, result Result) {
 	t.Helper()
 	if state.AggregateType != "compliance_result" || state.AggregateID != result.ResultID ||
@@ -407,4 +494,71 @@ func (p *controllableProducer) Publish(_ context.Context, event OutboxEvent) err
 		return p.err
 	}
 	return nil
+}
+
+type orderedProducer struct {
+	mu           sync.Mutex
+	first        bool
+	firstStarted chan struct{}
+	releaseFirst chan struct{}
+	delivered    []string
+	attempts     map[string]int
+}
+
+func newOrderedProducer() *orderedProducer {
+	return &orderedProducer{
+		first:        true,
+		firstStarted: make(chan struct{}),
+		releaseFirst: make(chan struct{}),
+		delivered:    make([]string, 0),
+		attempts:     make(map[string]int),
+	}
+}
+
+func (p *orderedProducer) Publish(ctx context.Context, event OutboxEvent) error {
+	var cloudEvent CloudEvent
+	if err := json.Unmarshal(event.Payload, &cloudEvent); err != nil {
+		return fmt.Errorf("decode ordered event: %w", err)
+	}
+	p.mu.Lock()
+	p.attempts[cloudEvent.ID]++
+	first := p.first
+	p.first = false
+	p.mu.Unlock()
+	if first {
+		close(p.firstStarted)
+		select {
+		case <-p.releaseFirst:
+			return errors.New("injected first relay failure")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	p.mu.Lock()
+	p.delivered = append(p.delivered, cloudEvent.ID)
+	p.mu.Unlock()
+	return nil
+}
+
+func (p *orderedProducer) snapshot() ([]string, map[string]int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delivered := append([]string(nil), p.delivered...)
+	attempts := make(map[string]int, len(p.attempts))
+	for id, count := range p.attempts {
+		attempts[id] = count
+	}
+	return delivered, attempts
+}
+
+func awaitRelayResult(t *testing.T, ctx context.Context, result <-chan error) {
+	t.Helper()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("relay result: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("wait relay: %v", ctx.Err())
+	}
 }

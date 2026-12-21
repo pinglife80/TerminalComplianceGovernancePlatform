@@ -416,7 +416,7 @@ func TestVRPConfigValidateRequiresHostKeyVerification(t *testing.T) {
 
 func TestVRPConfigFromEnv(t *testing.T) {
 	t.Setenv("TCGP_VRP_DEVICE_ID_HASH", "device")
-	t.Setenv("TCGP_VRP_ADDRESS", "10.0.0.1")
+	t.Setenv("TCGP_VRP_ADDRESS", "192.0.2.1")
 	t.Setenv("TCGP_VRP_PORT", "2222")
 	t.Setenv("TCGP_VRP_USERNAME", "test-user")
 	t.Setenv("TCGP_VRP_PRIVATE_KEY_PATH", "/tmp/key")
@@ -425,7 +425,7 @@ func TestVRPConfigFromEnv(t *testing.T) {
 	t.Setenv("TCGP_VRP_CONNECT_TIMEOUT", "5s")
 
 	config := enforcement.VRPConfigFromEnv()
-	if config.Address != "10.0.0.1" || config.Port != 2222 {
+	if config.Address != "192.0.2.1" || config.Port != 2222 {
 		t.Fatalf("config = %+v", config)
 	}
 	if len(config.Interfaces) != 2 || config.Interfaces[1] != "GigabitEthernet0/0/2" {

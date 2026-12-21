@@ -61,7 +61,7 @@ class RuleControllerIntegrationTest {
 
         ResponseEntity<RuleValidationResponse> response = validate(rule, "ADMIN");
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().valid()).isFalse();
         assertThat(response.getBody().errors()).isNotEmpty();
@@ -146,9 +146,28 @@ class RuleControllerIntegrationTest {
                 new HttpEntity<>(regressionBody(rule), headers("ADMIN")),
                 RuleValidationResponse.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().errors()).isNotEmpty();
+    }
+
+    @Test
+    void writeRequestRequiresIdempotencyKey() {
+        HttpHeaders headers = headers("ADMIN");
+        headers.remove("Idempotency-Key");
+
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/rules:validate",
+                HttpMethod.POST,
+                new HttpEntity<>(baseRuleJson(), headers),
+                ApiError.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("VAL_422");
+        assertThat(response.getBody().details()).singleElement()
+                .extracting(ApiError.Detail::field)
+                .isEqualTo("Idempotency-Key");
     }
 
     @Test
@@ -164,7 +183,7 @@ class RuleControllerIntegrationTest {
                 new HttpEntity<>(baseRuleJson(), headers),
                 ApiError.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_REQUIRED");
     }
@@ -182,6 +201,7 @@ class RuleControllerIntegrationTest {
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set(TenantContextFilter.HEADER_TENANT, TENANT_A.toString());
         headers.set(TenantContextFilter.HEADER_REGION, REGION_A.toString());
+        headers.set("Idempotency-Key", UUID.randomUUID().toString());
         if (roles != null) {
             headers.set(TenantContextFilter.HEADER_ROLES, roles);
         }

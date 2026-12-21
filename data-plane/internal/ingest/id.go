@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"time"
@@ -14,4 +15,13 @@ func NewEventID() string {
 		return fmt.Sprintf("evt-%d", time.Now().UnixNano())
 	}
 	return "evt-" + hex.EncodeToString(buf[:])
+}
+
+// StableEventID 为未显式提供 event_id 的重传报文生成确定性幂等键。
+func StableEventID(sourceID string, payload []byte) string {
+	digest := sha256.New()
+	_, _ = digest.Write([]byte(sourceID))
+	_, _ = digest.Write([]byte{0})
+	_, _ = digest.Write(payload)
+	return "evt-" + hex.EncodeToString(digest.Sum(nil)[:16])
 }

@@ -54,6 +54,7 @@ func TestRunCoversHappyAndFailureCases(t *testing.T) {
 		RegionID:        "22222222-2222-4222-8222-222222222222",
 		RulesPath:       "../../../tests/e2e/rules",
 		IdentityPepper:  "0123456789abcdef0123456789abcdef",
+		HMACKey:         "test-hmac-key-00000000000000000000",
 		ControlPlaneURL: server.URL,
 		Now:             func() time.Time { return time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC) },
 		MaxAttempts:     2,

@@ -33,10 +33,10 @@ const (
 
 const (
 	demoActor       = "e2e-runner"
-	demoBlockTarget = "10.20.30.40/32"
-	demoMAC         = "00:11:22:33:44:55"
+	demoBlockTarget = "192.0.2.40/32"
+	demoMAC         = "00:00:5e:00:53:01"
 	demoHostname    = "finance-ws-014-01"
-	demoIP          = "10.20.31.23"
+	demoIP          = "192.0.2.23"
 )
 
 // Options 是演示旅程的依赖配置。
@@ -45,6 +45,7 @@ type Options struct {
 	RegionID        string
 	RulesPath       string
 	IdentityPepper  string
+	HMACKey         string
 	ControlPlaneURL string
 	HTTPClient      *http.Client
 	Now             func() time.Time
@@ -137,7 +138,7 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 	if err != nil {
 		return Report{}, fmt.Errorf("journey: load rules: %w", err)
 	}
-	deriver, err := identity.NewDeriver([]byte(options.IdentityPepper))
+	deriver, err := identity.NewDeriver([]byte(options.IdentityPepper), []byte(options.HMACKey))
 	if err != nil {
 		return Report{}, fmt.Errorf("journey: identity pepper: %w", err)
 	}
@@ -433,6 +434,9 @@ func doJSON(
 	}
 	observability.InjectHTTP(request.Header, traceID)
 	request.Header.Set("X-Request-Id", traceID)
+	if method != http.MethodGet {
+		request.Header.Set("Idempotency-Key", traceID+"-"+user)
+	}
 	response, err := options.HTTPClient.Do(request)
 	if err != nil {
 		return err

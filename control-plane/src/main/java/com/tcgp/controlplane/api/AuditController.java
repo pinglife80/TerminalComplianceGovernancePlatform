@@ -7,8 +7,12 @@ import com.tcgp.controlplane.audit.AuditService;
 import com.tcgp.controlplane.security.AuthorizationService;
 import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -18,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 审计组合查询与链校验接口，对应系统设计 §5.9、§8.6。
  */
 @RestController
+@Validated
 public class AuditController {
 
     private final AuthorizationService authorizationService;
@@ -41,8 +46,12 @@ public class AuditController {
             @RequestParam(required = false) String actor,
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String resource,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int pageSize) {
+            @RequestParam(required = false) @Size(max = 128) String traceId,
+            @RequestParam(required = false) @Size(max = 128) String deviceIdHash,
+            @RequestParam(defaultValue = "1") @Min(1) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(200) int pageSize,
+            @RequestParam(required = false) @Size(max = 512) String cursor,
+            @RequestParam(required = false) @Min(1) @Max(200) Integer limit) {
         authorizationService.require(
                 context, Permission.AUDIT_READ, context.tenantId(), context.regionId());
         return auditService.query(
@@ -56,7 +65,11 @@ public class AuditController {
                         action,
                         resource,
                         page,
-                        pageSize));
+                        pageSize,
+                        cursor,
+                        limit == null ? 0 : limit),
+                traceId,
+                deviceIdHash);
     }
 
     @GetMapping("/api/v1/audit:verify")

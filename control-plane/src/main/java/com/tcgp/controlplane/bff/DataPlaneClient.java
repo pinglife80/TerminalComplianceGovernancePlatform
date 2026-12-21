@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
@@ -33,9 +34,27 @@ public class DataPlaneClient {
 
     private final RestClient client;
 
+    public DataPlaneClient(String baseUrl) {
+        this(baseUrl, 1_000, 3_000);
+    }
+
     @Autowired
-    public DataPlaneClient(@Value("${app.data-plane.url:http://localhost:8081}") String baseUrl) {
-        this(RestClient.builder().baseUrl(baseUrl).build());
+    DataPlaneClient(
+            @Value("${app.data-plane.url:http://localhost:8081}") String baseUrl,
+            @Value("${app.data-plane.connect-timeout-ms:1000}") int connectTimeoutMillis,
+            @Value("${app.data-plane.read-timeout-ms:3000}") int readTimeoutMillis) {
+        this(RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory(connectTimeoutMillis, readTimeoutMillis))
+                .build());
+    }
+
+    private static SimpleClientHttpRequestFactory requestFactory(
+            int connectTimeoutMillis, int readTimeoutMillis) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(connectTimeoutMillis);
+        factory.setReadTimeout(readTimeoutMillis);
+        return factory;
     }
 
     DataPlaneClient(RestClient client) {
@@ -76,22 +95,58 @@ public class DataPlaneClient {
             int pageSize,
             String verdict,
             String riskLevel) {
+        return listComplianceResults(
+                context, tenantId, regionId, page, pageSize, verdict, riskLevel, null, null, null, null);
+    }
+
+    public DataPlanePage<ComplianceResult> listComplianceResults(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String verdict,
+            String riskLevel,
+            String deviceIdHash,
+            String ruleId,
+            Instant startTime,
+            Instant endTime) {
         return execute(() -> client.get()
                 .uri(builder -> {
                     builder.path("/api/v1/compliance-results")
-                            .queryParam("page", normalizePage(page))
-                            .queryParam("pageSize", normalizePageSize(pageSize));
-                    if (StringUtils.hasText(verdict)) {
-                        builder.queryParam("verdict", verdict.trim());
+                            .queryParam("page", page)
+                            .queryParam("pageSize", pageSize);
+                    queryParam(builder, "verdict", verdict);
+                    queryParam(builder, "riskLevel", riskLevel);
+                    queryParam(builder, "deviceIdHash", deviceIdHash);
+                    queryParam(builder, "ruleId", ruleId);
+                    if (startTime != null) {
+                        builder.queryParam("startTime", startTime);
                     }
-                    if (StringUtils.hasText(riskLevel)) {
-                        builder.queryParam("riskLevel", riskLevel.trim());
+                    if (endTime != null) {
+                        builder.queryParam("endTime", endTime);
                     }
                     return builder.build();
                 })
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
                 .body(new ParameterizedTypeReference<DataPlanePage<ComplianceResult>>() {}));
+    }
+
+    public ComplianceResult getComplianceResult(
+            TenantContext context, UUID tenantId, UUID regionId, String resultId) {
+        return execute(() -> client.get()
+                .uri("/api/v1/compliance-results/{resultId}", resultId)
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(ComplianceResult.class));
+    }
+
+    private static void queryParam(
+            org.springframework.web.util.UriBuilder builder, String name, String value) {
+        if (StringUtils.hasText(value)) {
+            builder.queryParam(name, value.trim());
+        }
     }
 
     public DataPlanePage<ActionItem> listActions(
@@ -114,6 +169,51 @@ public class DataPlaneClient {
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
                 .body(new ParameterizedTypeReference<DataPlanePage<ActionItem>>() {}));
+    }
+
+    public DataPlanePage<RegionAuditRecord> listAuditRecords(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String actor,
+            String action,
+            String resource,
+            String traceId,
+            String deviceIdHash,
+            Instant from,
+            Instant to) {
+        return execute(() -> client.get()
+                .uri(builder -> {
+                    builder.path("/api/v1/audit-records")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "actor", actor);
+                    queryParam(builder, "action", action);
+                    queryParam(builder, "resource", resource);
+                    queryParam(builder, "traceId", traceId);
+                    queryParam(builder, "deviceIdHash", deviceIdHash);
+                    if (from != null) {
+                        builder.queryParam("from", from);
+                    }
+                    if (to != null) {
+                        builder.queryParam("to", to);
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<DataPlanePage<RegionAuditRecord>>() {}));
+    }
+
+    public RegionAuditChainVerification verifyAuditChain(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> client.get()
+                .uri("/api/v1/audit-records:verify")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(RegionAuditChainVerification.class));
     }
 
     /**
@@ -185,7 +285,7 @@ public class DataPlaneClient {
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
             if (body == null) {
                 throw new BffUpstreamException(
-                        HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面返回空响应");
+                        HttpStatus.SERVICE_UNAVAILABLE, "DEP_503", "区域数据面返回空响应");
             }
             return body;
         } catch (RestClientResponseException ex) {
@@ -197,20 +297,20 @@ public class DataPlaneClient {
                     return parsed;
                 } catch (Exception parseError) {
                     throw new BffUpstreamException(
-                            HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面返回无法解析");
+                            HttpStatus.SERVICE_UNAVAILABLE, "DEP_503", "区域数据面返回无法解析");
                 }
             }
             if (ex.getStatusCode().value() == 408 || ex.getStatusCode().value() == 504) {
                 throw new BffUpstreamException(
-                        HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面查询超时");
+                        HttpStatus.GATEWAY_TIMEOUT, "TIMEOUT_504", "区域数据面查询超时");
             }
             throw new BffUpstreamException(
-                    HttpStatus.BAD_GATEWAY,
-                    "BFF_502",
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "DEP_503",
                     "区域数据面请求失败（HTTP " + ex.getStatusCode().value() + "）");
         } catch (ResourceAccessException ex) {
             throw new BffUpstreamException(
-                    HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面不可达或超时");
+                    HttpStatus.GATEWAY_TIMEOUT, "TIMEOUT_504", "区域数据面不可达或超时");
         }
     }
 
@@ -234,20 +334,27 @@ public class DataPlaneClient {
             T body = call.get();
             if (body == null) {
                 throw new BffUpstreamException(
-                        HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面返回空响应");
+                        HttpStatus.SERVICE_UNAVAILABLE, "DEP_503", "区域数据面返回空响应");
             }
             return body;
         } catch (RestClientResponseException ex) {
             int status = ex.getStatusCode().value();
+            if (status == 404) {
+                throw new BffUpstreamException(HttpStatus.NOT_FOUND, "RES_404", "请求的资源不存在");
+            }
+            if (status == 400 || status == 422) {
+                throw new BffUpstreamException(
+                        HttpStatus.valueOf(422), "VAL_422", "下游请求参数校验失败");
+            }
             if (status == 408 || status == 504) {
                 throw new BffUpstreamException(
-                        HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面查询超时");
+                        HttpStatus.GATEWAY_TIMEOUT, "TIMEOUT_504", "区域数据面查询超时");
             }
             throw new BffUpstreamException(
-                    HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面请求失败（HTTP " + status + "）");
+                    HttpStatus.SERVICE_UNAVAILABLE, "DEP_503", "区域数据面请求失败（HTTP " + status + "）");
         } catch (ResourceAccessException ex) {
             throw new BffUpstreamException(
-                    HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "区域数据面不可达或超时");
+                    HttpStatus.GATEWAY_TIMEOUT, "TIMEOUT_504", "区域数据面不可达或超时");
         }
     }
 
@@ -300,4 +407,28 @@ public class DataPlaneClient {
             String rollbackState,
             Instant createdAt,
             Instant updatedAt) {}
+
+    public record RegionAuditRecord(
+            String id,
+            String tenantId,
+            String regionId,
+            String chainScope,
+            long sequence,
+            String actor,
+            String action,
+            String resource,
+            tools.jackson.databind.JsonNode beforeState,
+            tools.jackson.databind.JsonNode afterState,
+            String result,
+            String traceId,
+            String previousHash,
+            String hash,
+            Instant occurredAt) {}
+
+    public record RegionAuditChainVerification(
+            boolean valid,
+            String chainScope,
+            long length,
+            String rootHash,
+            List<String> problems) {}
 }

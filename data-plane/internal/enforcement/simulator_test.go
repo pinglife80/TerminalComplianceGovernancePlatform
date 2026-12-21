@@ -20,7 +20,7 @@ func baseAction() enforcement.Action {
 		RegionID:     "region-local",
 		DeviceIDHash: testDevice,
 		ActionType:   enforcement.ActionBlock,
-		Target:       "10.0.0.0/24",
+		Target:       "192.0.2.0/24",
 		RuleVersion:  "1",
 		RequestedAt:  fixedTime,
 	}
@@ -66,7 +66,7 @@ func TestApplySuccessAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readback: %v", err)
 	}
-	if len(entries) != 1 || entries[0] != (enforcement.ACLEntry{Action: "DENY", Value: "10.0.0.0/24"}) {
+	if len(entries) != 1 || entries[0] != (enforcement.ACLEntry{Action: "DENY", Value: "192.0.2.0/24"}) {
 		t.Fatalf("unexpected state: %+v", entries)
 	}
 }
@@ -188,7 +188,7 @@ func TestVerifyGeneratesDifferences(t *testing.T) {
 	commandID := enforcement.CommandID(action.DeviceIDHash, action.ActionType, action.Target, action.RuleVersion)
 
 	matched, err := simulator.Verify(context.Background(), commandID, testDevice, []enforcement.ACLEntry{
-		{Action: "DENY", Value: "10.0.0.0/24"},
+		{Action: "DENY", Value: "192.0.2.0/24"},
 	})
 	if err != nil {
 		t.Fatalf("verify: %v", err)
@@ -198,7 +198,7 @@ func TestVerifyGeneratesDifferences(t *testing.T) {
 	}
 
 	missing, err := simulator.Verify(context.Background(), commandID, testDevice, []enforcement.ACLEntry{
-		{Action: "DENY", Value: "10.0.0.0/24"},
+		{Action: "DENY", Value: "192.0.2.0/24"},
 		{Action: "VLAN", Value: "999"},
 	})
 	if err != nil {
@@ -295,7 +295,7 @@ func TestRollbackRestoresSnapshotAndClearsCache(t *testing.T) {
 	action := baseAction()
 
 	preexisting := baseAction()
-	preexisting.Target = "192.168.0.0/16"
+	preexisting.Target = "198.51.100.0/24"
 	if _, err := simulator.Apply(context.Background(), preexisting); err != nil {
 		t.Fatalf("apply preexisting: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestRollbackRestoresSnapshotAndClearsCache(t *testing.T) {
 		t.Fatalf("rollback: %v", err)
 	}
 	state := simulator.State(testDevice)
-	if len(state) != 1 || state[0] != (enforcement.ACLEntry{Action: "DENY", Value: "192.168.0.0/16"}) {
+	if len(state) != 1 || state[0] != (enforcement.ACLEntry{Action: "DENY", Value: "198.51.100.0/24"}) {
 		t.Fatalf("state after rollback = %+v", state)
 	}
 
@@ -339,7 +339,7 @@ func TestRollbackWithoutSnapshotRemovesDesiredEntry(t *testing.T) {
 	simulator := newSimulator()
 	action := baseAction()
 	other := baseAction()
-	other.Target = "172.16.0.0/12"
+	other.Target = "203.0.113.0/24"
 
 	if _, err := simulator.Apply(context.Background(), action); err != nil {
 		t.Fatalf("apply action: %v", err)
@@ -352,7 +352,7 @@ func TestRollbackWithoutSnapshotRemovesDesiredEntry(t *testing.T) {
 		t.Fatalf("rollback: %v", err)
 	}
 	state := simulator.State(testDevice)
-	if len(state) != 1 || state[0] != (enforcement.ACLEntry{Action: "DENY", Value: "172.16.0.0/12"}) {
+	if len(state) != 1 || state[0] != (enforcement.ACLEntry{Action: "DENY", Value: "203.0.113.0/24"}) {
 		t.Fatalf("state after inverse rollback = %+v", state)
 	}
 
@@ -378,9 +378,9 @@ func TestRollbackValidationAndContext(t *testing.T) {
 }
 
 func TestCommandIDDeterministic(t *testing.T) {
-	first := enforcement.CommandID(testDevice, enforcement.ActionBlock, "10.0.0.0/24", "1")
-	again := enforcement.CommandID(testDevice, enforcement.ActionBlock, "10.0.0.0/24", "1")
-	other := enforcement.CommandID(testDevice, enforcement.ActionBlock, "10.0.1.0/24", "1")
+	first := enforcement.CommandID(testDevice, enforcement.ActionBlock, "192.0.2.0/24", "1")
+	again := enforcement.CommandID(testDevice, enforcement.ActionBlock, "192.0.2.0/24", "1")
+	other := enforcement.CommandID(testDevice, enforcement.ActionBlock, "198.51.100.0/24", "1")
 
 	if first != again {
 		t.Fatalf("command id is not stable: %s vs %s", first, again)

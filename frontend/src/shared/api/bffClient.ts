@@ -1,92 +1,23 @@
 import type { components as ActionComponents } from "../../api/generated/actions";
+import type { components as AuditComponents } from "../../api/generated/audit";
 import type { components as ComplianceComponents } from "../../api/generated/compliance-results";
-import { REGIONS, type RoleId } from "../portal/catalog";
+import type { components as DeviceComponents } from "../../api/generated/devices";
+import type { components as OperationComponents } from "../../api/generated/operations";
+import type { components as RuleComponents } from "../../api/generated/rules";
+import type { RoleId } from "../portal/catalog";
 import { PortalForbiddenError, PortalTimeoutError } from "./errors";
 
 export type Action = ActionComponents["schemas"]["Action"];
 export type ActionState = ActionComponents["schemas"]["ActionState"];
 export type ActionType = ActionComponents["schemas"]["ActionType"];
+export type ActionListResult = ActionComponents["schemas"]["ActionPage"];
 export type ComplianceResult = ComplianceComponents["schemas"]["ComplianceResult"];
+export type ComplianceResultListResult = ComplianceComponents["schemas"]["ComplianceResultPage"];
 export type RiskLevel = ComplianceComponents["schemas"]["RiskLevel"];
 export type Verdict = ComplianceComponents["schemas"]["Verdict"];
-
-export type PageState = "normal" | "empty" | "forbidden" | "partial" | "timeout";
-
-export const PAGE_STATE_OPTIONS: readonly { value: PageState; label: string }[] = [
-  { value: "normal", label: "正常" },
-  { value: "empty", label: "空数据" },
-  { value: "forbidden", label: "无权限" },
-  { value: "partial", label: "部分失败" },
-  { value: "timeout", label: "超时" },
-];
-
-export function parsePageState(value: string | null): PageState {
-  const matched = PAGE_STATE_OPTIONS.find((option) => option.value === value);
-  return matched ? matched.value : "normal";
-}
-
-export type DeviceStatus = "ONLINE" | "OFFLINE" | "QUARANTINED" | "BLOCKED" | "UNKNOWN";
-
-export interface DeviceSummary {
-  deviceIdHash: string;
-  hostnameMasked: string;
-  ipMasked: string;
-  status: DeviceStatus;
-  riskLevel: RiskLevel;
-  lastSeenAt: string;
-}
-
-export interface DeviceListResult {
-  items: DeviceSummary[];
-  page: number;
-  pageSize: number;
-  total: number;
-  partial: boolean;
-  failedRegions: string[];
-}
-
-export interface ComplianceResultListResult {
-  items: ComplianceResult[];
-  page: number;
-  pageSize: number;
-  total: number;
-  partial: boolean;
-  failedRegions: string[];
-}
-
-export interface ActionListResult {
-  items: Action[];
-  page: number;
-  pageSize: number;
-  total: number;
-  partial: boolean;
-  failedRegions: string[];
-}
-
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
-}
-
-async function simulateTransport(state: PageState): Promise<void> {
-  if (state === "timeout") {
-    await wait(10);
-    throw new PortalTimeoutError();
-  }
-  if (state === "forbidden") {
-    await wait(10);
-    throw new PortalForbiddenError();
-  }
-  await wait(30);
-}
-
-function siblingRegionName(tenantId: string, regionId: string): string {
-  return (
-    REGIONS.find((region) => region.tenantId === tenantId && region.id !== regionId)?.name ??
-    "区域边缘聚合节点"
-  );
-}
+export type DeviceStatus = DeviceComponents["schemas"]["DeviceStatus"];
+export type DeviceSummary = DeviceComponents["schemas"]["DeviceSummary"];
+export type DeviceListResult = DeviceComponents["schemas"]["DevicePage"];
 
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -101,7 +32,6 @@ interface PortalRequestContext {
   tenantId: string;
   regionId: string;
   role: RoleId;
-  state: PageState;
 }
 
 interface BffPage<T> {
@@ -122,18 +52,7 @@ async function fetchPage<T>(
   params: URLSearchParams,
   options: PortalRequestContext,
 ): Promise<Required<BffPage<T>>> {
-  const { tenantId, regionId, role, state } = options;
-  const page = Number(params.get("page") ?? "1") || 1;
-  const pageSize = Number(params.get("pageSize") ?? "20") || 20;
-
-  if (state === "empty") {
-    await simulateTransport(state);
-    return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
-  }
-  if (state === "forbidden" || state === "timeout") {
-    await simulateTransport(state);
-  }
-
+  const { tenantId, regionId, role } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -170,9 +89,8 @@ async function fetchPage<T>(
       page: body.page,
       pageSize: body.pageSize,
       total: body.total,
-      partial: state === "partial" ? true : Boolean(body.partial),
-      failedRegions:
-        state === "partial" ? [siblingRegionName(tenantId, regionId)] : (body.failedRegions ?? []),
+      partial: Boolean(body.partial),
+      failedRegions: body.failedRegions ?? [],
     };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -196,10 +114,7 @@ async function requestJson<T>(
   context: PortalRequestContext,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { tenantId, regionId, role, state } = context;
-  if (state === "forbidden" || state === "timeout") {
-    await simulateTransport(state);
-  }
+  const { tenantId, regionId, role } = context;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -213,6 +128,12 @@ async function requestJson<T>(
     };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
+    }
+    if ((options.method ?? "GET") !== "GET") {
+      const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+      headers["Idempotency-Key"] = Array.from(randomBytes, (value) =>
+        value.toString(16).padStart(2, "0"),
+      ).join("");
     }
     const response = await fetch(`${path}${query}`, {
       method: options.method ?? "GET",
@@ -262,7 +183,6 @@ export interface ListDevicesParams {
   tenantId: string;
   regionId: string;
   role: RoleId;
-  state: PageState;
   status?: DeviceStatus;
   keyword?: string;
   page?: number;
@@ -270,7 +190,7 @@ export interface ListDevicesParams {
 }
 
 export async function listDevices(params: ListDevicesParams): Promise<DeviceListResult> {
-  const { tenantId, regionId, role, state, status, keyword, page = 1, pageSize = 20 } = params;
+  const { tenantId, regionId, role, status, keyword, page = 1, pageSize = 20 } = params;
   const query = new URLSearchParams({
     regionId,
     page: String(page),
@@ -286,7 +206,6 @@ export async function listDevices(params: ListDevicesParams): Promise<DeviceList
     tenantId,
     regionId,
     role,
-    state,
   });
 }
 
@@ -294,7 +213,6 @@ export interface ListComplianceResultsParams {
   tenantId: string;
   regionId: string;
   role: RoleId;
-  state: PageState;
   verdict?: Verdict;
   riskLevel?: RiskLevel;
   page?: number;
@@ -304,7 +222,7 @@ export interface ListComplianceResultsParams {
 export async function listComplianceResults(
   params: ListComplianceResultsParams,
 ): Promise<ComplianceResultListResult> {
-  const { tenantId, regionId, role, state, verdict, riskLevel, page = 1, pageSize = 20 } = params;
+  const { tenantId, regionId, role, verdict, riskLevel, page = 1, pageSize = 20 } = params;
   const query = new URLSearchParams({
     regionId,
     page: String(page),
@@ -320,7 +238,6 @@ export async function listComplianceResults(
     tenantId,
     regionId,
     role,
-    state,
   });
 }
 
@@ -328,14 +245,13 @@ export interface ListActionsParams {
   tenantId: string;
   regionId: string;
   role: RoleId;
-  state: PageState;
   actionState?: ActionState;
   page?: number;
   pageSize?: number;
 }
 
 export async function listActions(params: ListActionsParams): Promise<ActionListResult> {
-  const { tenantId, regionId, role, state, actionState, page = 1, pageSize = 20 } = params;
+  const { tenantId, regionId, role, actionState, page = 1, pageSize = 20 } = params;
   const query = new URLSearchParams({
     regionId,
     page: String(page),
@@ -348,14 +264,10 @@ export async function listActions(params: ListActionsParams): Promise<ActionList
     tenantId,
     regionId,
     role,
-    state,
   });
 }
 
-export interface SensitiveRevealResult {
-  value: string;
-  auditRecorded: boolean;
-}
+export type SensitiveRevealResult = DeviceComponents["schemas"]["SensitiveReveal"];
 
 export interface RevealDeviceSensitiveParams {
   tenantId: string;
@@ -373,12 +285,11 @@ export async function revealDeviceSensitive(
   params: RevealDeviceSensitiveParams,
 ): Promise<SensitiveRevealResult> {
   const { tenantId, regionId, role, deviceIdHash, field } = params;
-  const body = await requestJson<{ value: string; auditRecorded: boolean }>(
+  return requestJson<SensitiveRevealResult>(
     `/api/v1/devices/${encodeURIComponent(deviceIdHash)}/sensitive`,
     new URLSearchParams({ field }),
-    { tenantId, regionId, role, state: "normal" },
+    { tenantId, regionId, role },
   );
-  return { value: body.value, auditRecorded: body.auditRecorded };
 }
 
 export type AuditOutcome = "SUCCESS" | "FAILURE";
@@ -406,6 +317,13 @@ export interface AuditListResult {
   failedRegions: string[];
 }
 
+export interface AuditChainSegment {
+  valid: boolean;
+  recordCount: number;
+  rootHash: string | null;
+  problems: string[];
+}
+
 export interface AuditChainVerification {
   valid: boolean;
   chainScope: string;
@@ -415,44 +333,13 @@ export interface AuditChainVerification {
   rootHash: string | null;
   checkedAt: string;
   failureReason: string | null;
+  controlPlane: AuditChainSegment;
+  region: AuditChainSegment;
 }
 
-interface BackendAuditRecord {
-  id: string;
-  tenantId: string;
-  regionId: string;
-  chainScope: string;
-  seqNo: number;
-  actor: string;
-  roles: string[];
-  action: string;
-  resource: string | null;
-  beforeState: string | null;
-  afterState: string | null;
-  decision: string;
-  reason: string | null;
-  requestId: string | null;
-  userAgent: string | null;
-  at: string;
-  prevHash: string;
-  hash: string;
-}
-
-interface BackendAuditPage {
-  records: BackendAuditRecord[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
-
-interface BackendChainStatus {
-  tenantId: string;
-  chainScope: string;
-  length: number;
-  rootHash: string;
-  valid: boolean;
-  problems: string[];
-}
+type BackendAuditRecord = AuditComponents["schemas"]["AuditRecord"];
+type BackendAuditPage = AuditComponents["schemas"]["AuditPage"];
+type BackendAuditVerification = AuditComponents["schemas"]["AuditVerification"];
 
 const NEGATIVE_DECISIONS = new Set(["DENY", "FAIL", "OUT_OF_SYNC", "PENDING_APPROVAL"]);
 
@@ -480,12 +367,13 @@ export interface ListAuditEventsParams {
   tenantId: string;
   regionId: string;
   role: RoleId;
-  state: PageState;
   from?: string;
   to?: string;
   actor?: string;
   action?: string;
   resource?: string;
+  traceId?: string;
+  deviceIdHash?: string;
   page?: number;
   pageSize?: number;
 }
@@ -495,19 +383,16 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
     tenantId,
     regionId,
     role,
-    state,
     from,
     to,
     actor,
     action,
     resource,
+    traceId,
+    deviceIdHash,
     page = 1,
     pageSize = 20,
   } = params;
-  if (state === "empty") {
-    await simulateTransport(state);
-    return { items: [], page, pageSize, total: 0, partial: false, failedRegions: [] };
-  }
   const query = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
@@ -527,19 +412,24 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
   if (resource?.trim()) {
     query.set("resource", resource.trim());
   }
+  if (traceId?.trim()) {
+    query.set("traceId", traceId.trim());
+  }
+  if (deviceIdHash?.trim()) {
+    query.set("deviceIdHash", deviceIdHash.trim());
+  }
   const body = await requestJson<BackendAuditPage>("/api/v1/audit", query, {
     tenantId,
     regionId,
     role,
-    state,
   });
   return {
     items: body.records.map(mapAuditRecord),
-    page: body.page,
-    pageSize: body.pageSize,
-    total: body.total,
-    partial: state === "partial",
-    failedRegions: state === "partial" ? [siblingRegionName(tenantId, regionId)] : [],
+    page: body.page ?? page,
+    pageSize: body.pageSize ?? pageSize,
+    total: body.total ?? body.records.length,
+    partial: false,
+    failedRegions: [],
   };
 }
 
@@ -547,60 +437,56 @@ export interface VerifyAuditChainParams {
   tenantId: string;
   regionId: string;
   role: RoleId;
-  state: PageState;
 }
 
 /**
  * 链校验独立于列表筛选，校验当前区域完整链域。
- * 部分失败状态模拟一个区域链不可达，返回 valid=false 与明确原因。
+ * 列表与链校验分别请求，任一模块失败都不会清空另一模块的真实结果。
  */
 export async function verifyAuditChain(
   params: VerifyAuditChainParams,
 ): Promise<AuditChainVerification> {
-  const { tenantId, regionId, role, state } = params;
-  const body = await requestJson<{ valid: boolean; chains: BackendChainStatus[] }>(
+  const { tenantId, regionId, role } = params;
+  const body = await requestJson<BackendAuditVerification>(
     "/api/v1/audit:verify",
     undefined,
-    { tenantId, regionId, role, state },
+    { tenantId, regionId, role },
   );
   const chainScope = `region:${regionId}`;
-  const chain = body.chains.find((item) => item.chainScope === chainScope);
+  const hasSource = body.chains.some((item) => Boolean(item.source));
+  const regionChain = body.chains.find((item) =>
+    hasSource
+      ? item.source === "data-plane" && item.chainScope === chainScope
+      : item.chainScope === chainScope,
+  );
+  const controlChain = body.chains.find(
+    (item) => item.source === "control-plane" && item.chainScope === chainScope,
+  );
   const checkedAt = new Date().toISOString();
-  if (state === "partial") {
-    const recordCount = chain ? Math.max(0, chain.length - 1) : 0;
-    return {
-      valid: false,
-      chainScope,
-      fromSequence: recordCount > 0 ? 1 : 0,
-      toSequence: recordCount,
-      recordCount,
-      rootHash: chain?.rootHash ?? null,
-      checkedAt,
-      failureReason: `${siblingRegionName(tenantId, regionId)} 审计链序号缺失，校验未通过`,
-    };
-  }
-  if (!chain) {
-    return {
-      valid: body.valid,
-      chainScope,
-      fromSequence: 0,
-      toSequence: 0,
-      recordCount: 0,
-      rootHash: null,
-      checkedAt,
-      failureReason: body.valid ? null : "审计链校验未通过",
-    };
-  }
-  const recordCount = chain.length;
+  const segment = (
+    item: (typeof body.chains)[number] | undefined,
+  ): AuditChainSegment => ({
+    valid: item ? item.valid : true,
+    recordCount: item?.length ?? 0,
+    rootHash: item?.rootHash ?? null,
+    problems: item?.problems ?? [],
+  });
+  const region = segment(regionChain);
+  const controlPlane = segment(controlChain);
+  const recordCount = region.recordCount;
+  const problems = [...controlPlane.problems, ...region.problems];
+  const valid = body.valid && body.chains.every((item) => item.valid);
   return {
-    valid: body.valid && chain.valid,
-    chainScope,
+    valid,
+    chainScope: regionChain?.chainScope ?? controlChain?.chainScope ?? chainScope,
     fromSequence: recordCount > 0 ? 1 : 0,
     toSequence: recordCount,
     recordCount,
-    rootHash: chain.rootHash,
+    rootHash: region.rootHash,
     checkedAt,
-    failureReason: chain.valid ? null : chain.problems.join("; "),
+    failureReason: valid ? null : problems.join("; ") || "审计链校验未通过",
+    controlPlane,
+    region,
   };
 }
 
@@ -608,66 +494,13 @@ export async function verifyAuditChain(
 // 规则治理（M1-07/M1-11）：校验、发布、审批、上报、回滚、期望状态与差异
 // ---------------------------------------------------------------------------
 
-export type RuleReleaseStatus =
-  | "VALIDATED"
-  | "DISTRIBUTING"
-  | "ACKED"
-  | "ACTIVE"
-  | "FAILED"
-  | "ROLLED_BACK";
-
-export interface RuleValidationError {
-  path: string;
-  code: string;
-  message: string;
-}
-
-export interface RuleValidationResponse {
-  valid: boolean;
-  errors: RuleValidationError[];
-}
-
-export interface RuleRelease {
-  releaseId: string;
-  tenantId: string;
-  ruleId: string;
-  ruleVersion: number;
-  desiredVersion: number;
-  checksum: string;
-  contentFingerprint: string;
-  status: RuleReleaseStatus;
-  requiresApproval: boolean;
-  approvedBy: string | null;
-  createdAt: string;
-  updatedAt: string;
-  dsl: Record<string, unknown>;
-}
-
-export interface DesiredRuleRelease {
-  ruleId: string;
-  ruleVersion: number;
-  desiredVersion: number;
-  checksum: string;
-  status: RuleReleaseStatus;
-  rule: Record<string, unknown>;
-}
-
-export interface RuleDesiredState {
-  tenantId: string;
-  regionId: string;
-  releases: DesiredRuleRelease[];
-}
-
-export interface RuleReleaseDiff {
-  regionId: string;
-  ruleId: string;
-  desiredVersion: number;
-  desiredRuleVersion: number;
-  actualVersion: number | null;
-  actualDesiredVersion: number | null;
-  inSync: boolean;
-  status: RuleReleaseStatus;
-}
+export type RuleReleaseStatus = RuleComponents["schemas"]["RuleReleaseStatus"];
+export type RuleValidationError = RuleComponents["schemas"]["RuleValidationError"];
+export type RuleValidationResponse = RuleComponents["schemas"]["RuleValidationResponse"];
+export type RuleRelease = RuleComponents["schemas"]["RuleRelease"];
+export type DesiredRuleRelease = RuleComponents["schemas"]["DesiredRuleRelease"];
+export type RuleDesiredState = RuleComponents["schemas"]["RuleDesiredState"];
+export type RuleReleaseDiff = RuleComponents["schemas"]["RuleReleaseDiff"];
 
 export type RuleValidationResult = RuleValidationResponse;
 
@@ -685,30 +518,17 @@ export interface RuleContext {
   tenantId: string;
   regionId: string;
   role: RoleId;
-  state: PageState;
 }
 
 export async function listRuleReleases(params: RuleContext): Promise<RuleRelease[]> {
-  if (params.state === "empty") {
-    await simulateTransport(params.state);
-    return [];
-  }
   return requestJson<RuleRelease[]>("/api/v1/rules:releases", undefined, params);
 }
 
 export async function getRuleDesiredState(params: RuleContext): Promise<RuleDesiredState> {
-  if (params.state === "empty") {
-    await simulateTransport(params.state);
-    return { tenantId: params.tenantId, regionId: params.regionId, releases: [] };
-  }
   return requestJson<RuleDesiredState>("/api/v1/rules:desired-state", undefined, params);
 }
 
 export async function getRuleDiff(params: RuleContext): Promise<RuleReleaseDiff[]> {
-  if (params.state === "empty") {
-    await simulateTransport(params.state);
-    return [];
-  }
   return requestJson<RuleReleaseDiff[]>("/api/v1/rules:diff", undefined, params);
 }
 
@@ -787,60 +607,12 @@ export async function rollbackRule(
 // M1 运行验证聚合与演示旅程
 // ---------------------------------------------------------------------------
 
-export interface RuntimeOverview {
-  tenantId: string;
-  regionId: string;
-  partial: boolean;
-  dataPlaneReachable: boolean;
-  controlPlane: {
-    status?: string;
-    metrics?: Record<string, unknown>;
-    [key: string]: unknown;
-  };
-  dataPlane: {
-    health?: Record<string, unknown>;
-    ingest?: Record<string, unknown>;
-    detection?: Record<string, unknown>;
-    enforcement?: Record<string, unknown>;
-    metrics?: Record<string, unknown>;
-    [key: string]: unknown;
-  };
-  collectedAt: string;
-}
+export type RuntimeOverview = OperationComponents["schemas"]["RuntimeOverview"];
+export type DemoJourneyStep = OperationComponents["schemas"]["DemoJourneyStep"];
+export type DemoJourneyReport = OperationComponents["schemas"]["DemoJourneyReport"];
 
 export async function getRuntimeOverview(params: RuleContext): Promise<RuntimeOverview> {
-  const overview = await requestJson<RuntimeOverview>("/api/v1/bff/runtime", undefined, params);
-  if (params.state === "partial") {
-    return { ...overview, partial: true };
-  }
-  return overview;
-}
-
-export interface DemoJourneyStep {
-  name: string;
-  status: string;
-  detail?: string;
-}
-
-export interface DemoJourneyReport {
-  status: string;
-  case?: string;
-  tenant_id?: string;
-  region_id?: string;
-  event_id?: string;
-  trace_id?: string;
-  result_id?: string;
-  rule_id?: string;
-  risk_level?: string;
-  device_id_hash?: string;
-  command_id?: string;
-  action_state?: string;
-  attempts?: number;
-  readback?: string;
-  audit_visible?: boolean;
-  steps?: DemoJourneyStep[];
-  duration_ms?: number;
-  error?: string;
+  return requestJson<RuntimeOverview>("/api/v1/bff/runtime", undefined, params);
 }
 
 export async function runDemoJourney(

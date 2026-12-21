@@ -107,6 +107,7 @@ func buildResultArtifacts(result Result) (resultArtifacts, error) {
 		return resultArtifacts{}, fmt.Errorf("detection: encode matched evidence: %w", err)
 	}
 	eventResult := result
+	eventResult.DeviceIDHash = hex.EncodeToString(deviceIDHash)
 	eventResult.MatchedEvidence = evidence
 	payload, err := json.Marshal(NewCloudEvent(eventResult))
 	if err != nil {

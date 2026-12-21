@@ -1,0 +1,191 @@
+openapi: 3.0.3
+info:
+  title: TCGP Runtime and Metrics BFF API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: operations
+paths:
+  /api/v1/bff/runtime:
+    get:
+      operationId: getRuntimeOverview
+      tags: [operations]
+      responses:
+        "200":
+          description: 控制面与数据面聚合影图
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RuntimeOverview"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/metrics:
+    get:
+      operationId: getControlPlaneMetrics
+      tags: [operations]
+      responses:
+        "200":
+          description: 当前数据域指标
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ControlPlaneMetrics"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/metrics:prometheus:
+    get:
+      operationId: getPrometheusMetrics
+      tags: [operations]
+      responses:
+        "200":
+          description: Prometheus 文本
+          content:
+            text/plain:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/demo/journey:
+    post:
+      operationId: runDemoJourney
+      tags: [operations]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+        - {name: failure, in: query, required: false, schema: {type: string, enum: [command_rejected, readback_mismatch]}}
+      responses:
+        "200":
+          description: 演示旅程报告
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DemoJourneyReport"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/demo/audit:
+    post:
+      operationId: recordDemoAudit
+      tags: [operations]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DemoAuditRequest"}
+      responses:
+        "202":
+          description: 审计已记录
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DemoAuditResponse"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    RuntimeOverview:
+      type: object
+      required: [tenantId, regionId, partial, dataPlaneReachable, controlPlane, dataPlane, demoEnabled, collectedAt]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        partial: {type: boolean}
+        dataPlaneReachable: {type: boolean}
+        demoEnabled: {type: boolean, description: 仅控制面加载 demo Profile 时为 true；非 DEMO 环境隐藏演示触发入口}
+        controlPlane:
+          type: object
+          required: [status, metrics]
+          properties:
+            status: {type: string}
+            metrics: {$ref: "#/components/schemas/ControlPlaneMetrics"}
+          additionalProperties: true
+        dataPlane:
+          type: object
+          properties:
+            health: {$ref: "#/components/schemas/RuntimeSection"}
+            ingest: {$ref: "#/components/schemas/RuntimeSection"}
+            detection: {$ref: "#/components/schemas/RuntimeSection"}
+            enforcement: {$ref: "#/components/schemas/RuntimeSection"}
+            metrics: {$ref: "#/components/schemas/RuntimeSection"}
+          additionalProperties: true
+        collectedAt: {type: string, format: date-time}
+      additionalProperties: false
+    RuntimeSection:
+      type: object
+      additionalProperties: true
+    ControlPlaneMetrics:
+      type: object
+      required: [rulesTotal, reconciliationDiff]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        rulesTotal: {type: integer, minimum: 0}
+        reconciliationDiff: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
+    DemoJourneyStep:
+      type: object
+      properties:
+        name: {type: string}
+        status: {type: string}
+        detail: {type: string}
+      additionalProperties: false
+    DemoJourneyReport:
+      type: object
+      properties:
+        status: {type: string}
+        case: {type: string}
+        tenant_id: {type: string}
+        region_id: {type: string}
+        event_id: {type: string}
+        trace_id: {type: string}
+        result_id: {type: string}
+        rule_id: {type: string}
+        risk_level: {type: string}
+        device_id_hash: {type: string}
+        command_id: {type: string}
+        action_state: {type: string}
+        attempts: {type: integer}
+        readback: {type: string}
+        audit_visible: {type: boolean}
+        steps:
+          type: array
+          items: {$ref: "#/components/schemas/DemoJourneyStep"}
+        duration_ms: {type: integer, format: int64}
+        error: {type: string}
+      additionalProperties: false
+    DemoAuditRequest:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string}
+        resource: {type: string, nullable: true}
+        beforeState: {type: string, nullable: true}
+        afterState: {type: string, nullable: true}
+        decision: {type: string, nullable: true}
+        reason: {type: string, nullable: true}
+        at: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    DemoAuditResponse:
+      type: object
+      required: [recorded]
+      properties:
+        recorded: {type: boolean}
+      additionalProperties: false

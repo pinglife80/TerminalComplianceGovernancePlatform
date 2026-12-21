@@ -3,17 +3,24 @@ package com.tcgp.controlplane.bff;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.tcgp.controlplane.security.Role;
 import com.tcgp.controlplane.security.TenantContext;
+import java.net.SocketTimeoutException;
+import java.time.Instant;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -79,8 +86,366 @@ class DataPlaneClientTest {
                 BffUpstreamException.class);
 
         assertThat(error).isNotNull();
-        assertThat(error.status()).isEqualTo(HttpStatus.BAD_GATEWAY);
-        assertThat(error.code()).isEqualTo("BFF_502");
+        assertThat(error.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(error.code()).isEqualTo("DEP_503");
+    }
+
+    @Test
+    void normalizesDevicePagingAndTrimsOptionalFilters() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/devices"
+                                + "?page=1&pageSize=200&status=ONLINE&keyword=laptop"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        """
+                        {"items":[{"deviceIdHash":"device-hash","hostnameMasked":"host-*",
+                        "ipMasked":"192.0.2.*","status":"ONLINE","riskLevel":"LOW",
+                        "lastSeenAt":"2026-12-21T01:02:03Z"}],
+                        "page":1,"pageSize":200,"total":1}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.DataPlanePage<DataPlaneClient.DeviceSummary> page = client.listDevices(
+                contextWithoutRoles(), TENANT_ID, REGION_ID, 0, 500, " ONLINE ", " laptop ");
+
+        server.verify();
+        assertThat(page.items()).singleElement().satisfies(device -> {
+            assertThat(device.deviceIdHash()).isEqualTo("device-hash");
+            assertThat(device.hostnameMasked()).isEqualTo("host-*");
+            assertThat(device.lastSeenAt()).isEqualTo(Instant.parse("2026-12-21T01:02:03Z"));
+        });
+    }
+
+    @Test
+    void omitsBlankDeviceFiltersAndRestoresDefaultPageSize() {
+        server.expect(requestTo("http://data-plane/api/v1/devices?page=2&pageSize=20"))
+                .andExpect(headerDoesNotExist("X-Roles"))
+                .andRespond(withSuccess(
+                        "{\"items\":[],\"page\":2,\"pageSize\":20,\"total\":0}",
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.DataPlanePage<DataPlaneClient.DeviceSummary> page = client.listDevices(
+                contextWithoutRoles(), TENANT_ID, REGION_ID, 2, 0, " ", null);
+
+        server.verify();
+        assertThat(page.items()).isEmpty();
+        assertThat(page.pageSize()).isEqualTo(20);
+    }
+
+    @Test
+    void forwardsAllComplianceFiltersAndDeserializesResultDetail() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/compliance-results"
+                                + "?page=3&pageSize=25&verdict=FAIL&riskLevel=HIGH"
+                                + "&deviceIdHash=device-hash&ruleId=R-USB-001"
+                                + "&startTime=2026-12-20T00:00:00Z&endTime=2026-12-21T00:00:00Z"))
+                .andRespond(withSuccess(
+                        "{\"items\":[],\"page\":3,\"pageSize\":25,\"total\":0}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/compliance-results/result-1"))
+                .andExpect(header("X-Request-Id", "req-1"))
+                .andRespond(withSuccess(
+                        "{\"resultId\":\"result-1\",\"verdict\":\"PASS\",\"matchedEvidence\":[]}",
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.DataPlanePage<DataPlaneClient.ComplianceResult> page =
+                client.listComplianceResults(
+                        context(),
+                        TENANT_ID,
+                        REGION_ID,
+                        3,
+                        25,
+                        " FAIL ",
+                        " HIGH ",
+                        " device-hash ",
+                        " R-USB-001 ",
+                        Instant.parse("2026-12-20T00:00:00Z"),
+                        Instant.parse("2026-12-21T00:00:00Z"));
+        DataPlaneClient.ComplianceResult detail =
+                client.getComplianceResult(context(), TENANT_ID, REGION_ID, "result-1");
+
+        server.verify();
+        assertThat(page.page()).isEqualTo(3);
+        assertThat(detail.resultId()).isEqualTo("result-1");
+        assertThat(detail.verdict()).isEqualTo("PASS");
+    }
+
+    @Test
+    void listsActionsWithNormalizedPagingAndTrimmedState() {
+        server.expect(requestTo("http://data-plane/api/v1/actions?page=1&pageSize=20&state=RUNNING"))
+                .andRespond(withSuccess(
+                        """
+                        {"items":[{"actionId":"action-1","tenantId":"tenant-1","regionId":"region-1",
+                        "deviceIdHash":"device-hash","actionType":"BLOCK","target":"device",
+                        "state":"RUNNING","commandId":"command-1","ruleVersion":"v1",
+                        "rollbackState":"NOT_REQUIRED","createdAt":"2026-12-21T00:00:00Z",
+                        "updatedAt":"2026-12-21T00:00:01Z"}],
+                        "page":1,"pageSize":20,"total":1}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.DataPlanePage<DataPlaneClient.ActionItem> page =
+                client.listActions(context(), TENANT_ID, REGION_ID, -1, -1, " RUNNING ");
+
+        server.verify();
+        assertThat(page.items()).singleElement().satisfies(action -> {
+            assertThat(action.actionId()).isEqualTo("action-1");
+            assertThat(action.commandId()).isEqualTo("command-1");
+            assertThat(action.updatedAt()).isEqualTo(Instant.parse("2026-12-21T00:00:01Z"));
+        });
+    }
+
+    @Test
+    void readsSensitiveFieldUsingNormalizedName() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/devices/device-hash/sensitive?field=hostname"))
+                .andRespond(withSuccess(
+                        "{\"deviceIdHash\":\"device-hash\",\"field\":\"hostname\",\"value\":\"host-01\"}",
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.SensitiveValue sensitive =
+                client.getDeviceSensitive(context(), TENANT_ID, REGION_ID, "device-hash", " HostName ");
+
+        server.verify();
+        assertThat(sensitive.field()).isEqualTo("hostname");
+        assertThat(sensitive.value()).isEqualTo("host-01");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "404, NOT_FOUND, RES_404",
+        "400, UNPROCESSABLE_CONTENT, VAL_422",
+        "422, UNPROCESSABLE_CONTENT, VAL_422",
+        "408, GATEWAY_TIMEOUT, TIMEOUT_504",
+        "504, GATEWAY_TIMEOUT, TIMEOUT_504"
+    })
+    void mapsReadFailuresToStableApiErrors(int upstreamStatus, HttpStatus status, String code) {
+        server.expect(requestTo("http://data-plane/api/v1/actions?page=1&pageSize=20"))
+                .andRespond(withStatus(HttpStatus.valueOf(upstreamStatus)));
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.listActions(context(), TENANT_ID, REGION_ID, 1, 20, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(status);
+        assertThat(error.code()).isEqualTo(code);
+    }
+
+    @Test
+    void rejectsEmptyReadResponseInsteadOfReturningNull() {
+        server.expect(requestTo("http://data-plane/api/v1/actions?page=1&pageSize=20"))
+                .andRespond(withSuccess());
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.listActions(context(), TENANT_ID, REGION_ID, 1, 20, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(error.code()).isEqualTo("DEP_503");
+    }
+
+    @Test
+    void mapsNetworkFailureToGatewayTimeout() {
+        server.expect(requestTo("http://data-plane/api/v1/actions?page=1&pageSize=20"))
+                .andRespond(withException(new SocketTimeoutException("read timed out")));
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.listActions(context(), TENANT_ID, REGION_ID, 1, 20, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+        assertThat(error.code()).isEqualTo("TIMEOUT_504");
+    }
+
+    @Test
+    void delegatesEveryRuntimeOverviewQueryToItsDedicatedEndpoint() {
+        String[] paths = {"health", "ingest/stats", "detection/stats", "enforcement/stats", "metrics"};
+        for (String path : paths) {
+            server.expect(requestTo("http://data-plane/api/v1/" + path))
+                    .andRespond(withSuccess("{\"source\":\"" + path + "\"}", MediaType.APPLICATION_JSON));
+        }
+
+        Map<String, Object> health = client.getHealth(context(), TENANT_ID, REGION_ID);
+        Map<String, Object> ingest = client.getIngestStats(context(), TENANT_ID, REGION_ID);
+        Map<String, Object> detection = client.getDetectionStats(context(), TENANT_ID, REGION_ID);
+        Map<String, Object> enforcement = client.getEnforcementStats(context(), TENANT_ID, REGION_ID);
+        Map<String, Object> metrics = client.getMetrics(context(), TENANT_ID, REGION_ID);
+
+        server.verify();
+        assertThat(health).containsEntry("source", "health");
+        assertThat(ingest).containsEntry("source", "ingest/stats");
+        assertThat(detection).containsEntry("source", "detection/stats");
+        assertThat(enforcement).containsEntry("source", "enforcement/stats");
+        assertThat(metrics).containsEntry("source", "metrics");
+    }
+
+    @Test
+    void runsDemoJourneyWithTrimmedFailureSelection() {
+        server.expect(requestTo("http://data-plane/api/v1/demo/journey?failure=ingest"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"status\":\"PASSED\"}", MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result = client.runDemoJourney(context(), TENANT_ID, REGION_ID, " ingest ");
+
+        server.verify();
+        assertThat(result).containsEntry("status", "PASSED");
+    }
+
+    @Test
+    void returnsUnprocessableDemoReportForExpectedJourneyFailure() {
+        server.expect(requestTo("http://data-plane/api/v1/demo/journey"))
+                .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+                        .body("{\"status\":\"FAILED\",\"failedStep\":\"ingest\"}")
+                        .contentType(MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result = client.runDemoJourney(context(), TENANT_ID, REGION_ID, null);
+
+        server.verify();
+        assertThat(result)
+                .containsEntry("status", "FAILED")
+                .containsEntry("failedStep", "ingest");
+    }
+
+    @Test
+    void rejectsMalformedUnprocessableDemoReport() {
+        server.expect(requestTo("http://data-plane/api/v1/demo/journey"))
+                .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+                        .body("not-json")
+                        .contentType(MediaType.TEXT_PLAIN));
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.runDemoJourney(context(), TENANT_ID, REGION_ID, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(error.code()).isEqualTo("DEP_503");
+    }
+
+    @Test
+    void rejectsEmptySuccessfulDemoResponse() {
+        server.expect(requestTo("http://data-plane/api/v1/demo/journey"))
+                .andRespond(withSuccess());
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.runDemoJourney(context(), TENANT_ID, REGION_ID, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(error.code()).isEqualTo("DEP_503");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"500, SERVICE_UNAVAILABLE, DEP_503", "504, GATEWAY_TIMEOUT, TIMEOUT_504"})
+    void mapsDemoJourneyFailuresToStableApiErrors(int upstreamStatus, HttpStatus status, String code) {
+        server.expect(requestTo("http://data-plane/api/v1/demo/journey"))
+                .andRespond(withStatus(HttpStatus.valueOf(upstreamStatus)));
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.runDemoJourney(context(), TENANT_ID, REGION_ID, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(status);
+        assertThat(error.code()).isEqualTo(code);
+    }
+
+    @Test
+    void mapsDemoNetworkFailureToGatewayTimeout() {
+        server.expect(requestTo("http://data-plane/api/v1/demo/journey"))
+                .andRespond(withException(new SocketTimeoutException("connect timed out")));
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.runDemoJourney(context(), TENANT_ID, REGION_ID, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+        assertThat(error.code()).isEqualTo("TIMEOUT_504");
+    }
+
+    @Test
+    void forwardsAuditFiltersAndDeserializesRegionAuditRecords() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/audit-records"
+                                + "?page=1&pageSize=200&actor=result-consumer&action=command.completed"
+                                + "&resource=cmd-1&traceId=trace-1&deviceIdHash=" + "a".repeat(64)
+                                + "&from=2026-12-20T00:00:00Z&to=2026-12-21T00:00:00Z"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"items":[{"id":"894ec1f0-89fd-4aba-8377-b12b626b51ee",
+                        "tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222",
+                        "chainScope":"region:22222222-2222-4222-8222-222222222222",
+                        "sequence":1,"actor":"result-consumer","action":"command.completed",
+                        "resource":"cmd-1","beforeState":{"state":"PENDING"},
+                        "afterState":{"state":"SUCCEEDED"},"result":"SUCCESS","traceId":"trace-1",
+                        "previousHash":"0000000000000000000000000000000000000000000000000000000000000000",
+                        "hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "occurredAt":"2026-12-21T01:00:00Z"}],
+                        "page":1,"pageSize":200,"total":1}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.DataPlanePage<DataPlaneClient.RegionAuditRecord> page =
+                client.listAuditRecords(
+                        context(),
+                        TENANT_ID,
+                        REGION_ID,
+                        1,
+                        200,
+                        " result-consumer ",
+                        " command.completed ",
+                        " cmd-1 ",
+                        " trace-1 ",
+                        "a".repeat(64),
+                        Instant.parse("2026-12-20T00:00:00Z"),
+                        Instant.parse("2026-12-21T00:00:00Z"));
+
+        server.verify();
+        assertThat(page.total()).isEqualTo(1);
+        assertThat(page.items()).singleElement().satisfies(record -> {
+            assertThat(record.id()).isEqualTo("894ec1f0-89fd-4aba-8377-b12b626b51ee");
+            assertThat(record.action()).isEqualTo("command.completed");
+            assertThat(record.afterState().toString()).contains("\"state\":\"SUCCEEDED\"");
+            assertThat(record.occurredAt()).isEqualTo(Instant.parse("2026-12-21T01:00:00Z"));
+        });
+    }
+
+    @Test
+    void verifiesRegionAuditChainWithTenantAndRegionHeaders() {
+        server.expect(requestTo("http://data-plane/api/v1/audit-records:verify"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"valid":true,"chainScope":"region:22222222-2222-4222-8222-222222222222",
+                        "length":3,"rootHash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "problems":[]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.RegionAuditChainVerification verification =
+                client.verifyAuditChain(context(), TENANT_ID, REGION_ID);
+
+        server.verify();
+        assertThat(verification.valid()).isTrue();
+        assertThat(verification.length()).isEqualTo(3);
+        assertThat(verification.chainScope())
+                .isEqualTo("region:" + REGION_ID);
+    }
+
+    private static TenantContext contextWithoutRoles() {
+        return new TenantContext(
+                TENANT_ID, REGION_ID, "bob", Set.of(), "req-2", "JUnit");
     }
 
     private static TenantContext context() {

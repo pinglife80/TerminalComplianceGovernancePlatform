@@ -58,4 +58,49 @@ class AuditChainVerifierTest {
             assertThat(chain.problems()).anyMatch(problem -> problem.contains("prev_hash 断裂"));
         });
     }
+
+    @Test
+    void tailDeletionIsDetectedByIndependentAnchor_STD_DATA_001_9() {
+        AuditRecord first = AuditRecordFixtures.record(
+                1, AuditHashChain.GENESIS_HASH, "first", AT);
+        AuditRecord second = AuditRecordFixtures.record(2, first.hash(), "second", AT);
+        List<AuditRecord> complete = List.of(first, second);
+
+        VerificationReport report = AuditChainVerifier.verify(
+                List.of(first), List.of(anchor(complete)));
+
+        assertThat(report.valid()).isFalse();
+        assertThat(report.chains().get(0).problems())
+                .anyMatch(problem -> problem.contains("链长度与独立锚点不符"))
+                .anyMatch(problem -> problem.contains("链尾与独立锚点不符"));
+    }
+
+    @Test
+    void wholeChainDeletionIsDetectedWithoutAnyRemainingRecord_STD_DATA_001_9() {
+        AuditRecord first = AuditRecordFixtures.record(
+                1, AuditHashChain.GENESIS_HASH, "first", AT);
+        List<AuditRecord> complete = List.of(first);
+
+        VerificationReport report = AuditChainVerifier.verify(List.of(), List.of(anchor(complete)));
+
+        assertThat(report.valid()).isFalse();
+        assertThat(report.chains()).singleElement().satisfies(chain -> {
+            assertThat(chain.length()).isZero();
+            assertThat(chain.problems()).anyMatch(problem -> problem.contains("整链删除"));
+        });
+    }
+
+    private static AuditChainAnchor anchor(List<AuditRecord> chain) {
+        AuditRecord first = chain.get(0);
+        AuditRecord last = chain.get(chain.size() - 1);
+        return new AuditChainAnchor(
+                first.tenantId(),
+                first.regionId(),
+                first.chainScope(),
+                first.seqNo(),
+                first.hash(),
+                chain.size(),
+                last.seqNo(),
+                last.hash());
+    }
 }

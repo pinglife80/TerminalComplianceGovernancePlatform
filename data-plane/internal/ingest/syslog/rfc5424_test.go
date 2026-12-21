@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseRFC5424(t *testing.T) {
-	input := []byte(`<34>1 2026-12-18T10:00:00.123Z edge-sw1 app 123 ID47 [exampleSDID@32473 iut="3" mac="00-11-22-33-44-55"] user logged in`)
+	input := []byte(`<34>1 2026-12-18T10:00:00.123Z edge-sw1 app 123 ID47 [exampleSDID@32473 iut="3" mac="00-00-5E-00-53-01"] user logged in`)
 	msg, err := ParseRFC5424(input)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
@@ -21,7 +21,7 @@ func TestParseRFC5424(t *testing.T) {
 	if msg.Hostname != "edge-sw1" || msg.AppName != "app" || msg.ProcID != "123" || msg.MsgID != "ID47" {
 		t.Fatalf("unexpected header: %+v", msg)
 	}
-	if msg.StructuredData["exampleSDID@32473"]["mac"] != "00-11-22-33-44-55" {
+	if msg.StructuredData["exampleSDID@32473"]["mac"] != "00-00-5E-00-53-01" {
 		t.Fatalf("unexpected structured data: %+v", msg.StructuredData)
 	}
 	if msg.Message != "user logged in" {

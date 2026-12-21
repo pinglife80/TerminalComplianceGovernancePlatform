@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -25,6 +26,20 @@ func TestSanitizeOutboxErrorTruncatesAndRedactsCredentials(t *testing.T) {
 	}
 }
 
+// #150 性能基线：逐条同步投递不得等待 kafka-go 默认 1s BatchTimeout。
+func TestNewKafkaProducerUsesLowBatchTimeout(t *testing.T) {
+	producer := NewKafkaProducer([]string{"127.0.0.1:9092"}, "")
+	if producer == nil || producer.writer == nil {
+		t.Fatal("producer is nil")
+	}
+	if producer.writer.BatchTimeout != 5*time.Millisecond {
+		t.Fatalf("BatchTimeout = %v, want 5ms", producer.writer.BatchTimeout)
+	}
+	if producer.topic != defaultOutboxTopic {
+		t.Fatalf("topic = %q, want %q", producer.topic, defaultOutboxTopic)
+	}
+}
+
 func TestSanitizeOutboxErrorRedactsSyntheticL3Values(t *testing.T) {
 	text := sanitizeOutboxError(errors.New("device 00:00:5E:00:53:01 at 192.0.2.10"))
 	for _, plaintext := range []string{"00:00:5E:00:53:01", "192.0.2.10"} {
@@ -34,18 +49,22 @@ func TestSanitizeOutboxErrorRedactsSyntheticL3Values(t *testing.T) {
 	}
 }
 
-func TestNewKafkaMessageUsesOutboxIDAndTraceHeader(t *testing.T) {
+func TestNewKafkaMessageUsesStableDeviceHashAndTraceHeader(t *testing.T) {
 	event := OutboxEvent{
-		ID:      "4d23798d-92b2-4f3b-a42d-24e2a1cbde2f",
-		Payload: json.RawMessage(`{"id":"event-id"}`),
+		ID:           "4d23798d-92b2-4f3b-a42d-24e2a1cbde2f",
+		DeviceIDHash: strings.Repeat("ab", 32),
+		Payload:      json.RawMessage(`{"id":"event-id"}`),
 		Headers: map[string]string{
 			"trace_id": "trace-test",
 			"password": "must-not-be-forwarded",
 		},
 	}
 	message := newKafkaMessage(defaultOutboxTopic, event)
-	if string(message.Key) != event.ID {
-		t.Fatalf("message key = %q, want %q", message.Key, event.ID)
+	if string(message.Key) != event.DeviceIDHash {
+		t.Fatalf("message key = %q, want %q", message.Key, event.DeviceIDHash)
+	}
+	if string(message.Key) == event.ID {
+		t.Fatal("message key must not use the random outbox ID")
 	}
 	if string(message.Value) != string(event.Payload) {
 		t.Fatalf("message value = %s, want %s", message.Value, event.Payload)

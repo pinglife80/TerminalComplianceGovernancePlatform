@@ -1,78 +1,382 @@
-// Package l3 提供区域侧 L3 敏感字段（MAC/IP/主机名）的本地加解密与脱敏展示。
+// Package l3 提供区域侧 L3 敏感字段（MAC/IP/主机名）的信封加解密与脱敏展示。
 //
-// 设计依据：系统设计 §8.3、STD-DATA-001 §6。
-// 数据库只保存 AES-256-GCM 密文与确定性 HMAC 索引；列表接口只返回脱敏后的摘要，
-// 明文仅在具备 device:sensitive:read 权限并写入审计后由服务端短暂解密返回。
+// 设计依据：ADR-0004、系统设计 §8.3/§8.4、STD-DATA-001 §6。
+// 数据库只保存自描述 AES-256-GCM 密文与确定性 HMAC 索引；DEK 由独立 KMS
+// 使用区域 KEK 封装，identity pepper 不参与字段加密或字段/审计索引派生。
 package l3
 
 import (
+	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
-	encKeyLabel = "tcgp/l3/enc/v1"
-	minPepper   = 32
-	masked      = "***"
+	encKeyLabel      = "tcgp/l3/enc/v1"
+	minKeyBytes      = 32
+	envelopeMagic    = "L3E1"
+	envelopePrefix   = 12
+	gcmNonceSize     = 12
+	gcmTagSize       = 16
+	maxKeyIDBytes    = 256
+	maxVersionBytes  = 64
+	maxWrappedDEKLen = 64 << 10
+	masked           = "***"
 )
 
 var (
-	// ErrWeakKey 表示 pepper 不足以派生 L3 加密密钥。
-	ErrWeakKey = errors.New("l3: pepper must be at least 32 bytes")
-	// ErrDecrypt 表示密文无法解密或已损坏。
+	// ErrWeakKey 表示 KEK 或旧格式解密密钥不足 32 字节。
+	ErrWeakKey = errors.New("l3: key must be at least 32 bytes")
+	// ErrDecrypt 表示密文无法解密、密钥域不匹配或已损坏。
 	ErrDecrypt = errors.New("l3: decrypt ciphertext")
+	// ErrUnknownKey 表示 fake KMS 中不存在请求的密钥域。
+	ErrUnknownKey = errors.New("l3: unknown KMS key")
 )
 
-// Encrypt 使用由 pepper 派生的 AES-256-GCM 密钥加密明文，输出 nonce||ciphertext。
-func Encrypt(pepper []byte, plaintext string) ([]byte, error) {
-	aead, err := newAEAD(pepper)
+// WrappedDEK 是 KMS 返回的版本化 DEK 密文，不包含 DEK 明文。
+type WrappedDEK struct {
+	Version    string
+	Ciphertext []byte
+}
+
+// KMS 抽象区域 KEK 的封装、解封和当前版本查询；生产外部 KMS 适配器仍待接入。
+type KMS interface {
+	WrapDEK(ctx context.Context, keyID string, dek []byte) (WrappedDEK, error)
+	UnwrapDEK(ctx context.Context, keyID, version string, ciphertext []byte) ([]byte, error)
+	CurrentVersion(ctx context.Context, keyID string) (string, error)
+}
+
+type fakeKeyVersion struct {
+	version string
+	kek     []byte
+}
+
+// LocalFakeKMS 是仅供本地与测试使用的并发安全版本化 KMS；KEK 仅保存在进程内存。
+type LocalFakeKMS struct {
+	mu   sync.RWMutex
+	keys map[string][]fakeKeyVersion
+}
+
+// NewLocalFakeKMS 创建 fake KMS，每个 keyID 表示独立区域密钥域。
+func NewLocalFakeKMS(keys map[string][]byte) (*LocalFakeKMS, error) {
+	kms := &LocalFakeKMS{keys: make(map[string][]fakeKeyVersion, len(keys))}
+	for keyID, kek := range keys {
+		if strings.TrimSpace(keyID) == "" {
+			return nil, errors.New("l3: KMS key id is required")
+		}
+		if len(kek) < minKeyBytes {
+			return nil, ErrWeakKey
+		}
+		kms.keys[keyID] = []fakeKeyVersion{{version: "1", kek: append([]byte(nil), kek...)}}
+	}
+	return kms, nil
+}
+
+// Rotate 为既有密钥域追加 KEK 版本，历史版本保留用于读取与懒重加密。
+func (k *LocalFakeKMS) Rotate(keyID string, kek []byte) (string, error) {
+	if len(kek) < minKeyBytes {
+		return "", ErrWeakKey
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	versions, ok := k.keys[keyID]
+	if !ok {
+		return "", ErrUnknownKey
+	}
+	version := strconv.Itoa(len(versions) + 1)
+	k.keys[keyID] = append(versions, fakeKeyVersion{version: version, kek: append([]byte(nil), kek...)})
+	return version, nil
+}
+
+// CurrentVersion 返回密钥域当前 KEK 版本。
+func (k *LocalFakeKMS) CurrentVersion(_ context.Context, keyID string) (string, error) {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	versions, ok := k.keys[keyID]
+	if !ok || len(versions) == 0 {
+		return "", ErrUnknownKey
+	}
+	return versions[len(versions)-1].version, nil
+}
+
+// WrapDEK 使用当前区域 KEK 以 AES-256-GCM 封装一次性 DEK。
+func (k *LocalFakeKMS) WrapDEK(_ context.Context, keyID string, dek []byte) (WrappedDEK, error) {
+	if len(dek) != 32 {
+		return WrappedDEK{}, errors.New("l3: DEK must be 32 bytes")
+	}
+	k.mu.RLock()
+	versions, ok := k.keys[keyID]
+	if !ok || len(versions) == 0 {
+		k.mu.RUnlock()
+		return WrappedDEK{}, ErrUnknownKey
+	}
+	current := versions[len(versions)-1]
+	kek := append([]byte(nil), current.kek...)
+	k.mu.RUnlock()
+
+	aead, err := aesGCM(kek)
+	if err != nil {
+		return WrappedDEK{}, err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return WrappedDEK{}, fmt.Errorf("l3: generate DEK wrap nonce: %w", err)
+	}
+	aad := fakeWrapAAD(keyID, current.version)
+	return WrappedDEK{
+		Version:    current.version,
+		Ciphertext: aead.Seal(nonce, nonce, dek, aad),
+	}, nil
+}
+
+// UnwrapDEK 解封任意保留版本，支持密钥轮换后的历史数据读取。
+func (k *LocalFakeKMS) UnwrapDEK(_ context.Context, keyID, version string, ciphertext []byte) ([]byte, error) {
+	k.mu.RLock()
+	versions, ok := k.keys[keyID]
+	if !ok {
+		k.mu.RUnlock()
+		return nil, ErrUnknownKey
+	}
+	var kek []byte
+	for _, candidate := range versions {
+		if candidate.version == version {
+			kek = append([]byte(nil), candidate.kek...)
+			break
+		}
+	}
+	k.mu.RUnlock()
+	if len(kek) == 0 {
+		return nil, ErrDecrypt
+	}
+	aead, err := aesGCM(kek)
 	if err != nil {
 		return nil, err
 	}
+	if len(ciphertext) <= aead.NonceSize() {
+		return nil, ErrDecrypt
+	}
+	dek, err := aead.Open(nil, ciphertext[:aead.NonceSize()], ciphertext[aead.NonceSize():], fakeWrapAAD(keyID, version))
+	if err != nil || len(dek) != 32 {
+		return nil, ErrDecrypt
+	}
+	return dek, nil
+}
+
+func fakeWrapAAD(keyID, version string) []byte {
+	return []byte("tcgp/l3/fake-kms/v1\x00" + keyID + "\x00" + version)
+}
+
+// EnvelopeService 使用一次性 DEK 加密字段，并将 KEK 版本和封装 DEK 写入密文头。
+type EnvelopeService struct {
+	kms       KMS
+	keyID     string
+	legacyKey []byte
+}
+
+// NewEnvelopeService 创建区域信封服务。legacyKey 只用于读取既有 pepper 派生格式，
+// 必须独立配置，禁止回落到 identity pepper；为空时拒绝旧格式密文。
+func NewEnvelopeService(kms KMS, keyID string, legacyKey []byte) (*EnvelopeService, error) {
+	if kms == nil {
+		return nil, errors.New("l3: KMS is required")
+	}
+	if strings.TrimSpace(keyID) == "" {
+		return nil, errors.New("l3: KMS key id is required")
+	}
+	if len(legacyKey) > 0 && len(legacyKey) < minKeyBytes {
+		return nil, ErrWeakKey
+	}
+	return &EnvelopeService{kms: kms, keyID: keyID, legacyKey: append([]byte(nil), legacyKey...)}, nil
+}
+
+// Encrypt 生成一次性 32 字节 DEK，并输出带密钥域和 KEK 版本的自描述密文。
+func (s *EnvelopeService) Encrypt(ctx context.Context, plaintext string) ([]byte, error) {
 	if plaintext == "" {
 		return nil, nil
+	}
+	dek := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, dek); err != nil {
+		return nil, fmt.Errorf("l3: generate DEK: %w", err)
+	}
+	defer clear(dek)
+	wrapped, err := s.kms.WrapDEK(ctx, s.keyID, dek)
+	if err != nil {
+		return nil, fmt.Errorf("l3: wrap DEK: %w", err)
+	}
+	if wrapped.Version == "" || len(wrapped.Ciphertext) == 0 {
+		return nil, errors.New("l3: KMS returned an invalid wrapped DEK")
+	}
+	header, err := encodeEnvelopeHeader(s.keyID, wrapped.Version, wrapped.Ciphertext)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := aesGCM(dek)
+	if err != nil {
+		return nil, err
 	}
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, fmt.Errorf("l3: generate nonce: %w", err)
 	}
-	return aead.Seal(nonce, nonce, []byte(plaintext), nil), nil
+	ciphertext := append(append([]byte(nil), header...), nonce...)
+	return aead.Seal(ciphertext, nonce, []byte(plaintext), header), nil
 }
 
-// Decrypt 解密 Encrypt 产生的密文。
-func Decrypt(pepper []byte, ciphertext []byte) (string, error) {
+// Decrypt 解密当前或历史 KEK 版本封装的密文，也兼容独立 legacyKey 对应的旧格式。
+func (s *EnvelopeService) Decrypt(ctx context.Context, ciphertext []byte) (string, error) {
+	plaintext, _, err := s.decrypt(ctx, ciphertext)
+	return plaintext, err
+}
+
+// DecryptAndRotate 解密并在旧格式或旧 KEK 版本时返回当前版本密文，供读路径持久化懒重加密结果。
+func (s *EnvelopeService) DecryptAndRotate(ctx context.Context, ciphertext []byte) (plaintext string, rotated []byte, changed bool, err error) {
 	if len(ciphertext) == 0 {
-		return "", nil
+		return "", nil, false, nil
 	}
-	aead, err := newAEAD(pepper)
+	plaintext, version, err := s.decrypt(ctx, ciphertext)
+	if err != nil {
+		return "", nil, false, err
+	}
+	currentVersion, err := s.kms.CurrentVersion(ctx, s.keyID)
+	if err != nil {
+		return "", nil, false, fmt.Errorf("l3: current KEK version: %w", err)
+	}
+	if version == currentVersion {
+		return plaintext, nil, false, nil
+	}
+	rotated, err = s.Encrypt(ctx, plaintext)
+	if err != nil {
+		return "", nil, false, err
+	}
+	return plaintext, rotated, true, nil
+}
+
+func (s *EnvelopeService) decrypt(ctx context.Context, ciphertext []byte) (string, string, error) {
+	if len(ciphertext) == 0 {
+		return "", "", nil
+	}
+	if !bytes.HasPrefix(ciphertext, []byte(envelopeMagic)) {
+		plaintext, err := decryptLegacy(s.legacyKey, ciphertext)
+		return plaintext, "", err
+	}
+	envelope, err := decodeEnvelope(ciphertext)
+	if err != nil || envelope.keyID != s.keyID {
+		return "", "", ErrDecrypt
+	}
+	dek, err := s.kms.UnwrapDEK(ctx, envelope.keyID, envelope.version, envelope.wrappedDEK)
+	if err != nil {
+		return "", "", ErrDecrypt
+	}
+	defer clear(dek)
+	aead, err := aesGCM(dek)
+	if err != nil {
+		return "", "", err
+	}
+	if len(envelope.nonce) != aead.NonceSize() {
+		return "", "", ErrDecrypt
+	}
+	plaintext, err := aead.Open(nil, envelope.nonce, envelope.sealed, envelope.header)
+	if err != nil {
+		return "", "", ErrDecrypt
+	}
+	return string(plaintext), envelope.version, nil
+}
+
+type envelope struct {
+	header     []byte
+	keyID      string
+	version    string
+	wrappedDEK []byte
+	nonce      []byte
+	sealed     []byte
+}
+
+func encodeEnvelopeHeader(keyID, version string, wrappedDEK []byte) ([]byte, error) {
+	if len(keyID) == 0 || len(keyID) > maxKeyIDBytes || len(version) == 0 || len(version) > maxVersionBytes ||
+		len(wrappedDEK) == 0 || len(wrappedDEK) > maxWrappedDEKLen {
+		return nil, errors.New("l3: invalid envelope metadata")
+	}
+	header := make([]byte, envelopePrefix, envelopePrefix+len(keyID)+len(version)+len(wrappedDEK))
+	copy(header, envelopeMagic)
+	binary.BigEndian.PutUint16(header[4:6], uint16(len(keyID)))
+	binary.BigEndian.PutUint16(header[6:8], uint16(len(version)))
+	binary.BigEndian.PutUint32(header[8:12], uint32(len(wrappedDEK)))
+	header = append(header, keyID...)
+	header = append(header, version...)
+	header = append(header, wrappedDEK...)
+	return header, nil
+}
+
+func decodeEnvelope(ciphertext []byte) (envelope, error) {
+	if len(ciphertext) < envelopePrefix || string(ciphertext[:4]) != envelopeMagic {
+		return envelope{}, ErrDecrypt
+	}
+	keyIDLen := int(binary.BigEndian.Uint16(ciphertext[4:6]))
+	versionLen := int(binary.BigEndian.Uint16(ciphertext[6:8]))
+	wrappedLen := uint64(binary.BigEndian.Uint32(ciphertext[8:12]))
+	metadataLen := uint64(envelopePrefix + keyIDLen + versionLen)
+	if keyIDLen == 0 || keyIDLen > maxKeyIDBytes || versionLen == 0 || versionLen > maxVersionBytes ||
+		wrappedLen == 0 || wrappedLen > maxWrappedDEKLen ||
+		metadataLen+wrappedLen+gcmNonceSize+gcmTagSize > uint64(len(ciphertext)) {
+		return envelope{}, ErrDecrypt
+	}
+	keyEnd := envelopePrefix + keyIDLen
+	versionEnd := keyEnd + versionLen
+	wrappedEnd := versionEnd + int(wrappedLen)
+	nonceEnd := wrappedEnd + gcmNonceSize
+	header := append([]byte(nil), ciphertext[:wrappedEnd]...)
+	return envelope{
+		header:     header,
+		keyID:      string(ciphertext[envelopePrefix:keyEnd]),
+		version:    string(ciphertext[keyEnd:versionEnd]),
+		wrappedDEK: ciphertext[versionEnd:wrappedEnd],
+		nonce:      ciphertext[wrappedEnd:nonceEnd],
+		sealed:     ciphertext[nonceEnd:],
+	}, nil
+}
+
+func decryptLegacy(key, ciphertext []byte) (string, error) {
+	if len(key) < minKeyBytes {
+		return "", ErrDecrypt
+	}
+	aead, err := legacyAEAD(key)
 	if err != nil {
 		return "", err
 	}
 	if len(ciphertext) <= aead.NonceSize() {
 		return "", ErrDecrypt
 	}
-	nonce, sealed := ciphertext[:aead.NonceSize()], ciphertext[aead.NonceSize():]
-	plaintext, err := aead.Open(nil, nonce, sealed, nil)
+	plaintext, err := aead.Open(nil, ciphertext[:aead.NonceSize()], ciphertext[aead.NonceSize():], nil)
 	if err != nil {
 		return "", ErrDecrypt
 	}
 	return string(plaintext), nil
 }
 
-func newAEAD(pepper []byte) (cipher.AEAD, error) {
-	if len(pepper) < minPepper {
+func legacyAEAD(key []byte) (cipher.AEAD, error) {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(encKeyLabel))
+	return aesGCM(mac.Sum(nil))
+}
+
+func aesGCM(key []byte) (cipher.AEAD, error) {
+	if len(key) < minKeyBytes {
 		return nil, ErrWeakKey
 	}
-	mac := hmac.New(sha256.New, pepper)
-	mac.Write([]byte(encKeyLabel))
-	key := mac.Sum(nil)
+	if len(key) > minKeyBytes {
+		digest := sha256.Sum256(key)
+		key = digest[:]
+	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("l3: init cipher: %w", err)

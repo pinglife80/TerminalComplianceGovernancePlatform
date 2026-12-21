@@ -1,5 +1,6 @@
 # 中心门户生产基线：单一入口托管静态资源并代理 /api 到中心控制面。
 role: frontend
+deploymentProfile: production
 
 replicaCount: 2
 
@@ -16,7 +17,7 @@ service:
 containerPort: 8080
 
 config:
-  # 容器内 Nginx 通过 envsubst 将模板中的上游替换为该地址。
+  # 前端与控制面同处中心集群，使用同命名空间 Service。
   CONTROL_PLANE_URL: http://tcgp-control-plane:8080
 
 resources:
@@ -30,12 +31,20 @@ resources:
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
+  maxUnavailable: ""
 
 autoscaling:
   enabled: true
   minReplicas: 2
   maxReplicas: 6
   targetCPUUtilizationPercentage: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 20
+          periodSeconds: 60
 
 # 域名、证书与 Ingress 控制器按环境替换；example.com 为占位域名（见 runbook §3.1）。
 ingress:
@@ -60,3 +69,32 @@ networkPolicy:
   allowSameNamespace: false
   ingressControllerNamespaces:
     - ingress-nginx
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8080
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchExpressions:
+        - key: tcgp.io/role
+          operator: In
+          values:
+            - frontend

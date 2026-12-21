@@ -368,7 +368,7 @@ func TestReadbackMismatchCompensatesAndAlerts(t *testing.T) {
 	simulator := newSimulator()
 	adapter := &mismatchedReadbackAdapter{
 		Simulator: simulator,
-		hide:      enforcement.ACLEntry{Action: "DENY", Value: "10.0.0.0/24"},
+		hide:      enforcement.ACLEntry{Action: "DENY", Value: "192.0.2.0/24"},
 	}
 	fixture := newOrchestratorFixture(t, adapter)
 
@@ -401,7 +401,7 @@ func TestCompensationFailureFailsAndAlerts(t *testing.T) {
 	simulator := newSimulator()
 	adapter := &mismatchedReadbackAdapter{
 		Simulator:   simulator,
-		hide:        enforcement.ACLEntry{Action: "DENY", Value: "10.0.0.0/24"},
+		hide:        enforcement.ACLEntry{Action: "DENY", Value: "192.0.2.0/24"},
 		rollbackErr: errors.New("device offline"),
 	}
 	fixture := newOrchestratorFixture(t, adapter)

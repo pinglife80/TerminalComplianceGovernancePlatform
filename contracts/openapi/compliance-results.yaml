@@ -1,7 +1,9 @@
 openapi: 3.0.3
 info:
   title: TCGP Compliance Result API
-  version: 1.0.0
+  version: 1.1.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
   description: |
     控制面检测结果查询契约。检测结果由区域数据面产生，控制面仅提供脱敏查询，
     不返回 MAC、IP、主机名等 L3 明文；设备以 deviceIdHash 关联。
@@ -21,6 +23,12 @@ paths:
       tags:
         - compliance
       parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: regionId
           in: query
           required: true
@@ -92,6 +100,10 @@ paths:
           $ref: "#/components/responses/InvalidArgument"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
   /api/v1/compliance-results/{resultId}:
     get:
       operationId: getComplianceResult
@@ -104,6 +116,19 @@ paths:
           required: true
           schema:
             type: string
+            maxLength: 128
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: regionId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: 检测结果详情
@@ -119,6 +144,10 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
 components:
   securitySchemes:
     bearerAuth:
@@ -152,6 +181,12 @@ components:
             $ref: "components/error.yaml#/Error"
     InternalError:
       description: 服务内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    DependencyError:
+      description: 下游依赖不可用或超时
       content:
         application/json:
           schema:

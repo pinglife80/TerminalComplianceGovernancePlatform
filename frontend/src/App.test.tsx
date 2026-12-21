@@ -92,24 +92,14 @@ describe("门户骨架", () => {
     ).toBeInTheDocument();
   });
 
-  it.each([
-    ["normal", "FIN-***-01"],
-    ["empty", "当前数据范围暂无设备"],
-    ["forbidden", "无权限访问设备资产"],
-    ["partial", "部分区域数据加载失败"],
-    ["timeout", "请求超时"],
-  ])("设备页在 %s 状态下展示对应视图", async (state, expectedText) => {
-    renderPortal([`/devices?state=${state}`]);
-    expect(await screen.findByText(expectedText)).toBeInTheDocument();
-  });
 
   it("L3 字段默认脱敏，查看明文前提示审计并可展示明文", async () => {
     renderPortal(["/devices"]);
     expect(await screen.findByText("FIN-***-01")).toBeInTheDocument();
-    expect(screen.getByText("10.20.***.23")).toBeInTheDocument();
+    expect(screen.getByText("192.0.***.23")).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "查看主机名明文" })[0]);
-    expect(await screen.findByText(/记录审计事件/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "查看明文：主机名" })[0]);
+    expect(await screen.findByText(/写入审计事件/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "确认查看" }));
     expect(await screen.findByText("FIN-WS-014-01")).toBeInTheDocument();

@@ -94,6 +94,24 @@ def walk_properties(schema, path: str = ""):
             yield from walk_properties(value, path)
 
 
+def is_error_schema(spec: dict, schema: dict) -> bool:
+    ref = schema.get("$ref", "")
+    if "error.yaml#/Error" in ref:
+        return True
+    if ref.startswith("#/"):
+        schema = resolve_ref(spec, ref) or {}
+    required = set(schema.get("required") or [])
+    properties = schema.get("properties") or {}
+    if not {"code", "message", "details", "traceId", "retryable"}.issubset(required):
+        return False
+    details = properties.get("details", {})
+    item = details.get("items", {})
+    if item.get("$ref", "").startswith("#/"):
+        item = resolve_ref(spec, item["$ref"]) or {}
+    item_required = set(item.get("required") or [])
+    return {"field", "reason"}.issubset(item_required)
+
+
 def check_openapi(path: Path) -> None:
     spec = load_yaml(path)
     if spec is None:
@@ -174,8 +192,11 @@ def check_openapi(path: Path) -> None:
                         .get("application/json", {})
                         .get("schema", {})
                     )
-                    if "error.yaml#/Error" not in str(schema.get("$ref", "")):
-                        fail(f"{where} 响应 {code} 必须复用 components/error.yaml#/Error")
+                    if not is_error_schema(spec, schema):
+                        fail(
+                            f"{where} 响应 {code} 必须复用 components/error.yaml#/Error "
+                            "或完整内联同一错误模型"
+                        )
 
             parameters = []
             for raw in (item.get("parameters") or []) + (operation.get("parameters") or []):

@@ -16,7 +16,10 @@ import (
 	"github.com/tcgp/data-plane/internal/ingest"
 )
 
-const testPepper = "0123456789abcdef0123456789abcdef"
+const (
+	testPepper  = "0123456789abcdef0123456789abcdef"
+	testHMACKey = "test-hmac-key-00000000000000000000"
+)
 
 const usbRule = `{
   "id": "R-USB-001",
@@ -42,7 +45,7 @@ const networkRule = `{
   "version": 1,
   "dslVersion": 1,
   "scope": {"tenant": "*", "region": "*"},
-  "when": {"field": "event.src_ip", "op": "cidr", "value": "10.0.0.0/8"},
+  "when": {"field": "event.src_ip", "op": "cidr", "value": "192.0.2.0/24"},
   "risk": "MEDIUM",
   "action": {"type": "RATE_LIMIT", "target": "device"},
   "window": {"cooldown": "5m"}
@@ -50,7 +53,7 @@ const networkRule = `{
 
 func testDeriver(t *testing.T) *identity.Deriver {
 	t.Helper()
-	deriver, err := identity.NewDeriver([]byte(testPepper))
+	deriver, err := identity.NewDeriver([]byte(testPepper), []byte(testHMACKey))
 	if err != nil {
 		t.Fatalf("new deriver: %v", err)
 	}
@@ -99,7 +102,7 @@ func testEvent() ingest.NormalizedEvent {
 		SourceID: "source-a",
 		Time:     time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC),
 		DeviceKeys: []ingest.DeviceKey{
-			{Type: "mac", Value: "00:11:22:33:44:55", Priority: 1},
+			{Type: "mac", Value: "00:00:5E:00:53:01", Priority: 1},
 		},
 		Fields: map[string]any{
 			"device": map[string]any{
@@ -108,7 +111,7 @@ func testEvent() ingest.NormalizedEvent {
 			},
 			"event": map[string]any{
 				"type":   "usb.insert",
-				"src_ip": "10.1.2.3",
+				"src_ip": "192.0.2.3",
 			},
 		},
 	}
@@ -226,7 +229,7 @@ func TestRuntimeIdempotentAndRedacted(t *testing.T) {
 	}
 
 	output := resultsBuffer.String() + eventsBuffer.String()
-	for _, plaintext := range []string{"00:11:22:33:44:55", "10.1.2.3", "10.1.2"} {
+	for _, plaintext := range []string{"00:00:5E:00:53:01", "192.0.2.3", "192.0.2"} {
 		if strings.Contains(output, plaintext) {
 			t.Fatalf("output contains L3 plaintext %q", plaintext)
 		}

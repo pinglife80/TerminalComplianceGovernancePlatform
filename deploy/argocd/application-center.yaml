@@ -1,5 +1,5 @@
-# 中心 Argo CD Application：同一 Application 通过多源 Helm 渲染控制面与门户两个 release。
-# 生产镜像 digest 在部署前通过 Release 清单覆盖对应 values 或 Argo CD 参数，禁止使用 latest。
+# 中心 Argo CD Application：发布前替换全部 __PLACEHOLDER__，不得直接套用占位值。
+# targetRevision 必须是不可变 Release 提交 SHA；应用与迁移镜像均固定到批准的 sha256 digest。
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -24,16 +24,26 @@ spec:
       - ApplyOutOfSyncOnly=true
   sources:
     - repoURL: https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git
-      targetRevision: main
+      targetRevision: __RELEASE_COMMIT_SHA__
       path: deploy/helm/tcgp
       helm:
         releaseName: tcgp-control-plane
         valueFiles:
           - values/center-control-plane.yaml
+        parameters:
+          - name: image.digest
+            value: __CONTROL_PLANE_DIGEST__
+          - name: migrations.image.digest
+            value: __FLYWAY_DIGEST__
+          - name: config.DATA_PLANE_URL
+            value: __REGION_DATA_PLANE_HTTPS_URL__
     - repoURL: https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git
-      targetRevision: main
+      targetRevision: __RELEASE_COMMIT_SHA__
       path: deploy/helm/tcgp
       helm:
         releaseName: tcgp-frontend
         valueFiles:
           - values/center-frontend.yaml
+        parameters:
+          - name: image.digest
+            value: __FRONTEND_DIGEST__

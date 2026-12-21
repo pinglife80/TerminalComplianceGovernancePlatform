@@ -1,9 +1,9 @@
 package com.tcgp.controlplane.audit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.tcgp.controlplane.security.Role;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,17 +17,21 @@ class ResilientAuditSinkTest {
     void failedWriteIsQueuedRetriedAndAlerted() {
         FlakyAuditSink delegate = new FlakyAuditSink(1);
         InMemoryAuditAlertSink alerts = new InMemoryAuditAlertSink();
-        ResilientAuditSink sink = new ResilientAuditSink(delegate, alerts);
+        InMemoryAuditRetryStore retryStore = new InMemoryAuditRetryStore();
+        ResilientAuditSink sink = new ResilientAuditSink(delegate, retryStore, alerts);
 
-        assertThatCode(() -> sink.record(event())).doesNotThrowAnyException();
+        AuditWriteResult accepted = sink.record(event());
+        assertThat(accepted.status()).isEqualTo(AuditWriteResult.Status.QUEUED);
+        assertThat(accepted.persisted()).isFalse();
         assertThat(sink.pendingCount()).isEqualTo(1);
         assertThat(alerts.alerts())
                 .extracting(AuditAlert::code)
                 .containsExactly("AUDIT_WRITE_FAILED");
 
-        sink.retryPending();
+        ResilientAuditSink restarted = new ResilientAuditSink(delegate, retryStore, alerts);
+        restarted.retryPending();
 
-        assertThat(sink.pendingCount()).isZero();
+        assertThat(restarted.pendingCount()).isZero();
         assertThat(delegate.recorded()).hasSize(1);
     }
 
@@ -35,7 +39,7 @@ class ResilientAuditSinkTest {
     void persistentFailureKeepsEventPendingAndKeepsAlerting() {
         FlakyAuditSink delegate = new FlakyAuditSink(Integer.MAX_VALUE);
         InMemoryAuditAlertSink alerts = new InMemoryAuditAlertSink();
-        ResilientAuditSink sink = new ResilientAuditSink(delegate, alerts);
+        ResilientAuditSink sink = new ResilientAuditSink(delegate, new InMemoryAuditRetryStore(), alerts);
 
         sink.record(event());
         sink.retryPending();
@@ -44,6 +48,57 @@ class ResilientAuditSinkTest {
         assertThat(alerts.alerts())
                 .extracting(AuditAlert::code)
                 .contains("AUDIT_WRITE_FAILED", "AUDIT_RETRY_FAILED");
+    }
+
+    @Test
+    void fullPersistentQueueRejectsNewEventAndRaisesExplicitOverflowAlert() {
+        FlakyAuditSink delegate = new FlakyAuditSink(Integer.MAX_VALUE);
+        InMemoryAuditAlertSink alerts = new InMemoryAuditAlertSink();
+        ResilientAuditSink sink = new ResilientAuditSink(
+                delegate,
+                new InMemoryAuditRetryStore(),
+                alerts,
+                1,
+                10,
+                1,
+                4,
+                3,
+                Duration.ofSeconds(1),
+                "test");
+
+        assertThat(sink.record(event()).status()).isEqualTo(AuditWriteResult.Status.QUEUED);
+        AuditWriteResult overflow = sink.record(event());
+
+        assertThat(overflow.status()).isEqualTo(AuditWriteResult.Status.BUFFER_OVERFLOW);
+        assertThat(sink.pendingCount()).isEqualTo(1);
+        assertThat(alerts.alerts())
+                .extracting(AuditAlert::code)
+                .contains("AUDIT_RETRY_BUFFER_OVERFLOW");
+    }
+
+    @Test
+    void retryExhaustionRetainsDeadLetterAndRaisesAlert() {
+        FlakyAuditSink delegate = new FlakyAuditSink(Integer.MAX_VALUE);
+        InMemoryAuditAlertSink alerts = new InMemoryAuditAlertSink();
+        ResilientAuditSink sink = new ResilientAuditSink(
+                delegate,
+                new InMemoryAuditRetryStore(),
+                alerts,
+                10,
+                10,
+                1,
+                4,
+                1,
+                Duration.ofSeconds(1),
+                "test");
+
+        sink.record(event());
+        sink.retryPending();
+
+        assertThat(sink.pendingCount()).isZero();
+        assertThat(alerts.alerts())
+                .extracting(AuditAlert::code)
+                .contains("AUDIT_RETRY_EXHAUSTED");
     }
 
     private static AuditEvent event() {
@@ -73,12 +128,13 @@ class ResilientAuditSinkTest {
         }
 
         @Override
-        public void record(AuditEvent event) {
+        public AuditWriteResult record(UUID eventId, AuditEvent event) {
             if (remainingFailures > 0) {
                 remainingFailures--;
                 throw new IllegalStateException("audit store unavailable");
             }
             events.add(event);
+            return new AuditWriteResult(eventId, AuditWriteResult.Status.PERSISTED);
         }
 
         private List<AuditEvent> recorded() {

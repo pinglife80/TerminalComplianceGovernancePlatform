@@ -1,35 +1,38 @@
 package com.tcgp.controlplane.rule;
 
 import com.tcgp.controlplane.security.TenantContext;
-import java.util.ArrayList;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/**
- * 规则版本存储：每次发布生成新版本号，历史版本以序列化快照保存且不可修改。
- */
 @Service
+@Transactional(readOnly = true)
 public class RuleVersionStore {
 
-    private final Map<String, List<StoredRule>> versions = new ConcurrentHashMap<>();
+    private final RuleVersionRepository repository;
     private final RuleDslValidator validator;
     private final RuleCompiler compiler;
     private final ObjectMapper objectMapper;
 
     public RuleVersionStore(
-            RuleDslValidator validator, RuleCompiler compiler, ObjectMapper objectMapper) {
+            RuleVersionRepository repository,
+            RuleDslValidator validator,
+            RuleCompiler compiler,
+            ObjectMapper objectMapper) {
+        this.repository = repository;
         this.validator = validator;
         this.compiler = compiler;
         this.objectMapper = objectMapper;
     }
 
+    @Transactional
     public synchronized PublishedRule publish(TenantContext context, JsonNode dsl) {
         List<RuleValidationError> errors = validator.validate(context, dsl);
         if (!errors.isEmpty()) {
@@ -37,52 +40,41 @@ public class RuleVersionStore {
         }
 
         String ruleId = dsl.get("id").asText();
-        List<StoredRule> history =
-                versions.computeIfAbsent(key(context.tenantId(), ruleId), key -> new ArrayList<>());
-        int nextVersion = history.isEmpty()
-                ? Math.max(1, dsl.get("version").asInt(1))
-                : history.get(history.size() - 1).version() + 1;
+        repository.scope(context.tenantId());
+        repository.lockRule(context.tenantId(), ruleId);
+        int latest = repository.latestVersion(context.tenantId(), ruleId);
+        int nextVersion = latest == 0 ? Math.max(1, dsl.get("version").asInt(1)) : latest + 1;
 
         ObjectNode publishedDsl = (ObjectNode) dsl.deepCopy();
         publishedDsl.put("version", nextVersion);
         CompiledRule compiled = compiler.compile(context.tenantId(), publishedDsl);
-        StoredRule stored = new StoredRule(
-                nextVersion, compiled.checksum(), objectMapper.writeValueAsString(publishedDsl));
-        history.add(stored);
-        return new PublishedRule(ruleId, nextVersion, stored.checksum(), objectMapper.readTree(stored.dslJson()));
+        PublishedRule published = new PublishedRule(
+                ruleId, nextVersion, compiled.checksum(), objectMapper.readTree(objectMapper.writeValueAsString(publishedDsl)));
+        repository.insert(
+                context.tenantId(),
+                published,
+                context.userId(),
+                Instant.now().truncatedTo(ChronoUnit.MICROS));
+        return copy(published);
     }
 
     public List<PublishedRule> history(UUID tenantId, String ruleId) {
-        List<StoredRule> stored = versions.getOrDefault(key(tenantId, ruleId), List.of());
-        return stored.stream()
-                .map(item -> new PublishedRule(
-                        ruleId, item.version(), item.checksum(), objectMapper.readTree(item.dslJson())))
-                .toList();
+        repository.scope(tenantId);
+        return repository.history(tenantId, ruleId).stream().map(RuleVersionStore::copy).toList();
     }
 
     public Optional<PublishedRule> at(UUID tenantId, String ruleId, int version) {
-        return versions.getOrDefault(key(tenantId, ruleId), List.of()).stream()
-                .filter(item -> item.version() == version)
-                .findFirst()
-                .map(item -> new PublishedRule(
-                        ruleId, item.version(), item.checksum(), objectMapper.readTree(item.dslJson())));
+        repository.scope(tenantId);
+        return repository.at(tenantId, ruleId, version).map(RuleVersionStore::copy);
     }
 
     public Optional<PublishedRule> latest(UUID tenantId, String ruleId) {
-        List<StoredRule> stored = versions.getOrDefault(key(tenantId, ruleId), List.of());
-        if (stored.isEmpty()) {
-            return Optional.empty();
-        }
-        StoredRule item = stored.get(stored.size() - 1);
-        return Optional.of(new PublishedRule(
-                ruleId, item.version(), item.checksum(), objectMapper.readTree(item.dslJson())));
+        repository.scope(tenantId);
+        return repository.latest(tenantId, ruleId).map(RuleVersionStore::copy);
     }
 
-    private static String key(UUID tenantId, String ruleId) {
-        return tenantId + "|" + ruleId;
-    }
-
-    private record StoredRule(int version, String checksum, String dslJson) {
+    private static PublishedRule copy(PublishedRule rule) {
+        return new PublishedRule(rule.ruleId(), rule.version(), rule.checksum(), rule.dsl().deepCopy());
     }
 
     public record PublishedRule(String ruleId, int version, String checksum, JsonNode dsl) {

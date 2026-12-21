@@ -9,12 +9,7 @@ import {
   theme,
 } from "antd";
 import type { CSSProperties } from "react";
-import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
-import {
-  PAGE_STATE_OPTIONS,
-  parsePageState,
-  type PageState,
-} from "../shared/api/bffClient";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { usePortal } from "../shared/portal/PortalContext";
 import type { RoleId } from "../shared/portal/catalog";
 
@@ -43,15 +38,8 @@ export default function PortalLayout() {
     usePortal();
   const { token } = theme.useToken();
   const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  const pageState = parsePageState(searchParams.get("state"));
   const pageTitle = PAGE_TITLES[location.pathname] ?? "门户";
   const headerTextStyle = { color: token.colorTextLightSolid };
-  const preservedState = searchParams.get("state");
-  const preservedSearch = preservedState
-    ? `?state=${encodeURIComponent(preservedState)}`
-    : "";
   const selectStyle: CSSProperties = {
     height: 32,
     padding: "0 8px",
@@ -59,21 +47,6 @@ export default function PortalLayout() {
     background: token.colorBgContainer,
     border: `1px solid ${token.colorBorder}`,
     borderRadius: token.borderRadius,
-  };
-
-  const handleStateChange = (value: PageState) => {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        if (value === "normal") {
-          next.delete("state");
-        } else {
-          next.set("state", value);
-        }
-        return next;
-      },
-      { replace: true },
-    );
   };
 
   return (
@@ -138,23 +111,6 @@ export default function PortalLayout() {
                 ))}
               </select>
             </Flex>
-            <Flex align="center" gap={4}>
-              <label htmlFor="state-switch" style={headerTextStyle}>
-                状态演示
-              </label>
-              <select
-                id="state-switch"
-                value={pageState}
-                onChange={(event) => handleStateChange(event.target.value as PageState)}
-                style={{ ...selectStyle, width: 110 }}
-              >
-                {PAGE_STATE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </Flex>
           </Space>
         </Flex>
       </Header>
@@ -164,7 +120,7 @@ export default function PortalLayout() {
             {NAV_ITEMS.map((item) => (
               <NavLink
                 key={item.key}
-                to={{ pathname: item.key, search: preservedSearch }}
+                to={item.key}
                 style={({ isActive }) => ({
                   display: "block",
                   padding: "10px 24px",

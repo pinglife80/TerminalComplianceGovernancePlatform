@@ -24,7 +24,7 @@ func TestStatsTrackReconciliationDifference(t *testing.T) {
 	stats := enforcement.NewStats()
 	adapter := &mismatchedReadbackAdapter{
 		Simulator: newSimulator(),
-		hide:      enforcement.ACLEntry{Action: "DENY", Value: "10.0.0.0/24"},
+		hide:      enforcement.ACLEntry{Action: "DENY", Value: "192.0.2.0/24"},
 	}
 	fixture := newOrchestratorFixture(t, adapter, enforcement.WithStats(stats))
 

@@ -64,7 +64,7 @@ func TestMetricsEndpointExposesCoreSignalsWithoutL3(t *testing.T) {
 	}
 
 	body := recorder.Body.String()
-	for _, forbidden := range []string{"mac", "hostname", "account", "10.1.2.3", "00:11:22"} {
+	for _, forbidden := range []string{"mac", "hostname", "account", "192.0.2.3", "00:00:5e"} {
 		if strings.Contains(strings.ToLower(body), forbidden) {
 			t.Fatalf("metrics response leaks L3 field %q: %s", forbidden, body)
 		}

@@ -1,8 +1,17 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { REGIONS } from "../../shared/portal/catalog";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { renderPortal } from "../../test/renderPortal";
+
+const defaultFetch = vi.mocked(globalThis.fetch).getMockImplementation();
+if (!defaultFetch) {
+  throw new Error("缺少默认 BFF 测试桩");
+}
+
+afterEach(() => {
+  vi.mocked(globalThis.fetch).mockImplementation(defaultFetch);
+});
 
 describe("审计查询页", () => {
   it("可查看审计事件与哈希链校验结果", async () => {
@@ -53,15 +62,82 @@ describe("审计查询页", () => {
     expect(await screen.findByText("通过")).toBeInTheDocument();
   });
 
-  it.each([
-    ["normal", "哈希链校验"],
-    ["empty", "当前数据范围暂无审计事件"],
-    ["forbidden", "无权限访问审计查询"],
-    ["partial", "审计链校验未通过"],
-    ["timeout", "请求超时"],
-  ])("在 %s 状态下展示对应视图", async (state, expectedText) => {
-    renderPortal([`/audit?state=${state}`], "auditor");
-    expect(await screen.findByText(expectedText)).toBeInTheDocument();
+  it("支持按 Trace ID 与设备摘要筛选并区分控制面链和区域链校验", async () => {
+    const requested: string[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/audit") {
+        requested.push(url.search);
+      }
+      if (url.pathname === "/api/v1/audit:verify") {
+        return new Response(
+          JSON.stringify({
+            valid: true,
+            chains: [
+              {
+                tenantId: REGIONS[0].tenantId,
+                chainScope: `region:${REGIONS[0].id}`,
+                source: "control-plane",
+                length: 2,
+                rootHash: "a".repeat(64),
+                valid: true,
+                problems: [],
+              },
+              {
+                tenantId: REGIONS[0].tenantId,
+                chainScope: `region:${REGIONS[0].id}`,
+                source: "data-plane",
+                length: 5,
+                rootHash: "b".repeat(64),
+                valid: true,
+                problems: [],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/audit"], "auditor");
+    expect(await screen.findByText("控制面链")).toBeInTheDocument();
+    expect(screen.getByText("区域审计链")).toBeInTheDocument();
+    expect(screen.getByText("5 条")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("按 Trace ID 筛选"), {
+      target: { value: "trace-audit-001" },
+    });
+    fireEvent.change(screen.getByLabelText("按设备摘要筛选"), {
+      target: { value: "a".repeat(64) },
+    });
+
+    expect(await screen.findByText("通过")).toBeInTheDocument();
+    expect(
+      requested.some(
+        (search) => search.includes("traceId=trace-audit-001") && search.includes(`deviceIdHash=${"a".repeat(64)}`),
+      ),
+    ).toBe(true);
+  });
+
+  it("哈希链校验失败时保留审计事件列表", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/audit:verify") {
+        return new Response(JSON.stringify({ message: "verification unavailable" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/audit"], "auditor");
+
+    expect(await screen.findByText("部分审计模块加载失败")).toBeInTheDocument();
+    expect(screen.getByText("链校验暂时不可用")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "审计事件列表" })).toBeInTheDocument();
+    expect(screen.getAllByText("rule.release.publish").length).toBeGreaterThan(0);
   });
 });
 

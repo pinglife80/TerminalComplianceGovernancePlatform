@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,6 +14,8 @@ import com.tcgp.controlplane.bff.DataPlaneClient;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +35,7 @@ class BffControllerIntegrationTest {
 
     private static final UUID TENANT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID REGION_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Autowired
     private TestRestTemplate restTemplate;
@@ -42,7 +46,7 @@ class BffControllerIntegrationTest {
     @BeforeEach
     void stubDataPlane() {
         when(dataPlaneClient.listComplianceResults(
-                        any(), any(), any(), anyInt(), anyInt(), any(), any()))
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DataPlaneClient.DataPlanePage<>(
                         List.of(new DataPlaneClient.ComplianceResult(
                                 "res-001",
@@ -76,6 +80,98 @@ class BffControllerIntegrationTest {
                         1,
                         20,
                         1));
+        when(dataPlaneClient.listAuditRecords(
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 200, 0));
+        when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
+                .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
+                        true, "region:" + REGION_ID, 0, "0".repeat(64), List.of()));
+    }
+
+    @Test
+    void auditQueryAggregatesRegionAuditAndForwardsTraceAndDeviceFilters() throws Exception {
+        String deviceHash = "a".repeat(64);
+        when(dataPlaneClient.listAuditRecords(
+                        any(),
+                        eq(TENANT_ID),
+                        eq(REGION_ID),
+                        eq(1),
+                        eq(200),
+                        isNull(),
+                        eq("command.completed"),
+                        eq("cmd-1"),
+                        eq("trace-1"),
+                        eq(deviceHash),
+                        isNull(),
+                        isNull()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(
+                        List.of(new DataPlaneClient.RegionAuditRecord(
+                                "894ec1f0-89fd-4aba-8377-b12b626b51ee",
+                                TENANT_ID.toString(),
+                                REGION_ID.toString(),
+                                "region:" + REGION_ID,
+                                1,
+                                "result-consumer",
+                                "command.completed",
+                                "cmd-1",
+                                MAPPER.readTree("{\"state\":\"PENDING\"}"),
+                                MAPPER.readTree("{\"state\":\"SUCCEEDED\"}"),
+                                "SUCCESS",
+                                "trace-1",
+                                "0".repeat(64),
+                                "a".repeat(64),
+                                Instant.parse("2026-12-21T01:00:00Z"))),
+                        1,
+                        200,
+                        1));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/audit?resource=cmd-1&traceId=trace-1&deviceIdHash=" + deviceHash
+                        + "&action=command.completed",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("AUDITOR")),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"total\":1")
+                .contains("command.completed")
+                .contains("cmd-1")
+                .contains("traceId=trace-1")
+                .contains("\"decision\":\"ALLOW\"");
+        verify(dataPlaneClient).listAuditRecords(
+                any(),
+                eq(TENANT_ID),
+                eq(REGION_ID),
+                eq(1),
+                eq(200),
+                isNull(),
+                eq("command.completed"),
+                eq("cmd-1"),
+                eq("trace-1"),
+                eq(deviceHash),
+                isNull(),
+                isNull());
+    }
+
+    @Test
+    void auditVerificationSeparatesControlPlaneAndRegionChains() {
+        when(dataPlaneClient.verifyAuditChain(any(), eq(TENANT_ID), eq(REGION_ID)))
+                .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
+                        true, "region:" + REGION_ID, 3, "b".repeat(64), List.of()));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/audit:verify",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("AUDITOR")),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"source\":\"control-plane\"")
+                .contains("\"source\":\"data-plane\"")
+                .contains("\"length\":3")
+                .contains("\"valid\":true");
     }
 
     @Test
@@ -91,6 +187,102 @@ class BffControllerIntegrationTest {
                 .contains("\"total\":24")
                 .contains("\"partial\":false")
                 .contains("\"resultId\":\"res-001\"");
+    }
+
+    @Test
+    void complianceResultFiltersAndDetailAreForwardedExactly() {
+        Instant start = Instant.parse("2026-12-01T00:00:00Z");
+        Instant end = Instant.parse("2026-12-21T00:00:00Z");
+        ResponseEntity<String> filtered = restTemplate.exchange(
+                "/api/v1/compliance-results?page=3&pageSize=50&verdict=FAIL&riskLevel=HIGH"
+                        + "&deviceIdHash=abc123&ruleId=R-DEMO-001"
+                        + "&startTime=2026-12-01T00:00:00Z&endTime=2026-12-21T00:00:00Z",
+                HttpMethod.GET,
+                new HttpEntity<>(headers()),
+                String.class);
+
+        assertThat(filtered.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(dataPlaneClient).listComplianceResults(
+                any(),
+                eq(TENANT_ID),
+                eq(REGION_ID),
+                eq(3),
+                eq(50),
+                eq("FAIL"),
+                eq("HIGH"),
+                eq("abc123"),
+                eq("R-DEMO-001"),
+                eq(start),
+                eq(end));
+
+        when(dataPlaneClient.getComplianceResult(any(), eq(TENANT_ID), eq(REGION_ID), eq("res-detail")))
+                .thenReturn(new DataPlaneClient.ComplianceResult(
+                        "res-detail",
+                        TENANT_ID.toString(),
+                        REGION_ID.toString(),
+                        "abc123",
+                        "FAIL",
+                        "HIGH",
+                        "R-DEMO-001",
+                        "v1",
+                        List.of("证据已脱敏"),
+                        end));
+
+        ResponseEntity<String> detail = restTemplate.exchange(
+                "/api/v1/compliance-results/res-detail",
+                HttpMethod.GET,
+                new HttpEntity<>(headers()),
+                String.class);
+
+        assertThat(detail.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(detail.getBody())
+                .contains("\"resultId\":\"res-detail\"")
+                .contains("\"matchedEvidence\":[\"证据已脱敏\"]");
+    }
+
+    @Test
+    void blockedDeviceStatusAndMaximumPageSizeArePreserved() {
+        when(dataPlaneClient.listDevices(any(), any(), any(), eq(1), eq(200), eq("BLOCKED"), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(
+                        List.of(new DataPlaneClient.DeviceSummary(
+                                "abc123", "host-***", "192.0.x.x", "BLOCKED", "HIGH", Instant.now())),
+                        1,
+                        200,
+                        1));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/devices?page=1&pageSize=200&status=BLOCKED",
+                HttpMethod.GET,
+                new HttpEntity<>(headers()),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains("\"status\":\"BLOCKED\"").doesNotContain("UNKNOWN");
+    }
+
+    @Test
+    void paginationBeyondLimitIsRejected() {
+        HttpHeaders requestHeaders = headers();
+        requestHeaders.set("X-Request-Id", "req-invalid-page-size");
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/devices?pageSize=201",
+                HttpMethod.GET,
+                new HttpEntity<>(requestHeaders),
+                String.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        JsonNode error = MAPPER.readTree(response.getBody());
+        assertThat(error.size()).isEqualTo(5);
+        assertThat(error.get("code").asString()).isEqualTo("VAL_422");
+        assertThat(error.get("message").asString()).isNotBlank();
+        assertThat(error.get("traceId").asString()).isEqualTo("req-invalid-page-size");
+        assertThat(error.get("retryable").asBoolean()).isFalse();
+        assertThat(error.get("details").isArray()).isTrue();
+        assertThat(error.get("details")).singleElement().satisfies(detail -> {
+            assertThat(detail.size()).isEqualTo(2);
+            assertThat(detail.get("field").asString()).isNotBlank();
+            assertThat(detail.get("reason").asString()).isNotBlank();
+        });
     }
 
     @Test
@@ -111,7 +303,7 @@ class BffControllerIntegrationTest {
     void upstreamFailureIsMappedToBadGateway() {
         when(dataPlaneClient.listActions(any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenThrow(new BffUpstreamException(
-                        HttpStatus.BAD_GATEWAY, "BFF_502", "区域数据面请求失败"));
+                        HttpStatus.SERVICE_UNAVAILABLE, "DEP_503", "区域数据面请求失败"));
 
         ResponseEntity<ApiError> response = restTemplate.exchange(
                 "/api/v1/actions",
@@ -119,9 +311,9 @@ class BffControllerIntegrationTest {
                 new HttpEntity<>(headers()),
                 ApiError.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().code()).isEqualTo("BFF_502");
+        assertThat(response.getBody().code()).isEqualTo("DEP_503");
         assertThat(response.getBody().retryable()).isTrue();
     }
 
@@ -172,7 +364,7 @@ class BffControllerIntegrationTest {
                 new HttpEntity<>(headers("OPERATOR")),
                 ApiError.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("VAL_422");
     }
@@ -203,7 +395,7 @@ class BffControllerIntegrationTest {
         when(dataPlaneClient.getHealth(any(), any(), any())).thenReturn(java.util.Map.of("status", "UP"));
         when(dataPlaneClient.getIngestStats(any(), any(), any())).thenReturn(java.util.Map.of("ingested", 3));
         when(dataPlaneClient.getDetectionStats(any(), any(), any()))
-                .thenThrow(new BffUpstreamException(HttpStatus.GATEWAY_TIMEOUT, "BFF_504", "数据面超时"));
+                .thenThrow(new BffUpstreamException(HttpStatus.GATEWAY_TIMEOUT, "TIMEOUT_504", "数据面超时"));
         when(dataPlaneClient.getEnforcementStats(any(), any(), any())).thenReturn(java.util.Map.of("effective", 1));
         when(dataPlaneClient.getMetrics(any(), any(), any())).thenReturn(java.util.Map.of("go_goroutines", 12));
 
