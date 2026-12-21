@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderPortal } from "../../test/renderPortal";
 
@@ -67,6 +67,11 @@ describe("M1 运行验证页", () => {
 
       expect(await screen.findByText("控制面状态")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "运行演示链路" })).not.toBeInTheDocument();
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
     } finally {
       vi.mocked(globalThis.fetch).mockImplementation(defaultFetch);
     }
