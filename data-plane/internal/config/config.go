@@ -13,6 +13,7 @@ type Config struct {
 	Version   string
 	Ingest    Ingest
 	Detection Detection
+	L3        L3
 	Delivery  Delivery
 	Demo      Demo
 }
@@ -36,15 +37,23 @@ type Demo struct {
 }
 
 // Detection 是检测评估配置；RulesPath 为空时关闭检测。
-// IdentityPepper 只从环境变量读取，禁止写入日志或配置文件。
+// IdentityPepper 与 HMACKey 只从独立环境变量读取，禁止写入日志或配置文件。
 type Detection struct {
 	TenantID       string
 	RulesPath      string
 	IdentityPepper string
+	HMACKey        string
 	ResultPath     string
 	EventPath      string
 	Budget         time.Duration
 	P95Budget      time.Duration
+}
+
+// L3 配置本地 fake KMS；生产外部 KMS 适配器尚未接入，缺失配置必须显式失败。
+type L3 struct {
+	FakeKMSKeyID        string
+	FakeKMSKEK          string
+	LegacyDecryptionKey string
 }
 
 // Ingest 是采集接入配置；地址为空的数据源不启动。
@@ -88,10 +97,16 @@ func Load() Config {
 			TenantID:       env("DETECTION_TENANT_ID", "tenant-local"),
 			RulesPath:      env("DETECTION_RULES_PATH", ""),
 			IdentityPepper: env("DETECTION_IDENTITY_PEPPER", ""),
+			HMACKey:        env("DETECTION_HMAC_KEY", ""),
 			ResultPath:     env("DETECTION_RESULT_PATH", ""),
 			EventPath:      env("DETECTION_EVENT_PATH", ""),
 			Budget:         durationEnv("DETECTION_BUDGET", 2*time.Second),
 			P95Budget:      durationEnv("DETECTION_P95_BUDGET", 100*time.Millisecond),
+		},
+		L3: L3{
+			FakeKMSKeyID:        env("L3_FAKE_KMS_KEY_ID", ""),
+			FakeKMSKEK:          env("L3_FAKE_KMS_KEK", ""),
+			LegacyDecryptionKey: env("L3_LEGACY_DECRYPTION_KEY", ""),
 		},
 		Delivery: Delivery{
 			PostgresDSN:     os.Getenv("POSTGRES_DSN"),

@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	plainMAC  = "00:11:22:33:44:55"
-	plainIP   = "10.1.2.3"
+	plainMAC  = "00:00:5E:00:53:01"
+	plainIP   = "192.0.2.3"
 	plainHost = "server-01"
 	plainUser = "alice"
 )
@@ -35,10 +35,10 @@ func TestRedactMapCoversL3Fields(t *testing.T) {
 			t.Fatalf("redacted output contains %q: %s", plaintext, encoded)
 		}
 	}
-	if !strings.Contains(encoded, "00:11:22:xx:xx:xx") {
+	if !strings.Contains(encoded, "00:00:5E:xx:xx:xx") {
 		t.Fatalf("MAC OUI not preserved: %s", encoded)
 	}
-	if !strings.Contains(encoded, "10.1.x.x") {
+	if !strings.Contains(encoded, "192.0.x.x") {
 		t.Fatalf("IP prefix not preserved: %s", encoded)
 	}
 }

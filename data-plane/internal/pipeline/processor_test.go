@@ -58,7 +58,7 @@ func validRaw() ingest.RawEvent {
 		SourceID:   "source-a",
 		SourceType: ingest.SourceTypeHTTPPull,
 		ReceivedAt: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC),
-		Payload:    []byte(`{"time":"2026-12-18T10:00:00Z","source":"dhcp-01","mac":"00:11:22:33:44:55"}`),
+		Payload:    []byte(`{"time":"2026-12-18T10:00:00Z","source":"dhcp-01","mac":"00:00:5E:00:53:01"}`),
 	}
 }
 

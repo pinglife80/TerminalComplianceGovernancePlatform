@@ -51,8 +51,10 @@ var (
 	ErrEmptyTenant = errors.New("identity: tenant id is required")
 	// ErrEmptyRegion 表示未提供区域上下文。
 	ErrEmptyRegion = errors.New("identity: region id is required")
-	// ErrWeakPepper 表示 pepper 长度不足 32 字节，无法满足长期密钥要求。
+	// ErrWeakPepper 表示 identity pepper 长度不足 32 字节，无法满足长期密钥要求。
 	ErrWeakPepper = errors.New("identity: pepper must be at least 32 bytes")
+	// ErrWeakHMACKey 表示字段/审计 HMAC 主密钥长度不足 32 字节。
+	ErrWeakHMACKey = errors.New("identity: HMAC master key must be at least 32 bytes")
 	// ErrNoStableKey 表示事件中不存在可用的稳定候选键。
 	ErrNoStableKey = errors.New("identity: no eligible stable key")
 	// ErrEmptyIndexField 表示索引字段名为空。
@@ -82,17 +84,24 @@ type Result struct {
 	KeyHash   []byte
 }
 
-// Deriver 持有区域级身份派生 pepper，按租户 + 区域派生实际 HMAC 密钥。
+// Deriver 分别持有身份派生 pepper 与字段/审计 HMAC 主密钥，禁止复用密钥职责。
 type Deriver struct {
-	pepper []byte
+	identityPepper []byte
+	hmacMasterKey  []byte
 }
 
-// NewDeriver 使用 KMS 拉取的区域级长期 pepper 构造派生器。
-func NewDeriver(pepper []byte) (*Deriver, error) {
-	if len(pepper) < minPepperBytes {
+// NewDeriver 使用相互独立的长期 identity pepper 与 HMAC 主密钥构造派生器。
+func NewDeriver(identityPepper, hmacMasterKey []byte) (*Deriver, error) {
+	if len(identityPepper) < minPepperBytes {
 		return nil, ErrWeakPepper
 	}
-	return &Deriver{pepper: append([]byte(nil), pepper...)}, nil
+	if len(hmacMasterKey) < minPepperBytes {
+		return nil, ErrWeakHMACKey
+	}
+	return &Deriver{
+		identityPepper: append([]byte(nil), identityPepper...),
+		hmacMasterKey:  append([]byte(nil), hmacMasterKey...),
+	}, nil
 }
 
 // Derive 按“MAC > 证书指纹 > 设备证明账号 > ip:hostname > sysName”选择稳定键。
@@ -230,18 +239,18 @@ func appendUnique(values []string, value string) []string {
 	return values
 }
 
-func (d *Deriver) tenantRegionKey(tenant, region string) []byte {
-	return hashParts(d.pepper, kdfLabel, tenant, region)
+func (d *Deriver) tenantRegionKey(masterKey []byte, tenant, region string) []byte {
+	return hashParts(masterKey, kdfLabel, tenant, region)
 }
 
 func (d *Deriver) deviceID(tenant, region, keyType, key string) string {
-	digest := hashParts(d.tenantRegionKey(tenant, region), deviceIDLabel, region, keyType, key)
+	digest := hashParts(d.tenantRegionKey(d.identityPepper, tenant, region), deviceIDLabel, region, keyType, key)
 	encoded := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(digest)
 	return strings.ToLower(encoded)[:deviceIDLength]
 }
 
 func (d *Deriver) index(tenant, region, field, value string) []byte {
-	return hashParts(d.tenantRegionKey(tenant, region), indexLabel, region, field, value)
+	return hashParts(d.tenantRegionKey(d.hmacMasterKey, tenant, region), indexLabel, region, field, value)
 }
 
 func hashParts(key []byte, label string, parts ...string) []byte {

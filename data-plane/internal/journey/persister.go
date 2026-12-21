@@ -44,20 +44,24 @@ type Persister interface {
 // PostgresPersister 使用区域 PostgreSQL 事务持久化设备、检测结果关联与处置指令。
 type PostgresPersister struct {
 	pool    *pgxpool.Pool
-	pepper  []byte
+	cipher  *l3.EnvelopeService
 	deriver *identity.Deriver
 }
 
-// NewPostgresPersister 创建持久化器；pepper 用于派生 L3 加密密钥与 HMAC 索引。
-func NewPostgresPersister(pool *pgxpool.Pool, pepper []byte) (*PostgresPersister, error) {
+// NewPostgresPersister 使用相互独立的身份、HMAC 密钥和 L3 信封服务创建持久化器。
+func NewPostgresPersister(pool *pgxpool.Pool, identityPepper, hmacMasterKey []byte,
+	cipher *l3.EnvelopeService) (*PostgresPersister, error) {
 	if pool == nil {
 		return nil, errors.New("journey: postgres persister requires a pool")
 	}
-	deriver, err := identity.NewDeriver(pepper)
-	if err != nil {
-		return nil, fmt.Errorf("journey: persister identity pepper: %w", err)
+	if cipher == nil {
+		return nil, errors.New("journey: postgres persister requires an L3 cipher")
 	}
-	return &PostgresPersister{pool: pool, pepper: append([]byte(nil), pepper...), deriver: deriver}, nil
+	deriver, err := identity.NewDeriver(identityPepper, hmacMasterKey)
+	if err != nil {
+		return nil, fmt.Errorf("journey: persister key configuration: %w", err)
+	}
+	return &PostgresPersister{pool: pool, cipher: cipher, deriver: deriver}, nil
 }
 
 // Persist 在同一事务内 upsert 设备、关联历史检测结果并 upsert 处置指令。
@@ -75,15 +79,15 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 		return fmt.Errorf("journey: ip index: %w", err)
 	}
 	macHMAC := deviceIDHash
-	hostnameCipher, err := l3.Encrypt(p.pepper, record.Hostname)
+	hostnameCipher, err := p.cipher.Encrypt(ctx, record.Hostname)
 	if err != nil {
 		return fmt.Errorf("journey: encrypt hostname: %w", err)
 	}
-	ipCipher, err := l3.Encrypt(p.pepper, record.IP)
+	ipCipher, err := p.cipher.Encrypt(ctx, record.IP)
 	if err != nil {
 		return fmt.Errorf("journey: encrypt ip: %w", err)
 	}
-	macCipher, err := l3.Encrypt(p.pepper, record.MAC)
+	macCipher, err := p.cipher.Encrypt(ctx, record.MAC)
 	if err != nil {
 		return fmt.Errorf("journey: encrypt mac: %w", err)
 	}

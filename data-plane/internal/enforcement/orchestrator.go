@@ -2,52 +2,49 @@ package enforcement
 
 import (
 	"context"
+	cryptorand "crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"math/rand/v2"
+	mathrand "math/rand/v2"
+	"os"
+	"sync"
 	"time"
 )
 
 const (
-	// DefaultMaxAttempts 为首次下发加 5 次重试，对应 1/2/4/8/16s 退避序列。
-	DefaultMaxAttempts = 6
-	// DefaultBaseBackoff 是首次退避时长。
-	DefaultBaseBackoff = time.Second
-	// DefaultDeadLetterCapacity 是内存死信队列默认容量。
+	DefaultMaxAttempts        = 6
+	DefaultBaseBackoff        = time.Second
 	DefaultDeadLetterCapacity = 1000
+	DefaultCommandLease       = 30 * time.Second
 )
 
-// ErrCommandFailed 表示指令重试耗尽或遇到不可重试错误。
 var ErrCommandFailed = errors.New("orchestrator: command failed")
-
-// ErrCompensationFailed 表示补偿回滚失败，指令需要人工介入。
 var ErrCompensationFailed = errors.New("orchestrator: compensation failed")
 
-// Sleeper 等待退避时长，测试可注入无等待实现。
 type Sleeper func(ctx context.Context, delay time.Duration) error
-
-// Jitter 对退避时长叠加抖动。
 type Jitter func(delay time.Duration) time.Duration
 
-// Orchestrator 实现执行编排层：幂等登记、状态机、指数退避重试、回读校验与 Saga 补偿。
-// 同一 command_id 只会产生一条指令记录；同设备串行由上层调度保证。
 type Orchestrator struct {
-	adapter     Adapter
-	store       CommandStore
-	deadLetters DeadLetterQueue
-	alerter     Alerter
-	stats       *Stats
-	now         func() time.Time
-	sleeper     Sleeper
-	jitter      Jitter
-	maxAttempts int
-	baseBackoff time.Duration
+	adapter      Adapter
+	store        CommandStore
+	persistent   PersistentCommandStore
+	deadLetters  DeadLetterQueue
+	alerter      Alerter
+	stats        *Stats
+	now          func() time.Time
+	sleeper      Sleeper
+	jitter       Jitter
+	maxAttempts  int
+	baseBackoff  time.Duration
+	commandLease time.Duration
+	workerID     string
+	scopesMu     sync.RWMutex
+	scopes       map[string]CommandScope
 }
 
-// OrchestratorOption 覆盖编排器的默认行为。
 type OrchestratorOption func(*Orchestrator)
 
-// WithCommandStore 注入指令存储。
 func WithCommandStore(store CommandStore) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if store != nil {
@@ -56,7 +53,15 @@ func WithCommandStore(store CommandStore) OrchestratorOption {
 	}
 }
 
-// WithDeadLetterQueue 注入死信队列。
+// WithPersistentCommandStore 启用跨进程共享的命令存储。
+func WithPersistentCommandStore(store PersistentCommandStore) OrchestratorOption {
+	return func(o *Orchestrator) {
+		if store != nil {
+			o.persistent = store
+		}
+	}
+}
+
 func WithDeadLetterQueue(queue DeadLetterQueue) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if queue != nil {
@@ -65,7 +70,6 @@ func WithDeadLetterQueue(queue DeadLetterQueue) OrchestratorOption {
 	}
 }
 
-// WithAlerter 注入告警接收器。
 func WithAlerter(alerter Alerter) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if alerter != nil {
@@ -74,7 +78,6 @@ func WithAlerter(alerter Alerter) OrchestratorOption {
 	}
 }
 
-// WithStats 注入执行指标采集器；默认使用独立内存计数器。
 func WithStats(stats *Stats) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if stats != nil {
@@ -83,7 +86,6 @@ func WithStats(stats *Stats) OrchestratorOption {
 	}
 }
 
-// WithOrchestratorClock 注入时钟，便于测试确定性时间。
 func WithOrchestratorClock(now func() time.Time) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if now != nil {
@@ -92,7 +94,6 @@ func WithOrchestratorClock(now func() time.Time) OrchestratorOption {
 	}
 }
 
-// WithSleeper 注入等待实现。
 func WithSleeper(sleeper Sleeper) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if sleeper != nil {
@@ -101,7 +102,6 @@ func WithSleeper(sleeper Sleeper) OrchestratorOption {
 	}
 }
 
-// WithJitter 注入抖动实现。
 func WithJitter(jitter Jitter) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if jitter != nil {
@@ -110,7 +110,6 @@ func WithJitter(jitter Jitter) OrchestratorOption {
 	}
 }
 
-// WithMaxAttempts 设置最大下发尝试次数。
 func WithMaxAttempts(attempts int) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if attempts > 0 {
@@ -119,7 +118,6 @@ func WithMaxAttempts(attempts int) OrchestratorOption {
 	}
 }
 
-// WithBaseBackoff 设置首次退避时长。
 func WithBaseBackoff(delay time.Duration) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if delay > 0 {
@@ -128,19 +126,30 @@ func WithBaseBackoff(delay time.Duration) OrchestratorOption {
 	}
 }
 
-// NewOrchestrator 创建执行编排器，默认使用内存存储、死信队列与告警接收器。
+func WithCommandLease(lease time.Duration) OrchestratorOption {
+	return func(o *Orchestrator) {
+		if lease > 0 {
+			o.commandLease = lease
+		}
+	}
+}
+
+func WithWorkerID(workerID string) OrchestratorOption {
+	return func(o *Orchestrator) {
+		if workerID != "" {
+			o.workerID = workerID
+		}
+	}
+}
+
 func NewOrchestrator(adapter Adapter, options ...OrchestratorOption) *Orchestrator {
 	orchestrator := &Orchestrator{
-		adapter:     adapter,
-		store:       NewMemoryCommandStore(),
+		adapter: adapter, store: NewMemoryCommandStore(),
 		deadLetters: NewMemoryDeadLetterQueue(DefaultDeadLetterCapacity),
-		alerter:     NewMemoryAlerter(),
-		stats:       NewStats(),
-		now:         time.Now,
-		sleeper:     sleepWithContext,
-		jitter:      defaultJitter,
-		maxAttempts: DefaultMaxAttempts,
-		baseBackoff: DefaultBaseBackoff,
+		alerter:     NewMemoryAlerter(), stats: NewStats(), now: time.Now,
+		sleeper: sleepWithContext, jitter: defaultJitter, maxAttempts: DefaultMaxAttempts,
+		baseBackoff: DefaultBaseBackoff, commandLease: DefaultCommandLease,
+		workerID: defaultWorkerID(), scopes: make(map[string]CommandScope),
 	}
 	for _, option := range options {
 		option(orchestrator)
@@ -148,35 +157,90 @@ func NewOrchestrator(adapter Adapter, options ...OrchestratorOption) *Orchestrat
 	return orchestrator
 }
 
-// Submit 幂等登记动作：相同 command_id 重复提交返回首次记录，不产生重复动作。
+// Submit 由数据库唯一约束决定首次写入，重复提交返回已持久化的首条命令。
 func (o *Orchestrator) Submit(action Action) (Command, error) {
 	action = NormalizeAction(action, o.now())
 	if err := action.Validate(); err != nil {
 		return Command{}, err
 	}
+	o.rememberScope(action.CommandID, CommandScope{TenantID: action.TenantID, RegionID: action.RegionID})
+	if o.persistent != nil {
+		now := o.now()
+		command, _, err := o.persistent.Create(context.Background(), Command{
+			Action: action, State: StatePending, CreatedAt: now, UpdatedAt: now,
+		})
+		return command, err
+	}
 	if existing, ok := o.store.Get(action.CommandID); ok {
 		return existing, nil
 	}
 	now := o.now()
-	command := Command{
-		Action:    action,
-		State:     StatePending,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
+	command := Command{Action: action, State: StatePending, CreatedAt: now, UpdatedAt: now}
 	o.store.Save(command)
 	return command, nil
 }
 
-// Process 推进指令状态机直到成功、失败或补偿回滚。
-// 返回的 error 在指令暂停（上下文取消）时保留 PENDING，便于恢复后继续。
 func (o *Orchestrator) Process(ctx context.Context, commandID string) (Command, error) {
+	if o.persistent != nil {
+		scope, ok := o.scope(commandID)
+		if !ok {
+			return Command{}, fmt.Errorf("%w for command %s", ErrScopeRequired, commandID)
+		}
+		return o.ProcessInScope(ctx, scope, commandID)
+	}
 	command, ok := o.store.Get(commandID)
 	if !ok {
 		return Command{}, fmt.Errorf("%w: %s", ErrCommandNotFound, commandID)
 	}
+	return o.processClaimed(ctx, command)
+}
+
+// ProcessInScope 原子领取指定命令；其他副本持有有效租约时不调用设备。
+func (o *Orchestrator) ProcessInScope(ctx context.Context, scope CommandScope, commandID string) (Command, error) {
+	if o.persistent == nil {
+		return o.Process(ctx, commandID)
+	}
+	o.rememberScope(commandID, scope)
+	command, claimed, err := o.persistent.Claim(ctx, scope, commandID, o.workerID, o.commandLease)
+	if err != nil {
+		return Command{}, err
+	}
+	if !claimed {
+		command, found, err := o.persistent.Get(ctx, scope, commandID)
+		if err != nil {
+			return Command{}, err
+		}
+		if !found {
+			return Command{}, fmt.Errorf("%w: %s", ErrCommandNotFound, commandID)
+		}
+		if command.State.Terminal() {
+			return command, nil
+		}
+		return command, ErrClaimLost
+	}
+	return o.processClaimed(ctx, command)
+}
+
+func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Command, error) {
 	if command.State.Terminal() {
 		return command, nil
+	}
+	if command.State == StateCompensating {
+		return o.compensate(ctx, command, command.LastError)
+	}
+	if (command.State == StateRunning || command.State == StateVerifying) &&
+		!command.AttemptStartedAt.IsZero() && command.AttemptFinishedAt.IsZero() {
+		command.LastError = "interrupted attempt recovered"
+		command.AttemptFinishedAt = o.now()
+		command.State = StateRetrying
+		command.NextAttemptAt = o.now()
+		command.LeaseUntil = o.now().Add(o.commandLease)
+		if err := o.save(ctx, &command); err != nil {
+			return command, err
+		}
+		if command.Attempts >= o.maxAttempts {
+			return o.fail(command, "retry attempts exhausted")
+		}
 	}
 
 	if !command.SnapshotTaken {
@@ -186,11 +250,12 @@ func (o *Orchestrator) Process(ctx context.Context, commandID string) (Command, 
 			command.Snapshot = snapshot
 			command.SnapshotTaken = true
 			command.UpdatedAt = o.now()
-			o.store.Save(command)
+			if err := o.save(ctx, &command); err != nil {
+				return command, err
+			}
 		case ctx.Err() != nil:
 			return o.pause(command, err)
 		}
-		// 快照不可用时继续下发，补偿退化为按动作逆操作回滚。
 	}
 
 	desired, err := DesiredState(command.Action)
@@ -202,10 +267,18 @@ func (o *Orchestrator) Process(ctx context.Context, commandID string) (Command, 
 		if err := ctx.Err(); err != nil {
 			return o.pause(command, err)
 		}
+		now := o.now()
 		command.State = StateRunning
 		command.Attempts++
-		command.UpdatedAt = o.now()
-		o.store.Save(command)
+		command.LastError = ""
+		command.AttemptStartedAt = now
+		command.AttemptFinishedAt = time.Time{}
+		command.NextAttemptAt = time.Time{}
+		command.LeaseUntil = now.Add(o.commandLease)
+		command.UpdatedAt = now
+		if err := o.save(ctx, &command); err != nil {
+			return command, err
+		}
 
 		result, applyErr := o.adapter.Apply(ctx, command.Action)
 		command.Result = result
@@ -214,32 +287,40 @@ func (o *Orchestrator) Process(ctx context.Context, commandID string) (Command, 
 		}
 
 		if applyErr == nil && result.OK() {
+			command.State = StateVerifying
+			command.LastError = ""
+			command.UpdatedAt = o.now()
+			if err := o.save(ctx, &command); err != nil {
+				return command, err
+			}
 			matched, verifyErr := o.verify(ctx, command, desired)
 			if verifyErr == nil && matched {
 				return o.succeed(command)
 			}
 			if verifyErr != nil {
+				command.LastError = verifyErr.Error()
+				command.AttemptFinishedAt = o.now()
 				if !retryable(KindOf(verifyErr)) {
 					return o.fail(command, fmt.Sprintf("non-retryable %s", KindOf(verifyErr)))
 				}
-				command.LastError = verifyErr.Error()
 			} else {
-				// 回读不一致重试一次，仍不一致则进入补偿。
 				matched, verifyErr = o.verify(ctx, command, desired)
 				if verifyErr == nil && matched {
 					return o.succeed(command)
 				}
+				command.AttemptFinishedAt = o.now()
 				if verifyErr == nil {
 					return o.compensate(ctx, command, "readback mismatch")
 				}
+				command.LastError = verifyErr.Error()
 				if !retryable(KindOf(verifyErr)) {
 					return o.fail(command, fmt.Sprintf("non-retryable %s", KindOf(verifyErr)))
 				}
-				command.LastError = verifyErr.Error()
 			}
 		} else {
 			kind := KindOf(applyErr)
 			command.LastError = describeFailure(result, applyErr)
+			command.AttemptFinishedAt = o.now()
 			if !retryable(kind) {
 				return o.fail(command, fmt.Sprintf("non-retryable %s", kind))
 			}
@@ -248,15 +329,30 @@ func (o *Orchestrator) Process(ctx context.Context, commandID string) (Command, 
 		if command.Attempts >= o.maxAttempts {
 			break
 		}
-		if err := o.sleeper(ctx, o.backoff(command.Attempts)); err != nil {
+		delay := o.backoff(command.Attempts)
+		command.State = StateRetrying
+		command.NextAttemptAt = o.now().Add(delay)
+		command.LeaseUntil = command.NextAttemptAt.Add(o.commandLease)
+		command.UpdatedAt = o.now()
+		if err := o.save(ctx, &command); err != nil {
+			return command, err
+		}
+		if err := o.sleeper(ctx, delay); err != nil {
 			return o.pause(command, err)
 		}
 	}
 	return o.fail(command, "retry attempts exhausted")
 }
 
-// RecoverPending 在断网恢复或进程重启后继续处理未完成指令。
+// RecoverPending 保留内存路径；持久路径在仅登记一个作用域时恢复该作用域。
 func (o *Orchestrator) RecoverPending(ctx context.Context) ([]Command, error) {
+	if o.persistent != nil {
+		scopes := o.registeredScopes()
+		if len(scopes) != 1 {
+			return nil, fmt.Errorf("%w: use RecoverPendingInScope", ErrScopeRequired)
+		}
+		return o.RecoverPendingInScope(ctx, scopes[0])
+	}
 	commands := o.store.List()
 	processed := make([]Command, 0, len(commands))
 	var failures []error
@@ -276,22 +372,56 @@ func (o *Orchestrator) RecoverPending(ctx context.Context) ([]Command, error) {
 	return processed, errors.Join(failures...)
 }
 
-// Command 返回指令记录副本。
+// RecoverPendingInScope 逐条原子领取 PENDING/RUNNING/RETRYING/COMPENSATING 命令。
+func (o *Orchestrator) RecoverPendingInScope(ctx context.Context, scope CommandScope) ([]Command, error) {
+	if o.persistent == nil {
+		return o.RecoverPending(ctx)
+	}
+	processed := []Command{}
+	var failures []error
+	for ctx.Err() == nil {
+		command, claimed, err := o.persistent.ClaimPending(ctx, scope, o.workerID, o.commandLease)
+		if err != nil {
+			failures = append(failures, err)
+			break
+		}
+		if !claimed {
+			break
+		}
+		o.rememberScope(command.Action.CommandID, scope)
+		updated, err := o.processClaimed(ctx, command)
+		processed = append(processed, updated)
+		if err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return processed, errors.Join(failures...)
+}
+
 func (o *Orchestrator) Command(commandID string) (Command, bool) {
+	if o.persistent != nil {
+		scope, ok := o.scope(commandID)
+		if !ok {
+			return Command{}, false
+		}
+		command, found, err := o.CommandInScope(context.Background(), scope, commandID)
+		return command, found && err == nil
+	}
 	return o.store.Get(commandID)
 }
 
-// Stats 返回执行指标采集器。
-func (o *Orchestrator) Stats() *Stats {
-	return o.stats
+func (o *Orchestrator) CommandInScope(ctx context.Context, scope CommandScope, commandID string) (Command, bool, error) {
+	if o.persistent != nil {
+		return o.persistent.Get(ctx, scope, commandID)
+	}
+	command, ok := o.store.Get(commandID)
+	return command, ok, nil
 }
 
-// DeadLetters 返回当前死信副本。
-func (o *Orchestrator) DeadLetters() []DeadLetter {
-	return o.deadLetters.List()
-}
+func (o *Orchestrator) Stats() *Stats { return o.stats }
 
-// Alerts 返回默认内存告警接收器中的告警；注入自定义接收器时返回空。
+func (o *Orchestrator) DeadLetters() []DeadLetter { return o.deadLetters.List() }
+
 func (o *Orchestrator) Alerts() []Alert {
 	if memory, ok := o.alerter.(*MemoryAlerter); ok {
 		return memory.Alerts()
@@ -315,19 +445,29 @@ func (o *Orchestrator) verify(ctx context.Context, command Command, desired []AC
 func (o *Orchestrator) succeed(command Command) (Command, error) {
 	command.State = StateSucceeded
 	command.LastError = ""
+	command.AttemptFinishedAt = o.now()
 	command.UpdatedAt = o.now()
-	o.store.Save(command)
+	if err := o.finalize(&command, nil, nil); err != nil {
+		return command, err
+	}
 	o.stats.MarkSucceeded()
 	return command, nil
 }
 
 func (o *Orchestrator) pause(command Command, cause error) (Command, error) {
 	command.State = StatePending
+	command.NextAttemptAt = time.Time{}
+	command.LeaseUntil = time.Time{}
+	if !command.AttemptStartedAt.IsZero() && command.AttemptFinishedAt.IsZero() {
+		command.AttemptFinishedAt = o.now()
+	}
 	if cause != nil {
 		command.LastError = cause.Error()
 	}
 	command.UpdatedAt = o.now()
-	o.store.Save(command)
+	if err := o.save(context.Background(), &command); err != nil {
+		return command, errors.Join(cause, err)
+	}
 	return command, cause
 }
 
@@ -335,28 +475,33 @@ func (o *Orchestrator) fail(command Command, reason string) (Command, error) {
 	now := o.now()
 	command.State = StateFailed
 	command.UpdatedAt = now
-	o.store.Save(command)
-	o.deadLetters.Add(DeadLetter{
-		CommandID:    command.Action.CommandID,
-		DeviceIDHash: command.Action.DeviceIDHash,
-		ActionType:   command.Action.ActionType,
-		Attempts:     command.Attempts,
-		Reason:       reason,
-		LastError:    command.LastError,
-		FailedAt:     now,
-	})
+	if !command.AttemptStartedAt.IsZero() && command.AttemptFinishedAt.IsZero() {
+		command.AttemptFinishedAt = now
+	}
+	deadLetter := DeadLetter{CommandID: command.Action.CommandID, DeviceIDHash: command.Action.DeviceIDHash,
+		ActionType: command.Action.ActionType, Attempts: command.Attempts, Reason: reason,
+		LastError: command.LastError, FailedAt: now}
+	alert := Alert{Kind: AlertExecutionFailed, CommandID: command.Action.CommandID,
+		DeviceIDHash: command.Action.DeviceIDHash, Message: reason, At: now}
+	if err := o.finalize(&command, &deadLetter, &alert); err != nil {
+		return command, err
+	}
 	o.stats.MarkFailed()
-	o.alerter.Notify(Alert{
-		Kind:         AlertExecutionFailed,
-		CommandID:    command.Action.CommandID,
-		DeviceIDHash: command.Action.DeviceIDHash,
-		Message:      reason,
-		At:           now,
-	})
 	return command, fmt.Errorf("%w: %s (%s)", ErrCommandFailed, command.Action.CommandID, reason)
 }
 
 func (o *Orchestrator) compensate(ctx context.Context, command Command, reason string) (Command, error) {
+	if reason == "" {
+		reason = "readback mismatch"
+	}
+	command.State = StateCompensating
+	command.LastError = reason
+	command.AttemptFinishedAt = o.now()
+	command.LeaseUntil = o.now().Add(o.commandLease)
+	command.UpdatedAt = o.now()
+	if err := o.save(ctx, &command); err != nil {
+		return command, err
+	}
 	snapshot := command.Snapshot
 	if command.SnapshotTaken && snapshot == nil {
 		snapshot = []ACLEntry{}
@@ -364,38 +509,87 @@ func (o *Orchestrator) compensate(ctx context.Context, command Command, reason s
 	rollbackErr := o.adapter.Rollback(ctx, command.Action, snapshot)
 	now := o.now()
 	command.UpdatedAt = now
-	alert := Alert{
-		CommandID:    command.Action.CommandID,
-		DeviceIDHash: command.Action.DeviceIDHash,
-		Message:      reason,
-		At:           now,
-	}
+	alert := Alert{CommandID: command.Action.CommandID, DeviceIDHash: command.Action.DeviceIDHash,
+		Message: reason, At: now}
 	if rollbackErr != nil {
 		command.State = StateFailed
 		command.LastError = "compensation failed: " + rollbackErr.Error()
 		alert.Kind = AlertRollbackFailed
 		alert.Message = command.LastError
-		o.alerter.Notify(alert)
-		o.store.Save(command)
+		deadLetter := DeadLetter{CommandID: command.Action.CommandID, DeviceIDHash: command.Action.DeviceIDHash,
+			ActionType: command.Action.ActionType, Attempts: command.Attempts, Reason: "COMPENSATION_FAILED",
+			LastError: command.LastError, FailedAt: now}
+		if err := o.finalize(&command, &deadLetter, &alert); err != nil {
+			return command, err
+		}
 		o.stats.MarkFailed()
-		o.deadLetters.Add(DeadLetter{
-			CommandID:    command.Action.CommandID,
-			DeviceIDHash: command.Action.DeviceIDHash,
-			ActionType:   command.Action.ActionType,
-			Attempts:     command.Attempts,
-			Reason:       "COMPENSATION_FAILED",
-			LastError:    command.LastError,
-			FailedAt:     now,
-		})
 		return command, fmt.Errorf("%w: %v", ErrCompensationFailed, rollbackErr)
 	}
 	command.State = StateRolledBack
 	command.LastError = reason
 	alert.Kind = AlertRolledBack
-	o.alerter.Notify(alert)
-	o.store.Save(command)
+	if err := o.finalize(&command, nil, &alert); err != nil {
+		return command, err
+	}
 	o.stats.MarkRolledBack()
 	return command, nil
+}
+
+func (o *Orchestrator) save(ctx context.Context, command *Command) error {
+	if o.persistent != nil {
+		return o.persistent.Save(ctx, command)
+	}
+	o.store.Save(*command)
+	return nil
+}
+
+func (o *Orchestrator) finalize(command *Command, deadLetter *DeadLetter, alert *Alert) error {
+	if o.persistent != nil {
+		return o.persistent.Finalize(context.Background(), command, deadLetter, alert)
+	}
+	o.store.Save(*command)
+	if deadLetter != nil {
+		o.deadLetters.Add(*deadLetter)
+	}
+	if alert != nil {
+		o.alerter.Notify(*alert)
+	}
+	return nil
+}
+
+func (o *Orchestrator) rememberScope(commandID string, scope CommandScope) {
+	o.scopesMu.Lock()
+	defer o.scopesMu.Unlock()
+	o.scopes[commandID] = scope
+}
+
+func (o *Orchestrator) scope(commandID string) (CommandScope, bool) {
+	o.scopesMu.RLock()
+	defer o.scopesMu.RUnlock()
+	scope, ok := o.scopes[commandID]
+	return scope, ok
+}
+
+func (o *Orchestrator) registeredScopes() []CommandScope {
+	o.scopesMu.RLock()
+	defer o.scopesMu.RUnlock()
+	unique := make(map[CommandScope]struct{})
+	for _, scope := range o.scopes {
+		unique[scope] = struct{}{}
+	}
+	scopes := make([]CommandScope, 0, len(unique))
+	for scope := range unique {
+		scopes = append(scopes, scope)
+	}
+	return scopes
+}
+
+func defaultWorkerID() string {
+	var random [8]byte
+	if _, err := cryptorand.Read(random[:]); err != nil {
+		return fmt.Sprintf("worker-%d", os.Getpid())
+	}
+	return fmt.Sprintf("worker-%d-%s", os.Getpid(), hex.EncodeToString(random[:]))
 }
 
 func (o *Orchestrator) backoff(failedAttempt int) time.Duration {
@@ -409,9 +603,7 @@ func (o *Orchestrator) backoff(failedAttempt int) time.Duration {
 	return o.jitter(o.baseBackoff << uint(shift))
 }
 
-func retryable(kind ErrorKind) bool {
-	return kind == ErrorKindTimeout
-}
+func retryable(kind ErrorKind) bool { return kind == ErrorKindTimeout }
 
 func describeFailure(result ExecutionResult, err error) string {
 	switch {
@@ -439,5 +631,5 @@ func defaultJitter(delay time.Duration) time.Duration {
 	if delay <= 0 {
 		return delay
 	}
-	return time.Duration(float64(delay) * (0.8 + 0.4*rand.Float64()))
+	return time.Duration(float64(delay) * (0.8 + 0.4*mathrand.Float64()))
 }

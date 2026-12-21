@@ -213,6 +213,12 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Create separated migration and application roles
+        run: |
+          docker run --rm --network host \
+            -v "$PWD/data-plane/tests:/tests:ro" \
+            -e PGPASSWORD=tcgp postgres:16 \
+            psql -h 127.0.0.1 -U tcgp -d tcgp_region -f /tests/init_roles.sql
       - name: Flyway migrate twice
         run: |
           for run in 1 2; do
@@ -222,15 +228,21 @@ jobs:
               flyway/flyway:10.20.1 \
               -locations=filesystem:/flyway/migrations \
               -url="jdbc:postgresql://127.0.0.1:5432/tcgp_region" \
-              -user=tcgp -password=tcgp -connectRetries=10 migrate
+              -user=tcgp_migrate -password=tcgp_migrate_dev_only -connectRetries=10 migrate
             echo "::endgroup::"
           done
       - name: Verify regional schema
         run: |
           docker run --rm --network host \
             -v "$PWD/data-plane/tests:/tests:ro" \
-            -e PGPASSWORD=tcgp postgres:16 \
-            psql -h 127.0.0.1 -U tcgp -d tcgp_region -f /tests/verify_schema.sql
+            -e PGPASSWORD=tcgp_migrate_dev_only postgres:16 \
+            psql -h 127.0.0.1 -U tcgp_migrate -d tcgp_region -f /tests/verify_schema.sql
+      - name: Verify tenant and region isolation as application role
+        run: |
+          docker run --rm --network host \
+            -v "$PWD/data-plane/tests:/tests:ro" \
+            -e PGPASSWORD=tcgp_app_dev_only postgres:16 \
+            psql -h 127.0.0.1 -U tcgp_app -d tcgp_region -f /tests/verify_rls.sql
       - uses: actions/setup-go@v5
         with:
           go-version-file: data-plane/go.mod
@@ -239,6 +251,11 @@ jobs:
         env:
           TEST_POSTGRES_DSN: postgres://tcgp:tcgp@127.0.0.1:5432/tcgp_region?sslmode=disable
         run: go test ./internal/detection ./internal/query -run 'Postgres|Outbox|TenantIsolation' -count=1
+      - name: Test command and DLQ persistence as application role
+        working-directory: data-plane
+        env:
+          TEST_POSTGRES_DSN: postgres://tcgp_app:tcgp_app_dev_only@127.0.0.1:5432/tcgp_region?sslmode=disable
+        run: go test -race ./internal/enforcement ./internal/ingest -run 'Postgres' -count=1
 
   secret-scan:
     runs-on: ubuntu-latest

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tcgp/data-plane/internal/l3"
 )
 
 const (
@@ -58,7 +59,15 @@ func TestPostgresStoreEnforcesTenantIsolation(t *testing.T) {
 		}
 	}
 
-	store := NewPostgresStore(pool, []byte("query-integration-pepper-0123456789"))
+	kms, err := l3.NewLocalFakeKMS(map[string][]byte{"query-integration": []byte("query-integration-kek-0123456789abcdef")})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	cipher, err := l3.NewEnvelopeService(kms, "query-integration", nil)
+	if err != nil {
+		t.Fatalf("new L3 cipher: %v", err)
+	}
+	store := NewPostgresStore(pool, cipher)
 	pageA, err := store.ListComplianceResults(ctx, Scope{TenantID: tenantA, RegionID: regionA}, Paging{Page: 1, PageSize: 20}, ComplianceFilter{})
 	if err != nil {
 		t.Fatalf("list tenant A compliance results: %v", err)

@@ -34,18 +34,22 @@ func TestSanitizeOutboxErrorRedactsSyntheticL3Values(t *testing.T) {
 	}
 }
 
-func TestNewKafkaMessageUsesOutboxIDAndTraceHeader(t *testing.T) {
+func TestNewKafkaMessageUsesStableDeviceHashAndTraceHeader(t *testing.T) {
 	event := OutboxEvent{
-		ID:      "4d23798d-92b2-4f3b-a42d-24e2a1cbde2f",
-		Payload: json.RawMessage(`{"id":"event-id"}`),
+		ID:           "4d23798d-92b2-4f3b-a42d-24e2a1cbde2f",
+		DeviceIDHash: strings.Repeat("ab", 32),
+		Payload:      json.RawMessage(`{"id":"event-id"}`),
 		Headers: map[string]string{
 			"trace_id": "trace-test",
 			"password": "must-not-be-forwarded",
 		},
 	}
 	message := newKafkaMessage(defaultOutboxTopic, event)
-	if string(message.Key) != event.ID {
-		t.Fatalf("message key = %q, want %q", message.Key, event.ID)
+	if string(message.Key) != event.DeviceIDHash {
+		t.Fatalf("message key = %q, want %q", message.Key, event.DeviceIDHash)
+	}
+	if string(message.Key) == event.ID {
+		t.Fatal("message key must not use the random outbox ID")
 	}
 	if string(message.Value) != string(event.Payload) {
 		t.Fatalf("message value = %s, want %s", message.Value, event.Payload)

@@ -123,12 +123,12 @@ type DeviceSensitive struct {
 // PostgresStore 是区域 PostgreSQL 只读查询实现。
 type PostgresStore struct {
 	pool   *pgxpool.Pool
-	pepper []byte
+	cipher *l3.EnvelopeService
 }
 
-// NewPostgresStore 创建只读查询存储；pepper 用于在内存中解密 L3 字段以生成脱敏展示。
-func NewPostgresStore(pool *pgxpool.Pool, pepper []byte) *PostgresStore {
-	return &PostgresStore{pool: pool, pepper: append([]byte(nil), pepper...)}
+// NewPostgresStore 创建只读查询存储；独立的 L3 信封服务用于在内存中解密封装字段。
+func NewPostgresStore(pool *pgxpool.Pool, cipher *l3.EnvelopeService) *PostgresStore {
+	return &PostgresStore{pool: pool, cipher: cipher}
 }
 
 // ListComplianceResults 按租户与区域分页查询检测结果。
@@ -281,8 +281,8 @@ func (s *PostgresStore) ListDevices(
 			return Page[Device]{}, fmt.Errorf("query: scan device: %w", err)
 		}
 		item.Status = deviceStatusFromDB(status)
-		item.HostnameMasked = s.maskHostname(hostnameCipher)
-		item.IPMasked = s.maskIP(ipCipher)
+		item.HostnameMasked = s.maskHostname(ctx, hostnameCipher)
+		item.IPMasked = s.maskIP(ctx, ipCipher)
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -396,15 +396,15 @@ func (s *PostgresStore) DeviceSensitive(
 		return DeviceSensitive{}, fmt.Errorf("query: commit device sensitive query: %w", err)
 	}
 
-	hostname, err := l3.Decrypt(s.pepper, hostnameCipher)
+	hostname, err := s.cipher.Decrypt(ctx, hostnameCipher)
 	if err != nil {
 		return DeviceSensitive{}, fmt.Errorf("query: decrypt hostname: %w", err)
 	}
-	ip, err := l3.Decrypt(s.pepper, ipCipher)
+	ip, err := s.cipher.Decrypt(ctx, ipCipher)
 	if err != nil {
 		return DeviceSensitive{}, fmt.Errorf("query: decrypt ip: %w", err)
 	}
-	mac, err := l3.Decrypt(s.pepper, macCipher)
+	mac, err := s.cipher.Decrypt(ctx, macCipher)
 	if err != nil {
 		return DeviceSensitive{}, fmt.Errorf("query: decrypt mac: %w", err)
 	}
@@ -416,22 +416,22 @@ func (s *PostgresStore) DeviceSensitive(
 	}, nil
 }
 
-func (s *PostgresStore) maskHostname(ciphertext []byte) string {
-	if len(ciphertext) == 0 {
+func (s *PostgresStore) maskHostname(ctx context.Context, ciphertext []byte) string {
+	if len(ciphertext) == 0 || s.cipher == nil {
 		return maskedValue
 	}
-	plaintext, err := l3.Decrypt(s.pepper, ciphertext)
+	plaintext, err := s.cipher.Decrypt(ctx, ciphertext)
 	if err != nil || plaintext == "" {
 		return maskedValue
 	}
 	return l3.MaskHostname(plaintext)
 }
 
-func (s *PostgresStore) maskIP(ciphertext []byte) string {
-	if len(ciphertext) == 0 {
+func (s *PostgresStore) maskIP(ctx context.Context, ciphertext []byte) string {
+	if len(ciphertext) == 0 || s.cipher == nil {
 		return maskedValue
 	}
-	plaintext, err := l3.Decrypt(s.pepper, ciphertext)
+	plaintext, err := s.cipher.Decrypt(ctx, ciphertext)
 	if err != nil || plaintext == "" {
 		return maskedValue
 	}

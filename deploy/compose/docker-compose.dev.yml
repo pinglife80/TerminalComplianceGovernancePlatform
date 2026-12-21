@@ -19,14 +19,25 @@ services:
       timeout: 5s
       retries: 5
 
-  migrate:
-    image: flyway/flyway:10.20.1
-    command: -url=jdbc:postgresql://postgres:5432/tcgp -user=tcgp -password=tcgp_dev_only -locations=filesystem:/flyway/migrations -connectRetries=20 migrate
+  db-roles:
+    image: postgres:16-alpine
+    environment:
+      PGPASSWORD: tcgp_dev_only
+    command: ["psql", "-h", "postgres", "-U", "tcgp", "-d", "tcgp", "-f", "/roles.sql"]
     volumes:
-      - ../../data-plane/migrations:/flyway/migrations:ro
+      - ../../data-plane/tests/init_roles.sql:/roles.sql:ro
     depends_on:
       postgres:
         condition: service_healthy
+
+  migrate:
+    image: flyway/flyway:10.20.1
+    command: -url=jdbc:postgresql://postgres:5432/tcgp -user=tcgp_migrate -password=tcgp_migrate_dev_only -locations=filesystem:/flyway/migrations -connectRetries=20 migrate
+    volumes:
+      - ../../data-plane/migrations:/flyway/migrations:ro
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
 
   redis:
     image: redis:7-alpine
@@ -86,9 +97,12 @@ services:
       DEMO_CONTROL_PLANE_URL: http://control-plane:8080
       DETECTION_TENANT_ID: 11111111-1111-4111-8111-111111111111
       DETECTION_RULES_PATH: /rules
-      # 仅本地演示使用的固定 pepper，禁止用于任何共享或生产环境。
+      # 仅本地演示使用的独立固定密钥，禁止用于任何共享或生产环境。
       DETECTION_IDENTITY_PEPPER: local-demo-pepper-0123456789abcdef
-      POSTGRES_DSN: postgres://tcgp:tcgp_dev_only@postgres:5432/tcgp?sslmode=disable
+      DETECTION_HMAC_KEY: local-demo-hmac-key-0123456789abcdef
+      L3_FAKE_KMS_KEY_ID: region-local-l3
+      L3_FAKE_KMS_KEK: local-demo-l3-kek-0123456789abcdef
+      POSTGRES_DSN: postgres://tcgp_app:tcgp_app_dev_only@postgres:5432/tcgp?sslmode=disable
       KAFKA_BROKERS: kafka:9092
       DETECTION_OUTBOX_TOPIC: detected.results
     ports:

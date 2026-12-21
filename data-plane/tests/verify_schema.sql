@@ -8,7 +8,8 @@ BEGIN
     SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY[
         'device', 'device_identity_history', 'event_record', 'compliance_result',
-        'action', 'action_attempt', 'audit_record', 'outbox'
+        'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+        'ingest_dead_letter', 'audit_record', 'outbox'
     ]) AS t
     WHERE NOT EXISTS (
         SELECT 1 FROM information_schema.tables
@@ -43,7 +44,8 @@ BEGIN
     SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY[
         'device', 'device_identity_history', 'event_record', 'compliance_result',
-        'action', 'action_attempt', 'audit_record', 'outbox'
+        'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+        'ingest_dead_letter', 'audit_record', 'outbox'
     ]) AS t
     WHERE NOT EXISTS (
         SELECT 1 FROM information_schema.columns
@@ -66,10 +68,51 @@ BEGIN
     WHERE schemaname = 'public'
       AND tablename IN (
           'device', 'device_identity_history', 'event_record', 'compliance_result',
-          'action', 'action_attempt', 'audit_record', 'outbox'
+          'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+          'ingest_dead_letter', 'audit_record', 'outbox'
       )
       AND NOT rowsecurity;
     IF missing IS NOT NULL THEN
         RAISE EXCEPTION '未启用 RLS 的表: %', missing;
+    END IF;
+END $$;
+
+DO $$
+DECLARE
+    missing text;
+BEGIN
+    SELECT string_agg(relname, ', ') INTO missing
+    FROM pg_class
+    WHERE relnamespace = 'public'::regnamespace
+      AND relname IN (
+          'device', 'device_identity_history', 'event_record', 'compliance_result',
+          'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+          'ingest_dead_letter', 'audit_record', 'outbox'
+      )
+      AND NOT relforcerowsecurity;
+    IF missing IS NOT NULL THEN
+        RAISE EXCEPTION '未启用 FORCE RLS 的表: %', missing;
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'tcgp_app') THEN
+        RAISE EXCEPTION 'tcgp_app 不得为 superuser 或 BYPASSRLS';
+    END IF;
+    IF (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'tcgp_migrate') THEN
+        RAISE EXCEPTION 'tcgp_migrate 不得为 superuser 或 BYPASSRLS';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_tables
+        WHERE schemaname = 'public' AND tableowner = 'tcgp_app'
+    ) THEN
+        RAISE EXCEPTION 'tcgp_app 不得拥有任何业务表';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_tables
+        WHERE schemaname = 'public' AND tablename = 'action' AND tableowner = 'tcgp_migrate'
+    ) THEN
+        RAISE EXCEPTION 'action 必须由独立迁移 owner 所有';
     END IF;
 END $$;

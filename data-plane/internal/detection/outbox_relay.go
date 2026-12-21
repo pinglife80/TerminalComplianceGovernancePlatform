@@ -2,11 +2,15 @@ package detection
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -28,10 +32,11 @@ const (
 
 // OutboxEvent 是待投递事件的最小表示，不包含租户明文业务数据。
 type OutboxEvent struct {
-	ID       string
-	Payload  json.RawMessage
-	Headers  map[string]string
-	Attempts int
+	ID           string
+	DeviceIDHash string
+	Payload      json.RawMessage
+	Headers      map[string]string
+	Attempts     int
 }
 
 // EventProducer 由 Kafka 或测试替身实现同步投递。
@@ -121,7 +126,7 @@ func (r *PostgresOutboxRelay) Run(ctx context.Context) error {
 	}
 }
 
-// ProcessOnce 处理一批事件，单条投递失败不会阻断同批其他事件。
+// ProcessOnce 处理一批事件；失败不阻断其他设备，同设备后续事件会由顺序检查跳过。
 func (r *PostgresOutboxRelay) ProcessOnce(ctx context.Context) error {
 	events, err := r.LoadPending(ctx)
 	if err != nil {
@@ -153,7 +158,7 @@ func (r *PostgresOutboxRelay) LoadPending(ctx context.Context) ([]OutboxEvent, e
 	}
 
 	rows, err := tx.Query(ctx, `
-		SELECT id, payload, headers, attempts
+		SELECT id, payload, headers, attempts, payload #>> '{data,device_id_hash}'
 		FROM outbox
 		WHERE tenant_id = $1 AND region_id = $2 AND published_at IS NULL
 		ORDER BY created_at, id
@@ -167,8 +172,12 @@ func (r *PostgresOutboxRelay) LoadPending(ctx context.Context) ([]OutboxEvent, e
 	for rows.Next() {
 		var event OutboxEvent
 		var payload, encodedHeaders []byte
-		if err := rows.Scan(&event.ID, &payload, &encodedHeaders, &event.Attempts); err != nil {
+		if err := rows.Scan(&event.ID, &payload, &encodedHeaders, &event.Attempts, &event.DeviceIDHash); err != nil {
 			return nil, fmt.Errorf("detection: scan pending outbox: %w", err)
+		}
+		event.DeviceIDHash = strings.ToLower(event.DeviceIDHash)
+		if !validOutboxDeviceIDHash(event.DeviceIDHash) {
+			return nil, fmt.Errorf("detection: outbox event %s: %w", event.ID, ErrInvalidDeviceIDHash)
 		}
 		event.Payload = append(json.RawMessage(nil), payload...)
 		event.Headers = make(map[string]string)
@@ -189,13 +198,31 @@ func (r *PostgresOutboxRelay) LoadPending(ctx context.Context) ([]OutboxEvent, e
 	return events, nil
 }
 
-// Publish 对单条事件执行有界退避重试，并持久化每次失败；成功后才标记发布时间。
+// Publish 在同设备会话锁内复核顺序并执行有界退避重试；成功后才标记发布时间。
+// 会话锁由数据库连接持有，Kafka 调用期间不存在打开的数据库事务，进程崩溃会释放锁。
 func (r *PostgresOutboxRelay) Publish(ctx context.Context, event OutboxEvent) error {
 	if r == nil || r.pool == nil {
 		return errors.New("detection: outbox relay requires a pool")
 	}
 	if r.producer == nil {
 		return errors.New("detection: outbox relay requires a producer")
+	}
+	event.DeviceIDHash = strings.ToLower(event.DeviceIDHash)
+	if !validOutboxDeviceIDHash(event.DeviceIDHash) {
+		return ErrInvalidDeviceIDHash
+	}
+	lock, err := r.acquireDeviceLock(ctx, event.DeviceIDHash)
+	if err != nil {
+		return err
+	}
+	defer lock.release()
+
+	earliest, err := r.isEarliestPending(ctx, lock.conn, event)
+	if err != nil {
+		return err
+	}
+	if !earliest {
+		return nil
 	}
 	var lastErr error
 	for attempt := 1; attempt <= r.maxAttempts; attempt++ {
@@ -204,7 +231,7 @@ func (r *PostgresOutboxRelay) Publish(ctx context.Context, event OutboxEvent) er
 		}
 		err := r.producer.Publish(ctx, event)
 		if err == nil {
-			if err := r.markPublished(ctx, event.ID); err != nil {
+			if err := r.markPublished(ctx, lock.conn, event.ID); err != nil {
 				if r.stats != nil {
 					r.stats.MarkOutboxFailed()
 				}
@@ -219,7 +246,7 @@ func (r *PostgresOutboxRelay) Publish(ctx context.Context, event OutboxEvent) er
 			return ctx.Err()
 		}
 		lastErr = err
-		if err := r.markFailed(ctx, event.ID, err); err != nil {
+		if err := r.markFailed(ctx, lock.conn, event.ID, err); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -241,8 +268,75 @@ func (r *PostgresOutboxRelay) Publish(ctx context.Context, event OutboxEvent) er
 	return fmt.Errorf("detection: publish outbox event after %d attempts: %w", r.maxAttempts, lastErr)
 }
 
-func (r *PostgresOutboxRelay) markPublished(ctx context.Context, eventID string) error {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+func validOutboxDeviceIDHash(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size
+}
+
+type outboxTransactionBeginner interface {
+	BeginTx(ctx context.Context, txOptions pgx.TxOptions) (pgx.Tx, error)
+}
+
+type deviceLock struct {
+	conn *pgxpool.Conn
+	key  int64
+}
+
+func (r *PostgresOutboxRelay) acquireDeviceLock(ctx context.Context, deviceIDHash string) (*deviceLock, error) {
+	conn, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("detection: acquire outbox device lock connection: %w", err)
+	}
+	digest := sha256.Sum256([]byte(r.tenantID + "\x00" + r.regionID + "\x00" + deviceIDHash))
+	lock := &deviceLock{conn: conn, key: int64(binary.BigEndian.Uint64(digest[:8]))}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", lock.key); err != nil {
+		conn.Release()
+		return nil, fmt.Errorf("detection: lock outbox device: %w", err)
+	}
+	return lock, nil
+}
+
+func (l *deviceLock) release() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := l.conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", l.key); err != nil {
+		_ = l.conn.Conn().Close(ctx)
+	}
+	l.conn.Release()
+}
+
+func (r *PostgresOutboxRelay) isEarliestPending(ctx context.Context, db outboxTransactionBeginner,
+	event OutboxEvent) (bool, error) {
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return false, fmt.Errorf("detection: begin outbox ordering check: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := setRLSScope(ctx, tx, r.tenantID, r.regionID); err != nil {
+		return false, err
+	}
+	var earliestID string
+	err = tx.QueryRow(ctx, `
+		SELECT id::text
+		FROM outbox
+		WHERE tenant_id = $1 AND region_id = $2 AND published_at IS NULL
+		  AND lower(payload #>> '{data,device_id_hash}') = $3
+		ORDER BY created_at, id
+		LIMIT 1`, r.tenantID, r.regionID, event.DeviceIDHash).Scan(&earliestID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("detection: find earliest pending device event: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("detection: commit outbox ordering check: %w", err)
+	}
+	return earliestID == event.ID, nil
+}
+
+func (r *PostgresOutboxRelay) markPublished(ctx context.Context, db outboxTransactionBeginner, eventID string) error {
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("detection: begin publish confirmation: %w", err)
 	}
@@ -263,8 +357,9 @@ func (r *PostgresOutboxRelay) markPublished(ctx context.Context, eventID string)
 	return nil
 }
 
-func (r *PostgresOutboxRelay) markFailed(ctx context.Context, eventID string, publishErr error) error {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+func (r *PostgresOutboxRelay) markFailed(ctx context.Context, db outboxTransactionBeginner,
+	eventID string, publishErr error) error {
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("detection: begin publish failure update: %w", err)
 	}
@@ -340,10 +435,13 @@ func NewKafkaProducer(brokers []string, topic string) *KafkaProducer {
 	}
 }
 
-// Publish 使用 Outbox ID 作为分区键，并仅透传受控的 trace_id 头部。
+// Publish 使用稳定 device_id_hash 作为分区键，并仅透传受控的 trace_id 头部。
 func (p *KafkaProducer) Publish(ctx context.Context, event OutboxEvent) error {
 	if p == nil || p.writer == nil {
 		return errors.New("detection: kafka producer is not initialized")
+	}
+	if !validOutboxDeviceIDHash(event.DeviceIDHash) {
+		return ErrInvalidDeviceIDHash
 	}
 	return p.writer.WriteMessages(ctx, newKafkaMessage(p.topic, event))
 }
@@ -351,7 +449,7 @@ func (p *KafkaProducer) Publish(ctx context.Context, event OutboxEvent) error {
 func newKafkaMessage(topic string, event OutboxEvent) kafka.Message {
 	message := kafka.Message{
 		Topic:   topic,
-		Key:     []byte(event.ID),
+		Key:     []byte(event.DeviceIDHash),
 		Value:   append([]byte(nil), event.Payload...),
 		Headers: make([]kafka.Header, 0, 1),
 	}

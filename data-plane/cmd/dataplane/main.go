@@ -25,6 +25,7 @@ import (
 	"github.com/tcgp/data-plane/internal/ingest/httppull"
 	"github.com/tcgp/data-plane/internal/ingest/syslog"
 	"github.com/tcgp/data-plane/internal/journey"
+	"github.com/tcgp/data-plane/internal/l3"
 	"github.com/tcgp/data-plane/internal/metrics"
 	"github.com/tcgp/data-plane/internal/normalize"
 	"github.com/tcgp/data-plane/internal/observability"
@@ -52,7 +53,19 @@ func main() {
 		defer pool.Close()
 	}
 
-	processor, detectionStats, detectionRuntime, outboxRelay, closeSink, err := buildProcessor(cfg, pool)
+	var l3Cipher *l3.EnvelopeService
+	var err error
+	if pool != nil {
+		kms, kmsErr := l3.NewLocalFakeKMS(map[string][]byte{cfg.L3.FakeKMSKeyID: []byte(cfg.L3.FakeKMSKEK)})
+		if kmsErr != nil {
+			log.Fatalf("configure local fake KMS (external KMS adapter is not implemented): %v", kmsErr)
+		}
+		l3Cipher, err = l3.NewEnvelopeService(kms, cfg.L3.FakeKMSKeyID, []byte(cfg.L3.LegacyDecryptionKey))
+		if err != nil {
+			log.Fatalf("configure L3 envelope encryption: %v", err)
+		}
+	}
+	processor, detectionStats, detectionRuntime, outboxRelay, closeSink, err := buildProcessor(cfg, pool, l3Cipher)
 	if err != nil {
 		log.Fatalf("build ingest pipeline: %v", err)
 	}
@@ -93,22 +106,23 @@ func main() {
 		mux.Handle("/api/v1/detection/stats", detection.NewStatsHandler(detectionStats))
 	}
 	if pool != nil {
-		store := query.NewPostgresStore(pool, []byte(cfg.Detection.IdentityPepper))
+		store := query.NewPostgresStore(pool, l3Cipher)
 		mux.Handle("GET /api/v1/devices", query.NewDevicesHandler(store))
 		mux.Handle("GET /api/v1/devices/{deviceIdHash}/sensitive", query.NewDeviceSensitiveHandler(store))
 		mux.Handle("GET /api/v1/compliance-results", query.NewComplianceResultsHandler(store))
 		mux.Handle("GET /api/v1/actions", query.NewActionsHandler(store))
-		log.Print("read-only query endpoints enabled: devices, device-sensitive, compliance-results, actions")
+		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records")
 	}
 	if cfg.Demo.Enabled {
-		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" {
-			log.Fatal("demo mode requires DETECTION_RULES_PATH and DETECTION_IDENTITY_PEPPER")
+		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" || cfg.Detection.HMACKey == "" {
+			log.Fatal("demo mode requires DETECTION_RULES_PATH, DETECTION_IDENTITY_PEPPER and DETECTION_HMAC_KEY")
 		}
 		journeyOptions := journey.Options{
 			TenantID:        cfg.Detection.TenantID,
 			RegionID:        cfg.RegionID,
 			RulesPath:       cfg.Detection.RulesPath,
 			IdentityPepper:  cfg.Detection.IdentityPepper,
+			HMACKey:         cfg.Detection.HMACKey,
 			ControlPlaneURL: cfg.Demo.ControlPlaneURL,
 			MaxAttempts:     3,
 			BaseBackoff:     time.Millisecond,
@@ -116,7 +130,8 @@ func main() {
 			Runtime:         detectionRuntime,
 		}
 		if pool != nil {
-			persister, err := journey.NewPostgresPersister(pool, []byte(cfg.Detection.IdentityPepper))
+			persister, err := journey.NewPostgresPersister(pool,
+				[]byte(cfg.Detection.IdentityPepper), []byte(cfg.Detection.HMACKey), l3Cipher)
 			if err != nil {
 				log.Fatalf("demo journey persister: %v", err)
 			}
@@ -206,7 +221,7 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) {
 	}
 }
 
-func buildProcessor(cfg config.Config, pool *pgxpool.Pool) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
+func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.EnvelopeService) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
 	stats := ingest.NewStats()
 	deadLetters := ingest.NewMemoryDeadLetterQueue(cfg.Ingest.DeadLetterSize, cfg.Ingest.MaxSampleBytes)
 
@@ -242,7 +257,8 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool) (*pipeline.Processor,
 	var detectionRuntime *detection.Runtime
 	var outboxRelay *detection.PostgresOutboxRelay
 	if cfg.Detection.RulesPath != "" {
-		deriver, err := identity.NewDeriver([]byte(cfg.Detection.IdentityPepper))
+		deriver, err := identity.NewDeriver(
+			[]byte(cfg.Detection.IdentityPepper), []byte(cfg.Detection.HMACKey))
 		if err != nil {
 			return fail(fmt.Errorf("detection identity pepper: %w", err))
 		}
@@ -311,11 +327,17 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool) (*pipeline.Processor,
 		sink = detection.NewSink(sink, runtime)
 	}
 
+	var persistentDeadLetters ingest.PersistentDeadLetterQueue
+	if pool != nil {
+		persistentDeadLetters = ingest.NewPostgresDeadLetterStore(pool, cfg.Ingest.MaxSampleBytes)
+	}
 	processor := pipeline.New(pipeline.Options{
-		Normalizer:  normalize.New(),
-		Sink:        sink,
-		DeadLetters: deadLetters,
-		Stats:       stats,
+		Normalizer:            normalize.New(),
+		Sink:                  sink,
+		DeadLetters:           deadLetters,
+		PersistentDeadLetters: persistentDeadLetters,
+		DeadLetterScope:       ingest.Scope{TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID},
+		Stats:                 stats,
 		Limits: ingest.NewLimiterRegistry(ingest.Limit{
 			RatePerSecond: cfg.Ingest.RatePerSecond,
 			Burst:         cfg.Ingest.Burst,

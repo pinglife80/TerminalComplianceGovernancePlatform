@@ -4,6 +4,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/tcgp/data-plane/internal/ingest"
@@ -15,24 +16,28 @@ type Normalizer interface {
 }
 
 type Options struct {
-	Normalizer  Normalizer
-	Sink        ingest.Sink
-	DeadLetters ingest.DeadLetterQueue
-	Stats       *ingest.Stats
-	Limits      *ingest.LimiterRegistry
-	Alerts      ingest.Alerter
-	Now         func() time.Time
+	Normalizer            Normalizer
+	Sink                  ingest.Sink
+	DeadLetters           ingest.DeadLetterQueue
+	PersistentDeadLetters ingest.PersistentDeadLetterQueue
+	DeadLetterScope       ingest.Scope
+	Stats                 *ingest.Stats
+	Limits                *ingest.LimiterRegistry
+	Alerts                ingest.Alerter
+	Now                   func() time.Time
 }
 
 // Processor 对每条原始事件依次执行单源限流、标准化、输出与死信处理。
 type Processor struct {
-	normalizer  Normalizer
-	sink        ingest.Sink
-	deadLetters ingest.DeadLetterQueue
-	stats       *ingest.Stats
-	limits      *ingest.LimiterRegistry
-	alerts      ingest.Alerter
-	now         func() time.Time
+	normalizer            Normalizer
+	sink                  ingest.Sink
+	deadLetters           ingest.DeadLetterQueue
+	persistentDeadLetters ingest.PersistentDeadLetterQueue
+	deadLetterScope       ingest.Scope
+	stats                 *ingest.Stats
+	limits                *ingest.LimiterRegistry
+	alerts                ingest.Alerter
+	now                   func() time.Time
 }
 
 func New(options Options) *Processor {
@@ -46,13 +51,15 @@ func New(options Options) *Processor {
 		options.Alerts = ingest.NopAlerter{}
 	}
 	return &Processor{
-		normalizer:  options.Normalizer,
-		sink:        options.Sink,
-		deadLetters: options.DeadLetters,
-		stats:       options.Stats,
-		limits:      options.Limits,
-		alerts:      options.Alerts,
-		now:         options.Now,
+		normalizer:            options.Normalizer,
+		sink:                  options.Sink,
+		deadLetters:           options.DeadLetters,
+		persistentDeadLetters: options.PersistentDeadLetters,
+		deadLetterScope:       options.DeadLetterScope,
+		stats:                 options.Stats,
+		limits:                options.Limits,
+		alerts:                options.Alerts,
+		now:                   options.Now,
 	}
 }
 
@@ -78,12 +85,16 @@ func (p *Processor) Handle(ctx context.Context, raw ingest.RawEvent) (ingest.Out
 
 	event, err := p.normalizer.Normalize(raw)
 	if err != nil {
-		p.deadLetter(raw, err)
+		if deadLetterErr := p.deadLetter(ctx, raw, err); deadLetterErr != nil {
+			return ingest.OutcomeDropped, deadLetterErr
+		}
 		return ingest.OutcomeDeadLettered, nil
 	}
 	if err := p.sink.Emit(ctx, event); err != nil {
 		p.stats.MarkSinkError()
-		p.deadLetter(raw, err)
+		if deadLetterErr := p.deadLetter(ctx, raw, err); deadLetterErr != nil {
+			return ingest.OutcomeDropped, errors.Join(err, deadLetterErr)
+		}
 		return ingest.OutcomeDeadLettered, err
 	}
 	p.stats.MarkEmitted()
@@ -106,15 +117,27 @@ func (p *Processor) recordLimit(ctx context.Context, raw ingest.RawEvent, err er
 	})
 }
 
-func (p *Processor) deadLetter(raw ingest.RawEvent, cause error) {
-	p.deadLetters.Add(ingest.DeadLetter{
+func (p *Processor) deadLetter(ctx context.Context, raw ingest.RawEvent, cause error) error {
+	item := ingest.DeadLetter{
 		EventID:    raw.EventID,
+		TenantID:   p.deadLetterScope.TenantID,
+		RegionID:   p.deadLetterScope.RegionID,
 		SourceID:   raw.SourceID,
 		SourceType: raw.SourceType,
 		Protocol:   raw.Protocol,
 		Reason:     cause.Error(),
 		RawSample:  string(raw.Payload),
 		FailedAt:   p.now().UTC(),
-	})
+	}
+	var err error
+	if p.persistentDeadLetters != nil {
+		_, err = p.persistentDeadLetters.Add(ctx, item)
+	} else {
+		p.deadLetters.Add(item)
+	}
+	if err != nil {
+		return fmt.Errorf("pipeline: persist dead letter: %w", err)
+	}
 	p.stats.MarkDeadLettered()
+	return nil
 }
