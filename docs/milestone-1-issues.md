@@ -486,10 +486,10 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 |---|---|---|---|---|
 | 1 | 审计只有 API，门户没有审计页，审计员无法自助查询 | 新增审计查询页并展示链校验结果 | [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79) | `p:1` |
 | 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则（本地已完成） | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)（已关闭）；生产 APM、外部告警通道与 ServiceMonitor 见 runbook §7 与 M2-03 | `p:1` |
-| 3 | D4 真机实验环境缺失，生产域名/证书/值班表未补齐 | 设备到位后完成真机下发回读；M2 第 2 周补齐生产运维信息 | [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) | `p:1` |
+| 3 | D4 真机实验环境与生产运维信息曾缺失 | 真机下发回读、生产域名/证书/值班已补齐 | [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（已关闭）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（已关闭） | `p:1` |
 
 ## 8. 决策收口结论
 
 - 已关闭：D1（2026-12-19，ADR-0005）、D2/D3（ADR-0006/0007）、D5（合规基线）、D6（2026-12-18）、D7（2026-12-19）、D8（内部评审归档，2026-12-19）。
-- D4：选型与实验网段已确认（`docs/device-lab.md`），真机下发回读待设备到位，跟踪 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)。
-- 跟踪 Issue：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)（已关闭）、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（真机验证）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（域名/证书/值班）。
+- D4：已完成真机验证（TC-D4-01~08），型号/固件/受支持档位与差异清单见 `docs/device-lab.md`；#86 已于 2026-12-21 关闭。
+- 跟踪 Issue：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) 均已关闭；M1 无开放跟踪 Issue。

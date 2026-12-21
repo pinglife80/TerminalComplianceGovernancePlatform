@@ -4,7 +4,7 @@
 |---|---|
 | 文档编号 | TCGP-DEC-001 |
 | 版本 | V1.2 |
-| 状态 | 已关闭（2026-12-19，D2–D5、D8 收口） |
+| 状态 | 全部关闭（2026-12-21，D1–D8 收口，D4 真机验证完成） |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；playbook V2.0 |
 | 更新方式 | 每项决策关闭时补 ADR 并更新本表状态；变更走 Issue `status:needs-decision` |
 
@@ -17,9 +17,9 @@
 | D1 | 部署形态 | Terraform、Helm、网络、成本 | 中心托管 K8s + 区域 K3s，混合 | 已确认（2026-12-19，ADR-0005 选项 C） | 已关闭 |
 | D2 | 身份源与登录方式 | 认证、RBAC、门户 | OIDC 为主 + AD/LDAP 联邦，本地账号仅应急 | 已确认（2026-12-19，ADR-0006 选项 B） | 已关闭 |
 | D3 | 中间件选型（PG/Kafka/Redis） | 数据模型、部署、运维 | 生产托管，区域允许自建单机 | 已确认（2026-12-19，ADR-0007 选项 C） | 已关闭 |
-| D4 | 设备与实验环境 | 适配器、E2E、容量验证 | 1 台真实交换机 + 模拟适配器 | 已确认（2026-12-19，选项 B；真机验证转 #86） | 已关闭（真机验证跟踪 #86） |
+| D4 | 设备与实验环境 | 适配器、E2E、容量验证 | 1 台真实交换机 + 模拟适配器 | 已确认（2026-12-19，选项 B） | 已关闭（2026-12-21，真机验证完成） |
 | D5 | 合规与法务口径 | 留存、数据驻留、审计、隐私 | 等保三级、180 天热 + 3 年 WORM、L3 不出境 | 已确认（2026-12-19，选项 A） | 已关闭 |
-| D6 | GitHub 与 CI 资源 | 仓库、Actions、制品、保护 | public + GHCR + GitHub-hosted runner | 已确认（2026-12-18） | M1 第 1 周 |
+| D6 | GitHub 与 CI 资源 | 仓库、Actions、制品、保护 | public + GHCR + GitHub-hosted runner | 已确认（2026-12-18） | 已关闭（2026-12-18） |
 | D7 | MVP 范围 | M1 里程碑边界 | 1 区域/1 租户/1 厂商，单规则阻断闭环 | 已确认（2026-12-19） | 已关闭 |
 | D8 | 外部复核资源 | 安全评审、渗透、等保测评 | M1 内部评审，M2 前完成渗透询价 | 已确认（2026-12-19，选项 A：全部内部自查） | 已关闭 |
 
@@ -30,11 +30,11 @@
 | D1 | 已关闭 | 按 ADR-0005 选项 C 确认混合部署；具体云厂商、机房与专线在采购阶段确定 | — |
 | D2 | 已关闭 | 确认选项 B，产出 ADR-0006；IdP 厂商与声明名称在对接阶段补充 | — |
 | D3 | 已关闭 | 确认选项 C，产出 ADR-0007；托管产品与 SLA 在采购阶段补充 | — |
-| D4 | 已关闭（真机验证跟踪 #86） | 确认选项 B；华为 VRP + V200R，设备未到位，设备清单与实验网段已归档 | 设备到位后 |
+| D4 | 已关闭（2026-12-21，真机验证完成） | 确认选项 B；华为 VRP + V200R，TC-D4-01~08 已验证，结果见 `docs/device-lab.md` 与 #86（已关闭） | — |
 | D5 | 已关闭 | 确认选项 A，产出合规基线与留存矩阵；正式法律意见在合同签署前确认 | — |
 | D8 | 已关闭 | 确认选项 A，内部评审归档，不开展外部渗透询价 | 上线前重新评估 |
 
-跟踪 Issue：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)（已关闭）、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（D4 真机验证）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（域名/证书/值班）。
+跟踪 Issue（均已关闭）：[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)（M1 收口）、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（D4 真机验证，2026-12-21）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（域名/证书/值班，2026-12-21）。
 
 ---
 
@@ -90,9 +90,9 @@
 | 默认执行 | 适配器接口先按模拟实现；真机参数放入环境变量，不写入代码 |
 | 影响 | 决定 E2E 覆盖、处置成功率口径、设备兼容性测试范围 |
 | 验收 | 产出受支持档位表（型号/固件/功能/限制）、未支持声明与实验网段；首个档位完成端到端下发/回读、幂等与补偿，并通过边界用例（权限不足、超时/分页、会话中断、回滚失败）；脱敏真实输出入夹具并可离线回归 |
-| 决策记录 | 2026-12-19 确认选项 B：华为 VRP + VRP V200R；型号、准确固件与管理网段待设备到位补充；设备清单与实验网段见 `docs/device-lab.md` |
-| 当前产出 | `docs/device-lab.md`；真机下发回读跟踪 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) |
-| 验收调整 | 单台设备仅验证适配器契约与首个档位，不作为多厂商或固件矩阵兼容性证明；一致性夹具与模拟器/真机差异清单随 #86 一并交付，完成前不宣称真机已验证 |
+| 决策记录 | 2026-12-19 确认选项 B：华为 VRP + VRP V200R；型号、准确固件与管理网段随后按设备补充；设备清单与实验网段见 `docs/device-lab.md`；2026-12-21 完成 TC-D4-01~08 真机验证 |
+| 当前产出 | `docs/device-lab.md`；华为 VRP 适配器 `data-plane/internal/enforcement/vrp.go` 与脱敏夹具；真机证据见 [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（已关闭） |
+| 验收调整 | 单台设备仅验证适配器契约与首个档位，不作为多厂商或固件矩阵兼容性证明；一致性夹具与模拟器/真机差异清单已随 #86 交付，首台档位已验证 |
 | 不做范围 | 不采购设备；不覆盖全部厂商，M2 再扩展 |
 
 ## D5 合规与法务口径
