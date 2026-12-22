@@ -81,7 +81,13 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
   http://localhost:8080/api/v1/audit:verify | jq .
 ```
 
-`make smoke` 的历史 demo 旅程在健康检查后覆盖未授权 USB 接入的检测、阻断、回读与审计可见，并注入设备拒绝、回读不一致两类失败；随后查询区域 PostgreSQL 并消费 Kafka，断言结果落库、Outbox 已发布、CloudEvents 契约与 L3 脱敏。结构化结果输出到终端，完整日志写入 `tests/e2e/logs/`（已加入 `.gitignore`）。该 demo 旅程仅作辅助演示，不能替代真实主链验收；M1 重验须按 Task 5 接通真实 Syslog/HTTP Pull 主链，并在 Task 11.4 记录当前 SHA 的真实 `make smoke` 结果，本文不预先声明该重验已通过。
+`make smoke` 执行真实主链验收，不依赖 `POST /api/v1/demo/journey`：
+
+- `tests/e2e/mainline-journey.sh` 使用 `deploy/compose/docker-compose.dev.yml` 与 `tests/e2e/docker-compose.mainline.yml` 启动隔离 Compose 栈（控制面 28080、数据面 28081、Syslog UDP 11514，数据面 `DEMO_MODE=false`），发布真实规则并通过真实 Syslog UDP 与 HTTP Pull fixture 贯穿检测、PostgreSQL/Outbox/Kafka、唯一处置命令、回读与审计；覆盖重复事件幂等、设备拒绝 FAILED、回读不一致 ROLLED_BACK、超时 RETRYING→重启恢复，关联产物写入 `.artifacts/e2e/journey.env`；
+- `tests/e2e/smoke.sh` 校验控制面/数据面健康端点；
+- `tests/e2e/detection-delivery.sh` 查询区域 PostgreSQL 并消费 Kafka，验证结果落库、Outbox 已发布、CloudEvents 契约与 L3 脱敏。
+
+结构化结果打印到终端，原始产物位于本地忽略目录 `.artifacts/e2e/`；最终基线 `1787fb2` 的实测结果见 [final-acceptance.md](final-acceptance.md)。该 `tcgp-mainline-e2e` Compose 栈不会自动销毁，验证后按 §3.7 清理。
 
 算法：`cd algorithm && uv run pytest`。
 
