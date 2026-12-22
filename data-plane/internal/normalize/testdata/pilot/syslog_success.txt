@@ -1,0 +1,1 @@
+<34>1 2026-12-18T10:00:00Z host-001 tcgp-agent - - [meta@32473 event_id="evt-syslog-001" mac="00:00:5e:00:53:01" ip="192.0.2.8" device.authorized="false" event.bytes="42" device.type="workstation"] login accepted

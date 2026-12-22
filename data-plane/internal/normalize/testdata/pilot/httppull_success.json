@@ -1,0 +1,1 @@
+{"event_id":"evt-pull-001","time":"2026-12-18T10:00:00Z","source":"host-002","mac":"00:00:5e:00:53:02","ip":"192.0.2.9","hostname":"host-002","cert_fingerprint":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","account":"user-001","device.authorized":false,"event.bytes":2048,"fields":{"vlan":20,"custom_note":"synthetic"}}
