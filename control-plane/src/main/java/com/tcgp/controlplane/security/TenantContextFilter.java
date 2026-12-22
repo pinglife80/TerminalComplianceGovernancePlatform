@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
@@ -22,6 +23,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 强制所有业务请求携带租户与区域上下文，缺失或非法直接返回 422，不进入控制器。
+ *
+ * <p>生产/默认配置关闭测试身份请求头，fail-closed 返回 401 AUTH_401；仅本地 demo 与测试 profile 开启。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -38,6 +41,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     static final String CODE_CONTEXT_REQUIRED = "TENANT_CONTEXT_REQUIRED";
     static final String CODE_CONTEXT_INVALID = "TENANT_CONTEXT_INVALID";
     static final String CODE_ROLE_INVALID = "ROLE_INVALID";
+    static final String CODE_AUTH_REQUIRED = "AUTH_401";
 
     private static final String DEFAULT_USER = "dev-user";
     private static final Pattern TRACE_ID_PATTERN = Pattern.compile("[0-9a-f]{32}");
@@ -45,9 +49,13 @@ public class TenantContextFilter extends OncePerRequestFilter {
     private static final Pattern ZERO_TRACE_ID_PATTERN = Pattern.compile("0{32}");
 
     private final ObjectMapper objectMapper;
+    private final boolean trustedHeadersEnabled;
 
-    public TenantContextFilter(ObjectMapper objectMapper) {
+    public TenantContextFilter(
+            ObjectMapper objectMapper,
+            @Value("${tcgp.security.trusted-headers-enabled:false}") boolean trustedHeadersEnabled) {
         this.objectMapper = objectMapper;
+        this.trustedHeadersEnabled = trustedHeadersEnabled;
     }
 
     @Override
@@ -72,6 +80,11 @@ public class TenantContextFilter extends OncePerRequestFilter {
             requestId = UUID.randomUUID().toString();
         }
         response.setHeader(HEADER_TRACE_ID, requestId);
+
+        if (!trustedHeadersEnabled) {
+            rejectAuthentication(response, requestId);
+            return;
+        }
 
         String tenantRaw = firstNonBlank(request.getHeader(HEADER_TENANT));
         if (tenantRaw == null) {
@@ -144,6 +157,19 @@ public class TenantContextFilter extends OncePerRequestFilter {
             MDC.remove("traceId");
             request.removeAttribute(TenantContext.ATTRIBUTE);
         }
+    }
+
+    private void rejectAuthentication(HttpServletResponse response, String requestId) throws IOException {
+        response.setStatus(401);
+        response.setCharacterEncoding("UTF-8");
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        ApiError error =
+                ApiError.of(
+                        CODE_AUTH_REQUIRED,
+                        "请求未通过认证：当前环境不接受测试身份请求头",
+                        requestId,
+                        false);
+        objectMapper.writeValue(response.getWriter(), error);
     }
 
     private void reject(

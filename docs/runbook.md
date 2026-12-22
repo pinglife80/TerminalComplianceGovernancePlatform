@@ -235,7 +235,7 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    - 数据面：`tcgp-data-plane-secrets`（`POSTGRES_DSN`/`KAFKA_BROKERS`/`DETECTION_IDENTITY_PEPPER`/`DETECTION_HMAC_KEY`/本地测试 `L3_FAKE_KMS_KEK` 等）、`tcgp-region-db-migrations`
 3. 用 `release-digests.txt` 为各组件指定 `image.digest`，禁止 `latest`；`migrations.enabled=true` 时 Flyway Job 作为 Helm/Argo CD PreSync hook 在业务 Pod 就绪前执行，迁移失败会阻断发布。
 4. 通过 Argo CD 应用 `deploy/argocd/application-center.yaml` 与各区域复制替换后的 `application-region-template.yaml` 部署；自动同步关闭 prune、保留 selfHeal 检测漂移，删除资源需人工确认。目录约定见 [deploy/argocd/README.md](../deploy/argocd/README.md)。
-5. 生产 values 目标是显式关闭 demo Profile、`DEMO_MODE=false`，并由网关/Ingress 终止 TLS。真实 OIDC 接入尚未完成，禁止把替换 values/Secret 视为已接入；必须完成身份适配、组映射、令牌校验、break-glass 流程、桩请求头禁用及目标环境验证后，方可移除本地 `X-Roles` 信任头。域名与证书占位按 §3.1 替换。
+5. 生产 values 显式关闭 demo Profile、`DEMO_MODE=false`，并由网关/Ingress 终止 TLS；控制面通过 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false` 默认关闭测试身份请求头，关闭态下非健康检查请求返回 401 `AUTH_401`（fail-closed）。本地 demo、测试 profile、staging 覆盖层与恢复演练显式开启该开关。真实 OIDC 接入尚未完成，禁止把替换 values/Secret 视为已接入；必须完成身份适配、组映射、令牌校验、break-glass 流程与目标环境验证后，才可按正式身份方案放开业务访问。域名与证书占位按 §3.1 替换。
 
 ### 3.3 一次性数据库迁移验证（非集群验收）
 
