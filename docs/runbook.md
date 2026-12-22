@@ -28,8 +28,14 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `INGEST_SYSLOG_UDP_ADDR` / `INGEST_SYSLOG_TCP_ADDR` | 空 | RFC5424 Syslog 监听地址，如 `:5514` |
-| `INGEST_PULL_URL` | 空 | HTTP Pull 数据源地址；`INGEST_PULL_INTERVAL` 默认 `30s` |
+| `INGEST_SYSLOG_UDP_ADDR` / `INGEST_SYSLOG_TCP_ADDR` | 空 | RFC5424 Syslog 明文监听地址，如 `:5514`；生产试点应关闭明文监听并改用 TLS |
+| `INGEST_SYSLOG_TLS_ADDR` | 空 | RFC5424 over TLS 监听地址，如 `:6514`；启用时必须配置证书/私钥文件 |
+| `INGEST_SYSLOG_TLS_CERT_FILE` / `INGEST_SYSLOG_TLS_KEY_FILE` | 空 | 服务端证书与私钥文件路径（由 Secret 挂载注入，禁止写入仓库/镜像/ConfigMap） |
+| `INGEST_SYSLOG_TLS_CLIENT_CA_FILE` | 空 | 非空时强制客户端证书验证（mTLS），CA 文件由 Secret 挂载注入 |
+| `INGEST_PULL_URL` | 空 | HTTP Pull 数据源地址；`INGEST_PULL_INTERVAL` 默认 `30s`；生产必须使用 `https://` 且 `INGEST_PULL_REQUIRE_TLS=true` |
+| `INGEST_PULL_CA_FILE` | 空 | HTTP Pull 自定义 CA 文件；为空时使用系统根证书 |
+| `INGEST_PULL_CLIENT_CERT_FILE` / `INGEST_PULL_CLIENT_KEY_FILE` | 空 | 成对配置时启用 Pull mTLS，文件由 Secret 挂载注入 |
+| `INGEST_PULL_REQUIRE_TLS` | `false` | 为 `true` 时拒绝非 `https://` URL；生产试点必须设为 `true` |
 | `INGEST_RATE_PER_SEC` / `INGEST_BURST` | `1000` / `1000` | 单数据源令牌桶限流 |
 | `INGEST_MAX_IN_FLIGHT` | `256` | 单数据源并发上限，超限按背压丢弃 |
 | `INGEST_DLQ_SIZE` / `INGEST_DLQ_MAX_SAMPLE_BYTES` | `1000` / `4096` | 死信队列容量与原始样本上限 |
@@ -48,6 +54,8 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `DETECTION_RESULT_PATH` | 空 | 未配置 PostgreSQL 时的检测结果 NDJSON；为空时仅进程内幂等 |
 | `DETECTION_EVENT_PATH` | 空 | 未配置 Outbox 时的事件 NDJSON；为空时仅计数 |
 | `DETECTION_BUDGET` / `DETECTION_P95_BUDGET` | `2s` / `100ms` | 单事件评估预算与 P95 基线 |
+
+采集 TLS/mTLS 约束：最低 TLS 1.2，代码不提供跳过证书校验开关；证书与私钥只通过文件路径从集群 Secret 挂载注入，生产 Helm values 不得出现证书内容。Kubernetes 部署需通过 `extraVolumes`/`extraVolumeMounts` 挂载只读 Secret，并把监听端口加入 `extraPorts` 与 `additionalFrom`（设备网段白名单）；示例值只写路径，不写密钥。校验脚本 `scripts/release/test_helm.py` 与 Go 测试覆盖自签 CA、错误 CA、mTLS 缺证书拒绝、重连、缺文件/非法配置与 HTTPS 强制；本地 Compose/CI 仍可使用 `http://pull-fixture` 与明文 Syslog，生产不得复用。
 
 检测默认关闭。本地启用示例：
 `DETECTION_RULES_PATH=../control-plane/src/main/resources/rules/samples DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。

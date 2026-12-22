@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
@@ -55,8 +55,8 @@
 | 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
 |---|---|---|---|
 | Syslog RFC5424 UDP/TCP | 支持（M1 证据） | `make smoke`、K3s staging 真实主链已验证；`data-plane/internal/ingest/syslog` 目前为 UDP/TCP 监听 | M2-07 在目标环境复验 |
-| Syslog RFC5424 TLS | 部分支持 | 当前无 TLS 监听实现，生产明文采集不满足 NFR-SEC-01 | P0 缺口 [#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188) |
-| HTTP Pull | 支持（M1 证据）；传输加密部分支持 | 主链、重复幂等、重放与 staging 已验证；生产 TLS/mTLS 配置未验收 | P0 缺口 [#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188) |
+| Syslog RFC5424 TLS | 支持（M2-04 基线） | `TLSServer` + 最低 TLS 1.2 + 可选客户端 CA mTLS；证书文件注入、无跳过校验开关；测试见 `TestTLSServer*` | 目标环境证书/端口与 Secret 挂载由 M2-01 验证（#188 关闭） |
+| HTTP Pull | 支持（M1 证据）；传输加密支持（M2-04 基线） | 主链、重复幂等、重放与 staging 已验证；TLS/mTLS/自定义 CA/HTTPS 强制测试通过 | 目标环境由 M2-01/07 验证（#188 关闭） |
 | Syslog/HTTP Pull 字段字典与脱敏样例 | 支持（M2-04 基线） | 字段字典、类型转换、降级口径与合成 golden 样例见 [m2-pilot-ingest-field-dictionary.md](m2-pilot-ingest-field-dictionary.md)；normalize/pipeline 回归测试通过 | 新字段/协议按变更流程更新字典与样例（原缺口 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) 关闭） |
 | 基础标准化与死信重放 | 支持（M1 证据） | 字段映射、时间校验、L3 脱敏与幂等 DLQ 重放通过 M1 验证 | 按 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) 补齐试点字段 |
 | 来源限流/背压 | 部分支持 | 数据面具备按来源限流与 DLQ 计数/告警代码与单测；未在目标环境负载下验证 | M2-07 目标环境容量基线验证 |
@@ -138,7 +138,7 @@
 
 | ID | 缺口 | 关联需求 | 影响 | 承接 Issue |
 |---|---|---|---|---|
-| GAP-M2-04-01 | Syslog TLS 与 HTTP Pull TLS/mTLS 传输加密 | FR-ING-01、NFR-SEC-01 | 生产采集链路不能满足全链路加密 | [#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188) |
+| GAP-M2-04-01 | Syslog TLS 与 HTTP Pull TLS/mTLS 传输加密 | FR-ING-01、NFR-SEC-01 | 生产采集链路不能满足全链路加密 | 已关闭：[#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188)，见 runbook 采集 TLS/mTLS 配置 |
 | GAP-M2-04-02 | 高风险处置动作审批、双人复核、生效窗口与自动到期 | FR-ENF-05 | 自动阻断动作缺少完整审批约束闭环 | [#189](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/189) |
 | GAP-M2-04-03 | 告警生命周期状态机与通知闭环 | FR-ALT-01/02 | 告警不可完整确认、升级、关闭，外部通道未闭环 | [#190](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/190) |
 | GAP-M2-04-04 | 试点接入字段字典与脱敏样例回归 | FR-NRM-01/04、FR-ING-01 | 真实试点报文字段差异可能导致解析失败或口径漂移 | 已关闭：[#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191)，见 [m2-pilot-ingest-field-dictionary.md](m2-pilot-ingest-field-dictionary.md) |
@@ -169,3 +169,4 @@ M2-02（真实身份/KMS）、M2-03（APM/外部告警）、M2-01/05/07（目标
 |---|---|---|
 | V1.0 | 2026-12-22 | 首次冻结 M2 单区域试点范围、R1 支持矩阵、P0 缺口与承接 Issue（#188～#191） |
 | V1.1 | 2026-12-22 | #191 字段字典与合成样例回归完成，更新 Syslog/HTTP Pull 字段字典状态并关闭 GAP-M2-04-04 |
+| V1.2 | 2026-12-22 | #188 Syslog TLS 与 HTTP Pull TLS/mTLS 实现并测试通过，更新支持矩阵并关闭 GAP-M2-04-01 |

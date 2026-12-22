@@ -106,6 +106,17 @@ func (s *TCPServer) ListenAndServe(ctx context.Context) error {
 }
 
 func (s *TCPServer) Serve(ctx context.Context, listener net.Listener) error {
+	return serveLineListener(ctx, listener, s.SourceID, "rfc5424-tcp", s.Handler, s.Now, s.Logger)
+}
+
+func serveLineListener(
+	ctx context.Context,
+	listener net.Listener,
+	sourceID, protocol string,
+	handler ingest.Handler,
+	now func() time.Time,
+	logger *log.Logger,
+) error {
 	defer listener.Close()
 	done := make(chan struct{})
 	defer close(done)
@@ -125,17 +136,24 @@ func (s *TCPServer) Serve(ctx context.Context, listener net.Listener) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return fmt.Errorf("syslog tcp accept: %w", err)
+			return fmt.Errorf("syslog %s accept: %w", protocol, err)
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.serveConn(ctx, conn)
+			serveLineConn(ctx, conn, sourceID, protocol, handler, now, logger)
 		}()
 	}
 }
 
-func (s *TCPServer) serveConn(ctx context.Context, conn net.Conn) {
+func serveLineConn(
+	ctx context.Context,
+	conn net.Conn,
+	sourceID, protocol string,
+	handler ingest.Handler,
+	now func() time.Time,
+	logger *log.Logger,
+) {
 	defer conn.Close()
 	done := make(chan struct{})
 	defer close(done)
@@ -154,15 +172,15 @@ func (s *TCPServer) serveConn(ctx context.Context, conn net.Conn) {
 		if line == "" {
 			continue
 		}
-		raw := newRawEvent(s.SourceID, "rfc5424-tcp", s.Now, []byte(line))
-		if _, err := s.Handler.Handle(ctx, raw); err != nil {
-			if s.Logger != nil {
-				s.Logger.Printf("syslog tcp handler failed: %v", err)
+		raw := newRawEvent(sourceID, protocol, now, []byte(line))
+		if _, err := handler.Handle(ctx, raw); err != nil {
+			if logger != nil {
+				logger.Printf("syslog %s handler failed: %v", protocol, err)
 			}
 		}
 	}
-	if err := scanner.Err(); err != nil && ctx.Err() == nil && s.Logger != nil {
-		s.Logger.Printf("syslog tcp read failed: %v", err)
+	if err := scanner.Err(); err != nil && ctx.Err() == nil && logger != nil {
+		logger.Printf("syslog %s read failed: %v", protocol, err)
 	}
 }
 

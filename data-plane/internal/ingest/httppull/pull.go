@@ -4,12 +4,15 @@ package httppull
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -18,6 +21,14 @@ import (
 )
 
 const defaultMaxBodyBytes = 4 << 20
+
+// TLSOptions 配置 HTTP Pull 传输加密；证书与私钥通过文件（Secret 挂载）注入。
+// 不支持跳过证书校验；ClientCertFile/ClientKeyFile 必须成对提供以启用 mTLS。
+type TLSOptions struct {
+	CAFile         string
+	ClientCertFile string
+	ClientKeyFile  string
+}
 
 // Source 周期性拉取一个 HTTP 端点并逐条投递原始记录。
 type Source struct {
@@ -28,21 +39,66 @@ type Source struct {
 	Headers      map[string]string
 	Handler      ingest.Handler
 	MaxBodyBytes int64
+	RequireTLS   bool
 	Now          func() time.Time
 	OnError      func(error)
 }
 
 // NewClient 构造禁止重定向的客户端，避免把采集请求引向未授权地址。
 func NewClient(timeout time.Duration) *http.Client {
+	client, _ := NewClientWithTLS(timeout, TLSOptions{})
+	return client
+}
+
+// NewClientWithTLS 构造带自定义 CA / 可选 mTLS 的客户端；证书配置错误时返回错误。
+func NewClientWithTLS(timeout time.Duration, options TLSOptions) (*http.Client, error) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
+	tlsConfig, err := buildTLSConfig(options)
+	if err != nil {
+		return nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if tlsConfig != nil {
+		transport.TLSClientConfig = tlsConfig
+	}
 	return &http.Client{
-		Timeout: timeout,
+		Timeout:   timeout,
+		Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return errors.New("http pull: redirect not allowed")
 		},
+	}, nil
+}
+
+func buildTLSConfig(options TLSOptions) (*tls.Config, error) {
+	if options.CAFile == "" && options.ClientCertFile == "" && options.ClientKeyFile == "" {
+		return nil, nil
 	}
+	config := &tls.Config{MinVersion: tls.VersionTLS12}
+	if options.CAFile != "" {
+		caPEM, err := os.ReadFile(options.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("http pull tls: read CA: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(caPEM) {
+			return nil, fmt.Errorf("http pull tls: CA contains no valid certificates")
+		}
+		config.RootCAs = pool
+	}
+	if (options.ClientCertFile == "") != (options.ClientKeyFile == "") {
+		return nil, fmt.Errorf("http pull tls: client cert and key must be provided together")
+	}
+	if options.ClientCertFile != "" {
+		certificate, err := tls.LoadX509KeyPair(options.ClientCertFile, options.ClientKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("http pull tls: load client certificate: %w", err)
+		}
+		config.Certificates = []tls.Certificate{certificate}
+	}
+	return config, nil
 }
 
 func (s *Source) Validate() error {
@@ -58,6 +114,9 @@ func (s *Source) Validate() error {
 	}
 	if target.Scheme != "http" && target.Scheme != "https" {
 		return fmt.Errorf("http pull: unsupported scheme %q", target.Scheme)
+	}
+	if s.RequireTLS && target.Scheme != "https" {
+		return errors.New("http pull: https is required when TLS is mandatory")
 	}
 	if target.Host == "" {
 		return errors.New("http pull: url host is empty")
