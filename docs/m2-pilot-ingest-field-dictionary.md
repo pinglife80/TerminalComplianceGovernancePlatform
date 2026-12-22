@@ -147,9 +147,9 @@ DLQ 原始样本用于排障与重放，可能包含 L3/L4 内容，必须限制
 
 | 文件 | 类型 | 预期 |
 |---|---|---|
-| `syslog_success.log` | Syslog RFC5424 成功 | 解析出 MAC、IP+hostname 候选键，布尔/数字字段正确转换，`event_id` 不进入规则字段 |
+| `syslog_success.txt` | Syslog RFC5424 成功（使用 .txt 避开 `*.log` 忽略规则） | 解析出 MAC、IP+hostname 候选键，布尔/数字字段正确转换，`event_id` 不进入规则字段 |
 | `httppull_success.json` | HTTP Pull JSON 成功 | 归一出 MAC/证书指纹/账号/IP+hostname 四类候选键，`fields` 合并，保留键不泄漏到规则字段 |
-| `syslog_invalid.log` | Syslog 时间非法 | 标准化失败，错误不含 L3 值，进入 DLQ |
+| `syslog_invalid.txt` | Syslog 时间非法 | 标准化失败，错误不含 L3 值，进入 DLQ |
 | `httppull_invalid_missing_time.json` | HTTP Pull 缺时间 | 标准化失败，进入 DLQ |
 | `httppull_invalid_json.txt` | HTTP Pull 非法 JSON（故意使用 .txt 绕过 JSON 预提交检查） | 标准化失败，进入 DLQ |
 

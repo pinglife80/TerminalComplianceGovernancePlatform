@@ -41,8 +41,8 @@ func TestPilotFixturesNormalizeSuccessfully(t *testing.T) {
 			"rfc5424-udp",
 			"evt-syslog-001",
 			"syslog-pilot",
-			"syslog_success.log",
-			loadPilotFixture(t, "syslog_success.log"),
+			"syslog_success.txt",
+			loadPilotFixture(t, "syslog_success.txt"),
 		))
 		if err != nil {
 			t.Fatalf("normalize syslog fixture: %v", err)
@@ -139,7 +139,7 @@ func TestPilotFixturesRejectMalformedSamplesWithoutLeakingL3(t *testing.T) {
 		file       string
 		wantError  string
 	}{
-		{"syslog invalid timestamp", ingest.SourceTypeSyslog, "rfc5424-udp", "syslog_invalid.log", "invalid timestamp"},
+		{"syslog invalid timestamp", ingest.SourceTypeSyslog, "rfc5424-udp", "syslog_invalid.txt", "invalid timestamp"},
 		{"http pull missing time", ingest.SourceTypeHTTPPull, "http", "httppull_invalid_missing_time.json", "missing event time"},
 		{"http pull invalid json", ingest.SourceTypeHTTPPull, "http", "httppull_invalid_json.txt", "invalid json"},
 	}

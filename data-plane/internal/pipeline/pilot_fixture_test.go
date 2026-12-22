@@ -27,7 +27,7 @@ func TestProcessorPilotFixtures(t *testing.T) {
 			name:        "syslog success",
 			sourceType:  ingest.SourceTypeSyslog,
 			protocol:    "rfc5424-udp",
-			file:        "syslog_success.log",
+			file:        "syslog_success.txt",
 			wantOutcome: ingest.OutcomeEmitted,
 		},
 		{
@@ -41,7 +41,7 @@ func TestProcessorPilotFixtures(t *testing.T) {
 			name:        "syslog invalid",
 			sourceType:  ingest.SourceTypeSyslog,
 			protocol:    "rfc5424-udp",
-			file:        "syslog_invalid.log",
+			file:        "syslog_invalid.txt",
 			wantOutcome: ingest.OutcomeDeadLettered,
 			wantErr:     "invalid timestamp",
 		},
