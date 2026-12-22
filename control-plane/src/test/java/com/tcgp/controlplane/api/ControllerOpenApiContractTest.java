@@ -297,6 +297,43 @@ class ControllerOpenApiContractTest {
     }
 
     @Test
+    void alertListDetailAndTransitionMatchTheOpenApiSchemas() {
+        Instant createdAt = Instant.parse("2026-12-22T00:00:00Z");
+        DataPlaneClient.AlertItem alert = new DataPlaneClient.AlertItem(
+                "alt-contract", TENANT_ID.toString(), REGION_ID.toString(), "ENFORCEMENT",
+                "EXECUTION_FAILED", "HIGH", "ACKNOWLEDGED", "处置失败", "command failed",
+                null, null, "cmd-contract", 1, "operator-a", "operator-a",
+                Instant.parse("2026-12-22T00:01:00Z"), null, null, 0,
+                null, null, null, null, createdAt, createdAt, createdAt,
+                Instant.parse("2026-12-22T00:01:00Z"), 2,
+                List.of(new DataPlaneClient.AlertEventItem(
+                        "evt-contract", "ACKNOWLEDGED", "NEW", "ACKNOWLEDGED",
+                        "operator-a", "同意确认", Instant.parse("2026-12-22T00:01:00Z"), null)));
+        when(dataPlaneClient.listAlerts(
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(alert), 1, 20, 1));
+        when(dataPlaneClient.getAlert(any(), any(), any(), any())).thenReturn(alert);
+        when(dataPlaneClient.transitionAlert(
+                        any(), any(), any(), any(), any(), any())).thenReturn(alert);
+
+        ResponseEntity<String> list = get(
+                "/api/v1/alerts?state=NEW&level=HIGH&source=ENFORCEMENT&page=1&pageSize=20",
+                "OPERATOR");
+        assertResponseSchema("alerts.yaml", "/api/v1/alerts", "get", "200", list);
+
+        ResponseEntity<String> detail = get("/api/v1/alerts/alt-contract", "OPERATOR");
+        assertResponseSchema("alerts.yaml", "/api/v1/alerts/{alertId}", "get", "200", detail);
+
+        ObjectNode ack = JSON.createObjectNode();
+        ack.put("note", "同意确认");
+        ResponseEntity<String> transitioned = post(
+                "/api/v1/alerts/alt-contract:ack", ack, "contract-alert-ack-1");
+        assertThat(transitioned.getStatusCode().value()).isEqualTo(200);
+        assertResponseSchema(
+                "alerts.yaml", "/api/v1/alerts/{alertId}:ack", "post", "200", transitioned);
+    }
+
+    @Test
     void auditCursorPageMatchesTheOpenApiSchemaIncludingNullableNextCursor() {
         auditSink.record(new AuditEvent(
                 TENANT_ID,

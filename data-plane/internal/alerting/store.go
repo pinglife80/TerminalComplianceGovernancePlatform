@@ -1,0 +1,781 @@
+package alerting
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// PostgresStore 使用区域 PostgreSQL 持久化告警、事件与通知重试任务。
+type PostgresStore struct {
+	pool              *pgxpool.Pool
+	maxNotifyAttempts int
+}
+
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+	return &PostgresStore{pool: pool, maxNotifyAttempts: 3}
+}
+
+func (s *PostgresStore) SetNotificationMaxAttempts(attempts int) {
+	if attempts > 0 {
+		s.maxNotifyAttempts = attempts
+	}
+}
+
+const alertSelectColumns = `id, alert_id, tenant_id::text, region_id::text, source, kind,
+	level, state, title, message, COALESCE(encode(device_id_hash, 'hex'), ''),
+	COALESCE(rule_id, ''), COALESCE(command_id, ''), dedup_key, occurrences,
+	COALESCE(owner, ''), COALESCE(acknowledged_by, ''), acknowledged_at,
+	COALESCE(escalated_by, ''), escalated_at, escalation_count,
+	COALESCE(resolved_by, ''), resolved_at, COALESCE(closed_by, ''), closed_at,
+	first_seen_at, last_seen_at, created_at, updated_at, version`
+
+func scanAlert(row pgx.Row) (Alert, error) {
+	var alert Alert
+	var source, level, state string
+	var acknowledgedAt, escalatedAt, resolvedAt, closedAt *time.Time
+	if err := row.Scan(
+		&alert.ID, &alert.AlertID, &alert.TenantID, &alert.RegionID, &source, &alert.Kind,
+		&level, &state, &alert.Title, &alert.Message, &alert.DeviceIDHash,
+		&alert.RuleID, &alert.CommandID, &alert.DedupKey, &alert.Occurrences,
+		&alert.Owner, &alert.AcknowledgedBy, &acknowledgedAt,
+		&alert.EscalatedBy, &escalatedAt, &alert.EscalationCount,
+		&alert.ResolvedBy, &resolvedAt, &alert.ClosedBy, &closedAt,
+		&alert.FirstSeenAt, &alert.LastSeenAt, &alert.CreatedAt, &alert.UpdatedAt, &alert.Version,
+	); err != nil {
+		return Alert{}, err
+	}
+	alert.Source = Source(source)
+	alert.Level = Level(level)
+	alert.State = State(state)
+	alert.AcknowledgedAt = acknowledgedAt
+	alert.EscalatedAt = escalatedAt
+	alert.ResolvedAt = resolvedAt
+	alert.ClosedAt = closedAt
+	return alert, nil
+}
+
+const alertEventSelectColumns = `id::text, event_type, from_state, to_state, actor, note, occurred_at, COALESCE(trace_id, '')`
+
+func scanAlertEvent(row pgx.Row) (AlertEvent, error) {
+	var event AlertEvent
+	var eventType, toState string
+	var fromState *string
+	if err := row.Scan(&event.ID, &eventType, &fromState, &toState,
+		&event.Actor, &event.Note, &event.OccurredAt, &event.TraceID); err != nil {
+		return AlertEvent{}, err
+	}
+	event.EventType = EventType(eventType)
+	if fromState != nil {
+		event.FromState = State(*fromState)
+	}
+	event.ToState = State(toState)
+	return event, nil
+}
+
+func setAlertScope(ctx context.Context, tx pgx.Tx, scope Scope) error {
+	if scope.TenantID == "" || scope.RegionID == "" {
+		return ErrScopeRequired
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
+		set_config('tcgp.region_id', $2, true)`, scope.TenantID, scope.RegionID); err != nil {
+		return fmt.Errorf("alerting: set tenant and region scope: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) scopedTx(ctx context.Context, scope Scope, mode pgx.TxAccessMode) (pgx.Tx, error) {
+	if s == nil || s.pool == nil {
+		return nil, errors.New("alerting: postgres store requires a pool")
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: mode})
+	if err != nil {
+		return nil, err
+	}
+	if err := setAlertScope(ctx, tx, scope); err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
+	return tx, nil
+}
+
+// Record 创建或聚合告警；AlertID 非空时按 alert_id 幂等创建，不聚合计数。
+// 返回告警、对应事件与是否首次创建。
+func (s *PostgresStore) Record(
+	ctx context.Context, scope Scope, input AlertInput,
+) (Alert, AlertEvent, bool, error) {
+	if err := input.Validate(); err != nil {
+		return Alert{}, AlertEvent{}, false, err
+	}
+	if input.OccurredAt.IsZero() {
+		input.OccurredAt = time.Now().UTC()
+	}
+	if strings.TrimSpace(input.Actor) == "" {
+		input.Actor = "system"
+	}
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
+	if err != nil {
+		return Alert{}, AlertEvent{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	lockKey := scope.TenantID + ":" + scope.RegionID + ":alert:" +
+		firstNonEmpty(input.AlertID, input.DedupKey)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
+		return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: lock alert dedupe: %w", err)
+	}
+	var deviceHash any
+	if input.DeviceIDHash != "" {
+		raw, err := hex.DecodeString(strings.ToLower(input.DeviceIDHash))
+		if err != nil || len(raw) != 32 {
+			return Alert{}, AlertEvent{}, false, invalidInput("deviceIdHash 必须为 64 位十六进制")
+		}
+		deviceHash = raw
+	}
+	if input.AlertID != "" {
+		existing, found, err := getAlertByIDTx(ctx, tx, scope, input.AlertID)
+		if err != nil {
+			return Alert{}, AlertEvent{}, false, err
+		}
+		if found {
+			if err := tx.Commit(ctx); err != nil {
+				return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: commit existing alert: %w", err)
+			}
+			return existing, AlertEvent{}, false, nil
+		}
+	} else {
+		existing, found, err := activeAlertByDedupTx(ctx, tx, scope, input.DedupKey)
+		if err != nil {
+			return Alert{}, AlertEvent{}, false, err
+		}
+		if found {
+			occurred := input.OccurredAt.UTC()
+			row := tx.QueryRow(ctx, `
+				UPDATE alert SET occurrences = occurrences + 1,
+					last_seen_at = GREATEST(last_seen_at, $3),
+					updated_at = GREATEST(updated_at, $3), version = version + 1
+				WHERE id = $1 AND tenant_id = $2 AND region_id = $4
+				RETURNING `+alertSelectColumns,
+				existing.ID, scope.TenantID, occurred, scope.RegionID)
+			updated, err := scanAlert(row)
+			if err != nil {
+				return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: aggregate alert: %w", err)
+			}
+			event, err := insertAlertEventTx(ctx, tx, scope, updated.ID, EventRecurred,
+				updated.State, updated.State, input.Actor, "aggregated", input.TraceID, occurred)
+			if err != nil {
+				return Alert{}, AlertEvent{}, false, err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: commit aggregated alert: %w", err)
+			}
+			return updated, event, false, nil
+		}
+	}
+	alertID := input.AlertID
+	if alertID == "" {
+		generated, err := newAlertID()
+		if err != nil {
+			return Alert{}, AlertEvent{}, false, err
+		}
+		alertID = generated
+	}
+	occurred := input.OccurredAt.UTC()
+	row := tx.QueryRow(ctx, `
+		INSERT INTO alert (
+			alert_id, tenant_id, region_id, source, kind, level, state,
+			title, message, device_id_hash, rule_id, command_id, dedup_key,
+			occurrences, first_seen_at, last_seen_at, created_at, updated_at,
+			created_by, updated_by
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, 'NEW', $7, $8, $9, NULLIF($10, ''),
+			NULLIF($11, ''), $12, 1, $13, $13, $13, $13, $14, $14
+		) RETURNING `+alertSelectColumns,
+		alertID, scope.TenantID, scope.RegionID, string(input.Source), input.Kind,
+		string(input.Level), input.Title, input.Message, deviceHash, input.RuleID,
+		input.CommandID, input.DedupKey, occurred, input.Actor)
+	created, err := scanAlert(row)
+	if err != nil {
+		return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: insert alert: %w", err)
+	}
+	event, err := insertAlertEventTx(ctx, tx, scope, created.ID, EventCreated,
+		"", created.State, input.Actor, input.Title, input.TraceID, occurred)
+	if err != nil {
+		return Alert{}, AlertEvent{}, false, err
+	}
+	if !input.SuppressNotification {
+		if err := s.enqueueNotificationTx(ctx, tx, scope, created, event, occurred); err != nil {
+			return Alert{}, AlertEvent{}, false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: commit create alert: %w", err)
+	}
+	created.Events = []AlertEvent{event}
+	return created, event, true, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func newAlertID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("alerting: generate alert id: %w", err)
+	}
+	return "alt-" + hex.EncodeToString(raw[:]), nil
+}
+
+func getAlertByIDTx(ctx context.Context, tx pgx.Tx, scope Scope, alertID string) (Alert, bool, error) {
+	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertSelectColumns+` FROM alert
+		WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $3`,
+		scope.TenantID, scope.RegionID, alertID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Alert{}, false, nil
+	}
+	if err != nil {
+		return Alert{}, false, fmt.Errorf("alerting: load alert: %w", err)
+	}
+	return alert, true, nil
+}
+
+func activeAlertByDedupTx(ctx context.Context, tx pgx.Tx, scope Scope, dedupKey string) (Alert, bool, error) {
+	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertSelectColumns+` FROM alert
+		WHERE tenant_id = $1 AND region_id = $2 AND dedup_key = $3
+		  AND state IN ('NEW', 'ACKNOWLEDGED', 'ESCALATED')
+		ORDER BY last_seen_at DESC, id LIMIT 1 FOR UPDATE`,
+		scope.TenantID, scope.RegionID, dedupKey))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Alert{}, false, nil
+	}
+	if err != nil {
+		return Alert{}, false, fmt.Errorf("alerting: load active alert: %w", err)
+	}
+	return alert, true, nil
+}
+
+func insertAlertEventTx(
+	ctx context.Context, tx pgx.Tx, scope Scope, alertUUID string, eventType EventType,
+	fromState, toState State, actor, note, traceID string, occurredAt time.Time,
+) (AlertEvent, error) {
+	var from any
+	if fromState != "" {
+		from = string(fromState)
+	}
+	var trace any
+	if traceID != "" {
+		trace = traceID
+	}
+	event, err := scanAlertEvent(tx.QueryRow(ctx, `
+		INSERT INTO alert_event (
+			tenant_id, region_id, alert_id, event_type, from_state, to_state,
+			actor, note, trace_id, occurred_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING `+alertEventSelectColumns,
+		scope.TenantID, scope.RegionID, alertUUID, string(eventType), from,
+		string(toState), actor, note, trace, occurredAt.UTC()))
+	if err != nil {
+		return AlertEvent{}, fmt.Errorf("alerting: insert alert event: %w", err)
+	}
+	return event, nil
+}
+
+func (s *PostgresStore) enqueueNotificationTx(
+	ctx context.Context, tx pgx.Tx, scope Scope, alert Alert, event AlertEvent, now time.Time,
+) error {
+	payload, err := json.Marshal(map[string]any{
+		"alert_id": alert.AlertID, "event_type": event.EventType,
+		"source": alert.Source, "kind": alert.Kind, "level": alert.Level,
+		"state": alert.State, "title": alert.Title, "message": alert.Message,
+		"occurrences": alert.Occurrences, "event_id": event.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("alerting: encode notification payload: %w", err)
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO alert_notification (
+			tenant_id, region_id, alert_id, alert_event_id, channel, target,
+			state, attempts, max_attempts, next_attempt_at, payload, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, 'primary', NULL, 'PENDING', 0, $5, $6, $7, $6, $6)`,
+		scope.TenantID, scope.RegionID, alert.ID, event.ID, s.maxNotifyAttempts, now.UTC(), payload)
+	if err != nil {
+		return fmt.Errorf("alerting: enqueue alert notification: %w", err)
+	}
+	return nil
+}
+
+// Transition 按合法状态机推进告警并写入事件与通知任务。
+func (s *PostgresStore) Transition(
+	ctx context.Context,
+	scope Scope,
+	alertID string,
+	action Action,
+	actor, note, traceID string,
+	now time.Time,
+) (Alert, AlertEvent, error) {
+	actor = strings.TrimSpace(actor)
+	note = strings.TrimSpace(note)
+	if actor == "" || len(actor) > 128 {
+		return Alert{}, AlertEvent{}, invalidInput("actor 不能为空且不超过 128 字符")
+	}
+	if len([]rune(note)) > 500 {
+		return Alert{}, AlertEvent{}, invalidInput("note 不能超过 500 字符")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
+	if err != nil {
+		return Alert{}, AlertEvent{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	current, found, err := getAlertByIDTxForUpdateTx(ctx, tx, scope, alertID)
+	if err != nil {
+		return Alert{}, AlertEvent{}, err
+	}
+	if !found {
+		return Alert{}, AlertEvent{}, fmt.Errorf("%w: %s", ErrAlertNotFound, alertID)
+	}
+	target, eventType, err := TransitionState(current.State, action)
+	if err != nil {
+		return Alert{}, AlertEvent{}, err
+	}
+	query := ""
+	switch action {
+	case ActionAck:
+		query = `UPDATE alert SET state = 'ACKNOWLEDGED', owner = COALESCE(owner, $3),
+			acknowledged_by = $3, acknowledged_at = $4, updated_by = $3,
+			updated_at = $4, version = version + 1
+			WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $5`
+	case ActionEscalate:
+		query = `UPDATE alert SET state = 'ESCALATED', escalated_by = $3, escalated_at = $4,
+			escalation_count = escalation_count + 1, updated_by = $3,
+			updated_at = $4, version = version + 1
+			WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $5`
+	case ActionResolve:
+		query = `UPDATE alert SET state = 'RESOLVED', resolved_by = $3, resolved_at = $4,
+			updated_by = $3, updated_at = $4, version = version + 1
+			WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $5`
+	case ActionClose:
+		query = `UPDATE alert SET state = 'CLOSED', closed_by = $3, closed_at = $4,
+			updated_by = $3, updated_at = $4, version = version + 1
+			WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $5`
+	}
+	if _, err := tx.Exec(ctx, query, scope.TenantID, scope.RegionID, actor, now, alertID); err != nil {
+		return Alert{}, AlertEvent{}, fmt.Errorf("alerting: update alert state: %w", err)
+	}
+	updated, found, err := getAlertByIDTx(ctx, tx, scope, alertID)
+	if err != nil || !found {
+		return Alert{}, AlertEvent{}, fmt.Errorf("alerting: reload alert: %w", err)
+	}
+	event, err := insertAlertEventTx(ctx, tx, scope, updated.ID, eventType,
+		current.State, target, actor, note, traceID, now)
+	if err != nil {
+		return Alert{}, AlertEvent{}, err
+	}
+	if err := s.enqueueNotificationTx(ctx, tx, scope, updated, event, now); err != nil {
+		return Alert{}, AlertEvent{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Alert{}, AlertEvent{}, fmt.Errorf("alerting: commit alert transition: %w", err)
+	}
+	return updated, event, nil
+}
+
+func getAlertByIDTxForUpdateTx(
+	ctx context.Context, tx pgx.Tx, scope Scope, alertID string,
+) (Alert, bool, error) {
+	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertSelectColumns+` FROM alert
+		WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $3 FOR UPDATE`,
+		scope.TenantID, scope.RegionID, alertID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Alert{}, false, nil
+	}
+	if err != nil {
+		return Alert{}, false, fmt.Errorf("alerting: lock alert: %w", err)
+	}
+	return alert, true, nil
+}
+
+// AlertEscalation 是自动升级结果与对应事件。
+type AlertEscalation struct {
+	Alert Alert
+	Event AlertEvent
+}
+
+// EscalateOverdue 将超过阈值仍未确认的 NEW 告警自动升级。
+func (s *PostgresStore) EscalateOverdue(
+	ctx context.Context, scope Scope, policy EscalationPolicy, now time.Time,
+) ([]AlertEscalation, error) {
+	policy = policy.Normalize()
+	now = now.UTC()
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	results := []AlertEscalation{}
+	for _, level := range []Level{LevelCritical, LevelHigh, LevelMedium, LevelLow} {
+		threshold := policy.Thresholds[level]
+		if threshold <= 0 {
+			continue
+		}
+		cutoff := now.Add(-threshold)
+		rows, err := tx.Query(ctx, `
+			WITH candidate AS (
+				SELECT id FROM alert
+				WHERE tenant_id = $1 AND region_id = $2 AND state = 'NEW'
+				  AND level = $3 AND created_at <= $4
+				ORDER BY created_at, id
+				FOR UPDATE SKIP LOCKED LIMIT 100
+			), updated AS (
+				UPDATE alert AS target SET
+					state = 'ESCALATED', escalated_by = 'system', escalated_at = $5,
+					escalation_count = target.escalation_count + 1,
+					updated_by = 'system', updated_at = $5, version = target.version + 1
+				FROM candidate WHERE target.id = candidate.id
+				RETURNING target.id
+			)
+			SELECT `+alertSelectColumns+` FROM (
+				SELECT alert.* FROM alert JOIN updated ON alert.id = updated.id
+			) AS alert
+			ORDER BY alert.created_at, alert.id`, scope.TenantID, scope.RegionID,
+			string(level), cutoff, now)
+		if err != nil {
+			return nil, fmt.Errorf("alerting: escalate overdue alerts: %w", err)
+		}
+		escalatedAlerts := []Alert{}
+		for rows.Next() {
+			alert, err := scanAlert(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			escalatedAlerts = append(escalatedAlerts, alert)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+		for _, alert := range escalatedAlerts {
+			event, err := insertAlertEventTx(ctx, tx, scope, alert.ID, EventEscalated,
+				StateNew, StateEscalated, "system", "auto escalation threshold exceeded", "", now)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.enqueueNotificationTx(ctx, tx, scope, alert, event, now); err != nil {
+				return nil, err
+			}
+			results = append(results, AlertEscalation{Alert: alert, Event: event})
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("alerting: commit auto escalation: %w", err)
+	}
+	return results, nil
+}
+
+// ListAlerts 分页查询告警，不返回事件明细。
+func (s *PostgresStore) ListAlerts(
+	ctx context.Context, scope Scope, filter AlertFilter, paging Paging,
+) (AlertPage, error) {
+	if paging.Page < 1 || paging.PageSize < 1 || paging.PageSize > 200 {
+		return AlertPage{}, invalidInput("分页参数非法")
+	}
+	if filter.State != "" && !filter.State.Valid() {
+		return AlertPage{}, invalidInput("state 非法")
+	}
+	if filter.Level != "" && !filter.Level.Valid() {
+		return AlertPage{}, invalidInput("level 非法")
+	}
+	if filter.Source != "" && !filter.Source.Valid() {
+		return AlertPage{}, invalidInput("source 非法")
+	}
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadOnly)
+	if err != nil {
+		return AlertPage{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	conditions := []string{"tenant_id = $1", "region_id = $2"}
+	args := []any{scope.TenantID, scope.RegionID}
+	if filter.State != "" {
+		args = append(args, string(filter.State))
+		conditions = append(conditions, fmt.Sprintf("state = $%d", len(args)))
+	}
+	if filter.Level != "" {
+		args = append(args, string(filter.Level))
+		conditions = append(conditions, fmt.Sprintf("level = $%d", len(args)))
+	}
+	if filter.Source != "" {
+		args = append(args, string(filter.Source))
+		conditions = append(conditions, fmt.Sprintf("source = $%d", len(args)))
+	}
+	where := strings.Join(conditions, " AND ")
+	var total int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM alert WHERE `+where, args...).Scan(&total); err != nil {
+		return AlertPage{}, fmt.Errorf("alerting: count alerts: %w", err)
+	}
+	queryArgs := append(append([]any{}, args...), paging.PageSize, (paging.Page-1)*paging.PageSize)
+	rows, err := tx.Query(ctx, `SELECT `+alertSelectColumns+` FROM alert WHERE `+where+
+		` ORDER BY created_at DESC, alert_id LIMIT $`+fmt.Sprint(len(args)+1)+
+		` OFFSET $`+fmt.Sprint(len(args)+2), queryArgs...)
+	if err != nil {
+		return AlertPage{}, fmt.Errorf("alerting: list alerts: %w", err)
+	}
+	items := []Alert{}
+	for rows.Next() {
+		item, err := scanAlert(rows)
+		if err != nil {
+			rows.Close()
+			return AlertPage{}, fmt.Errorf("alerting: scan alert: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return AlertPage{}, err
+	}
+	rows.Close()
+	if err := tx.Commit(ctx); err != nil {
+		return AlertPage{}, err
+	}
+	return AlertPage{Items: items, Page: paging.Page, PageSize: paging.PageSize, Total: total}, nil
+}
+
+// GetAlert 返回告警详情与事件列表。
+func (s *PostgresStore) GetAlert(ctx context.Context, scope Scope, alertID string) (Alert, error) {
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadOnly)
+	if err != nil {
+		return Alert{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	alert, found, err := getAlertByIDTx(ctx, tx, scope, alertID)
+	if err != nil {
+		return Alert{}, err
+	}
+	if !found {
+		return Alert{}, fmt.Errorf("%w: %s", ErrAlertNotFound, alertID)
+	}
+	rows, err := tx.Query(ctx, `SELECT `+alertEventSelectColumns+` FROM alert_event
+		WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $3
+		ORDER BY occurred_at, created_at, id`, scope.TenantID, scope.RegionID, alert.ID)
+	if err != nil {
+		return Alert{}, fmt.Errorf("alerting: list alert events: %w", err)
+	}
+	events := []AlertEvent{}
+	for rows.Next() {
+		event, err := scanAlertEvent(rows)
+		if err != nil {
+			rows.Close()
+			return Alert{}, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return Alert{}, err
+	}
+	rows.Close()
+	alert.Events = events
+	if err := tx.Commit(ctx); err != nil {
+		return Alert{}, err
+	}
+	return alert, nil
+}
+
+// DeliveryFailure 是 outbox 投递失败监控记录。
+type DeliveryFailure struct {
+	OutboxID  string
+	LastError string
+	CreatedAt time.Time
+}
+
+// ListDeliveryFailures 返回仍待投递且已出现失败记录的 outbox 事件。
+func (s *PostgresStore) ListDeliveryFailures(
+	ctx context.Context, scope Scope, limit int,
+) ([]DeliveryFailure, error) {
+	if limit <= 0 || limit > 200 {
+		return nil, invalidInput("limit 必须在 1 到 200 之间")
+	}
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, COALESCE(last_error, ''), created_at
+		FROM outbox
+		WHERE tenant_id = $1 AND region_id = $2 AND published_at IS NULL
+		  AND (attempts > 0 OR last_error IS NOT NULL)
+		ORDER BY created_at DESC, id LIMIT $3`, scope.TenantID, scope.RegionID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("alerting: list delivery failures: %w", err)
+	}
+	defer rows.Close()
+	failures := []DeliveryFailure{}
+	for rows.Next() {
+		var item DeliveryFailure
+		if err := rows.Scan(&item.OutboxID, &item.LastError, &item.CreatedAt); err != nil {
+			return nil, err
+		}
+		failures = append(failures, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return failures, nil
+}
+
+// ClaimNotification 原子领取一条到期通知任务并增加尝试计数。
+func (s *PostgresStore) ClaimNotification(
+	ctx context.Context, scope Scope, owner string, lease time.Duration, now time.Time,
+) (Notification, bool, error) {
+	if owner == "" || lease <= 0 {
+		return Notification{}, false, invalidInput("通知领取需要 owner 与正租约")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
+	if err != nil {
+		return Notification{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var notification Notification
+	var parentAlertID, title, level, state, message string
+	var payload []byte
+	var alertUUID, regionID, tenantID, channel, eventType string
+	err = tx.QueryRow(ctx, `
+		WITH candidate AS (
+			SELECT id FROM alert_notification
+			WHERE tenant_id = $1 AND region_id = $2 AND state = 'PENDING'
+			  AND (next_attempt_at IS NULL OR next_attempt_at <= $3)
+			  AND (lease_until IS NULL OR lease_until <= $3)
+			ORDER BY created_at, id
+			FOR UPDATE SKIP LOCKED LIMIT 1
+		), claimed AS (
+			UPDATE alert_notification AS target SET
+				lease_owner = $4, lease_until = $5,
+				attempts = target.attempts + 1, updated_at = $3
+			FROM candidate WHERE target.id = candidate.id
+			RETURNING target.*
+		)
+		SELECT claimed.id::text, claimed.tenant_id::text, claimed.region_id::text,
+		       claimed.alert_id::text, claimed.channel, claimed.attempts, claimed.max_attempts,
+		       claimed.payload, parent.alert_id, parent.title, parent.level, parent.state,
+		       parent.message, COALESCE(ev.event_type, '')
+		FROM claimed
+		JOIN alert AS parent ON parent.id = claimed.alert_id
+		LEFT JOIN alert_event AS ev ON ev.id = claimed.alert_event_id`,
+		scope.TenantID, scope.RegionID, now, owner, now.Add(lease)).Scan(
+		&notification.ID, &tenantID, &regionID, &alertUUID, &channel,
+		&notification.Attempts, &notification.MaxAttempts, &payload,
+		&parentAlertID, &title, &level, &state, &message, &eventType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Notification{}, false, nil
+	}
+	if err != nil {
+		return Notification{}, false, fmt.Errorf("alerting: claim notification: %w", err)
+	}
+	notification.TenantID = tenantID
+	notification.RegionID = regionID
+	notification.AlertUUID = alertUUID
+	notification.AlertID = parentAlertID
+	notification.AlertTitle = title
+	notification.AlertLevel = Level(level)
+	notification.AlertState = State(state)
+	notification.AlertMessage = message
+	notification.EventType = EventType(eventType)
+	notification.Channel = channel
+	notification.Payload = payload
+	if err := tx.Commit(ctx); err != nil {
+		return Notification{}, false, fmt.Errorf("alerting: commit claim notification: %w", err)
+	}
+	return notification, true, nil
+}
+
+func (s *PostgresStore) MarkNotificationSent(
+	ctx context.Context, scope Scope, notificationID string, now time.Time,
+) error {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `
+		UPDATE alert_notification SET state = 'SENT', sent_at = $3,
+			lease_owner = NULL, lease_until = NULL, last_error = NULL, updated_at = $3
+		WHERE tenant_id = $1 AND region_id = $2 AND id = $4 AND state = 'PENDING'`,
+		scope.TenantID, scope.RegionID, now, notificationID)
+	if err != nil {
+		return fmt.Errorf("alerting: mark notification sent: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotificationLease
+	}
+	return tx.Commit(ctx)
+}
+
+// MarkNotificationFailed 记录失败并按尝试次数决定重试或终结；返回是否已达最大次数。
+func (s *PostgresStore) MarkNotificationFailed(
+	ctx context.Context, scope Scope, notificationID, failure string,
+	backoff time.Duration, now time.Time,
+) (bool, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	if len(failure) > 500 {
+		failure = failure[:500]
+	}
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var final bool
+	var attempts, maxAttempts int
+	err = tx.QueryRow(ctx, `
+		UPDATE alert_notification SET
+			state = CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PENDING' END,
+			next_attempt_at = CASE WHEN attempts >= max_attempts THEN NULL ELSE $4::timestamptz END,
+			lease_owner = NULL, lease_until = NULL,
+			last_error = $3, updated_at = $5::timestamptz
+		WHERE tenant_id = $1 AND region_id = $2 AND id = $6 AND state = 'PENDING'
+		RETURNING attempts, max_attempts, state = 'FAILED'`,
+		scope.TenantID, scope.RegionID, failure, now.Add(backoff), now, notificationID).
+		Scan(&attempts, &maxAttempts, &final)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotificationLease
+	}
+	if err != nil {
+		return false, fmt.Errorf("alerting: mark notification failed: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("alerting: commit notification failure: %w", err)
+	}
+	return final, nil
+}

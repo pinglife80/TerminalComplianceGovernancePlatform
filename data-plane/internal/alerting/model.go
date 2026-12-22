@@ -1,0 +1,366 @@
+// Package alerting 实现区域告警生命周期状态机、聚合去重、通知重试与审计。
+// 设计依据：系统设计 §5.8、FR-ALT-01/02/04、STD-ENF-001 §12。
+package alerting
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+var (
+	ErrAlertNotFound     = errors.New("alerting: alert not found")
+	ErrInvalidTransition = errors.New("alerting: invalid state transition")
+	ErrInvalidAlert      = errors.New("alerting: invalid alert input")
+	ErrScopeRequired     = errors.New("alerting: tenant and region scope required")
+	ErrNotificationLease = errors.New("alerting: notification lease lost")
+)
+
+type Source string
+
+const (
+	SourceEnforcement    Source = "ENFORCEMENT"
+	SourceReconciliation Source = "RECONCILIATION"
+	SourceDelivery       Source = "DELIVERY"
+	SourceCertificate    Source = "CERTIFICATE"
+	SourceCapacity       Source = "CAPACITY"
+	SourceIngest         Source = "INGEST"
+	SourceAudit          Source = "AUDIT"
+	SourcePlatform       Source = "PLATFORM"
+)
+
+func (s Source) Valid() bool {
+	switch s {
+	case SourceEnforcement, SourceReconciliation, SourceDelivery, SourceCertificate,
+		SourceCapacity, SourceIngest, SourceAudit, SourcePlatform:
+		return true
+	default:
+		return false
+	}
+}
+
+type Level string
+
+const (
+	LevelLow      Level = "LOW"
+	LevelMedium   Level = "MEDIUM"
+	LevelHigh     Level = "HIGH"
+	LevelCritical Level = "CRITICAL"
+)
+
+func (l Level) Valid() bool {
+	switch l {
+	case LevelLow, LevelMedium, LevelHigh, LevelCritical:
+		return true
+	default:
+		return false
+	}
+}
+
+type State string
+
+const (
+	StateNew          State = "NEW"
+	StateAcknowledged State = "ACKNOWLEDGED"
+	StateEscalated    State = "ESCALATED"
+	StateResolved     State = "RESOLVED"
+	StateClosed       State = "CLOSED"
+)
+
+func (s State) Valid() bool {
+	switch s {
+	case StateNew, StateAcknowledged, StateEscalated, StateResolved, StateClosed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s State) Active() bool {
+	return s == StateNew || s == StateAcknowledged || s == StateEscalated
+}
+
+type Action string
+
+const (
+	ActionAck      Action = "ack"
+	ActionEscalate Action = "escalate"
+	ActionResolve  Action = "resolve"
+	ActionClose    Action = "close"
+)
+
+func ParseAction(raw string) (Action, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "ack":
+		return ActionAck, true
+	case "escalate":
+		return ActionEscalate, true
+	case "resolve":
+		return ActionResolve, true
+	case "close":
+		return ActionClose, true
+	default:
+		return "", false
+	}
+}
+
+type EventType string
+
+const (
+	EventCreated           EventType = "CREATED"
+	EventRecurred          EventType = "RECURRED"
+	EventAcknowledged      EventType = "ACKNOWLEDGED"
+	EventEscalated         EventType = "ESCALATED"
+	EventResolved          EventType = "RESOLVED"
+	EventClosed            EventType = "CLOSED"
+	EventNotificationError EventType = "NOTIFICATION_FAILED"
+)
+
+// TransitionState 校验告警状态机合法迁移；非法迁移返回 ErrInvalidTransition。
+func TransitionState(current State, action Action) (State, EventType, error) {
+	switch action {
+	case ActionAck:
+		if current != StateNew {
+			return "", "", invalidTransition(current, action)
+		}
+		return StateAcknowledged, EventAcknowledged, nil
+	case ActionEscalate:
+		if current != StateNew && current != StateAcknowledged {
+			return "", "", invalidTransition(current, action)
+		}
+		return StateEscalated, EventEscalated, nil
+	case ActionResolve:
+		if current != StateNew && current != StateAcknowledged && current != StateEscalated {
+			return "", "", invalidTransition(current, action)
+		}
+		return StateResolved, EventResolved, nil
+	case ActionClose:
+		if current != StateResolved {
+			return "", "", invalidTransition(current, action)
+		}
+		return StateClosed, EventClosed, nil
+	default:
+		return "", "", invalidTransition(current, action)
+	}
+}
+
+func invalidTransition(current State, action Action) error {
+	return errors.Join(ErrInvalidTransition,
+		errors.New("state "+string(current)+" cannot apply "+string(action)))
+}
+
+// Scope 限制告警操作仅访问一个租户与区域。
+type Scope struct {
+	TenantID string
+	RegionID string
+}
+
+type Alert struct {
+	ID              string       `json:"-"`
+	AlertID         string       `json:"alertId"`
+	TenantID        string       `json:"tenantId"`
+	RegionID        string       `json:"regionId"`
+	Source          Source       `json:"source"`
+	Kind            string       `json:"kind"`
+	Level           Level        `json:"level"`
+	State           State        `json:"state"`
+	Title           string       `json:"title"`
+	Message         string       `json:"message"`
+	DeviceIDHash    string       `json:"deviceIdHash,omitempty"`
+	RuleID          string       `json:"ruleId,omitempty"`
+	CommandID       string       `json:"commandId,omitempty"`
+	DedupKey        string       `json:"-"`
+	Occurrences     int          `json:"occurrences"`
+	Owner           string       `json:"owner,omitempty"`
+	AcknowledgedBy  string       `json:"acknowledgedBy,omitempty"`
+	AcknowledgedAt  *time.Time   `json:"acknowledgedAt,omitempty"`
+	EscalatedBy     string       `json:"escalatedBy,omitempty"`
+	EscalatedAt     *time.Time   `json:"escalatedAt,omitempty"`
+	EscalationCount int          `json:"escalationCount"`
+	ResolvedBy      string       `json:"resolvedBy,omitempty"`
+	ResolvedAt      *time.Time   `json:"resolvedAt,omitempty"`
+	ClosedBy        string       `json:"closedBy,omitempty"`
+	ClosedAt        *time.Time   `json:"closedAt,omitempty"`
+	FirstSeenAt     time.Time    `json:"firstSeenAt"`
+	LastSeenAt      time.Time    `json:"lastSeenAt"`
+	CreatedAt       time.Time    `json:"createdAt"`
+	UpdatedAt       time.Time    `json:"updatedAt"`
+	Version         int          `json:"version"`
+	Events          []AlertEvent `json:"events,omitempty"`
+}
+
+type AlertEvent struct {
+	ID         string    `json:"eventId"`
+	EventType  EventType `json:"type"`
+	FromState  State     `json:"fromState,omitempty"`
+	ToState    State     `json:"toState"`
+	Actor      string    `json:"actor"`
+	Note       string    `json:"note"`
+	OccurredAt time.Time `json:"occurredAt"`
+	TraceID    string    `json:"traceId,omitempty"`
+}
+
+type AlertInput struct {
+	AlertID              string
+	Source               Source
+	Kind                 string
+	Level                Level
+	Title                string
+	Message              string
+	DeviceIDHash         string
+	RuleID               string
+	CommandID            string
+	DedupKey             string
+	OccurredAt           time.Time
+	Actor                string
+	TraceID              string
+	SuppressNotification bool
+}
+
+func (in AlertInput) Validate() error {
+	switch {
+	case !in.Source.Valid():
+		return invalidInput("source 非法")
+	case strings.TrimSpace(in.Kind) == "" || len(in.Kind) > 64:
+		return invalidInput("kind 长度必须在 1 到 64 之间")
+	case !in.Level.Valid():
+		return invalidInput("level 非法")
+	case strings.TrimSpace(in.Title) == "" || utf8.RuneCountInString(in.Title) > 200:
+		return invalidInput("title 长度必须在 1 到 200 之间")
+	case strings.TrimSpace(in.Message) == "" || utf8.RuneCountInString(in.Message) > 1000:
+		return invalidInput("message 长度必须在 1 到 1000 之间")
+	case len(in.DedupKey) == 0 || len(in.DedupKey) > 256:
+		return invalidInput("dedupKey 长度必须在 1 到 256 之间")
+	case len(in.AlertID) > 128:
+		return invalidInput("alertId 不能超过 128 字符")
+	case len(in.DeviceIDHash) > 0 && len(in.DeviceIDHash) != 64:
+		return invalidInput("deviceIdHash 必须为 64 位十六进制")
+	}
+	return nil
+}
+
+func invalidInput(message string) error {
+	return errors.Join(ErrInvalidAlert, errors.New(message))
+}
+
+type EscalationPolicy struct {
+	Thresholds map[Level]time.Duration
+}
+
+func (p EscalationPolicy) Normalize() EscalationPolicy {
+	if len(p.Thresholds) == 0 {
+		return EscalationPolicy{Thresholds: map[Level]time.Duration{
+			LevelCritical: 5 * time.Minute,
+			LevelHigh:     15 * time.Minute,
+		}}
+	}
+	copied := make(map[Level]time.Duration, len(p.Thresholds))
+	for level, threshold := range p.Thresholds {
+		if threshold > 0 {
+			copied[level] = threshold
+		}
+	}
+	return EscalationPolicy{Thresholds: copied}
+}
+
+type NotificationPolicy struct {
+	MaxAttempts int
+	BaseBackoff time.Duration
+	MaxBackoff  time.Duration
+}
+
+func (p NotificationPolicy) Normalize() NotificationPolicy {
+	if p.MaxAttempts <= 0 {
+		p.MaxAttempts = 3
+	}
+	if p.BaseBackoff <= 0 {
+		p.BaseBackoff = time.Second
+	}
+	if p.MaxBackoff <= 0 {
+		p.MaxBackoff = 30 * time.Second
+	}
+	return p
+}
+
+func (p NotificationPolicy) Backoff(attempt int) time.Duration {
+	p = p.Normalize()
+	if attempt <= 0 {
+		attempt = 1
+	}
+	delay := p.BaseBackoff
+	for i := 1; i < attempt; i++ {
+		delay *= 2
+		if delay >= p.MaxBackoff {
+			return p.MaxBackoff
+		}
+	}
+	if delay > p.MaxBackoff {
+		return p.MaxBackoff
+	}
+	return delay
+}
+
+type AlertFilter struct {
+	State  State
+	Level  Level
+	Source Source
+}
+
+type Paging struct {
+	Page     int
+	PageSize int
+}
+
+type AlertPage struct {
+	Items    []Alert `json:"items"`
+	Page     int     `json:"page"`
+	PageSize int     `json:"pageSize"`
+	Total    int     `json:"total"`
+}
+
+// Notification 是持久化通知重试任务的最小视图。
+type Notification struct {
+	ID           string
+	TenantID     string
+	RegionID     string
+	AlertUUID    string
+	AlertID      string
+	AlertTitle   string
+	AlertLevel   Level
+	AlertState   State
+	AlertMessage string
+	EventType    EventType
+	Channel      string
+	Attempts     int
+	MaxAttempts  int
+	Payload      []byte
+}
+
+// ActionAlert 是处置/对账告警源的中立视图。
+type ActionAlert struct {
+	Kind         string
+	CommandID    string
+	DeviceIDHash string
+	Message      string
+	At           time.Time
+}
+
+type ActionAlertSource interface {
+	ListActionAlerts(ctx context.Context, scope Scope, limit int) ([]ActionAlert, error)
+}
+
+// CapacitySnapshot 是容量监控使用的接入计数视图。
+type CapacitySnapshot struct {
+	DeadLettered  uint64
+	RateLimited   uint64
+	Backpressured uint64
+	SinkErrors    uint64
+}
+
+// CertificateTarget 是证书到期监控目标。
+type CertificateTarget struct {
+	Label    string
+	CertFile string
+}

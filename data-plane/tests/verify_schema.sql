@@ -9,6 +9,7 @@ BEGIN
     FROM unnest(ARRAY[
         'device', 'device_identity_history', 'event_record', 'compliance_result',
         'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
+        'alert', 'alert_event', 'alert_notification',
         'ingest_dead_letter', 'audit_record', 'outbox'
     ]) AS t
     WHERE NOT EXISTS (
@@ -45,6 +46,7 @@ BEGIN
     FROM unnest(ARRAY[
         'device', 'device_identity_history', 'event_record', 'compliance_result',
         'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
+        'alert', 'alert_event', 'alert_notification',
         'ingest_dead_letter', 'audit_record', 'outbox'
     ]) AS t
     WHERE NOT EXISTS (
@@ -69,6 +71,7 @@ BEGIN
       AND tablename IN (
           'device', 'device_identity_history', 'event_record', 'compliance_result',
           'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
+        'alert', 'alert_event', 'alert_notification',
           'ingest_dead_letter', 'audit_record', 'outbox'
       )
       AND NOT rowsecurity;
@@ -87,6 +90,7 @@ BEGIN
       AND relname IN (
           'device', 'device_identity_history', 'event_record', 'compliance_result',
           'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
+        'alert', 'alert_event', 'alert_notification',
           'ingest_dead_letter', 'audit_record', 'outbox'
       )
       AND NOT relforcerowsecurity;

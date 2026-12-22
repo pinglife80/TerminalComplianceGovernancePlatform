@@ -514,6 +514,101 @@ class BffControllerIntegrationTest {
         assertThat(conflict.getBody()).contains("CONFLICT_409");
     }
 
+    @Test
+    void alertQueriesAndTransitionsRequirePermissionsValidateAndWriteAudit() {
+        Instant createdAt = Instant.parse("2026-12-22T00:00:00Z");
+        DataPlaneClient.AlertItem alert = new DataPlaneClient.AlertItem(
+                "alt-001", TENANT_ID.toString(), REGION_ID.toString(), "ENFORCEMENT",
+                "EXECUTION_FAILED", "HIGH", "ACKNOWLEDGED", "处置失败", "command failed",
+                null, null, "cmd-001", 1, "operator-1", "operator-1",
+                Instant.parse("2026-12-22T00:01:00Z"), null, null, 0,
+                null, null, null, null, createdAt, createdAt, createdAt, createdAt, 2,
+                List.of(new DataPlaneClient.AlertEventItem(
+                        "evt-1", "ACKNOWLEDGED", "NEW", "ACKNOWLEDGED", "operator-1",
+                        "确认处置", Instant.parse("2026-12-22T00:01:00Z"), null)));
+        when(dataPlaneClient.listAlerts(
+                        any(), eq(TENANT_ID), eq(REGION_ID), eq(1), eq(20),
+                        eq("NEW"), eq("HIGH"), eq("ENFORCEMENT")))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(alert), 1, 20, 1));
+        ResponseEntity<String> list = restTemplate.exchange(
+                "/api/v1/alerts?state=NEW&level=HIGH&source=ENFORCEMENT",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("VIEWER")),
+                String.class);
+        assertThat(list.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(list.getBody()).contains("alt-001").contains("EXECUTION_FAILED");
+        verify(dataPlaneClient).listAlerts(
+                any(), eq(TENANT_ID), eq(REGION_ID), eq(1), eq(20),
+                eq("NEW"), eq("HIGH"), eq("ENFORCEMENT"));
+
+        ResponseEntity<String> invalidFilter = restTemplate.exchange(
+                "/api/v1/alerts?state=BAD", HttpMethod.GET,
+                new HttpEntity<>(headers("VIEWER")), String.class);
+        assertThat(invalidFilter.getStatusCode().value()).isEqualTo(422);
+        assertThat(invalidFilter.getBody()).contains("VAL_422");
+
+        when(dataPlaneClient.getAlert(any(), eq(TENANT_ID), eq(REGION_ID), eq("alt-001")))
+                .thenReturn(alert);
+        ResponseEntity<String> detail = restTemplate.exchange(
+                "/api/v1/alerts/alt-001", HttpMethod.GET,
+                new HttpEntity<>(headers("AUDITOR")), String.class);
+        assertThat(detail.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(detail.getBody()).contains("\"events\"").contains("evt-1");
+
+        when(dataPlaneClient.transitionAlert(
+                        any(), eq(TENANT_ID), eq(REGION_ID), eq("alt-001"), eq("ack"), eq("确认处置")))
+                .thenReturn(alert);
+        HttpHeaders operator = headers("OPERATOR");
+        operator.set("X-User-Id", "operator-1");
+        operator.set("Idempotency-Key", "alert-ack-1");
+        operator.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> ack = restTemplate.exchange(
+                "/api/v1/alerts/alt-001:ack", HttpMethod.POST,
+                new HttpEntity<>("{\"note\":\"确认处置\"}", operator), String.class);
+        assertThat(ack.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ack.getBody()).contains("\"state\":\"ACKNOWLEDGED\"");
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("alert.ack");
+            assertThat(event.resource()).isEqualTo("alert:alt-001");
+            assertThat(event.actor()).isEqualTo("operator-1");
+            assertThat(event.decision()).isEqualTo("ALLOW");
+            assertThat(event.afterState()).contains("state=ACKNOWLEDGED");
+        });
+
+        for (String role : List.of("VIEWER", "AUDITOR")) {
+            HttpHeaders forbidden = headers(role);
+            forbidden.set("Idempotency-Key", "alert-forbidden-" + role);
+            forbidden.setContentType(MediaType.APPLICATION_JSON);
+            ResponseEntity<String> denied = restTemplate.exchange(
+                    "/api/v1/alerts/alt-001:ack", HttpMethod.POST,
+                    new HttpEntity<>("{\"note\":\"越权\"}", forbidden), String.class);
+            assertThat(denied.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(denied.getBody()).contains("AUTHZ_403");
+        }
+
+        HttpHeaders blank = headers("OPERATOR");
+        blank.set("Idempotency-Key", "alert-blank-note");
+        blank.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> invalidBody = restTemplate.exchange(
+                "/api/v1/alerts/alt-001:ack", HttpMethod.POST,
+                new HttpEntity<>("{\"note\":\"   \"}", blank), String.class);
+        assertThat(invalidBody.getStatusCode().value()).isEqualTo(422);
+        assertThat(invalidBody.getBody()).contains("VAL_422");
+
+        HttpHeaders conflictHeaders = headers("OPERATOR");
+        conflictHeaders.set("Idempotency-Key", "alert-conflict");
+        conflictHeaders.setContentType(MediaType.APPLICATION_JSON);
+        when(dataPlaneClient.transitionAlert(
+                        any(), eq(TENANT_ID), eq(REGION_ID), eq("alt-001"), eq("close"), eq("非法关闭")))
+                .thenThrow(new BffUpstreamException(
+                        HttpStatus.CONFLICT, "CONFLICT_409", "下游状态冲突"));
+        ResponseEntity<String> conflict = restTemplate.exchange(
+                "/api/v1/alerts/alt-001:close", HttpMethod.POST,
+                new HttpEntity<>("{\"note\":\"非法关闭\"}", conflictHeaders), String.class);
+        assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(conflict.getBody()).contains("CONFLICT_409");
+    }
+
     private static HttpHeaders headers() {
         return headers("OPERATOR");
     }

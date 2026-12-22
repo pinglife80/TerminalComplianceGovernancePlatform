@@ -34,6 +34,8 @@
 
 采集 TLS 证书/私钥与 CA 同样只能由 Secret 以文件挂载注入：通过 `extraVolumes` 引用 Secret、`extraVolumeMounts` 挂载到容器只读路径，并在 `config` 中仅填写 `INGEST_SYSLOG_TLS_CERT_FILE`、`INGEST_SYSLOG_TLS_KEY_FILE`、`INGEST_SYSLOG_TLS_CLIENT_CA_FILE`、`INGEST_PULL_CA_FILE`、`INGEST_PULL_CLIENT_CERT_FILE`、`INGEST_PULL_CLIENT_KEY_FILE` 等路径；`extraPorts` 与 `networkPolicy.additionalFrom` 只开放所需 TLS 端口和来源网段。生产设置 `INGEST_PULL_REQUIRE_TLS=true` 并关闭明文 Syslog 监听。
 
+告警生命周期默认由区域数据面消费 `action_alert`、未发布 outbox、接入背压/死信阈值与配置证书到期产生告警；`ALERT_WORKER_INTERVAL`、`ALERT_ESCALATE_HIGH`、`ALERT_ESCALATE_CRITICAL`、`ALERT_NOTIFY_MAX_ATTEMPTS`、`ALERT_NOTIFY_BACKOFF`、`ALERT_CERT_WARNING` 可通过非敏感 `config` 覆盖。`ALERT_WEBHOOK_URL` 仅在 M2-03 外部通道就绪后配置可信内网地址；默认使用日志通知渠道，失败重试耗尽后降级并产生失败告警。
+
 高风险动作审批默认要求双人复核（`ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS=2`、`ENFORCEMENT_SINGLE_OPERATOR_MODE=false`）；生产区域 values 必须显式配置审批阈值与窗口，不得静默启用单人替代。`staging-data-plane.yaml` 为单节点合成验证显式开启 `ENFORCEMENT_SINGLE_OPERATOR_MODE=true`，要求审批携带 `changeTicket` 并在 `action_approval` 与审计中声明；该取值不得直接复制到生产区域。
 
 ## staging 部署与完整 smoke

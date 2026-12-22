@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 在一次性 PostgreSQL 中验证数据面核心域覆盖率（真实迁移与正确数据库角色）。
-# 核心域口径：detection、query、enforcement、ingest、pipeline、normalize、identity、l3。
+# 核心域口径：detection、query、enforcement、alerting、ingest、pipeline、normalize、identity、l3。
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -88,7 +88,7 @@ cd "${ROOT_DIR}/data-plane"
 TEST_POSTGRES_DSN="${DSN_MIGRATE}" go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/dq.out" \
   ./internal/detection ./internal/query >/dev/null
 TEST_POSTGRES_DSN="${DSN_APP}" go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/ei.out" \
-  ./internal/enforcement ./internal/ingest/... ./internal/pipeline >/dev/null
+  ./internal/enforcement ./internal/alerting ./internal/ingest/... ./internal/pipeline >/dev/null
 go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/rest.out" \
   ./internal/identity ./internal/normalize ./internal/l3 ./internal/health ./internal/metrics ./internal/observability >/dev/null
 
@@ -100,7 +100,7 @@ from pathlib import Path
 
 tmp = Path(sys.argv[1])
 threshold = float(sys.argv[2])
-core_packages = ["detection", "query", "enforcement", "ingest", "pipeline", "normalize", "identity", "l3"]
+core_packages = ["detection", "query", "enforcement", "alerting", "ingest", "pipeline", "normalize", "identity", "l3"]
 
 blocks = {}
 for name in ("dq.out", "ei.out", "rest.out"):

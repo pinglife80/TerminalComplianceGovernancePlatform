@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tcgp/data-plane/internal/alerting"
 	"github.com/tcgp/data-plane/internal/config"
 	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/enforcement"
@@ -32,6 +33,7 @@ import (
 	"github.com/tcgp/data-plane/internal/observability"
 	"github.com/tcgp/data-plane/internal/pipeline"
 	"github.com/tcgp/data-plane/internal/query"
+	"github.com/tcgp/data-plane/internal/regionaudit"
 )
 
 func main() {
@@ -96,8 +98,10 @@ func main() {
 		log.Fatalf("build enforcement runtime: %v", err)
 	}
 	var approvalHandler http.Handler
+	var enforcementStore *enforcement.PostgresCommandStore
 	if enforcementRuntime != nil {
 		approvalHandler = enforcementRuntime.approvalHandler
+		enforcementStore = enforcementRuntime.commandStore
 		defer func() {
 			if err := enforcementRuntime.consumer.Close(); err != nil {
 				log.Printf("close enforcement result consumer: %v", err)
@@ -108,6 +112,15 @@ func main() {
 		log.Printf("enforcement result consumer enabled topic=%s group=%s adapter=%s single_operator=%t",
 			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, cfg.Enforcement.Adapter,
 			cfg.Enforcement.SingleOperatorMode)
+	}
+	alertRuntime, err := buildAlerting(cfg, pool, enforcementStore, processor.Stats().Snapshot)
+	if err != nil {
+		log.Fatalf("build alerting runtime: %v", err)
+	}
+	if alertRuntime != nil {
+		start("alert-worker", alertRuntime.worker)
+		log.Printf("alert lifecycle worker enabled interval=%s escalation_high=%s escalation_critical=%s",
+			cfg.Alerting.WorkerInterval, cfg.Alerting.EscalateHigh, cfg.Alerting.EscalateCritical)
 	}
 	if err := startSources(cfg, processor, start); err != nil {
 		log.Fatalf("configure ingest sources: %v", err)
@@ -140,6 +153,11 @@ func main() {
 		mux.Handle("GET /api/v1/audit-records", query.NewAuditRecordsHandler(store))
 		mux.Handle("GET /api/v1/audit-records:verify", query.NewAuditVerifyHandler(store))
 		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records, audit-records:verify")
+	}
+	if alertRuntime != nil {
+		mux.Handle("GET /api/v1/alerts", alerting.NewListHandler(alertRuntime.service))
+		mux.Handle("GET /api/v1/alerts/{alertId}", alerting.NewDetailHandler(alertRuntime.service))
+		mux.Handle("POST /api/v1/alerts/", alerting.NewTransitionHandler(alertRuntime.service))
 	}
 	if cfg.Demo.Enabled {
 		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" || cfg.Detection.HMACKey == "" {
@@ -305,6 +323,7 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) erro
 
 type enforcementRuntime struct {
 	consumer        *enforcement.KafkaResultConsumer
+	commandStore    *enforcement.PostgresCommandStore
 	approvalHandler http.Handler
 	worker          func(context.Context) error
 }
@@ -399,9 +418,151 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 	return &enforcementRuntime{
 		consumer: enforcement.NewKafkaResultConsumer(strings.Split(cfg.Delivery.KafkaBrokers, ","),
 			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, processor),
+		commandStore:    commandStore,
 		approvalHandler: enforcement.NewActionApprovalHandler(approvals),
 		worker:          worker,
 	}, nil
+}
+
+type alertingRuntime struct {
+	service *alerting.Service
+	worker  func(context.Context) error
+}
+
+type actionAlertSource struct {
+	store *enforcement.PostgresCommandStore
+}
+
+func (s actionAlertSource) ListActionAlerts(
+	ctx context.Context, scope alerting.Scope, limit int,
+) ([]alerting.ActionAlert, error) {
+	if s.store == nil {
+		return nil, nil
+	}
+	rows, err := s.store.ListAlerts(ctx, enforcement.CommandScope{
+		TenantID: scope.TenantID, RegionID: scope.RegionID,
+	}, limit)
+	if err != nil {
+		return nil, err
+	}
+	alerts := make([]alerting.ActionAlert, 0, len(rows))
+	for _, row := range rows {
+		alerts = append(alerts, alerting.ActionAlert{
+			Kind: string(row.Kind), CommandID: row.CommandID,
+			DeviceIDHash: row.DeviceIDHash, Message: row.Message, At: row.At,
+		})
+	}
+	return alerts, nil
+}
+
+func buildAlerting(
+	cfg config.Config,
+	pool *pgxpool.Pool,
+	enforcementStore *enforcement.PostgresCommandStore,
+	ingestSnapshot func() ingest.StatsSnapshot,
+) (*alertingRuntime, error) {
+	if pool == nil || !isUUID(cfg.Detection.TenantID) || !isUUID(cfg.RegionID) {
+		return nil, nil
+	}
+	store := alerting.NewPostgresStore(pool)
+	store.SetNotificationMaxAttempts(cfg.Alerting.NotifyMaxAttempts)
+	var primary alerting.NotificationAdapter = alerting.NewLogAdapter(log.Default())
+	if strings.TrimSpace(cfg.Alerting.WebhookURL) != "" {
+		primary = alerting.NewWebhookAdapter(cfg.Alerting.WebhookURL, cfg.Alerting.WebhookTimeout)
+	}
+	fallback := alerting.NewLogAdapter(log.Default())
+	service := alerting.NewService(store, regionaudit.NewWriter(pool), alerting.ServiceOptions{
+		EscalationPolicy: alerting.EscalationPolicy{Thresholds: map[alerting.Level]time.Duration{
+			alerting.LevelCritical: cfg.Alerting.EscalateCritical,
+			alerting.LevelHigh:     cfg.Alerting.EscalateHigh,
+		}},
+		NotificationPolicy: alerting.NotificationPolicy{
+			MaxAttempts: cfg.Alerting.NotifyMaxAttempts,
+			BaseBackoff: cfg.Alerting.NotifyBackoff,
+		},
+		CapacityPolicy: alerting.CapacityPolicy{
+			BackpressureThreshold: cfg.Alerting.CapacityBackpressureThreshold,
+			DeadLetterThreshold:   cfg.Alerting.CapacityDeadLetterThreshold,
+		},
+		PrimaryAdapter: primary, FallbackAdapter: fallback,
+		WorkerID: cfg.RegionID + "-alert-worker",
+	})
+	targets := make([]alerting.CertificateTarget, 0, 2)
+	if cfg.Ingest.SyslogTLSCertFile != "" {
+		targets = append(targets, alerting.CertificateTarget{
+			Label: "syslog-tls", CertFile: cfg.Ingest.SyslogTLSCertFile,
+		})
+	}
+	if cfg.Ingest.PullClientCertFile != "" {
+		targets = append(targets, alerting.CertificateTarget{
+			Label: "http-pull-client", CertFile: cfg.Ingest.PullClientCertFile,
+		})
+	}
+	scope := alerting.Scope{TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID}
+	worker := func(ctx context.Context) error {
+		interval := cfg.Alerting.WorkerInterval
+		if interval <= 0 {
+			interval = 2 * time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		sweep := func() {
+			if _, err := service.SyncActionAlerts(ctx, scope, actionAlertSource{store: enforcementStore}); err != nil && ctx.Err() == nil {
+				log.Printf("alert worker sync action alerts failed: %v", err)
+			}
+			if _, err := service.EvaluateDeliveryFailures(ctx, scope); err != nil && ctx.Err() == nil {
+				log.Printf("alert worker evaluate delivery failures failed: %v", err)
+			}
+			if ingestSnapshot != nil {
+				snap := ingestSnapshot()
+				if _, err := service.EvaluateCapacity(ctx, scope, alerting.CapacitySnapshot{
+					DeadLettered: snap.DeadLettered, RateLimited: snap.RateLimited,
+					Backpressured: snap.Backpressured, SinkErrors: snap.SinkErrors,
+				}); err != nil && ctx.Err() == nil {
+					log.Printf("alert worker evaluate capacity failed: %v", err)
+				}
+			}
+			if len(targets) > 0 {
+				if _, err := service.EvaluateCertificates(ctx, scope, targets, cfg.Alerting.CertWarning); err != nil && ctx.Err() == nil {
+					log.Printf("alert worker evaluate certificates failed: %v", err)
+				}
+			}
+			if _, err := service.EscalateOverdue(ctx, scope); err != nil && ctx.Err() == nil {
+				log.Printf("alert worker escalate overdue failed: %v", err)
+			}
+			if _, err := service.ProcessNotifications(ctx, scope); err != nil && ctx.Err() == nil {
+				log.Printf("alert worker process notifications failed: %v", err)
+			}
+		}
+		sweep()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}
+	return &alertingRuntime{service: service, worker: worker}, nil
+}
+
+func isUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for index, ch := range value {
+		if index == 8 || index == 13 || index == 18 || index == 23 {
+			if ch != '-' {
+				return false
+			}
+			continue
+		}
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.EnvelopeService) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {

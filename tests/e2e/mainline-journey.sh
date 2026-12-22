@@ -196,6 +196,54 @@ print(f"PASS 审批接口 action={action_id} approved={approved} approvalState={
 PY
 }
 
+alert_action() {
+  local alert_id="$1" action="$2" note="$3" key="$4" expected_status="${5:-200}" expected_state="${6:-}" role="${7:-OPERATOR}"
+  python3 - "${CONTROL_BASE}" "${TENANT_ID}" "${REGION_ID}" "${alert_id}" "${action}" "${note}" "${key}" "${expected_status}" "${expected_state}" "${role}" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.request
+
+base, tenant, region, alert_id, action, note, key, expected_status, expected_state, role = sys.argv[1:11]
+request = urllib.request.Request(
+    base + "/api/v1/alerts/" + alert_id + ":" + action,
+    data=json.dumps({"note": note}).encode("utf-8"),
+    method="POST",
+    headers={
+        "Content-Type": "application/json",
+        "X-Tenant-Id": tenant,
+        "X-Region-Id": region,
+        "X-Roles": role,
+        "X-User-Id": "alert-e2e-" + role.lower(),
+        "X-Request-Id": "alert-" + key,
+        "Idempotency-Key": key,
+    },
+)
+expected_code = int(expected_status)
+try:
+    with urllib.request.urlopen(request, timeout=10) as response:
+        status = response.status
+        body = json.loads(response.read().decode("utf-8"))
+except urllib.error.HTTPError as error:
+    status = error.code
+    raw = error.read().decode("utf-8", "replace")
+    try:
+        body = json.loads(raw)
+    except Exception:
+        body = {"raw": raw}
+if status != expected_code:
+    raise SystemExit(f"FAIL 告警操作 {action} 期望 HTTP {expected_code} 实际 {status}: {body}")
+if expected_code == 200 and expected_state and body.get("state") != expected_state:
+    raise SystemExit(f"FAIL 告警操作 {action} 状态={body.get('state')} 期望 {expected_state}: {body}")
+if expected_code != 200:
+    code = body.get("code")
+    expected_codes = {403: "AUTHZ_403", 409: "CONFLICT_409", 422: "VAL_422"}
+    if expected_code in expected_codes and code != expected_codes[expected_code]:
+        raise SystemExit(f"FAIL 告警操作 {action} 错误码={code} 期望 {expected_codes[expected_code]}: {body}")
+print(f"PASS 告警操作 action={action} status={status} state={body.get('state')} code={body.get('code')}")
+PY
+}
+
 publish_mainline_rule() {
   python3 - "${CONTROL_BASE}" "${ROOT_DIR}/tests/e2e/rules/R-DEMO-001.json" \
     "${TENANT_ID}" "${REGION_ID}" "${RUN_ID}" <<'PY'
@@ -395,6 +443,17 @@ approve_action "${REJECT_ACTION_ID}" true "E2E 审批后触发设备拒绝" "app
 wait_value "设备拒绝进入 FAILED" "SELECT count(*) FROM action WHERE command_id='${REJECT_COMMAND_ID}' AND state='FAILED';" "1"
 wait_value "设备拒绝写入告警" "SELECT count(*) FROM action_alert WHERE command_id='${REJECT_COMMAND_ID}' AND kind='EXECUTION_FAILED';" "1"
 wait_value "FAILED 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${REJECT_COMMAND_ID}' AND action='command.completed' AND result='FAILURE';" "1"
+wait_value "处置失败同步为统一告警" "SELECT count(*) FROM alert WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${REJECT_COMMAND_ID}' AND source='ENFORCEMENT' AND kind='EXECUTION_FAILED' AND state='NEW';" "1"
+ALERT_ID="$(query "SELECT alert_id FROM alert WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${REJECT_COMMAND_ID}' AND kind='EXECUTION_FAILED' LIMIT 1;")"
+alert_action "${ALERT_ID}" close "非法关闭 NEW 告警" "alert-close-invalid-${RUN_ID}" 409
+alert_action "${ALERT_ID}" ack "VIEWER 越权确认" "alert-viewer-${RUN_ID}" 403 "" "VIEWER"
+alert_action "${ALERT_ID}" ack "确认处置告警" "alert-ack-${RUN_ID}" 200 "ACKNOWLEDGED"
+alert_action "${ALERT_ID}" escalate "升级值班主管" "alert-escalate-${RUN_ID}" 200 "ESCALATED"
+alert_action "${ALERT_ID}" resolve "复核并解决" "alert-resolve-${RUN_ID}" 200 "RESOLVED"
+alert_action "${ALERT_ID}" close "关闭告警" "alert-close-${RUN_ID}" 200 "CLOSED"
+wait_value "告警生命周期事件完整" "SELECT count(*) FROM alert_event WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND alert_id=(SELECT id FROM alert WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND alert_id='${ALERT_ID}') AND event_type IN ('CREATED','ACKNOWLEDGED','ESCALATED','RESOLVED','CLOSED');" "5"
+wait_value "告警生命周期审计完整" "SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND resource='${ALERT_ID}' AND action IN ('alert.created','alert.acknowledged','alert.escalated','alert.resolved','alert.closed');" "5"
+wait_value "告警通知发送完成" "SELECT count(*) FROM alert_notification WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND alert_id=(SELECT id FROM alert WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND alert_id='${ALERT_ID}') AND state='SENT';" "5"
 
 # 回读持续缺少目标项，编排必须补偿并进入 ROLLED_BACK。
 restart_dataplane "" true
@@ -404,6 +463,7 @@ approve_action "${MISMATCH_ACTION_ID}" true "E2E 审批后触发回读不一致"
 wait_value "回读不一致进入 ROLLED_BACK" "SELECT count(*) FROM action WHERE command_id='${MISMATCH_COMMAND_ID}' AND state='ROLLED_BACK';" "1"
 wait_value "回读不一致写入回滚告警" "SELECT count(*) FROM action_alert WHERE command_id='${MISMATCH_COMMAND_ID}' AND kind='ROLLED_BACK';" "1"
 wait_value "ROLLED_BACK 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${MISMATCH_COMMAND_ID}' AND action='command.completed';" "1"
+wait_value "回读不一致同步为对账告警" "SELECT count(*) FROM alert WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${MISMATCH_COMMAND_ID}' AND source='RECONCILIATION' AND kind='READBACK_MISMATCH' AND state='NEW';" "1"
 curl -fsS "${DATA_BASE}/api/v1/enforcement/stats" > "${ARTIFACT_DIR}/mismatch-stats.json"
 python3 - "${ARTIFACT_DIR}/mismatch-stats.json" <<'PY'
 import json

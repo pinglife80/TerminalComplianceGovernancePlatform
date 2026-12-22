@@ -15,6 +15,8 @@ public enum Permission {
     LIST_WRITE("list", "write"),
     ENFORCEMENT_READ("enforcement", "read"),
     ENFORCEMENT_EXECUTE("enforcement", "execute"),
+    ALERT_READ("alert", "read"),
+    ALERT_WRITE("alert", "write"),
     AUDIT_READ("audit", "read"),
     AUDIT_EXPORT("audit", "export");
 
