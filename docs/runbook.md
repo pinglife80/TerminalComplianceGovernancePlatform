@@ -254,11 +254,34 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
      --values deploy/helm/tcgp/values/staging-frontend.yaml \
      --set "image.digest=${FRONTEND_DIGEST}" > /dev/null
    ```
-   单仓库机读正反例回归可执行 `python3 scripts/release/test_helm.py`（覆盖缺失 digest、生产 URL 与 staging egress）。
-2. 部署前在目标命名空间准备 Secret（由 External Secrets / Sealed Secrets 生成，禁止提交到 Git）：
-   - 控制面：`tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`（`FLYWAY_URL`/`FLYWAY_USER`/`FLYWAY_PASSWORD`）
-   - 数据面：`tcgp-data-plane-secrets`（`POSTGRES_DSN`/`KAFKA_BROKERS`/`DETECTION_IDENTITY_PEPPER`/`DETECTION_HMAC_KEY`/本地测试 `L3_FAKE_KMS_KEK` 等）、`tcgp-region-db-migrations`
-3. 用 `release-digests.txt` 为各组件指定 `image.digest`，禁止 `latest`；`migrations.enabled=true` 时 Flyway Job 作为 Helm/Argo CD PreSync hook 在业务 Pod 就绪前执行，迁移失败会阻断发布。
+   单仓库机读正反例回归可执行 `python3 scripts/release/test_helm.py`（覆盖缺失 digest、生产 URL、ServiceMonitor 与 staging egress）。
+2. 生产部署预检（M2-01 #213，只读）：
+   ```bash
+   CONTROL_DIGEST=sha256:<64位小写十六进制> \
+   DATA_DIGEST=sha256:<64位小写十六进制> \
+   FRONTEND_DIGEST=sha256:<64位小写十六进制> \
+   FLYWAY_DIGEST=sha256:<64位小写十六进制> \
+   CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
+
+   # 目标集群就绪后追加只读前置检查（不创建/修改资源，不输出 Secret 值）：
+   KUBE_CONTEXT=<目标上下文> NAMESPACE=tcgp CHECK_CLUSTER=1 \
+   CONTROL_DIGEST=sha256:<64位小写十六进制> DATA_DIGEST=sha256:<64位小写十六进制> \
+   FRONTEND_DIGEST=sha256:<64位小写十六进制> FLYWAY_DIGEST=sha256:<64位小写十六进制> \
+   bash scripts/release/preflight-production.sh
+   ```
+   `CHECK_CLUSTER=0` 只做静态渲染并显式输出 `SKIP`；`CHECK_CLUSTER=1` 检查 kube context、namespace、控制面/数据面与迁移 Secret 键名、可选 OIDC Secret 键、IngressClass（默认 `nginx`）、cert-manager ClusterIssuer（默认 `letsencrypt-prod`）、Argo CD CRD 与可选 ServiceMonitor CRD（`REQUIRE_SERVICEMONITOR=1`）。脚本不检查数据库/Kafka 连通性、迁移幂等、Ingress TLS 实际签发或发布演练，不代表目标环境验收。
+3. 生产部署检查清单（逐项在变更单/验收记录附证据）：
+   - [ ] digest：四个 `image.digest`/`migrations.image.digest` 来自 `release-digests.txt`，无 `latest`；`verify-release.sh` 产物验证通过（真实 Release 由 M2-06 `prod` 审批后执行）。
+   - [ ] 配置差异：`center-control-plane.yaml`/`region-data-plane.yaml` 的 `DATA_PLANE_URL` 为区域 HTTPS 网关；关闭 demo、`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`；真实 OIDC 启用时配置 `AUTH_OIDC_*` 非敏感项并保持 `AUTH_OIDC_CLIENT_SECRET` 仅在 Secret；未启用时保持 fail-closed 401。
+   - [ ] Secret 键（仅引用，禁止入库）：
+     - 控制面 `tcgp-control-plane-secrets`：`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`；启用 OIDC 时另含 `AUTH_OIDC_CLIENT_SECRET`
+     - 控制面迁移 `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
+     - 数据面 `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`；外部 KMS 适配完成前运行时仍读取 `L3_FAKE_KMS_KEY_ID`/`L3_FAKE_KMS_KEK`（不得视为生产密钥闭环，外部 KMS 由 M2-02 #182 关闭）
+     - 区域迁移 `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
+   - [ ] 集群前置：目标 namespace、IngressClass、cert-manager ClusterIssuer/DNS、Argo CD `Application` CRD 与 `tcgp` Project 就绪；如需指标采集，安装 Prometheus Operator 后开启 `serviceMonitor.enabled=true` 并配置 `serviceMonitor.additionalLabels`（`frontend` 不得启用；control-plane 路径 `/actuator/prometheus`、data-plane 路径 `/metrics`）。ServiceMonitor 模板与静态渲染由 `test_helm.py` 验证；目标集群采集由 M2-03 #183 验收。
+   - [ ] 网络与安全：NetworkPolicy egress/CIDR、设备网段、Kafka/数据库端口、Syslog TLS mTLS 端口与 Secret 文件挂载、镜像拉取 Secret；无明文密钥或测试桩进入生产 profile。
+   - [ ] 迁移与发布：Flyway Job 作为 Helm/Argo CD PreSync hook 执行；首次部署与重复部署/迁移幂等证据归档；回滚目标版本、回滚步骤与通知对象确认。
+   - [ ] 备份与演练：目标环境备份/恢复、故障切换与重建演练按 M2-05 #185 执行并归档原始输出；发布后按 §3.4 执行四类 smoke，留存当前 SHA、集群版本、values、digest 与输出。
 4. 通过 Argo CD 应用 `deploy/argocd/application-center.yaml` 与各区域复制替换后的 `application-region-template.yaml` 部署；自动同步关闭 prune、保留 selfHeal 检测漂移，删除资源需人工确认。目录约定见 [deploy/argocd/README.md](../deploy/argocd/README.md)。
 5. 生产 values 显式关闭 demo Profile、`DEMO_MODE=false`，并由网关/Ingress 终止 TLS；控制面通过 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false` 默认关闭测试身份请求头，关闭态下非健康检查请求返回 401 `AUTH_401`（fail-closed）。本地 demo、测试 profile、staging 覆盖层与恢复演练显式开启该开关。真实企业 IdP 接入尚未完成，禁止把替换 values/Secret 视为已接入；OIDC 协议、令牌校验、组映射与会话本地技术准备已完成并有本地标准 IdP 测试覆盖，仍需完成企业 IdP/AD 对接、break-glass 流程、外部 KMS/Vault 与目标环境验证后，才可按正式身份方案放开业务访问。域名与证书占位按 §3.1 替换。
 
@@ -272,7 +295,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在最终代码基线 `1787fb2` 重跑通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/10，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在最终代码基线 `1787fb2` 重跑通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（真实集群入口）
 
@@ -477,6 +500,50 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 ```
 
 预期 `DataPlaneDown` 进入 firing，恢复数据面后约 2 分钟内转为 resolved。
+
+### 5.2 目标环境备份、恢复、重建与故障切换清单（M2-05 #215，待目标环境执行）
+
+> 边界：本节是目标生产形态环境的操作约定与验证清单，尚未在目标集群/托管中间件上执行；本地 Compose 恢复演练证据（§3.5）与本地单节点 K3s 经验不等同于本节验收。托管或自建中间件的实际命令按最终选型替换，但前置检查、验证点、回滚与证据要求不得删减。所有连接串/密钥仅通过 Secret 或受控执行环境注入，不写入命令记录或仓库。
+
+**前置检查（每次备份/恢复/切换前）**
+- [ ] 确认操作窗口、变更单号、影响租户/区域、通知对象与回滚决策人；冻结规则/配置变更，避免备份与恢复期间期望状态漂移。
+- [ ] 记录当前代码/Chart 版本、四个镜像 digest、迁移版本（控制面 2 / 区域 10）、Kafka topic 与分区、PostgreSQL 实例/角色、备份时间点与 RPO/RTO 目标。
+- [ ] 只读校验：`GET /api/v1/health`、数据面 `/api/v1/health`、`GET /api/v1/audit:verify`（`valid=true`）、`GET /api/v1/rules:desired-state` 与区域 ACK、待处理审批/告警与 Outbox 积压；确认无进行中的阻断/回滚动作。
+- [ ] 确认备份目的地可写且加密、密钥由 KMS/Secret 管理、备份保留策略与恢复权限已授权；禁止把备份与明文密钥放在同一存储。
+- [ ] 确认目标 PostgreSQL 16、Kafka、可选 Redis（仅缓存/会话类用途，不作为唯一持久化）的恢复拓扑与连接 Secret 引用；按变更流程暂停非必要发布。
+
+**备份步骤（按目标中间件选型执行其一并记录产物路径）**
+```bash
+# PostgreSQL 自建/可直连场景：逻辑备份（小-中规模）或物理基础备份 + WAL 归档（满足 RPO）
+pg_dump --format=custom --no-owner --file="tcgp_$(date -u +%Y%m%dT%H%M%SZ).dump" "$PG_DSN"
+# 校验备份可读与对象数量（不输出连接串/口令）：
+pg_restore --list "tcgp_<timestamp>.dump" | wc -l
+
+# 托管 PostgreSQL：按产品执行 PITR/快照/跨可用区备份，记录备份 ID、覆盖时间点与保留期；
+# 控制面库与各区域库必须分别备份，区域备份保留在区域域内，不得跨域汇聚原始明细。
+```
+- [ ] Kafka：记录 topic、分区、消费者组与当前位点；按目标产品执行 topic 配置备份与多副本留存确认（消息保留期内不额外导出原始事件到中心）。
+- [ ] 将备份 ID/路径、时间点、校验结果、执行人、变更单号与原始输出归档至受控归档位置（如 `.artifacts/m2-05/<run-id>/`），不写入仓库。
+
+**恢复与重建步骤**
+```bash
+# 1) 在隔离恢复实例/新命名空间先恢复并验证，再切换流量（禁止直接覆盖生产实例）
+pg_restore --clean --if-exists --no-owner --dbname="$TARGET_PG_DSN" "tcgp_<timestamp>.dump"
+# 2) 确认迁移版本与角色边界：Flyway schema history、tcgp_migrate/tcgp_app 非 owner/非 BYPASSRLS、FORCE RLS 有效
+# 3) 托管实例按产品控制台/API 执行 PITR 到指定时间点，记录 restore ID 与完成时间
+```
+- [ ] 恢复后执行迁移幂等校验与 RLS 反例（跨租户/区域 0 行）；确认 `tcgp_control` 与区域库表隔离、审计链锚点与 `audit_record` 连续。
+- [ ] 重建/重新部署：按 `release-digests.txt` 的不可变 digest 使用同一 Helm/Argo CD 清单重建，迁移 Job 先于业务 Pod 成功；确认无 `latest`、明文密钥或测试桩配置。
+- [ ] Kafka：确认 `detected.results` topic 分区与消费者组位点；消费方按 `result_id` 去重，禁止直接重置位点造成重复执行；检查 Outbox 未发布积压逐步归零。
+- [ ] Redis 故障（如已启用）：确认只影响缓存/限流且可降级回源，不丢失审批、告警、审计或处置持久状态；恢复后清理陈旧缓存键。
+- [ ] 故障切换（数据库主备/托管故障转移、Kafka broker 故障、节点故障）：触发或等待切换，观察连接重建、重试、告警与 `AUDIT_WRITE_FAILED`/`AUDIT_RETRY_FAILED`/`DataPlaneDown` 状态；记录切换耗时与数据损失窗口。
+
+**恢复后验证与验收证据（中心 RPO ≤ 5min / RTO ≤ 30min；区域按 ADR-0007 3 节点或单节点正式风险接受）**
+- [ ] 健康与主链：`/api/v1/health` UP，按 §3.4 执行四类 smoke（主链/授权/Web/恢复）或等价真实命令，留存当前 SHA、环境、命令与原始输出。
+- [ ] 数据一致性：控制面/区域关键表行数与时间点对比、Outbox 无异常积压、设备/动作/告警状态与审计链 `valid=true`；抽查最近规则版本、审批记录与告警事件连续。
+- [ ] 时延测量：记录从故障注入/备份时间点到可用与数据恢复完成的实际 RPO/RTO；未达标项建 Issue 并注明整改或正式豁免。
+- [ ] 回滚方案：若恢复后发现数据或版本不一致，停止流量并回退到已验证的上一恢复点/不可变 digest；数据库迁移只允许向前兼容，不使用破坏性 down；回滚操作同样留原始输出与决策记录。
+- [ ] 归档并更新 [recovery-drill.md](recovery-drill.md) 或新增目标环境演练报告（绑定 SHA、环境、命令、原始输出与边界），完成前方可关闭 M2-05 验收项。
 
 ## 6. 值班与升级
 

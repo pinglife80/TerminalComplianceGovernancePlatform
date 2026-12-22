@@ -50,6 +50,7 @@ jobs:
               - 'frontend/Dockerfile'
               - 'frontend/nginx/**'
               - 'data-plane/migrations/**'
+              - 'scripts/release/**'
               - 'scripts/check_docs.py'
               - '.github/workflows/release.yml'
 
@@ -168,6 +169,10 @@ jobs:
             echo "FAIL 缺少 image.digest 的生产渲染必须失败" >&2
             exit 1
           fi
+          CONTROL_DIGEST="${digest}" DATA_DIGEST="${digest}" \
+            FRONTEND_DIGEST="${digest}" FLYWAY_DIGEST="${digest}" \
+            CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
+          python3 -m unittest scripts/release/test_release_scripts.py
 
   isolation-redaction:
     runs-on: ubuntu-latest

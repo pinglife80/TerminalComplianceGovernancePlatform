@@ -36,6 +36,11 @@ config:
   INGEST_SYSLOG_UDP_ADDR: ":5514"
   DETECTION_OUTBOX_TOPIC: detected.results
 
+# Prometheus Operator ServiceMonitor：目标集群安装 CRD 后开启；默认关闭避免无 CRD 时阻断同步。
+serviceMonitor:
+  enabled: false
+  additionalLabels: {}
+
 # 必须包含 POSTGRES_DSN、KAFKA_BROKERS、DETECTION_IDENTITY_PEPPER、DETECTION_HMAC_KEY 等键。
 # M1 本地/测试另需 L3_FAKE_KMS_KEY_ID、L3_FAKE_KMS_KEK；生产外部 KMS 适配尚未完成。
 existingSecret: tcgp-data-plane-secrets
