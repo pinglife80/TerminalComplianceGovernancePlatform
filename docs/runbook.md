@@ -2,7 +2,7 @@
 
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
-> 当前边界（2026-12-22）：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（命令矩阵见 [final-acceptance.md](final-acceptance.md)）。#148 已按用户授权以本地单节点 K3s `tcgp-staging` 完成部署、迁移、NetworkPolicy、四类真实 staging smoke 与重启恢复验证（记录与边界见 [staging-k3s.md](staging-k3s.md)）；本地单节点 K3s **不等同于托管云 staging/生产集群**。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的最终 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书、Ingress 控制器与外部服务内容仅描述已有配置、本地验证结果或目标约定，不代表已在托管云/生产环境验证（Ingress 控制器与 cert-manager TLS 未在本地集群验证）。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
+> 当前边界（2026-12-22）：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（命令矩阵见 [final-acceptance.md](final-acceptance.md)）。#148 已按用户授权以本地单节点 K3s `tcgp-staging` 完成部署、迁移、NetworkPolicy、四类真实 staging smoke 与重启恢复验证（记录与边界见 [staging-k3s.md](staging-k3s.md)）；本地单节点 K3s **不等同于托管云 staging/生产集群**。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的最终 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书、Ingress 控制器与外部服务内容仅描述已有配置、本地验证结果或目标约定，不代表已在托管云/生产环境验证（Ingress 控制器与 cert-manager TLS 未在本地集群验证）。区域 72 小时自治/恢复后 5 分钟对账属于 M3 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
 
 ## 1. 本地启动
 
@@ -409,10 +409,10 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 
 | 现象 | 首查 | 处置 |
 |---|---|---|
-| 区域离线 | 节点心跳、网络链路 | 当前 M1 不承诺区域自治；暂停高风险变更，恢复后人工核对版本与状态。72 小时自治及恢复后 5 分钟对账是 M2-05 目标 |
+| 区域离线 | 节点心跳、网络链路 | 当前 M1 不承诺区域自治；暂停高风险变更，恢复后人工核对版本与状态。72 小时自治及恢复后 5 分钟对账是 M3-02 目标 |
 | Kafka 积压 | 消费位点、分区倾斜、下游时延 | 扩容消费者或限流上游，禁止直接重置位点 |
 | 处置不生效 | 回读结果、设备可达性、适配器日志 | 触发补偿回滚并升级告警，禁止重复下发同一 `command_id` |
-| 中心不可达 | 控制面健康、数据库连接 | 当前 M1 不宣称可按最后已知配置持续自动处置；禁止手工修改本地策略，恢复后执行人工对账。自动降级与对账由 M2-05 实现并验收 |
+| 中心不可达 | 控制面健康、数据库连接 | 当前 M1 不宣称可按最后已知配置持续自动处置；禁止手工修改本地策略，恢复后执行人工对账。自动降级与对账由 M3-02 实现并验收 |
 | 审计链断裂 | 链域与序号连续性 | 立即冻结相关审计写入，按规范重建并记录事件 |
 
 ### 5.1 SLO 告警处置与静默
@@ -497,7 +497,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 
 ### 7.4 目标能力（非当前现状）
 
-- 区域断网 72 小时自治、恢复后 5 分钟对账及连续失败升级属于 M2-05，当前不得作为故障处置的既有能力依赖。
+- 区域断网 72 小时自治、恢复后 5 分钟对账及连续失败升级属于 M3-02，当前不得作为故障处置的既有能力依赖。
 - 告警由值班人员人工创建/更新 Issue；自动建 Issue 不是当前能力。
 - 真实 OIDC 与外部 KMS/Vault **不是仅替换 values/Secret**：OIDC 需完成认证、组映射、令牌校验、break-glass 与桩头禁用验证；KMS/Vault 需完成密钥适配、版本/轮换、历史数据读取、故障与回滚验证。完成前只能使用明确隔离的本地开发桩/fake KMS，不得宣称生产接入完成。
 

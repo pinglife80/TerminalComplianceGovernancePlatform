@@ -8,6 +8,7 @@
 - 当前实现审查基线：`main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`（2026-12-21 Git 复核）
 - 当前代码验证基线：`main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171，含 PR #156～#168 整改与本地 K3s staging 实测修复）；main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿，`main` 分支保护 8 项必需检查已生效
 - 当前有效证据：真实主链与恢复演练见 [docs/recovery-drill.md](docs/recovery-drill.md)，2,000 终端性能基线见 [docs/perf-baseline.md](docs/perf-baseline.md)，本地单节点 K3s staging 部署与四类 smoke 见 [docs/staging-k3s.md](docs/staging-k3s.md)，最终命令矩阵、验收结论与遗留风险见 [docs/final-acceptance.md](docs/final-acceptance.md)；#148 按用户授权以本地单节点 K3s 完成并如实标注边界（不等同于托管云 staging），历史 demo 输出不作为验收证据
+- 交付路线图：[docs/roadmap.md](docs/roadmap.md)；M1 已完成并冻结，M2（R1 产品化与单区域试点）尚未启动
 - 前端：React 19 + TypeScript + Ant Design 6，pnpm
 - 控制面：Java 17 + Spring Boot 4.2，Maven
 - 数据面：Go 1.26
@@ -58,10 +59,11 @@ make verify
 
 ## 5. 文档入口
 
+- 路线图：[docs/roadmap.md](docs/roadmap.md)
 - 流程：[docs/playbook.md](docs/playbook.md)
 - 规范索引：[规范/规范索引.md](规范/规范索引.md)
 - 决策清单：[docs/decision-list.md](docs/decision-list.md)
-- 里程碑 Issue：[M1](docs/milestone-1-issues.md)、[M2](docs/milestone-2-issues.md)
+- 里程碑 Issue：[M1](docs/milestone-1-issues.md)、[M2](docs/milestone-2-issues.md)、[M3](docs/milestone-3-issues.md)、[M4](docs/milestone-4-issues.md)
 - 本地单节点 K3s staging 验证：[docs/staging-k3s.md](docs/staging-k3s.md)
 - 设计基线：[docs/design/system-design.md](docs/design/system-design.md)
 - 验收截图索引：[assets/screenshots/README.md](assets/screenshots/README.md)

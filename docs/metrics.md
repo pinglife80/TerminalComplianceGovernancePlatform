@@ -34,7 +34,7 @@
 
 ## M1 真实主链当前证据（2026-12-22，代码验证基线 `main@1787fb2`，M1 已完成）
 
-审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；整改 PR #156～#168 已合并入 `main@72b5d0d`，PR #171 修复本地 K3s staging 实测缺陷并合并入最终代码验证基线 `1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿；以下为同一最终 SHA 上重跑的真实主链、恢复演练、覆盖率与本地单节点 K3s staging 证据，M1 已完成（#148 按用户授权以本地单节点 K3s 验收，边界见 [final-acceptance.md](final-acceptance.md) 与 [staging-k3s.md](staging-k3s.md)）。不得用 demo、模块单测或未来 M2/R3 指标替代。
+审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；整改 PR #156～#168 已合并入 `main@72b5d0d`，PR #171 修复本地 K3s staging 实测缺陷并合并入最终代码验证基线 `1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿；以下为同一最终 SHA 上重跑的真实主链、恢复演练、覆盖率与本地单节点 K3s staging 证据，M1 已完成（#148 按用户授权以本地单节点 K3s 验收，边界见 [final-acceptance.md](final-acceptance.md) 与 [staging-k3s.md](staging-k3s.md)）。不得用 demo、模块单测或未来 M2/M3/M4 指标替代。
 
 | 证据项 | 当前实测值 | 采集方式与证据 |
 |---|---|---|
@@ -50,7 +50,7 @@
 | CI 门禁 | `verify`、`db-migration`、`isolation-redaction`、`e2e-mainline`（真实 `make smoke` + Playwright journey/states）、`coverage`、`docs`、`secret-scan`、`compliance` 为 `main` 必需检查；机器人 PR 使用等价路径白名单门禁 | main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892)（`1787fb2`）、`scripts/check_pr.py` 与 `scripts/test_check_pr.py` |
 | 本地单节点 K3s staging | 三角色 Helm + 不可变 digest 部署；控制面 2/数据面 8 迁移、重复迁移不变、RLS 跨区域 0 行；四类真实 staging smoke 全部 PASS；控制面/数据面 Pod 重启后持久数据与双链保持；NetworkPolicy 正反例与 HPA/PDB/拓扑对象验证通过 | `bash scripts/release/deploy-staging.sh`，日志 `.artifacts/staging/final-deploy-staging-2.log`，报告 [staging-k3s.md](staging-k3s.md) |
 
-**边界**：以上性能为单区域本地 Compose + 模拟适配器/本地 fake KMS 的真实主链基线，不代表 NFR-PERF-03 的 50,000 EPS 目标、真实硬件或多区域容量；本地单节点 K3s staging 不等同于托管云 staging，且单节点未验证跨 zone 实际打散、Ingress 控制器/cert-manager TLS 与外部自定义 metrics adapter；真实 OIDC、外部 KMS/Vault、WORM/冷热归档、多区域自治与外部 APM 未实现或未接入，属于 M2/R3 目标。
+**边界**：以上性能为单区域本地 Compose + 模拟适配器/本地 fake KMS 的真实主链基线，不代表 NFR-PERF-03 的 50,000 EPS 目标、真实硬件或多区域容量；本地单节点 K3s staging 不等同于托管云 staging，且单节点未验证跨 zone 实际打散、Ingress 控制器/cert-manager TLS 与外部自定义 metrics adapter；真实 OIDC、外部 KMS/Vault、WORM/冷热归档、多区域自治与外部 APM 未实现或未接入，属于 M2/M3/M4 目标。
 
 R1 退出口径仍为系统设计 §14.1 的单区域 2,000 终端验收。任何口径调整均须先通过 ADR/设计变更，不得静默豁免。
 
