@@ -389,6 +389,94 @@ docker compose -p tcgp-mainline-e2e \
 
 `recovery-drill.sh` 与 `perf-baseline.sh` 使用独立 Compose 项目并在退出时由脚本清理容器与卷。
 
+### 3.8 形态 D：Compose 单机受限生产部署（ADR-0009）
+
+> 适用边界：仅用于单台 Linux 主机、无 Kubernetes 集群的受限/小规模场景；属于最小规模生产形态 D，不承诺高可用、跨故障域、NetworkPolicy、PDB/HPA、Argo CD 或多区域能力，必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。数据面生产 profile 禁止 `L3_FAKE_KMS_*`，当前外部 KMS/Vault 适配仍待 #182，在适配完成前 `data-plane` 会按 fail-closed 失败而不是回落 fake KMS；不得用开发 Compose 或 fake KMS 冒充生产验收。Kafka 仅在 Compose 内部网络运行且不映射宿主机端口，当前数据面 Kafka 客户端尚未支持 SASL/TLS，若要求端到端 Kafka TLS/SASL 应选择 A/B/C 或后续适配。K3s 单节点最小生产形态 E 由 ADR-0010 定义，部署模板/脚本待后续实现。
+
+**前置条件**
+
+- 单台 Linux 主机，Docker Engine + Compose v2；固定 IP/内部 DNS、NTP、宿主机防火墙默认拒绝（仅放行 HTTPS/HTTP 与设备 Syslog TLS 端口）和独立备份存储；建议按目标负载实测确定资源，不以本地 8C/30G 基线作为生产容量承诺。
+- 从 `deploy/compose/prod/compose.env.example` 复制 `compose.env`，从 `control-plane.env.example`、`data-plane.env.example` 复制对应环境文件，权限均 `chmod 600`；替换全部 `REPLACE_*`，镜像使用 `release-digests.txt` 中的不可变 digest。
+- 按 [deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md) 在 `TCGP_SECRETS_DIR` 准备 `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`（未启用 OIDC 可为空文件）、`tls_cert`/`tls_key`、`syslog_tls_cert`/`syslog_tls_key`；目录建议 `0700`、文件 `0600`，禁止提交仓库。
+- 按 [deploy/compose/prod/rules.example/README.md](../deploy/compose/prod/rules.example/README.md) 在 `TCGP_RULES_DIR` 放置已审批生产规则 `*.json`；禁止使用 staging/演示规则。
+
+**部署与验证**
+
+```bash
+# 1) 先做静态/TLS/Secret 校验（不修改主机，不启动容器）
+bash scripts/release/validate-compose-prod.sh
+
+# 2) 依次启动 PostgreSQL、初始化角色/数据库、执行两侧 Flyway 迁移
+docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml up -d postgres
+docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml run --rm db-init
+docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml run --rm migrate-control
+docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml run --rm migrate-region
+
+# 3) 启动应用与 TLS 网关
+docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml up -d control-plane data-plane frontend gateway
+
+# 4) 健康与 TLS 校验（证书域名与 DNS/HOST 对应；内部测试用 --cacert 或受控临时 --insecure 仅本地）
+curl -fsS http://127.0.0.1/healthz
+curl --cacert /etc/tcgp/secrets/tls_cert --resolve tcgp.local:443:127.0.0.1 -fsS https://tcgp.local/api/v1/health
+docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml \
+  exec -T frontend wget -qO- http://data-plane:8081/api/v1/health
+```
+
+- 部署与迁移重复执行必须幂等；生产 profile 明确关闭 `demo`/`DEMO_MODE`/测试身份请求头（`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`），未启用真实 OIDC 时控制面业务接口按 fail-closed 401 返回，不能以测试桩替代。
+- 数据库/Kafka/应用 8080/8081 端口不映射宿主机；仅网关 80/443 与设备 Syslog TLS 6514 端口暴露。HTTPS 终止在 Nginx 网关，HTTP 仅 301 跳转 HTTPS；禁止明文 Syslog 监听。当前运行时代码未接入 Redis，生产 Compose 默认不启动 Redis；后续启用时按 ADR-0007 增加持久化与备份。
+- 证书续期、私钥轮换与 Secret 更新按 `secrets.example/README.md` 与变更流程执行；升级时先替换 `compose.env` 中的 digest 并重新校验，再执行迁移与滚动重建；回滚按 §4 与 §5.3 执行。
+- 生产 D 的备份/恢复演练见 §5.3；未完成目标主机启动、TLS、备份恢复与容量证据前，不得宣称形态 D 生产验收通过。
+
+### 3.9 形态 E：K3s 单节点最小生产部署（ADR-0010）
+
+> 适用边界：单台 Linux 主机/VM 上的单节点 K3s（1.26+）最小规模生产形态，不提供高可用、跨故障域、自动故障切换、PDB/HPA 横向扩容；必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。当前最小生产 values 与 preflight/install/backup/restore 脚本已实现并做过本地静态/模拟测试，尚未完成目标 K3s 主机验收；#182 外部 KMS/Vault 与 Kafka SASL/TLS 适配仍未完成。
+
+**前置条件**
+
+- 单节点 K3s 1.26+，已安装 Ingress 控制器（默认要求 `INGRESS_CLASS=nginx`；K3s 可关闭 traefik 并安装 ingress-nginx，或通过 `INGRESS_CLASS`/`CLUSTER_ISSUER` 指定实际值）与 cert-manager；`kubectl`、`helm` 可用。
+- 已准备目标 namespace（默认 `tcgp`）、不可变镜像 digest、区域/租户 UUID、实际域名与设备网段 CIDR；目标域名不能使用 `example.com` 占位。
+- 外部 PostgreSQL 16、Kafka 3.7、可选 Redis 7 及 Secret 已按 K8s 生产约定创建：
+  - `tcgp-control-plane-secrets`：`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`；
+  - `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`；
+  - `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`；生产 profile 禁止 fake KMS，外部 KMS 适配待 #182；
+  - `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`；
+  - `tcgp-region-syslog-tls`：`syslog.crt`、`syslog.key`（Syslog TLS 服务端证书/私钥）；
+  - ConfigMap `tcgp-region-rules`：至少包含一个已审批的 `*.json` 生产规则；禁止使用 staging/演示规则。
+- 镜像 digest 来自 `release-digests.txt`（#186）；环境变量/Secret 中不输出明文口令、不提交仓库。
+
+**预检与安装**
+
+```bash
+# 0) 按实际环境导出变量（digest 来自 release-digests.txt；域名替换为真实内网 DNS）
+export CONTROL_DIGEST=sha256:<64位小写十六进制>
+export DATA_DIGEST=sha256:<64位小写十六进制>
+export FRONTEND_DIGEST=sha256:<64位小写十六进制>
+export FLYWAY_DIGEST=sha256:<64位小写十六进制>
+export DEVICE_CIDR=192.0.2.0/24
+export TCGP_DOMAIN=tcgp.internal
+export REGION_DATA_HOST=region-data.internal
+export DATA_PLANE_URL=https://region-data.internal
+export REGION_ID=22222222-2222-4222-8222-222222222222
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+
+# 1) 静态预检（不访问集群）：渲染 k3s-single-node 最小生产 values 并检查单副本/TLS/禁桩/NetworkPolicy
+CHECK_CLUSTER=0 bash scripts/release/preflight-k3s-single.sh
+
+# 2) 目标单节点只读预检（节点数=1、K3s 版本、Secret 键、规则 ConfigMap、IngressClass/ClusterIssuer）
+CHECK_CLUSTER=1 KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+  INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
+  bash scripts/release/preflight-k3s-single.sh
+
+# 3) 安装（脚本内部先执行 CHECK_CLUSTER=1 预检，再 Helm 渲染/部署三角色并等待 rollout）
+KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+  INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
+  bash scripts/release/install-k3s-single.sh
+```
+
+- 使用的最小 values 覆盖层：`deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml`；覆盖单副本、关闭 HPA/PDB/拓扑打散、仅启用 Syslog TLS 6514、数据面挂载生产规则 ConfigMap 与 TLS Secret。
+- 安装脚本默认执行健康冒烟（port-forward 控制面/数据面/前端）；可设置 `SKIP_SMOKE=1` 跳过。生产 profile 未启用真实 OIDC 时控制面业务接口 fail-closed 401；当前数据面生产启动受 #182 外部 KMS 阻塞，不得用 fake KMS 替代。
+- 目标验收仍需：TLS 实际签发/续期、主链/权限/RLS/审计/L3 反例、重复迁移幂等、重启恢复、备份恢复演练、目标硬件容量与 ADR-0010 风险接受；未完成前不得宣称形态 E 已验收。
+
 ## 4. 回滚
 
 ```bash
@@ -400,6 +488,7 @@ helm history tcgp-frontend -n tcgp-staging
 helm rollback tcgp-frontend <REVISION> -n tcgp-staging --wait
 ```
 Argo CD 管理的生产环境通过回退 Git 中的镜像 digest/values 触发同步，禁止在集群内手工修改资源。
+形态 D（Compose 单机受限部署）回滚：将 `deploy/compose/prod/compose.env` 中四个应用/迁移镜像 digest 回退到上一已验证版本，重新执行 `bash scripts/release/validate-compose-prod.sh` 后 `docker compose --env-file ... -f deploy/compose/docker-compose.prod.yml up -d --remove-orphans`；数据库迁移只允许向前兼容，必要时按 §5.3 用备份恢复，禁止使用破坏性 down。
 
 - 发布前可运行 `scripts/release/test-migrations.sh` 与 `scripts/release/test_helm.py` 校验角色迁移与 Helm 渲染。
 - 覆盖率门禁：控制面 `mvn verify` 的 JaCoCo check 强制指令覆盖率 ≥70%；算法 `pytest --cov-fail-under=70`；数据面运行 `bash scripts/release/coverage-dataplane.sh`（真实 PostgreSQL 迁移与 `tcgp_migrate`/`tcgp_app` 角色，按核心包真实加权语句覆盖率强制各包及合计 ≥70%，不跨分组拼接口径）。
@@ -546,6 +635,48 @@ pg_restore --clean --if-exists --no-owner --dbname="$TARGET_PG_DSN" "tcgp_<times
 - [ ] 时延测量：记录从故障注入/备份时间点到可用与数据恢复完成的实际 RPO/RTO；未达标项建 Issue 并注明整改或正式豁免。
 - [ ] 回滚方案：若恢复后发现数据或版本不一致，停止流量并回退到已验证的上一恢复点/不可变 digest；数据库迁移只允许向前兼容，不使用破坏性 down；回滚操作同样留原始输出与决策记录。
 - [ ] 归档并更新 [recovery-drill.md](recovery-drill.md) 或新增目标环境演练报告（绑定 SHA、环境、命令、原始输出与边界），完成前方可关闭 M2-05 验收项。
+
+### 5.3 形态 D：Compose 单机受限部署备份与恢复（ADR-0009）
+
+> 边界：脚本已在本地容器环境验证数据库初始化/迁移与备份恢复基本链路，尚未在目标主机完成演练；单机 D 不提供高可用。备份只覆盖 PostgreSQL `tcgp_control`/`tcgp_data`，不包含 Secret/TLS 私钥；Kafka/Redis 不作为唯一事实源（如后续启用 Redis，按 ADR-0007 补充备份）。
+
+```bash
+# 备份：默认写入 .artifacts/compose-backups/<UTC 时间戳>/，可通过 BACKUP_DIR 指定外部备份存储
+COMPOSE_ENV_FILE=deploy/compose/prod/compose.env \
+BACKUP_DIR=/var/backups/tcgp/compose \
+  bash scripts/release/backup-compose.sh
+
+# 恢复：必须显式确认；默认只恢复数据库，不自动启动应用
+CONFIRM_RESTORE=1 \
+COMPOSE_ENV_FILE=deploy/compose/prod/compose.env \
+  bash scripts/release/restore-compose.sh /var/backups/tcgp/compose/<UTC 时间戳>
+```
+
+- 备份产物包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256` 与 `manifest.txt`；`manifest.txt` 明确 `secrets_included=false`，不得把 secret 与备份混放。备份目录按 `BACKUP_KEEP`（默认 14）保留最近目录，建议复制到独立加密存储。
+- 恢复前确认已停止写入与变更窗口，`checksums.sha256` 校验通过；恢复使用 `pg_restore --clean --if-exists --exit-on-error`，完成后按 §3.8 启动应用并执行健康、TLS、主链 smoke、RLS/审计链与迁移幂等验证。需要自动启动应用可显式设置 `RESTORE_START_SERVICES=1`。
+- 脚本仅校验备份/恢复与 Compose 配置，不替代 M2-05 目标环境 RPO/RTO 与故障切换演练；后续目标主机演练必须留存当前 SHA、命令、原始输出、备份校验与恢复耗时。
+
+### 5.4 形态 E：K3s 单节点备份与恢复（ADR-0010）
+
+> 边界：使用临时 Pod 与迁移 Secret 中的 `FLYWAY_URL`（JDBC）/`FLYWAY_USER`/`FLYWAY_PASSWORD` 执行 PostgreSQL 逻辑备份/恢复；备份只覆盖 `tcgp_control`/`tcgp_data`，不包含 Secret/TLS 私钥，不包含 Kafka/Redis 唯一事实源假设；目标主机尚未完成演练验收。
+
+```bash
+# 备份：需要固定 digest 的 postgres 客户端镜像与目标上下文
+BACKUP_PG_IMAGE=postgres:16-alpine@sha256:<...> \
+KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+BACKUP_DIR=/var/backups/tcgp/k3s \
+  bash scripts/release/backup-k3s-single.sh
+
+# 恢复：默认先缩容三角色为 0（RESTORE_STOP_APPS=1），恢复后不自动启动；
+# 确认数据后再设置 RESTORE_START_APPS=1 或手工 scale 回 1
+CONFIRM_RESTORE=1 BACKUP_PG_IMAGE=postgres:16-alpine@sha256:<...> \
+KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+  bash scripts/release/restore-k3s-single.sh /var/backups/tcgp/k3s/<UTC 时间戳>
+```
+
+- 备份产物包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256`、`manifest.txt`（`secrets_included=false`）；脚本按 `BACKUP_KEEP` 保留最近目录，建议复制到独立加密存储。
+- 恢复前校验 `checksums.sha256`；恢复使用 `pg_restore --clean --if-exists --exit-on-error`。恢复后必须重新检查迁移版本、RLS/审计/L3、主链 smoke、TLS 与容量，并按 ADR-0010 更新风险接受记录。
+- 临时 Pod 使用 `runAsNonRoot=true/10001`、只读根文件系统与 emptyDir `/tmp`；失败时由 trap 清理；本脚本不替代目标 K3s 单节点的 RPO/RTO 与故障切换演练。
 
 ## 6. 值班与升级
 

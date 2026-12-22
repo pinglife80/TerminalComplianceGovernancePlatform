@@ -10,13 +10,13 @@
 
 本清单来自项目开工前的 8 项待定事项。为避免阻塞开发，每项给出**默认决策**：未确认前按默认执行，确认后若与默认不同，按变更流程调整并记录 ADR。默认决策不代表最终结论，涉及合规、采购与外部依赖的事项必须在标注期限前关闭。
 
-> 决策关闭不等于生产接入：D1 于 2026-12-23 由 [ADR-0008](adr/0008-deployment-topologies.md) 修订为支持 A/B/C 三种部署形态、默认推荐 C（详见 [deployment-topologies.md](deployment-topologies.md)）；D3 同步扩展为按部署形态选择中间件，默认仍为中心托管 + 区域自建单机；本地单节点 K3s staging 已验证单区域 staging 子集（见 [staging-k3s.md](staging-k3s.md)），不代表任何目标生产形态或多节点高可用已验证；D2 仅确认身份方案，不代表 OIDC 已实现；D4/#86 仅覆盖 `docs/device-lab.md` 登记的首个华为 VRP 档位；#85 关闭表示域名/证书/值班约定已收口，不代表外部告警通道或真实生产证书已落地。外部未就绪项按 [roadmap.md](roadmap.md) §7、[M2 清单](milestone-2-issues.md) §4 与 [M3 清单](milestone-3-issues.md) §4 单列，不能通过“仅替换配置”宣称能力完成。
+> 决策关闭不等于生产接入：D1 于 2026-12-23 由 [ADR-0008](adr/0008-deployment-topologies.md) 修订为支持 A/B/C 三种部署形态、默认推荐 C（详见 [deployment-topologies.md](deployment-topologies.md)），并由 [ADR-0009](adr/0009-compose-single-host.md) 新增 Compose 单机形态 D、[ADR-0010](adr/0010-minimal-production-modes.md) 定义 D 与 K3s 单节点 E 为最小规模生产形态及逐环境风险接受标准；D3 同步扩展为按部署形态选择中间件，默认仍为中心托管 + 区域自建单机；本地单节点 K3s staging 已验证单区域 staging 子集（见 [staging-k3s.md](staging-k3s.md)），不代表任何目标生产形态或多节点高可用已验证；D2 仅确认身份方案，不代表 OIDC 已实现；D4/#86 仅覆盖 `docs/device-lab.md` 登记的首个华为 VRP 档位；#85 关闭表示域名/证书/值班约定已收口，不代表外部告警通道或真实生产证书已落地。外部未就绪项按 [roadmap.md](roadmap.md) §7、[M2 清单](milestone-2-issues.md) §4 与 [M3 清单](milestone-3-issues.md) §4 单列，不能通过“仅替换配置”宣称能力完成。
 
 ## 总览
 
 | 编号 | 决策项 | 阻塞范围 | 建议结论 | 状态 | 关闭期限 |
 |---|---|---|---|---|---|
-| D1 | 部署形态 | Terraform、Helm、网络、成本 | 支持 A/B/C 三种真实部署形态，默认推荐 C（中心托管 + 区域 K3s） | 已确认（2026-12-19 选择 C；2026-12-23 ADR-0008 修订为 A/B/C 均支持） | 已关闭 |
+| D1 | 部署形态 | Terraform、Helm、网络、成本 | 支持 A/B/C 三种真实部署形态，默认推荐 C（中心托管 + 区域 K3s）；最小规模生产定义 Compose 单机 D 与 K3s 单节点 E，单机接受风险接受 | 已确认（2026-12-19 选择 C；2026-12-23 ADR-0008 修订为 A/B/C 均支持；ADR-0009 新增 D；ADR-0010 定义 D/E 最小生产与风险接受） | 已关闭 |
 | D2 | 身份源与登录方式 | 认证、RBAC、门户 | OIDC 为主 + AD/LDAP 联邦，本地账号仅应急 | 已确认（2026-12-19，ADR-0006 选项 B） | 已关闭 |
 | D3 | 中间件选型（PG/Kafka/Redis） | 数据模型、部署、运维 | 按部署形态选择：A 全托管，B 全自建 HA，C 中心托管 + 区域自建单机（默认推荐） | 已确认（2026-12-19 选择 C；2026-12-23 ADR-0008 修订） | 已关闭 |
 | D4 | 设备与实验环境 | 适配器、E2E、容量验证 | 1 台真实交换机 + 模拟适配器 | 已确认（2026-12-19，选项 B） | 已关闭（2026-12-21，真机验证完成） |

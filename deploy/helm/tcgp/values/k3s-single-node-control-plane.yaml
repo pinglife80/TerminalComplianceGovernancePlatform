@@ -1,0 +1,20 @@
+# K3s 单节点最小生产形态 E（ADR-0010）：与 center-control-plane.yaml 叠加。
+# 单副本、无 HPA/PDB/拓扑打散；不使用 demo/测试身份头。
+# DATA_PLANE_URL 必须由 preflight/install 脚本以区域 HTTPS Ingress 入口覆盖。
+deploymentProfile: production
+
+replicaCount: 1
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+autoscaling:
+  enabled: false
+
+topologySpreadConstraints: []
+
+config:
+  SPRING_PROFILES_ACTIVE: ""
+  TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"

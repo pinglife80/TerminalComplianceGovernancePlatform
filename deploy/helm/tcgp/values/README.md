@@ -66,6 +66,10 @@ bash scripts/release/deploy-staging.sh
 
 `scripts/release/rollout-region.sh` 只向 `KUBE_CONTEXT` 指向的区域集群部署 data-plane，要求 `REGION_ID`、`DATA_DIGEST` 和 `FLYWAY_DIGEST`，不会在区域集群部署 control-plane。Argo CD 清单中的 `__RELEASE_COMMIT_SHA__`、digest、区域 ID 和 HTTPS URL 占位必须全部由发布流程替换；不得恢复为 `main` 或省略迁移 digest。
 
+### K3s 单节点最小生产（形态 E，ADR-0010）
+
+`k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml` 是在对应生产角色基线上的叠加层：单副本、关闭 HPA/PDB/拓扑打散；数据面仅启用 Syslog TLS 6514，挂载 `tcgp-region-syslog-tls` Secret 与 `tcgp-region-rules` ConfigMap；不能替代目标环境验收。请使用 `scripts/release/preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh` 与 runbook §3.9/§5.4，外部 KMS #182 与 Kafka SASL/TLS 仍待完成。
+
 ## 可重复静态与空库校验
 
 ```bash

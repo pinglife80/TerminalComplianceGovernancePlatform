@@ -1,0 +1,80 @@
+# K3s 单节点最小生产形态 E（ADR-0010）：与 region-data-plane.yaml 叠加。
+# 单副本、无 HPA/PDB/拓扑打散；仅启用 Syslog TLS，不启用明文 Syslog；生产规则通过 ConfigMap 挂载。
+deploymentProfile: production
+
+replicaCount: 1
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+autoscaling:
+  enabled: false
+
+topologySpreadConstraints: []
+
+config:
+  INGEST_SYSLOG_TCP_ADDR: ""
+  INGEST_SYSLOG_UDP_ADDR: ""
+  INGEST_SYSLOG_TLS_ADDR: ":6514"
+  INGEST_SYSLOG_TLS_CERT_FILE: /etc/tcgp/tls/syslog.crt
+  INGEST_SYSLOG_TLS_KEY_FILE: /etc/tcgp/tls/syslog.key
+  INGEST_PULL_REQUIRE_TLS: "true"
+  DETECTION_RULES_PATH: /etc/tcgp/rules
+  DETECTION_OUTBOX_TOPIC: detected.results
+  ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS: "2"
+  ENFORCEMENT_SINGLE_OPERATOR_MODE: "false"
+
+env:
+  DEMO_MODE: "false"
+
+extraPorts:
+  - name: syslog-tls
+    port: 6514
+    containerPort: 6514
+    protocol: TCP
+
+# 单节点最小生产需为控制面提供区域 HTTPS 入口；默认 host/issuer 由脚本覆盖。
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  tls:
+    - secretName: tcgp-region-data-tls
+      hosts:
+        - region-data.example.com
+  hosts:
+    - host: region-data.example.com
+      paths:
+        - path: /api
+          pathType: Prefix
+
+# 由预检要求：tcgp-region-syslog-tls Secret 含 syslog.crt/syslog.key；
+# tcgp-region-rules ConfigMap 含已审批的 *.json 规则文件。
+extraVolumes:
+  - name: syslog-tls
+    secret:
+      secretName: tcgp-region-syslog-tls
+      defaultMode: 0440
+  - name: detection-rules
+    configMap:
+      name: tcgp-region-rules
+      defaultMode: 0444
+
+extraVolumeMounts:
+  - name: syslog-tls
+    mountPath: /etc/tcgp/tls
+    readOnly: true
+  - name: detection-rules
+    mountPath: /etc/tcgp/rules
+    readOnly: true
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: true
+  ingressControllerNamespaces:
+    - ingress-nginx
+  # 设备网段 additionalFrom 由 preflight/install 脚本按 DEVICE_CIDR 注入（端口 6514/tcp）。

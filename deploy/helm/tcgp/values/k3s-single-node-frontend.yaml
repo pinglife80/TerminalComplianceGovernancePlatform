@@ -1,0 +1,32 @@
+# K3s 单节点最小生产形态 E（ADR-0010）：与 center-frontend.yaml 叠加。
+# 单副本、无 HPA/PDB/拓扑打散；Ingress host/issuer/class 由 preflight/install 脚本覆盖。
+deploymentProfile: production
+
+replicaCount: 1
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+autoscaling:
+  enabled: false
+
+topologySpreadConstraints: []
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 2m
+  tls:
+    - secretName: tcgp-frontend-tls
+      hosts:
+        - tcgp.example.com
+  hosts:
+    - host: tcgp.example.com
+      paths:
+        - path: /
+          pathType: Prefix

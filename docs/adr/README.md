@@ -10,6 +10,8 @@
 | [0005](0005-deployment-topology.md) | 中心托管 K8s + 区域 K3s 混合部署 | accepted（ADR-0008 修订） | 2026-12-19 |
 | [0006](0006-identity-federation.md) | OIDC + AD/LDAP 联邦身份源 | accepted | 2026-12-19 |
 | [0007](0007-middleware-selection.md) | 中心托管 + 区域自建单机中间件 | accepted（ADR-0008 修订） | 2026-12-19 |
-| [0008](0008-deployment-topologies.md) | 支持 A/B/C 三种部署形态并分离本地开发环境基线 | accepted | 2026-12-23 |
+| [0008](0008-deployment-topologies.md) | 支持 A/B/C 三种部署形态并分离本地开发环境基线 | accepted（ADR-0009 扩展） | 2026-12-23 |
+| [0009](0009-compose-single-host.md) | 新增 Compose 单机受限部署形态（D） | accepted（ADR-0010 补充） | 2026-12-23 |
+| [0010](0010-minimal-production-modes.md) | 定义最小规模生产形态（Compose 单机 D / K3s 单节点 E）及风险接受标准 | accepted | 2026-12-23 |
 
 新增 ADR 时使用 `0000-template.md`，编号递增，并在本表登记；状态变为 `accepted` 或 `superseded` 时同步更新。
