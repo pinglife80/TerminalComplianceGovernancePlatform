@@ -1,0 +1,298 @@
+openapi: 3.0.3
+info:
+  title: TCGP BFF OIDC Authentication API
+  version: 1.0.0
+  description: |
+    控制面 BFF 的 OIDC Authorization Code + PKCE 登录、会话查询、刷新与 RP-initiated 登出接口。
+    按 ADR-0006 实现：前端不保存令牌，BFF 通过 HttpOnly + Secure + SameSite=Lax 会话 Cookie
+    维持会话，写请求需双提交 CSRF 令牌。未启用 OIDC 时端点返回 503。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+security:
+  - cookieAuth: []
+tags:
+  - name: auth
+    description: OIDC 登录与会话管理
+paths:
+  /api/v1/auth/login:
+    get:
+      operationId: startOidcLogin
+      summary: 发起 OIDC Authorization Code + PKCE 登录
+      description: |
+        生成一次性 state/nonce/PKCE verifier，写入短期事务 Cookie，并返回 302 跳转到 IdP 授权端点。
+      tags:
+        - auth
+      security: []
+      responses:
+        "302":
+          description: 跳转到 IdP 授权端点
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+            Set-Cookie:
+              description: 绑定浏览器事务的短期 TCGP_AUTH_TX Cookie
+              schema:
+                type: string
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/auth/callback:
+    get:
+      operationId: completeOidcCallback
+      summary: OIDC 授权回调
+      description: |
+        校验 state 与事务 Cookie，使用 code_verifier 在 BFF 保密客户端兑换令牌，
+        校验 ID Token 的签名/声明与组映射后创建会话 Cookie 并 302 返回门户。
+      tags:
+        - auth
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          description: IdP 授权码
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          description: 登录事务 state
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          description: IdP 返回的错误码
+          schema:
+            type: string
+        - name: error_description
+          in: query
+          required: false
+          description: IdP 返回的错误说明
+          schema:
+            type: string
+      responses:
+        "302":
+          description: 登录成功，返回门户并下发会话与 CSRF Cookie
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+            Set-Cookie:
+              description: TCGP_SESSION（HttpOnly+Secure+SameSite=Lax）与 TCGP_CSRF 双提交令牌
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/auth/session:
+    get:
+      operationId: getAuthSession
+      summary: 查询当前登录会话
+      description: |
+        从会话派生租户、区域与角色；忽略客户端伪造的身份请求头。
+        多区域会话可通过 X-Region-Id 选择授权区域，否则默认首个已授权区域。
+      tags:
+        - auth
+      parameters:
+        - name: X-Region-Id
+          in: header
+          required: false
+          description: 多区域会话时选择的已授权区域 UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 当前会话信息（不含任何令牌）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshAuthSession
+      summary: 使用单次刷新令牌轮换会话
+      description: |
+        调用 IdP 刷新令牌端点并原子轮换服务端会话；新 refresh_token 必须返回，否则撤销会话。
+        写请求需 Idempotency-Key 与 X-CSRF-Token。
+      tags:
+        - auth
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 刷新后的会话信息（不含任何令牌）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: 撤销会话并返回 RP-initiated 登出地址
+      description: |
+        撤销服务端会话并清理会话/CSRF Cookie；若 IdP 提供 end_session_endpoint，
+        返回带 id_token_hint 与 post_logout_redirect_uri 的登出地址。写请求需 Idempotency-Key 与 X-CSRF-Token。
+      tags:
+        - auth
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 本地会话已撤销与 IdP 登出地址
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: TCGP_SESSION
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: 双提交 CSRF 令牌，值来自会话查询返回的 csrfToken
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+  responses:
+    Unauthorized:
+      description: 未认证、会话过期或登录被拒绝
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Forbidden:
+      description: 无权限、越域或 CSRF 校验失败
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InvalidArgument:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    ServiceUnavailable:
+      description: OIDC 未启用或 IdP 暂时不可用
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InternalError:
+      description: 服务内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+  schemas:
+    SessionResponse:
+      type: object
+      required:
+        - userId
+        - tenantId
+        - regionId
+        - regions
+        - roles
+        - csrfToken
+        - mfaVerified
+        - absoluteExpiresAt
+        - idleExpiresAt
+      properties:
+        userId:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+        regionId:
+          type: string
+          format: uuid
+        regions:
+          type: array
+          items:
+            type: string
+            format: uuid
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - VIEWER
+              - OPERATOR
+              - AUDITOR
+              - ADMIN
+        csrfToken:
+          type: string
+        mfaVerified:
+          type: boolean
+        absoluteExpiresAt:
+          type: string
+          format: date-time
+        idleExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    LogoutResponse:
+      type: object
+      required:
+        - logoutUrl
+        - postLogoutRedirect
+      properties:
+        logoutUrl:
+          type: string
+          format: uri
+          nullable: true
+        postLogoutRedirect:
+          type: string
+      additionalProperties: false

@@ -26,6 +26,7 @@
 
 - staging 控制面显式使用同 namespace 的 `http://tcgp-data-plane:8081`。
 - 生产控制面 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`（默认 fail-closed，测试身份请求头返回 401 `AUTH_401`）；仅 staging 覆盖层与本地 demo/测试 profile 显式开启。
+- OIDC 本地技术准备已完成（#207/#208）：非敏感配置通过 `config` 注入 `AUTH_OIDC_ISSUER`、`AUTH_OIDC_CLIENT_ID`、`AUTH_OIDC_AUDIENCE`、`AUTH_OIDC_REDIRECT_URI`、`AUTH_GROUP_CLAIM`、`AUTH_OIDC_COOKIE_SECURE` 等，`AUTH_OIDC_CLIENT_SECRET` 仅由 `existingSecret` 注入，禁止进入 Git；启用时 `AUTH_OIDC_ENABLED=true` 且必须保持 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，启动断言会拒绝两者并存或缺少必填项/非安全 Cookie。真实企业 IdP/AD、break-glass 与外部 KMS/Vault 仍待 M2-02 外部环境验证。
 - 生产控制面必须显式设置 `config.DATA_PLANE_URL` 为区域 Ingress/网关的 HTTPS 地址；空地址、明文 HTTP、裸 Service 名称和 `*.svc*` 均渲染失败。不得假设另一集群的 ClusterIP Service 可达。
 - 生产 NetworkPolicy 同时声明 Ingress/Egress，空 egress 会渲染失败。生产基线的 `0.0.0.0/0` 仅配合端口限制，实际部署必须按区域网关、数据库、Kafka 与设备 CIDR 进一步收敛。
 - control-plane HPA 的 `tcgp_reconciliation_diff` 依赖 Prometheus Adapter；data-plane 的 `kafka_consumergroup_lag{topic="detected.results"}` 依赖 Kafka Exporter/Prometheus Adapter。生产后端启用 HPA 必须有业务指标和 PDB，多副本必须配置 topology spread；这些外部组件与网络连通性仍需集群验证。

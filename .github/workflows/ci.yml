@@ -354,6 +354,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test docs checks
         run: python3 -m unittest scripts/test_check_docs.py
+      - name: Test contract checks
+        run: python3 -m unittest scripts/test_contract_check.py
       - name: Check docs drift
         run: python3 scripts/check_docs.py
 
