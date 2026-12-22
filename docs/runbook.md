@@ -520,6 +520,17 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 - 托管云/生产集群（含多节点与高可用）、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待外部环境就绪，按 [M2 清单 §4.2](milestone-2-issues.md#42-外部未就绪项当前外部阻塞) 单列跟踪；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
 - 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；外部输入就绪后仍须完成应用适配和目标环境验证。
 
+#### 7.3.1 外部 KMS/Vault 与 break-glass 接入清单（M2-02 技术准备，产品未定前不冒充完成）
+
+- 现有 provider 接口（`data-plane/internal/l3.KMS`）：`WrapDEK(ctx, keyID, dek)` 返回版本化 `WrappedDEK{Version, Ciphertext}`、`UnwrapDEK(ctx, keyID, version, ciphertext)` 解封历史版本、`CurrentVersion(ctx, keyID)` 查询当前 KEK 版本；`EnvelopeService` 每次加密生成一次性 32 字节 DEK（AES-256-GCM），密文头自描述 `keyID + KEK version + wrapped DEK`，`DecryptAndRotate` 支持旧格式/旧 KEK 版本读取并返回当前版本密文用于读路径懒重加密；identity pepper 与字段/审计 HMAC 密钥独立于 DEK/KEK。
+- 外部产品选型后需补齐的接入清单（当前仅 `LocalFakeKMS`，禁止生产使用）：
+  1. **密钥域**：明确租户/区域到外部 KMS keyID 的映射规则与命名空间；KEK 仅由外部 KMS/Vault 生成、轮换与保存，应用只持有 keyID/version，不落盘 KEK 明文。
+  2. **配置与认证**：外部 endpoint、TLS CA/客户端证书、首选认证方式（KMS IAM 角色、Vault K8s/AppRole 等）全部通过 `existingSecret`/短期令牌注入；新增 `KMS_PROVIDER`/外部 endpoint/key 前缀/TLS CA 路径等配置项需同步 config、values 文档与启动断言（生产 profile 禁止 fake KMS 回落）。
+  3. **轮换与历史读取**：在外部 KMS 创建新 KEK 版本后，新写入使用 `CurrentVersion`，读取保留旧版本窗口；通过 `DecryptAndRotate` 完成懒重加密并记录迁移进度；验证轮换过程中无密文损坏、回滚可读。
+  4. **故障与降级**：KMS 不可用时不得回落 fake KMS；按设计选择 fail-closed（敏感字段读写返回 503/错误并告警）或经评审的本地只读缓存策略，恢复后补写/重试；故障行为须有审计与告警。
+  5. **验收证据**：外部 KMS/Vault 测试环境完成适配器实现与测试、DEK/KEK 轮换、历史读取、懒重加密、依赖故障与回滚演练，保留 run/原始输出与 Secret 扫描结果；在此之前仅允许本地隔离 fake KMS，并保持矩阵“外部阻塞”口径。
+- break-glass 前置清单（与真实 IdP/KMS 配套，当前未实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault、双人审批后启用、TTL 24 小时、登录与全部操作强制审计并触发 P1 告警、支持紧急吊销；完成前本地测试账号不得进入生产 profile。
+
 ### 7.4 目标能力（非当前现状）
 
 - 区域断网 72 小时自治、恢复后 5 分钟对账及连续失败升级属于 M3-02，当前不得作为故障处置的既有能力依赖。

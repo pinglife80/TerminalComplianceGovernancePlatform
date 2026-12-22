@@ -25,3 +25,9 @@
 - 正面：契约变更与实现同 PR 评审；统一门禁与版本发布。
 - 负面：仓库体积增长、CI 可能变慢；通过 paths-filter、缓存与按模块执行缓解。
 - 后续：M2 评估是否拆分镜像构建流水线。
+
+## M2 镜像流水线拆分评估（2026-12-22）
+
+- 现状证据：`.github/workflows/release.yml` 以单个 release workflow 串联 `release-please` → `release-meta` → `prod` Environment 人工审批 → 四镜像 matrix `publish-images` → SBOM/cosign/前端包/Chart/digest 清单汇总，保证一次发布产物原子校验收口；`.github/workflows/ci.yml` 已用 `dorny/paths-filter` 按模块触发 verify/迁移/隔离/覆盖率等作业，并缓存 Maven/Go/pnpm 依赖。
+- 评估结论：M2 阶段**不拆分**镜像构建流水线，保留 monorepo + 单 release workflow matrix + CI paths-filter。当前由 1 人 + 1 个 AI 助手维护，跨仓库拆分会使契约、版本号、审批人、digest 清单与回滚证据分散到多条流水线，增加协调成本且削弱“一次审批原子发布”的可追溯性；现有单工作流已满足不可变 digest 与最小权限要求。
+- 重新评估触发条件：维护人数或独立权限域需要隔离发布、单次矩阵构建耗时/排队影响发布时效、镜像与产物数量显著增加、或供应链合规要求独立审批边界时，再评估拆分并更新本 ADR。
