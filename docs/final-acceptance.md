@@ -46,7 +46,7 @@
 - 代码基线 `1787fb2` 的 main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 为 success：`verify`、`secret-scan`、`docs`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage` 全部 success；同 SHA 的 `codeql`/`release` runs 亦为 success。
 - `main` 分支保护经 API 核对保持 8 项 required checks：`verify`、`secret-scan`、`docs`、`compliance`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage`；`strict=true`、`enforce_admins=true`、`required_linear_history=true`、`allow_force_pushes=false`、`allow_deletions=false`。
 - 本验收报告所在 docs-only PR 合并后触发 main CI，合并 SHA/CI run 与 #148 证据评论回填见 #154/#155；文档提交不改变代码基线，全部可执行代码证据仍绑定 `1787fb2`。
-- 本地测试容器/卷由脚本 `trap` 清理；本地 `.artifacts/` 与 `.artifacts/staging/k8s/` 编排清单为忽略的本地产物，不写入 `main`。
+- `recovery-drill.sh` 与 `perf-baseline.sh` 使用独立 Compose 项目并在退出时由 `trap` 清理容器/卷；`make smoke` 的 `tcgp-mainline-e2e` Compose 栈不会自动销毁，需执行 `docker compose -p tcgp-mainline-e2e -f deploy/compose/docker-compose.dev.yml -f tests/e2e/docker-compose.mainline.yml down -v --remove-orphans` 清理（见 [runbook.md](runbook.md) §3.7）。本地 `.artifacts/` 与 `.artifacts/staging/k8s/` 编排清单为忽略的本地产物，不写入 `main`。
 
 ## 4. 验收 Checklist 对照结论
 

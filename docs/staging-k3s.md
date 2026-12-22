@@ -131,6 +131,8 @@ bash scripts/release/deploy-staging.sh
 # 2) 静态/迁移/契约/本地主链/恢复/性能/覆盖率（见 docs/final-acceptance.md 命令矩阵）
 ```
 
+人工访问方式（Web/控制面/数据面端口转发、请求头、Ingress 不可用说明与本地 Compose 残留清理）见 [runbook.md](runbook.md) §3.7。
+
 本地原始证据（`.artifacts/` 为仓库忽略的本地产物，不入 Git）：
 
 - `.artifacts/staging/final-deploy-staging-2.log`（完整部署与四类 smoke，`DEPLOY_RC=0`）

@@ -155,23 +155,23 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 
 6. staging 部署（必须使用 Release 中的 digest）：
    ```bash
-   TAG=v0.2.2 \
-   CONTROL_DIGEST=sha256:... \
-   DATA_DIGEST=sha256:... \
-   FRONTEND_DIGEST=sha256:... \
+   CONTROL_DIGEST=sha256:<64位小写十六进制> \
+   DATA_DIGEST=sha256:<64位小写十六进制> \
+   FRONTEND_DIGEST=sha256:<64位小写十六进制> \
+   FLYWAY_DIGEST=sha256:<64位小写十六进制> \
+   NAMESPACE=tcgp-staging \
    bash scripts/release/deploy-staging.sh
    ```
-   脚本会部署控制面/数据面/前端、等待 rollout，并通过 port-forward 执行冒烟脚本（`scripts/release/smoke-staging.sh`）。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2。
+   `deploy-staging.sh` 只使用这四个 digest（不读取 `TAG`），部署前需已存在目标命名空间所需的 Secret、数据库/Kafka 与 staging 规则等前置资源。脚本会部署控制面/数据面/前端、等待 rollout，并通过临时 port-forward 执行四类 smoke（`scripts/release/smoke-staging.sh`）后清理转发。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2；本地单节点 K3s staging 的前置资源与人工访问方式见 §3.7。
 7. 冒烟通过后按 5% → 25% → 100% 灰度；每个区域执行：
    ```bash
    KUBE_CONTEXT=region-a \
-   TAG=v0.2.2 \
-   CONTROL_DIGEST=sha256:... \
-   DATA_DIGEST=sha256:... \
-   CONTROL_URL=https://region-a.example/api/v1/health \
-   DATA_URL=https://region-a.example:8081/api/v1/health \
+   REGION_ID=22222222-2222-4222-8222-222222222222 \
+   DATA_DIGEST=sha256:<64位小写十六进制> \
+   FLYWAY_DIGEST=sha256:<64位小写十六进制> \
    bash scripts/release/rollout-region.sh
    ```
+   `rollout-region.sh` 只发布区域数据面，必填 `KUBE_CONTEXT`、`REGION_ID`、`DATA_DIGEST`、`FLYWAY_DIGEST`（`NAMESPACE` 默认 `tcgp`）；不读取 `TAG`、`CONTROL_URL` 或 `DATA_URL`。
 8. 每档观察至少 30 分钟：错误率、P95 时延、处置成功率、对账差异。
 
 ### 3.1 生产域名与证书目标约定（外部环境未就绪）
@@ -184,6 +184,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 | staging | `staging.tcgp.example.com`、`<region>-staging.tcgp.example.com` |
 
 - `example.com` 为占位域名，备案与采购完成后替换为真实域名；替换时同步 Ingress、证书以及冒烟/回滚脚本中的 `CONTROL_URL`、`DATA_URL`。#85 关闭仅表示该约定与值班流程已收口，不表示真实域名或证书已签发。
+- 本地单节点 K3s staging 的 Ingress 对象（`staging.tcgp.example.com`）仅为 Chart 渲染基线：集群禁用了 traefik 且未安装 ingress-nginx/cert-manager，没有可用 IngressClass、地址与证书，**不能通过域名访问**；当前人工访问统一使用 §3.7 的 `kubectl port-forward`。
 - 目标 TLS 在入口 Ingress 或云负载均衡终止，仅开放 HTTPS；HTTP 请求返回 301 跳转 HTTPS。
 - 目标采用 ACME（Let's Encrypt）与 cert-manager `ClusterIssuer` 自动签发；单域名走 HTTP-01，泛域名走 DNS-01。该链路尚未在真实集群部署验证。
 - 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；外部 KMS/Vault 适配尚未完成，不能仅凭 Secret 引用宣称落地。
@@ -193,19 +194,36 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 
 Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。本地/CI 与生产目标共用镜像和清单，环境差异只落在 values/Secret 上。现有 Chart 已在代码基线 `1787fb2` 的本地单节点 K3s `tcgp-staging` 上以不可变 digest 完成三角色部署、迁移、四类真实 smoke 与生产 profile 前端 HPA/PDB/拓扑对象验证（[staging-k3s.md](staging-k3s.md)）；Argo CD 控制器同步、托管云集群、Ingress 控制器与 cert-manager TLS 未在本地验证，不得据此宣称生产已部署。
 
-1. 本地校验 Chart（CI 与 `publish-chart` 执行相同检查）：
+1. 本地校验 Chart（CI 与 `publish-chart` 执行相同检查）；生产/预发 profile 强制要求显式不可变 digest，控制面生产 profile 还必须显式配置跨集群 `DATA_PLANE_URL`：
    ```bash
    helm lint deploy/helm/tcgp
-   for values in \
-     deploy/helm/tcgp/values/center-control-plane.yaml \
-     deploy/helm/tcgp/values/center-frontend.yaml \
-     deploy/helm/tcgp/values/region-data-plane.yaml; do
-     helm template tcgp deploy/helm/tcgp -f "${values}" > /dev/null
-   done
+
+   CONTROL_DIGEST=sha256:<64位小写十六进制>
+   DATA_DIGEST=sha256:<64位小写十六进制>
+   FRONTEND_DIGEST=sha256:<64位小写十六进制>
+   FLYWAY_DIGEST=sha256:<64位小写十六进制>
+
+   helm template tcgp-control-plane deploy/helm/tcgp \
+     --values deploy/helm/tcgp/values/center-control-plane.yaml \
+     --set "image.digest=${CONTROL_DIGEST}" \
+     --set "migrations.image.digest=${FLYWAY_DIGEST}" \
+     --set "config.DATA_PLANE_URL=https://region-gateway.example.com" > /dev/null
+
+   helm template tcgp-data-plane deploy/helm/tcgp \
+     --values deploy/helm/tcgp/values/region-data-plane.yaml \
+     --set "image.digest=${DATA_DIGEST}" \
+     --set "migrations.image.digest=${FLYWAY_DIGEST}" > /dev/null
+
    helm template tcgp-frontend deploy/helm/tcgp \
-     -f deploy/helm/tcgp/values/center-frontend.yaml \
-     -f deploy/helm/tcgp/values/staging-overrides.yaml > /dev/null
+     --values deploy/helm/tcgp/values/center-frontend.yaml \
+     --set "image.digest=${FRONTEND_DIGEST}" > /dev/null
+
+   helm template tcgp-frontend deploy/helm/tcgp \
+     --values deploy/helm/tcgp/values/center-frontend.yaml \
+     --values deploy/helm/tcgp/values/staging-frontend.yaml \
+     --set "image.digest=${FRONTEND_DIGEST}" > /dev/null
    ```
+   单仓库机读正反例回归可执行 `python3 scripts/release/test_helm.py`（覆盖缺失 digest、生产 URL 与 staging egress）。
 2. 部署前在目标命名空间准备 Secret（由 External Secrets / Sealed Secrets 生成，禁止提交到 Git）：
    - 控制面：`tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`（`FLYWAY_URL`/`FLYWAY_USER`/`FLYWAY_PASSWORD`）
    - 数据面：`tcgp-data-plane-secrets`（`POSTGRES_DSN`/`KAFKA_BROKERS`/`DETECTION_IDENTITY_PEPPER`/`DETECTION_HMAC_KEY`/本地测试 `L3_FAKE_KMS_KEK` 等）、`tcgp-region-db-migrations`
@@ -228,6 +246,8 @@ bash scripts/release/test-migrations.sh
 ### 3.4 staging 核心旅程验证（真实集群入口）
 
 前置条件：staging 已部署且控制面、数据面、Web 地址可达；本机具有 `kubectl`、`python3`、`curl` 与 `pnpm`（Web 浏览器回归）。必填 `CONTROL_BASE`、`DATA_BASE`、`WEB_BASE_URL`；`NAMESPACE` 默认 `tcgp-staging`，`KUBE_CONTEXT` 默认空。健康地址默认取 `${CONTROL_BASE}/api/v1/health`、`${DATA_BASE}/api/v1/health`，Web 地址默认取 `WEB_BASE_URL`，可分别用 `CONTROL_URL`、`DATA_URL`、`WEB_URL` 覆盖。
+
+本地单节点 K3s staging 未安装 Ingress 控制器，需先按 §3.7 建立 18080/18081/18082 端口转发（`deploy-staging.sh` 执行期间会自动创建并在退出时清理）；`staging-web.sh` 依赖主链生成的 `JOURNEY_ENV`（默认 `.artifacts/staging/journey.env`），单独运行 Web smoke 前须先完成主链脚本或由 `smoke-staging.sh` 顺序执行。
 
 ```bash
 CONTROL_BASE='http://127.0.0.1:18080' \
@@ -264,6 +284,54 @@ bash scripts/release/perf-baseline.sh
 ```
 
 默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。2026-12-22 已在最终代码基线 `1787fb2` 重跑 2,000 终端基线通过（检测 P95 224.383ms/P99 242.109ms、处置 P95 211.888ms、成功率 1.0000、最终 Outbox 积压 0），实测 P95/P99、积压与资源数据见 [2,000 终端性能基线报告](perf-baseline.md) 与 `.artifacts/final-1787fb2/perf-baseline.log`。
+
+### 3.7 本地单节点 K3s staging 访问方式
+
+适用环境：本机 k3d 创建的 `tcgp-staging` 命名空间（本地单节点 K3s，版本/digest/验证证据与边界见 [staging-k3s.md](staging-k3s.md)）。该集群禁用 traefik 且未安装 ingress-nginx/cert-manager，Chart 渲染的 `Ingress`（`staging.tcgp.example.com`）没有可用控制器、地址与证书，**不能通过域名访问**；当前本机通过 `kubectl port-forward` 访问三个 Service，外部访问需另行安装 Ingress 控制器、配置 DNS 与 TLS。
+
+1. 确认工作负载就绪：
+
+   ```bash
+   kubectl -n tcgp-staging get pods
+   kubectl -n tcgp-staging get svc
+   ```
+
+2. 三个独立终端分别建立端口转发（前台运行，关闭终端即断开）：
+
+   ```bash
+   kubectl -n tcgp-staging port-forward svc/tcgp-frontend 18082:8080
+   kubectl -n tcgp-staging port-forward svc/tcgp-control-plane 18080:8080
+   kubectl -n tcgp-staging port-forward svc/tcgp-data-plane 18081:8081
+   ```
+
+3. 浏览器访问 `http://127.0.0.1:18082`：前端由 Nginx 托管静态资源并把 `/api` 代理到同命名空间控制面。当前 M1 无 OIDC 登录页，租户/区域与角色由门户上下文选择器控制，门户请求自动附带 `X-Tenant-Id`/`X-Region-Id`/`X-Roles` 开发桩请求头。
+4. 命令行验证控制面、前端代理与 BFF：
+
+   ```bash
+   curl -sS http://127.0.0.1:18080/api/v1/health
+   curl -sS http://127.0.0.1:18082/api/v1/health
+
+   TENANT=11111111-1111-4111-8111-111111111111
+   REGION=22222222-2222-4222-8222-222222222222
+   curl -sS -H "X-Tenant-Id: ${TENANT}" -H "X-Region-Id: ${REGION}" -H 'X-Roles: VIEWER' \
+     http://127.0.0.1:18082/api/v1/bff/runtime
+   ```
+
+   直接调用控制面业务接口（不经前端）时同样必须携带 `X-Tenant-Id`、`X-Region-Id`、`X-Roles` 等请求头；角色可使用 `ADMIN`/`OPERATOR`/`AUDITOR`/`VIEWER`，权限由服务端校验并写审计。
+5. 数据面 API 与指标：`http://127.0.0.1:18081/api/v1/health`、`http://127.0.0.1:18081/api/v1/metrics`。Syslog UDP/TCP 入口 `tcgp-data-plane:5514` 为集群内 ClusterIP 服务，未暴露 NodePort/LoadBalancer；当前通过集群内 `pull-fixture` Pod 或 `kubectl -n tcgp-staging exec` 发送。
+6. 可重复 staging smoke 见 §3.4；`deploy-staging.sh` 只在自身执行期间临时建立 18080/18081/18082 端口转发并在退出时清理，人工访问需自行保持上述 port-forward。
+
+**本地基础设施边界**：当前 K3s staging 的 PostgreSQL/Kafka StatefulSet、`postgres-credentials` Secret、预创建 `detected.results` topic、`pull-fixture`、本地 registry mirror 与 staging-only NetworkPolicy 来自本地 `.artifacts/staging/k8s/` 编排产物（仓库忽略、不在 Chart 与仓库中）；仅按本 Runbook 的 Helm 步骤无法重建出相同的本地集群，正式 staging/生产需使用目标环境中间件与镜像仓库。完整清单与验证记录见 [staging-k3s.md](staging-k3s.md)。
+
+**本地 Compose E2E 残留清理**：`make smoke` 使用的 `tcgp-mainline-e2e` Compose 栈不会自动销毁，验证完成后执行：
+
+```bash
+docker compose -p tcgp-mainline-e2e \
+  -f deploy/compose/docker-compose.dev.yml \
+  -f tests/e2e/docker-compose.mainline.yml down -v --remove-orphans
+```
+
+`recovery-drill.sh` 与 `perf-baseline.sh` 使用独立 Compose 项目并在退出时由脚本清理容器与卷。
 
 ## 4. 回滚
 
