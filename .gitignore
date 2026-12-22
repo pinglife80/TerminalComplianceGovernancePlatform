@@ -53,3 +53,8 @@ tests/e2e/logs/
 .artifacts/
 .trae/
 .coverage
+
+# 生产 Compose 受限部署的本地机密与规则
+deploy/compose/prod/*.env
+deploy/compose/prod/secrets/
+deploy/compose/prod/rules/

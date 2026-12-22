@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+# K3s 单节点最小生产形态 E（ADR-0010）预检：静态渲染 + 可选只读单节点集群前置检查。
+# 不修改集群、不输出 Secret 值；CHECK_CLUSTER=0 时不冒充目标环境验收。
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+CONTROL_DIGEST="${CONTROL_DIGEST:?CONTROL_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
+DATA_DIGEST="${DATA_DIGEST:?DATA_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
+FRONTEND_DIGEST="${FRONTEND_DIGEST:?FRONTEND_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
+FLYWAY_DIGEST="${FLYWAY_DIGEST:?FLYWAY_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
+CHART="${CHART:-${ROOT_DIR}/deploy/helm/tcgp}"
+HELM="${HELM_BIN:-helm}"
+KUBECTL="${KUBECTL_BIN:-kubectl}"
+NAMESPACE="${NAMESPACE:-tcgp}"
+KUBE_CONTEXT="${KUBE_CONTEXT:-}"
+CHECK_CLUSTER="${CHECK_CLUSTER:-0}"
+INGRESS_CLASS="${INGRESS_CLASS:-nginx}"
+CLUSTER_ISSUER="${CLUSTER_ISSUER:-letsencrypt-prod}"
+TCGP_DOMAIN="${TCGP_DOMAIN:-tcgp.example.com}"
+REGION_DATA_HOST="${REGION_DATA_HOST:-region-data.example.com}"
+DATA_PLANE_URL="${DATA_PLANE_URL:-https://${REGION_DATA_HOST}}"
+REGION_ID="${REGION_ID:-22222222-2222-4222-8222-222222222222}"
+TENANT_ID="${TENANT_ID:-11111111-1111-4111-8111-111111111111}"
+DEVICE_CIDR="${DEVICE_CIDR:?DEVICE_CIDR 必填，例如 192.0.2.0/24（禁止 0.0.0.0/0）}"
+REQUIRE_SERVICEMONITOR="${REQUIRE_SERVICEMONITOR:-0}"
+REQUIRE_EXTERNAL_KMS="${REQUIRE_EXTERNAL_KMS:-0}"
+
+fail=0
+pass() { echo "PASS: $*"; }
+bad() { echo "FAIL: $*" >&2; fail=1; }
+skip() { echo "SKIP: $*"; }
+note() { echo "NOTE: $*"; }
+
+validate_digest() {
+  local name="$1" value="$2"
+  if [[ ! "${value}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo "FAIL ${name} 必须匹配 sha256:<64 位小写十六进制>，禁止 latest 或 tag" >&2
+    exit 1
+  fi
+}
+validate_digest CONTROL_DIGEST "${CONTROL_DIGEST}"
+validate_digest DATA_DIGEST "${DATA_DIGEST}"
+validate_digest FRONTEND_DIGEST "${FRONTEND_DIGEST}"
+validate_digest FLYWAY_DIGEST "${FLYWAY_DIGEST}"
+[[ "${DATA_PLANE_URL}" =~ ^https:// ]] || { echo "FAIL DATA_PLANE_URL 必须使用 HTTPS：${DATA_PLANE_URL}" >&2; exit 1; }
+if [[ "${DATA_PLANE_URL}" == *".svc"* ]] || [[ "${DATA_PLANE_URL}" =~ ^https://[a-z0-9-]+(:[0-9]+)?(/|$) ]]; then
+  echo "FAIL DATA_PLANE_URL 不得使用集群内 ClusterIP Service 名称：${DATA_PLANE_URL}" >&2
+  exit 1
+fi
+[[ "${REGION_ID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+  echo "FAIL REGION_ID 必须是 UUID：${REGION_ID}" >&2
+  exit 1
+}
+[[ "${TENANT_ID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+  echo "FAIL TENANT_ID 必须是 UUID：${TENANT_ID}" >&2
+  exit 1
+}
+[[ "${DEVICE_CIDR}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ ]] || {
+  echo "FAIL DEVICE_CIDR 必须是 IPv4 CIDR：${DEVICE_CIDR}" >&2
+  exit 1
+}
+[[ "${DEVICE_CIDR}" != "0.0.0.0/0" ]] || { echo "FAIL DEVICE_CIDR 禁止 0.0.0.0/0，必须限定设备网段" >&2; exit 1; }
+
+command -v "${HELM}" >/dev/null 2>&1 || { echo "FAIL 缺少 helm: ${HELM}" >&2; exit 1; }
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${TMP_DIR}"' EXIT
+
+build_helm_args() {
+  local role="$1"
+  HELM_ARGS=(--namespace "${NAMESPACE}")
+  case "${role}" in
+    control-plane)
+      HELM_ARGS+=(
+        --values "${CHART}/values/center-control-plane.yaml"
+        --values "${CHART}/values/k3s-single-node-control-plane.yaml"
+        --set "image.digest=${CONTROL_DIGEST}"
+        --set "migrations.image.digest=${FLYWAY_DIGEST}"
+        --set "config.DATA_PLANE_URL=${DATA_PLANE_URL}"
+      )
+      ;;
+    data-plane)
+      HELM_ARGS+=(
+        --values "${CHART}/values/region-data-plane.yaml"
+        --values "${CHART}/values/k3s-single-node-data-plane.yaml"
+        --set "image.digest=${DATA_DIGEST}"
+        --set "migrations.image.digest=${FLYWAY_DIGEST}"
+        --set "env.REGION_ID=${REGION_ID}"
+        --set "config.DETECTION_TENANT_ID=${TENANT_ID}"
+        --set "ingress.className=${INGRESS_CLASS}"
+        --set-string "ingress.annotations.cert-manager\\.io/cluster-issuer=${CLUSTER_ISSUER}"
+        --set "ingress.hosts[0].host=${REGION_DATA_HOST}"
+        --set "ingress.tls[0].hosts[0]=${REGION_DATA_HOST}"
+        --set "networkPolicy.additionalFrom[0].ipBlock.cidr=${DEVICE_CIDR}"
+        --set "networkPolicy.additionalFrom[0].ports[0].protocol=TCP"
+        --set "networkPolicy.additionalFrom[0].ports[0].port=6514"
+      )
+      ;;
+    frontend)
+      HELM_ARGS+=(
+        --values "${CHART}/values/center-frontend.yaml"
+        --values "${CHART}/values/k3s-single-node-frontend.yaml"
+        --set "image.digest=${FRONTEND_DIGEST}"
+        --set "ingress.className=${INGRESS_CLASS}"
+        --set-string "ingress.annotations.cert-manager\\.io/cluster-issuer=${CLUSTER_ISSUER}"
+        --set "ingress.hosts[0].host=${TCGP_DOMAIN}"
+        --set "ingress.tls[0].hosts[0]=${TCGP_DOMAIN}"
+      )
+      ;;
+    *) echo "FAIL 未知角色：${role}" >&2; exit 1 ;;
+  esac
+}
+
+echo "==> 1. 静态渲染与单节点最小生产约束检查（HELM=${HELM}）"
+if "${HELM}" lint "${CHART}" >"${TMP_DIR}/helm-lint.log" 2>&1; then
+  pass "helm lint"
+else
+  bad "helm lint 失败"
+  cat "${TMP_DIR}/helm-lint.log" >&2
+fi
+
+render_and_check() {
+  local role="$1" release="$2" file="${TMP_DIR}/$2.yaml"
+  build_helm_args "${role}"
+  if ! "${HELM}" template "${release}" "${CHART}" "${HELM_ARGS[@]}" >"${file}" 2>"${TMP_DIR}/${release}.err"; then
+    bad "${role} Helm 渲染失败"
+    cat "${TMP_DIR}/${release}.err" >&2
+    return
+  fi
+  pass "${role} Helm 渲染成功（k3s-single-node 最小生产 profile）"
+  if grep -q ':latest' "${file}"; then bad "${role} 渲染结果包含 latest"; fi
+  if ! grep -q '@sha256:' "${file}"; then bad "${role} 渲染结果未固定不可变 digest"; fi
+  if grep -q '^kind: HorizontalPodAutoscaler' "${file}"; then bad "${role} 单节点最小生产不应渲染 HPA"; fi
+  if grep -q '^kind: PodDisruptionBudget' "${file}"; then bad "${role} 单节点最小生产不应渲染 PDB"; fi
+  if ! grep -q '^  replicas: 1$' "${file}"; then bad "${role} 应渲染单副本 replicas: 1"; fi
+
+  case "${role}" in
+    control-plane)
+      if grep -Fq 'TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"' "${file}"; then pass "控制面测试身份头关闭"; else bad "控制面缺少 TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false"; fi
+      if grep -Fq "DATA_PLANE_URL: \"${DATA_PLANE_URL}\"" "${file}"; then pass "控制面 DATA_PLANE_URL 指向 HTTPS 区域入口"; else bad "控制面 DATA_PLANE_URL 未按预期配置"; fi
+      ;;
+    data-plane)
+      if grep -Fq 'INGEST_SYSLOG_TLS_ADDR: ":6514"' "${file}"; then pass "数据面启用 Syslog TLS 6514"; else bad "数据面缺少 INGEST_SYSLOG_TLS_ADDR=:6514"; fi
+      if grep -Fq 'INGEST_SYSLOG_UDP_ADDR: ""' "${file}" && grep -Fq 'INGEST_SYSLOG_TCP_ADDR: ""' "${file}"; then pass "数据面关闭明文 Syslog"; else bad "数据面未关闭明文 Syslog"; fi
+      if grep -Fq 'INGEST_PULL_REQUIRE_TLS: "true"' "${file}"; then pass "数据面强制 HTTP Pull TLS"; else bad "数据面缺少 INGEST_PULL_REQUIRE_TLS=true"; fi
+      if grep -Fq 'DETECTION_RULES_PATH: "/etc/tcgp/rules"' "${file}"; then pass "数据面挂载生产规则路径"; else bad "数据面缺少 DETECTION_RULES_PATH=/etc/tcgp/rules"; fi
+      if grep -Fq 'containerPort: 6514' "${file}" && ! grep -Fq '5514' "${file}"; then pass "数据面仅暴露 Syslog TLS 端口，无 5514 明文端口"; else bad "数据面端口不符合最小生产要求"; fi
+      if grep -Fq "host: \"${REGION_DATA_HOST}\"" "${file}"; then pass "数据面 Ingress host 配置"; else bad "数据面 Ingress host 未配置"; fi
+      if grep -Fq 'secretName: tcgp-region-data-tls' "${file}" && grep -Fq 'secretName: tcgp-region-syslog-tls' "${file}"; then pass "数据面 TLS/规则 Secret 引用齐全"; else bad "数据面缺少 TLS Secret 引用"; fi
+      if grep -Fq "cidr: ${DEVICE_CIDR}" "${file}"; then pass "数据面 NetworkPolicy 限定设备 CIDR"; else bad "数据面 NetworkPolicy 未限定 DEVICE_CIDR"; fi
+      if grep -A1 'name: DEMO_MODE' "${file}" | grep -Fq '"false"'; then pass "数据面 DEMO_MODE=false"; else bad "数据面 DEMO_MODE 未关闭"; fi
+      ;;
+    frontend)
+      if grep -Fq "host: \"${TCGP_DOMAIN}\"" "${file}"; then pass "前端 Ingress host 配置"; else bad "前端 Ingress host 未配置"; fi
+      if grep -Fq 'secretName: tcgp-frontend-tls' "${file}"; then pass "前端 TLS Secret 引用"; else bad "前端缺少 TLS Secret 引用"; fi
+      if grep -Fq "cert-manager.io/cluster-issuer: ${CLUSTER_ISSUER}" "${file}"; then pass "前端 cert-manager issuer 配置"; else bad "前端 cert-manager issuer 未配置"; fi
+      ;;
+  esac
+}
+
+render_and_check control-plane tcgp-control-plane
+render_and_check data-plane tcgp-data-plane
+render_and_check frontend tcgp-frontend
+
+if [[ "${fail}" -ne 0 ]]; then
+  echo "preflight-k3s-single: FAIL（静态检查未通过）" >&2
+  exit 1
+fi
+echo "PASS: 静态渲染与单节点最小生产约束检查通过（不等于目标集群验收）"
+
+echo "==> 2. K3s 单节点目标集群只读前置检查"
+if [[ "${CHECK_CLUSTER}" != "1" ]]; then
+  skip "目标集群检查（设置 CHECK_CLUSTER=1、KUBE_CONTEXT 与 NAMESPACE 后在目标环境执行）"
+  echo "preflight-k3s-single: PASS（仅静态检查；目标环境未验证）"
+  exit 0
+fi
+
+if [[ -z "${KUBE_CONTEXT}" ]]; then
+  echo "FAIL KUBE_CONTEXT 必填（CHECK_CLUSTER=1 时必须指定目标集群上下文）" >&2
+  exit 1
+fi
+command -v "${KUBECTL}" >/dev/null 2>&1 || { echo "FAIL 缺少 kubectl: ${KUBECTL}" >&2; exit 1; }
+if [[ "${TCGP_DOMAIN}" == *.example.com || "${REGION_DATA_HOST}" == *.example.com ]]; then
+  bad "目标环境不能使用 example.com 占位域名：TCGP_DOMAIN=${TCGP_DOMAIN} REGION_DATA_HOST=${REGION_DATA_HOST}"
+fi
+
+KCTL=("${KUBECTL}" --context "${KUBE_CONTEXT}")
+if "${KCTL[@]}" config get-contexts "${KUBE_CONTEXT}" >/dev/null 2>&1; then
+  pass "kube context 存在：${KUBE_CONTEXT}"
+else
+  bad "kube context 不存在：${KUBE_CONTEXT}"
+  exit 1
+fi
+if "${KCTL[@]}" get namespace "${NAMESPACE}" >/dev/null 2>&1; then
+  pass "namespace 存在：${NAMESPACE}"
+else
+  bad "namespace 不存在：${NAMESPACE}（预检不自动创建，请先创建并注入 Secret）"
+fi
+
+node_info="$("${KCTL[@]}" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.nodeInfo.kubeletVersion}{"\n"}{end}' 2>/dev/null || true)"
+node_count="$(printf '%s\n' "${node_info}" | grep -c . || true)"
+if [[ "${node_count}" == "1" ]]; then
+  pass "K3s 单节点集群：恰好 1 个节点"
+else
+  bad "K3s 单节点最小生产要求恰好 1 个节点（当前 ${node_count} 个）"
+fi
+first_node="${node_info%%$'\n'*}"
+node_version="${first_node#*|}"
+if [[ "${node_version}" == *k3s* ]]; then
+  pass "节点版本为 K3s：${node_version}"
+else
+  bad "目标节点不是 K3s（${node_version:-unknown}），形态 E 要求 K3s 单节点"
+fi
+clean_version="${node_version#v}"
+major="${clean_version%%.*}"
+rest_version="${clean_version#*.}"
+minor="${rest_version%%.*}"
+if [[ "${major}" =~ ^[0-9]+$ ]] && [[ "${minor}" =~ ^[0-9]+$ ]] && { [ "${major}" -gt 1 ] || { [ "${major}" -eq 1 ] && [ "${minor}" -ge 26 ]; }; }; then
+  pass "K3s 版本满足 1.26+：${node_version}"
+else
+  bad "K3s 版本不满足 1.26+：${node_version:-unknown}"
+fi
+
+check_secret_keys() {
+  local name="$1"
+  shift
+  local keys_output
+  if ! keys_output="$("${KCTL[@]}" -n "${NAMESPACE}" get secret "${name}" \
+      -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null)"; then
+    bad "缺少 Secret：${NAMESPACE}/${name}"
+    return
+  fi
+  local missing=() key
+  for key in "$@"; do
+    if ! grep -qxF "${key}" <<<"${keys_output}"; then
+      missing+=("${key}")
+    fi
+  done
+  if [[ "${#missing[@]}" -eq 0 ]]; then
+    pass "Secret ${name} 键齐全（仅检查键名，不读取值）"
+  else
+    bad "Secret ${name} 缺少键：${missing[*]}"
+  fi
+}
+
+check_secret_keys tcgp-control-plane-secrets \
+  CONTROL_PLANE_DB_URL CONTROL_PLANE_DB_USERNAME CONTROL_PLANE_DB_PASSWORD
+check_secret_keys tcgp-control-plane-db-migrations \
+  FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+check_secret_keys tcgp-data-plane-secrets \
+  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER DETECTION_HMAC_KEY
+check_secret_keys tcgp-region-db-migrations \
+  FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+check_secret_keys tcgp-region-syslog-tls \
+  syslog.crt syslog.key
+
+data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
+  -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
+if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
+  if [[ "${REQUIRE_EXTERNAL_KMS}" == "1" ]]; then
+    bad "生产形态 E 禁止 L3_FAKE_KMS_*；需先完成 #182 外部 KMS/Vault 适配"
+  else
+    echo "WARN: 数据面仍包含 L3_FAKE_KMS_*（#182 外部 KMS 未完成）；不得将预检通过视为生产密钥闭环。" >&2
+  fi
+else
+  echo "WARN: 未检测到外部 KMS 配置（#182 外部 KMS/Vault 适配未完成）；数据面生产启动可能 fail-closed。" >&2
+fi
+
+rules_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get configmap tcgp-region-rules \
+  -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
+if grep -Eq '\.json$' <<<"${rules_keys}"; then
+  pass "生产规则 ConfigMap tcgp-region-rules 包含 *.json"
+else
+  bad "缺少 tcgp-region-rules ConfigMap 或其中没有 *.json 生产规则"
+fi
+
+if "${KCTL[@]}" get ingressclass "${INGRESS_CLASS}" >/dev/null 2>&1; then
+  pass "IngressClass 存在：${INGRESS_CLASS}"
+else
+  bad "缺少 IngressClass：${INGRESS_CLASS}（K3s 默认 traefik 可通过 INGRESS_CLASS=traefik 指定，或安装 ingress-nginx）"
+fi
+if "${KCTL[@]}" get clusterissuer "${CLUSTER_ISSUER}" >/dev/null 2>&1; then
+  pass "cert-manager ClusterIssuer 存在：${CLUSTER_ISSUER}"
+else
+  bad "缺少 cert-manager ClusterIssuer：${CLUSTER_ISSUER}（可用 CLUSTER_ISSUER 指定）"
+fi
+if [[ "${REQUIRE_SERVICEMONITOR}" == "1" ]]; then
+  if "${KCTL[@]}" get crd servicemonitors.monitoring.coreos.com >/dev/null 2>&1; then
+    pass "Prometheus Operator ServiceMonitor CRD 存在"
+  else
+    bad "缺少 CRD servicemonitors.monitoring.coreos.com"
+  fi
+else
+  skip "ServiceMonitor CRD 检查（启用 serviceMonitor 后设置 REQUIRE_SERVICEMONITOR=1）"
+fi
+
+echo "WARN: 形态 E 为单节点最小生产，不提供高可用/跨故障域；必须按 ADR-0010 完成逐环境风险接受。" >&2
+echo "WARN: 当前数据面 Kafka 客户端不支持 SASL/TLS；若要求端到端 Kafka TLS/SASL，不得使用该形态。" >&2
+echo "NOTE: 本脚本不检查数据库/Kafka 连通性、TLS 实际签发、迁移幂等、备份恢复与容量，须按 runbook §3.9 在目标环境取证。" >&2
+
+if [[ "${fail}" -ne 0 ]]; then
+  echo "preflight-k3s-single: FAIL（目标集群前置检查存在缺口）" >&2
+  exit 1
+fi
+echo "preflight-k3s-single: PASS（静态 + 单节点只读前置检查；仍需执行安装/迁移/冒烟/备份恢复/风险接受）"

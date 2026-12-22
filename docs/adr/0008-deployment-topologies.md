@@ -7,6 +7,7 @@
 | 决策者 | 项目负责人 |
 | 关联 Issue | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179) |
 | 适用基线 | 系统设计方案 V1.4 第 12 章；ADR-0005、ADR-0007 |
+| 修订记录 | 2026-12-23：[ADR-0009](0009-compose-single-host.md) 新增 Compose 单机受限部署形态 D；[ADR-0010](0010-minimal-production-modes.md) 定义 Compose D 与 K3s 单节点 E 为最小规模生产形态并明确逐环境风险接受标准；A/B/C 三种形态、默认推荐 C 与 M2-01 默认验收口径不变 |
 
 ## 背景
 

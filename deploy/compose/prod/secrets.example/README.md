@@ -1,0 +1,43 @@
+# 生产 Compose Secret 文件模板（形态 D）
+
+> 本目录仅说明 secret 文件要求，不包含真实凭证。实际文件放在 `TCGP_SECRETS_DIR`（默认 `deploy/compose/prod/secrets/`，已被 `.gitignore` 忽略）或 `/etc/tcgp/secrets`，目录权限建议 `0700`、文件权限 `0600`，不得提交到 Git、Issue、日志或镜像。
+
+## 必需文件
+
+| 文件 | 用途 | 要求 |
+|---|---|---|
+| `postgres_admin_password` | PostgreSQL 管理员初始化与备份 | 随机强口令，至少 16 字符 |
+| `db_migrate_password` | `tcgp_migrate` 迁移角色 | 随机强口令，至少 16 字符，且不同于应用口令 |
+| `db_app_password` | `tcgp_app` 应用角色/控制面注入 | 随机强口令，至少 16 字符；与 `data-plane.env` 的 `POSTGRES_DSN` 口令一致 |
+| `oidc_client_secret` | OIDC client secret | 启用 OIDC 时填写真实 secret；未启用时创建空文件即可 |
+| `tls_cert` / `tls_key` | 网关 HTTPS 证书与私钥 | 真实证书或内部 CA 签发；禁止提交私钥 |
+| `syslog_tls_cert` / `syslog_tls_key` | 数据面 Syslog TLS 服务端证书与私钥 | 设备信任的证书或内部 CA 签发；禁止明文 Syslog |
+
+## 初始化示例（仅在受控主机执行）
+
+```bash
+install -d -m 700 /etc/tcgp/secrets
+
+# 数据库口令：生产建议由 Vault/KMS 或企业密钥系统生成并注入；
+# db_app_password 使用 hex 以便安全写入 POSTGRES_DSN（避免 URL 保留字符问题）
+openssl rand -hex 32 > /etc/tcgp/secrets/postgres_admin_password
+openssl rand -hex 32 > /etc/tcgp/secrets/db_migrate_password
+openssl rand -hex 32 > /etc/tcgp/secrets/db_app_password
+install -m 600 /dev/null /etc/tcgp/secrets/oidc_client_secret
+
+# 证书：真实环境使用企业 CA/ACME；以下自签命令仅用于隔离本地测试，不得用于正式生产
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -subj "/CN=tcgp.local" \
+  -keyout /etc/tcgp/secrets/tls_key -out /etc/tcgp/secrets/tls_cert
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -subj "/CN=syslog.tcgp.local" \
+  -keyout /etc/tcgp/secrets/syslog_tls_key -out /etc/tcgp/secrets/syslog_tls_cert
+
+chmod 600 /etc/tcgp/secrets/*
+```
+
+注意：
+
+- `POSTGRES_DSN`（在 `data-plane.env`）中的口令必须与 `db_app_password` 一致；当前数据面二进制不支持 `*_FILE` 环境变量，因此该文件必须以 `0600` 保护并由 Vault/密钥系统生成。
+- TLS 私钥与数据库口令不得写入 `compose.env.example`、helm values、Git 或镜像；备份 secret 时单独加密保存，不与数据库备份混放。
+- 生产 profile 禁止 `L3_FAKE_KMS_*`、`DEMO_MODE=true`、测试身份请求头；外部 KMS/Vault 适配完成后按 #182 接入。

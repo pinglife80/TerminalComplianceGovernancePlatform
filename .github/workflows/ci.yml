@@ -173,6 +173,8 @@ jobs:
             FRONTEND_DIGEST="${digest}" FLYWAY_DIGEST="${digest}" \
             CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
           python3 -m unittest scripts/release/test_release_scripts.py
+          python3 -m unittest scripts/release/test_compose_prod.py
+          python3 -m unittest scripts/release/test_k3s_single.py
 
   isolation-redaction:
     runs-on: ubuntu-latest
