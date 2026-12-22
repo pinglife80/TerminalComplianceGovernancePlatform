@@ -1,0 +1,170 @@
+# M2 试点范围与 R1 支持矩阵
+
+| 项 | 内容 |
+|---|---|
+| 文档编号 | TCGP-M2-SCOPE-001 |
+| 版本 | V1.0 |
+| 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
+| 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
+| 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
+| 适用阶段 | M2：R1 产品化与单区域生产试点 |
+| 参考基线 | [roadmap.md](roadmap.md) §5.2；[milestone-2-issues.md](milestone-2-issues.md) M2-04；系统设计 V1.4 §3、§5、§12、§15；[final-acceptance.md](final-acceptance.md) |
+
+## 1. 目的与口径
+
+本文件冻结单区域试点“做什么、不支持什么、缺什么、由谁承接”。它不改变系统设计 FR/NFR 目标，也不把 M1 本地验证结果外推为生产验收。
+
+状态定义：
+
+| 状态 | 含义 |
+|---|---|
+| 支持（M1 证据） | 已有 M1 当前基线证据，可在 M2 试点沿用；目标环境验证由 M2-01/07 等门禁承担 |
+| 支持（范围限定） | 仅在明确限定的设备/协议/场景内支持，超出即不承诺 |
+| 部分支持 | 有基础实现或本地证据，但未达到试点门禁要求；列入 §4 P0 缺口 |
+| 未支持 | 不属于 M2 试点范围；后续按里程碑或 ADR 评审 |
+| 外部阻塞 | 能力依赖外部环境/产品接入，由对应 M2 Issue 或 M3 承接 |
+
+## 2. 试点冻结范围
+
+| 维度 | M2 试点口径 | 明确不做 |
+|---|---|---|
+| 部署拓扑 | 1 个中心控制面 + 1 个试点区域；1 个租户 / 1 个区域 | 多区域、跨区域联邦查询、3 区域部署 |
+| 试点规模 | 以 2,000 终端为试点负载基线（沿用 M1 验收口径）；目标环境最终负载口径由 M2-07 记录 | 1 万终端、10 万终端与 50,000 EPS 验收 |
+| 用户与角色 | ADMIN、operator、auditor、observer；生产认证按 M2-02 接入 OIDC/AD，测试桩仅限本地/测试环境 | 仅靠 `X-Roles` 进入生产；多人组织流程与自定义角色体系 |
+| 核心主链 | Syslog/HTTP Pull 接入 → 标准化 → 检测与规则发布 → 处置/回读/补偿 → 审计 → 门户查询 | 行为分析、模型推理、报表订阅 |
+| 采集协议 | Syslog RFC5424（UDP/TCP；TLS 为 M2-04 P0 缺口）与 HTTP Pull（生产传输加密为 P0 缺口） | SNMP、DHCP、DNS、RADIUS、TACACS+、AD/LDAP、NetFlow/IPFIX/sFlow、OpenTelemetry 等协议全覆盖 |
+| 设备与动作 | 模拟适配器（闭环与故障注入）；华为 VRP 仅支持 `PORT_ISOLATE`（`shutdown`）单档位 | 多厂商/多固件矩阵、准入联动（NAC/RADIUS CoA/DHCP 强制）、配置快照与一键恢复 |
+| 规则与策略 | M1 已验证的规则 DSL、校验、回归、审批、发布、回滚与 Outbox/Kafka 幂等链路 | 灰度/定时下发、高级名单、自动拉黑/解封、完整策略编排 UI |
+| 审计与留存 | 双链审计、篡改检测、待补写恢复、L3 明文查看审计 | WORM 归档、冷热分层、审计导出水印/签名/审批、报表 |
+| 可观测与运维 | 指标、结构化日志、trace、本地 Prometheus；目标 APM/外部告警按 M2-03 | 完整 SLO/错误预算（M4）、多活容灾、跨区域演练 |
+| 供应链 | 现有 SBOM/cosign/不可变制品流程核查与目标环境发布演练按 M2-06 | 全部云厂商覆盖、外部渗透/等保测评（D8 未触发时） |
+| 外部合规 | 等保三级设计口径、L3 不出域、审计热数据 180 天 + WORM 3 年目标不变 | 在 M2 完成正式等保测评与 WORM 归档建设（M3 承接建设） |
+
+### 2.1 试点用户角色与场景
+
+- 场景 1：模拟/真实终端违规 → 检测结果 → 策略/规则动作 → 设备执行与回读 → 审计查询。
+- 场景 2：规则版本编辑、校验、回归、审批、发布、ACK 与回滚。
+- 场景 3：规则发布失败/设备拒绝/回读不一致/超时重启后的状态恢复与告警。
+- 场景 4：审计员查询与链校验；operator 查看 L3 明文需确认并留审计。
+- 场景 5：目标环境故障切换、备份恢复与单区域试点 Go/No-Go。
+
+## 3. R1 试点支持矩阵
+
+### 3.1 接入与标准化
+
+| 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
+|---|---|---|---|
+| Syslog RFC5424 UDP/TCP | 支持（M1 证据） | `make smoke`、K3s staging 真实主链已验证；`data-plane/internal/ingest/syslog` 目前为 UDP/TCP 监听 | M2-07 在目标环境复验 |
+| Syslog RFC5424 TLS | 部分支持 | 当前无 TLS 监听实现，生产明文采集不满足 NFR-SEC-01 | P0 缺口 [#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188) |
+| HTTP Pull | 支持（M1 证据）；传输加密部分支持 | 主链、重复幂等、重放与 staging 已验证；生产 TLS/mTLS 配置未验收 | P0 缺口 [#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188) |
+| Syslog/HTTP Pull 字段字典与脱敏样例 | 部分支持 | 已有标准化与 DLQ 重放；真实试点报文/字段差异未冻结为字段字典与 golden 样例 | P0 缺口 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) |
+| 基础标准化与死信重放 | 支持（M1 证据） | 字段映射、时间校验、L3 脱敏与幂等 DLQ 重放通过 M1 验证 | 按 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) 补齐试点字段 |
+| 来源限流/背压 | 部分支持 | 数据面具备按来源限流与 DLQ 计数/告警代码与单测；未在目标环境负载下验证 | M2-07 目标环境容量基线验证 |
+| 质量分（FR-NRM-03） | 未支持 | 无完整质量分输出 | 不在 M2 试点；后续 R1 收口 |
+| SNMP/DHCP/DNS/RADIUS/TACACS+/AD/LDAP/NetFlow/OpenTelemetry/Telegraf/Prometheus/CEF/LEEF 等 | 未支持 | 仅有设计覆盖，当前无对应生产采集适配 | 不在 M2 试点；M3/后续按支持矩阵扩展 |
+
+### 3.2 身份、隔离与数据安全
+
+| 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
+|---|---|---|---|
+| device_id 五级优先级派生与 HMAC-SHA-256 | 支持（M1 证据） | 全局 MAC > 证书指纹 > 设备证明账号 > IP+Hostname > sysName；跨租户/区域不同摘要 | 保持；新增场景回归不降低优先级 |
+| 租户/区域隔离与 RLS | 支持（M1 证据） | 应用角色非 owner/BYPASSRLS，跨区域 RLS 0 行，越权 403 | M2-01/05 在目标环境复验 |
+| L3 `*_cipher` / `*_hmac` 与明文查看审计 | 支持（M1 证据） | 落盘字段加密/HMAC，L3 默认脱敏，明文查看写审计；当前使用 fake KMS | 生产密钥接入由 [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 关闭 |
+| 真实 OIDC/AD、MFA、break-glass | 外部阻塞 | ADR-0006 已确定，当前仅本地账号/测试桩 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02） |
+| 外部 KMS/Vault 与轮换/历史读取 | 外部阻塞 | ADR-0004 已确定，当前仅 fake KMS 与接口抽象 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02） |
+| 来源可信度融合、被动指纹、在线状态与 IP 绑定历史 | 部分支持/未完整 | 具备稳定键优先级与冲突标记基础，完整融合与指纹库未验收 | 不在 M2 试点；后续 R1 收口/M3 |
+
+### 3.3 检测、规则与策略
+
+| 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
+|---|---|---|---|
+| 规则 DSL 编译、校验、样例回归 | 支持（M1 证据） | 条件组合、字段算子、`in_list`、`time_window`、合同 Schema 与回归门禁通过 M1 验收 | M2-04/07 复验；时间窗上限 24h |
+| 规则审批、发布、ACK、回滚与失败回归阻断 | 支持（M1 证据） | 控制面真实持久化、重启保持、ACK checksum 与回滚已验证 | 目标环境由 M2-01/07 复验 |
+| 检测结果、证据、规则版本与 Outbox/Kafka 幂等 | 支持（M1 证据） | 真实主链 2,000 终端基线与重复幂等通过 | M2-07 复验 |
+| 策略与规则解耦、区域/设备组作用域、优先级、完整策略管理 | 部分支持/未完整 | DSL 含租户/区域/设备组作用域与生效窗口校验；完整策略管理与独立策略生命周期未验收 | 不在 M2 试点；后续 R1 收口/M3 |
+| 名单基础能力/高级名单 | 部分支持 | 静态 `in_list` 与名单引用校验存在；批量导入、10 万布隆过滤、自动拉黑/解封属 M3 | 高级能力归 M3-04；M2 不承诺 |
+| 灰度/定时下发 | 未支持 | 仅全量发布/回滚已验收；灰度与定时属 R2 | M3-03 |
+| 规则超时隔离（FR-DET-05） | 未支持 | 单规则超时不影响整体评估未验收 | 不在 M2 试点；后续 R1 收口 |
+
+### 3.4 处置执行
+
+| 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
+|---|---|---|---|
+| command_id 幂等、重试、DLQ、回读、补偿与终态审计 | 支持（M1 证据） | 设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→重启持久化恢复通过 | M2-01/05/07 复验 |
+| 模拟适配器 | 支持（M1 证据） | 支持 BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE 与故障注入，用于回归与恢复演练 | 保持 |
+| 华为 VRP 真实设备 | 支持（范围限定） | 仅 S5720S-28P-PWR-LI-AC / VRP 5.170 / V200R011C10SPC600 的 `PORT_ISOLATE`（`shutdown`）已按 D4 验证 | 仅按 [device-lab.md](device-lab.md) 档位支持；其他型号不承诺 |
+| 高风险动作审批、双人复核、生效窗口与自动到期 | 部分支持 | 规则发布有审批与生效窗口校验；处置动作级审批/双人复核/自动到期未验收（FR-ENF-05 P0） | P0 缺口 [#189](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/189) |
+| RATE_LIMIT / ALLOW 设备执行 | 未支持 | 规则语义可表达，但 `action.command.v1` 与适配器执行枚举不包含这两个设备动作 | 不在 M2 试点设备动作；后续按设计评审 |
+| 配置快照、差异与一键恢复（FR-ENF-07） | 未支持 | 无完整实现与验收 | 不在 M2 试点；后续 R1/P1 |
+| 准入联动（802.1X/MAB/Portal/RADIUS CoA/DHCP） | 未支持 | 属 R2/M3 | M3-06 |
+
+### 3.5 告警、审计与报表
+
+| 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
+|---|---|---|---|
+| 基础告警与失败终态审计 | 支持（M1 证据） | 设备拒绝/回滚/重试耗尽等告警与审计通过；仅本地指标/告警路由 | M2-03 接入外部通道 |
+| 告警生命周期状态机与通知闭环 | 部分支持 | 具备告警类型/存储基础，但 NEW→ACK→ESCALATED→RESOLVED→CLOSED 与通知状态机未验收（FR-ALT-01/02 P0） | P0 缺口 [#190](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/190)；外部通道 M2-03 |
+| 审计双链、篡改/删尾/整链删除检测、待补写恢复 | 支持（M1 证据） | 恢复演练与 staging 授权 smoke 通过，双链最终有效 | 目标环境由 M2-01/08 复验 |
+| L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计 | 真实角色由 M2-02 接入 |
+| 审计查询与链校验 | 支持（M1 证据） | 审计页、Trace/设备过滤与双链校验通过 | M2-02/08 复验 |
+| 审计导出水印/签名/审批 | 未支持 | UC-06 导出闭环未实现 | 不在 M2 试点；后续 R1/R2 |
+| 冷热分层、WORM 3 年、根哈希归档 | 未支持 | 属 R2/M3 | M3-07 |
+| 报表与订阅 | 未支持 | 属 R2/M3 | M3-08 |
+
+### 3.6 治理、门户与可观测
+
+| 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
+|---|---|---|---|
+| RBAC 四角色与权限边界 | 支持（M1 证据，本地） | ADMIN/operator/auditor/observer 权限矩阵与 axe/越权用例通过；真实 IdP 由 M2-02 接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) |
+| 门户六页与五态 | 支持（M1 证据） | `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 真实数据渲染与状态验证 | M2-01/08 目标环境复验 |
+| 指标、结构化日志、trace 与脱敏 | 支持（M1 证据） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过 | 目标 APM/ServiceMonitor 由 M2-03 |
+| APM、外部告警通道、ServiceMonitor | 外部阻塞 | 产品选型与集群未就绪 | M2-03 |
+| 实时推送、断线重连、品牌定制、中英双语 | 未支持 | 属 R3/M4 | 不在 M2 试点 |
+
+### 3.7 部署、灾备与供应链
+
+| 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
+|---|---|---|---|
+| 本地单节点 K3s staging | 支持（M1 证据） | 迁移、RLS、NetworkPolicy、四类 smoke 与重启恢复；不等同生产高可用 | 不作为 M2 目标环境验收替代 |
+| 目标生产形态环境、多节点/托管中间件、Ingress/TLS、GitOps | 外部阻塞 | 当前只有本地单节点；目标集群/配额/网络未就绪 | M2-01 |
+| 备份恢复、故障切换与重建 | 外部阻塞 | 本地恢复演练与单点 K3s 经验存在；目标环境 RPO/RTO 未验证 | M2-05 |
+| 镜像不可变 digest、SBOM、cosign、发布审批与回滚 | 部分支持 | `.github/workflows/release.yml` 已实现 SBOM/cosign 与发布上传；M1 未触发正式发布验收，目标环境发布证据待补 | M2-06 |
+| 目标环境容量与 SLO 基线 | 外部阻塞 | 本地 2,000 终端基线已形成（P95 224.383ms/P99 242.109ms）；目标环境未测 | M2-07 |
+| 无高危漏洞、密钥/依赖门禁、D8 触发复核 | 部分支持 | M1 内部安全评审与 CI 扫描通过；F-07 配置断言、发布演练与 D8 复核待 M2-06 | M2-06 |
+
+## 4. P0 缺口清单与承接 Issue
+
+下列为试点支持矩阵内的 P0 缺口，均已关联 M2 跟踪与 M2-04：
+
+| ID | 缺口 | 关联需求 | 影响 | 承接 Issue |
+|---|---|---|---|---|
+| GAP-M2-04-01 | Syslog TLS 与 HTTP Pull TLS/mTLS 传输加密 | FR-ING-01、NFR-SEC-01 | 生产采集链路不能满足全链路加密 | [#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188) |
+| GAP-M2-04-02 | 高风险处置动作审批、双人复核、生效窗口与自动到期 | FR-ENF-05 | 自动阻断动作缺少完整审批约束闭环 | [#189](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/189) |
+| GAP-M2-04-03 | 告警生命周期状态机与通知闭环 | FR-ALT-01/02 | 告警不可完整确认、升级、关闭，外部通道未闭环 | [#190](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/190) |
+| GAP-M2-04-04 | 试点接入字段字典与脱敏样例回归 | FR-NRM-01/04、FR-ING-01 | 真实试点报文字段差异可能导致解析失败或口径漂移 | [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) |
+
+M2-02（真实身份/KMS）、M2-03（APM/外部告警）、M2-01/05/07（目标环境、灾备、容量）与 M2-06（供应链）由独立工作包承接，不在本表重复建 Issue。
+
+## 5. 边界与不移项
+
+以下能力不在 M2 试点，仍保留在系统设计目标中，由后续里程碑或触发式决策承接；不视为对系统设计的豁免，也不计入 M2 已完成范围：
+
+- **M3/R2**：3 区域与多区域部署、区域 72 小时自治与对账、灰度/定时下发、高级名单、联邦查询、准入联动、WORM 冷热归档、报表订阅、1 万终端性能与混沌。
+- **M4/R3**：10 万终端与 50,000 EPS、行为基线与模型治理、合规标准库、SLO/错误预算、完整灾备、门户品牌/实时推送/国际化、成本优化。
+- **持续/后续 R1 收口**：其余采集协议、完整策略编排、质量分、被动指纹、单规则超时隔离、配置快照、审计导出审批、RATE_LIMIT/ALLOW 设备执行等，按后续 Issue/ADR 评审安排。
+- **外部触发**：正式等保测评与外部渗透按 D8 触发条件执行，不在当前计划内启动。
+
+任何将上述能力提前纳入 M2 的需求，必须更新本矩阵、评估对退出条件与依赖的影响，并按 [roadmap.md](roadmap.md) §6 变更流程记录。
+
+## 6. 验收与变更
+
+- 本矩阵作为 M2-04 的冻结基线，后续变更需同步更新 M2-04 Issue 与本文件修订记录；
+- P0 缺口关闭后，需以当前代码基线 SHA、可重复命令、原始输出与环境边界更新 §3 状态；
+- M2 最终验收仍以 [milestone-2-issues.md](milestone-2-issues.md) 的 G-M2-01～G-M2-08 和 [roadmap.md](roadmap.md) §6 为准；
+- 文档修改须通过 `python3 scripts/check_docs.py` 与 `make verify-strict`；禁止在文档或仓库中写入真实凭证与 L2–L4 数据。
+
+## 7. 修订记录
+
+| 版本 | 日期 | 说明 |
+|---|---|---|
+| V1.0 | 2026-12-22 | 首次冻结 M2 单区域试点范围、R1 支持矩阵、P0 缺口与承接 Issue（#188～#191） |
