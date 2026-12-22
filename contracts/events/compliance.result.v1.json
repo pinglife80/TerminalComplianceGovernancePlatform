@@ -21,6 +21,22 @@
         "device_id_hash": { "type": "string", "description": "按租户+区域派生的 HMAC-SHA256，跨域不可逆" },
         "verdict": { "type": "string", "enum": ["PASS", "FAIL", "UNKNOWN"] },
         "risk_level": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "action_type": {
+          "type": "string",
+          "enum": ["BLOCK", "ALLOW", "QUARANTINE", "RATE_LIMIT", "PORT_ISOLATE", "VLAN_MOVE"],
+          "description": "仅 FAIL 结果携带；与 rules/rule-dsl.v1.schema.json 的 action.type 一致"
+        },
+        "action_target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$",
+          "description": "仅 FAIL 结果携带；与规则 action.target 一致"
+        },
+        "require_approval": {
+          "type": "boolean",
+          "description": "仅 FAIL 结果携带；阻断/隔离类动作或 HIGH/CRITICAL 风险默认 true"
+        },
         "rule_id": { "type": "string" },
         "rule_version": { "type": "string" },
         "matched_evidence": {
