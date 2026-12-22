@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -507,6 +508,152 @@ class HelmReleaseTest(unittest.TestCase):
         }
         self.assertEqual(region_parameters["image.digest"], "__DATA_PLANE_DIGEST__")
         self.assertEqual(region_parameters["migrations.image.digest"], "__FLYWAY_DIGEST__")
+
+    def resolve_release_tag(self, **env: str) -> subprocess.CompletedProcess[str]:
+        environment = {"PATH": os.environ["PATH"], **env}
+        return subprocess.run(
+            ["bash", str(ROOT / "scripts/release/resolve-release-tag.sh")],
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def test_release_tag_resolver_cases(self) -> None:
+        cases = [
+            (
+                {
+                    "EVENT_NAME": "push",
+                    "RELEASE_CREATED": "true",
+                    "RELEASE_PLEASE_TAG": "v0.6.0",
+                },
+                "should_publish=true\ntag=v0.6.0\n",
+            ),
+            (
+                {"EVENT_NAME": "push", "RELEASE_CREATED": "false"},
+                "should_publish=false\ntag=\n",
+            ),
+            (
+                {"EVENT_NAME": "release", "RELEASE_EVENT_TAG": "v0.6.1"},
+                "should_publish=true\ntag=v0.6.1\n",
+            ),
+            (
+                {"EVENT_NAME": "workflow_dispatch", "INPUT_TAG": "v0.6.2-rc.1"},
+                "should_publish=true\ntag=v0.6.2-rc.1\n",
+            ),
+        ]
+        for environment, expected in cases:
+            with self.subTest(environment=environment):
+                result = self.resolve_release_tag(**environment)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+
+        failures = [
+            {"EVENT_NAME": "workflow_dispatch"},
+            {"EVENT_NAME": "workflow_dispatch", "INPUT_TAG": "latest"},
+            {"EVENT_NAME": "workflow_dispatch", "INPUT_TAG": "../v1.0.0"},
+            {"EVENT_NAME": "release"},
+            {"EVENT_NAME": "push", "RELEASE_CREATED": "true"},
+            {"EVENT_NAME": "push", "RELEASE_CREATED": "true", "RELEASE_PLEASE_TAG": "v1.0.0\ninjected"},
+        ]
+        for environment in failures:
+            with self.subTest(environment=environment):
+                result = self.resolve_release_tag(**environment)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("FAIL:", result.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "github-output"
+            environment = {
+                "PATH": os.environ["PATH"],
+                "EVENT_NAME": "workflow_dispatch",
+                "INPUT_TAG": "v0.6.3",
+                "GITHUB_OUTPUT": str(output),
+            }
+            result = subprocess.run(
+                ["bash", str(ROOT / "scripts/release/resolve-release-tag.sh")],
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                "should_publish=true\ntag=v0.6.3\n",
+            )
+
+    def test_release_workflow_auto_enters_prod_approval_after_release_please(self) -> None:
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )
+        triggers = workflow.get("on") or workflow.get(True)
+        self.assertIn("push", triggers)
+        self.assertIn("release", triggers)
+        self.assertIn("workflow_dispatch", triggers)
+
+        jobs = workflow["jobs"]
+        release_please = jobs["release-please"]
+        self.assertEqual(
+            release_please["outputs"]["release_created"],
+            "${{ steps.release.outputs.release_created }}",
+        )
+        self.assertEqual(
+            release_please["outputs"]["tag_name"],
+            "${{ steps.release.outputs.tag_name }}",
+        )
+
+        release_meta = jobs["release-meta"]
+        self.assertIn("release-please", release_meta["needs"])
+        self.assertEqual(release_meta["if"], "always()")
+        self.assertEqual(
+            release_meta["outputs"]["should_publish"],
+            "${{ steps.resolve.outputs.should_publish }}",
+        )
+        resolve_steps = [
+            step for step in release_meta["steps"] if step.get("id") == "resolve"
+        ]
+        self.assertEqual(len(resolve_steps), 1)
+        self.assertIn(
+            "scripts/release/resolve-release-tag.sh",
+            resolve_steps[0]["run"],
+        )
+
+        approval = jobs["approval"]
+        self.assertEqual(approval["needs"], "release-meta")
+        self.assertEqual(approval["environment"], "prod")
+        self.assertIn(
+            "needs.release-meta.outputs.should_publish == 'true'",
+            approval["if"],
+        )
+
+        for name in ("publish-images", "publish-frontend", "publish-chart"):
+            with self.subTest(job=name):
+                job = jobs[name]
+                self.assertEqual(set(job["needs"]), {"release-meta", "approval"})
+                self.assertIn(
+                    "needs.release-meta.outputs.should_publish == 'true'", job["if"]
+                )
+                self.assertEqual(
+                    job["env"]["TAG"], "${{ needs.release-meta.outputs.tag }}"
+                )
+                checkout = next(
+                    step
+                    for step in job["steps"]
+                    if str(step.get("uses", "")).startswith("actions/checkout")
+                )
+                self.assertEqual(
+                    checkout["with"]["ref"], "${{ needs.release-meta.outputs.tag }}"
+                )
+
+        finalize = jobs["finalize-release"]
+        self.assertIn("release-meta", finalize["needs"])
+        for name in ("publish-images", "publish-frontend", "publish-chart"):
+            self.assertIn(name, finalize["needs"])
+        self.assertEqual(
+            finalize["env"]["TAG"], "${{ needs.release-meta.outputs.tag }}"
+        )
 
     def test_release_entrypoints_use_roles_and_complete_smoke(self) -> None:
         deploy = (ROOT / "scripts/release/deploy-staging.sh").read_text()
