@@ -14,3 +14,40 @@ config:
   # staging 三个角色在同一名称空间，可使用 ClusterIP Service 名称。
   DATA_PLANE_URL: http://tcgp-data-plane:8081
   SPRING_PROFILES_ACTIVE: ""
+
+# 单集群 staging 的区域数据面位于同命名空间，需在基线 egress 之上放行 8081；
+# 生产跨集群仍由 center-control-plane.yaml 的 HTTPS 443 规则访问区域网关。
+networkPolicy:
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              tcgp.io/role: data-plane
+      ports:
+        - protocol: TCP
+          port: 8081
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 5432

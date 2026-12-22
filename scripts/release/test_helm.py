@@ -316,6 +316,26 @@ class HelmReleaseTest(unittest.TestCase):
         self.assertIn((5514, "TCP"), syslog)
         self.assertIn((5514, "UDP"), syslog)
 
+    def test_staging_control_plane_egress_allows_same_namespace_data_plane(self) -> None:
+        policy = document(
+            self.staging["control-plane"], "NetworkPolicy", "tcgp-control-plane"
+        )["spec"]
+        data_plane_rules = [
+            rule
+            for rule in policy["egress"]
+            if any(
+                peer.get("podSelector", {}).get("matchLabels", {}).get("tcgp.io/role") == "data-plane"
+                for peer in rule.get("to", [])
+            )
+        ]
+        self.assertTrue(data_plane_rules, "staging 控制面 egress 必须放行同命名空间区域数据面")
+        ports = {
+            (port["protocol"], port["port"])
+            for rule in data_plane_rules
+            for port in rule.get("ports", [])
+        }
+        self.assertIn(("TCP", 8081), ports)
+
     def test_production_empty_egress_fails_for_each_role(self) -> None:
         for role in ROLES:
             with self.subTest(role=role):
@@ -428,10 +448,9 @@ class HelmReleaseTest(unittest.TestCase):
             {
                 "CONTROL_BASE": "http://127.0.0.1:18080",
                 "DATA_BASE": "http://127.0.0.1:18081",
-                "WEB_BASE_URL": "http://127.0.0.1:18082",
             }
         )
-        environment.pop("AUTHORIZATION_SMOKE_CMD", None)
+        environment.pop("WEB_BASE_URL", None)
         result = subprocess.run(
             ["bash", str(ROOT / "scripts/release/smoke-staging.sh")],
             env=environment,
@@ -440,7 +459,7 @@ class HelmReleaseTest(unittest.TestCase):
             check=False,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("AUTHORIZATION_SMOKE_CMD 必填", result.stderr)
+        self.assertIn("WEB_BASE_URL 必填", result.stderr)
 
     def test_argocd_uses_release_sha_and_all_required_parameters(self) -> None:
         center = yaml.safe_load((ROOT / "deploy/argocd/application-center.yaml").read_text())
@@ -479,9 +498,15 @@ class HelmReleaseTest(unittest.TestCase):
         self.assertIn(" template ", deploy)
         smoke = (ROOT / "scripts/release/smoke-staging.sh").read_text()
         self.assertIn("smoke", smoke)
-        self.assertIn("make -C", smoke)
-        for variable in ("AUTHORIZATION_SMOKE_CMD", "WEB_SMOKE_CMD", "RECOVERY_SMOKE_CMD"):
-            self.assertIn(f"{variable} 必填", smoke)
+        self.assertNotIn("make -C", smoke)
+        for script in (
+            "tests/e2e/staging-journey.sh",
+            "tests/e2e/staging-auth.sh",
+            "tests/e2e/staging-web.sh",
+            "tests/e2e/staging-recovery.sh",
+        ):
+            self.assertIn(script, smoke)
+            self.assertTrue((ROOT / script).is_file(), script)
         self.assertNotIn("SKIP", smoke)
         region = (ROOT / "scripts/release/rollout-region.sh").read_text()
         self.assertIn("region-data-plane.yaml", region)

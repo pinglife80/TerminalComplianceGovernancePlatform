@@ -3,8 +3,12 @@ package com.tcgp.controlplane.audit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tcgp.controlplane.audit.AuditChainVerifier.VerificationReport;
+import com.tcgp.controlplane.security.Role;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class AuditChainVerifierTest {
@@ -88,6 +92,55 @@ class AuditChainVerifierTest {
             assertThat(chain.length()).isZero();
             assertThat(chain.problems()).anyMatch(problem -> problem.contains("整链删除"));
         });
+    }
+
+    @Test
+    void auditQueryWithNanosecondEventTimeSurvivesPostgresMicrosecondRoundTrip_STD_DATA_001_9() {
+        Instant eventTime = Instant.parse("2026-12-22T02:39:55.216253261Z");
+        AuditEvent event = new AuditEvent(
+                AuditRecordFixtures.TENANT,
+                AuditRecordFixtures.REGION,
+                "staging-smoke",
+                Set.of(Role.ADMIN),
+                "audit.query",
+                "audit",
+                null,
+                "matched=3",
+                "ALLOW",
+                "reason",
+                "req-1",
+                "curl/8.5.0",
+                eventTime);
+
+        AuditRecord record = AuditRecordFactory.create(
+                UUID.randomUUID(), event, 1, AuditHashChain.GENESIS_HASH);
+        AuditRecord reloaded = withAt(record, record.at().truncatedTo(ChronoUnit.MICROS));
+
+        assertThat(reloaded.at()).isEqualTo(record.at());
+        assertThat(AuditHashChain.computeHash(reloaded)).isEqualTo(reloaded.hash());
+        assertThat(AuditChainVerifier.verify(List.of(reloaded)).valid()).isTrue();
+    }
+
+    private static AuditRecord withAt(AuditRecord record, Instant at) {
+        return new AuditRecord(
+                record.id(),
+                record.tenantId(),
+                record.regionId(),
+                record.chainScope(),
+                record.seqNo(),
+                record.actor(),
+                record.roles(),
+                record.action(),
+                record.resource(),
+                record.beforeState(),
+                record.afterState(),
+                record.decision(),
+                record.reason(),
+                record.requestId(),
+                record.userAgent(),
+                at,
+                record.prevHash(),
+                record.hash());
     }
 
     private static AuditChainAnchor anchor(List<AuditRecord> chain) {

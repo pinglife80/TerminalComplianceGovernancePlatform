@@ -1,6 +1,7 @@
 package com.tcgp.controlplane.audit;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 final class AuditRecordFactory {
@@ -9,6 +10,9 @@ final class AuditRecordFactory {
     }
 
     static AuditRecord create(UUID eventId, AuditEvent event, long seqNo, String prevHash) {
+        // PostgreSQL timestamptz 仅保留微秒；哈希与落库必须使用同一精度，避免重启/回读校验误报篡改。
+        Instant occurredAt = (event.at() == null ? Instant.now() : event.at())
+                .truncatedTo(ChronoUnit.MICROS);
         AuditRecord draft = new AuditRecord(
                 eventId,
                 event.tenantId(),
@@ -25,7 +29,7 @@ final class AuditRecordFactory {
                 event.reason(),
                 event.requestId(),
                 event.userAgent(),
-                event.at() == null ? Instant.now() : event.at(),
+                occurredAt,
                 prevHash,
                 null);
         return new AuditRecord(

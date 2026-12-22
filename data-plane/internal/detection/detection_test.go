@@ -338,6 +338,17 @@ func TestLoadRulesRejectsInvalidDSL(t *testing.T) {
 	}
 }
 
+func TestLoadRulesNameLengthUsesCharacters(t *testing.T) {
+	multiByte := strings.Replace(usbRule, `"name": "未授权 USB 存储设备接入"`, `"name": "Staging 合成事件：未授权 USB 存储接入"`, 1)
+	if _, err := detection.LoadAndCompile(writeSingle(t, multiByte)); err != nil {
+		t.Fatalf("25-character name with 49 UTF-8 bytes should be accepted: %v", err)
+	}
+	tooLong := strings.Replace(usbRule, `"name": "未授权 USB 存储设备接入"`, `"name": "`+strings.Repeat("规", 41)+`"`, 1)
+	if _, err := detection.LoadAndCompile(writeSingle(t, tooLong)); err == nil {
+		t.Fatal("name over 40 characters should be rejected")
+	}
+}
+
 func writeSingle(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
