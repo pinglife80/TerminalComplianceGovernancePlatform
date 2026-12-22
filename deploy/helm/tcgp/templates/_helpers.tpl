@@ -43,6 +43,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if eq .Values.role "frontend" -}}/healthz{{- else -}}/api/v1/health{{- end -}}
 {{- end -}}
 
+{{- define "tcgp.defaultMetricsPath" -}}
+{{- if eq .Values.role "control-plane" -}}/actuator/prometheus{{- else -}}/metrics{{- end -}}
+{{- end -}}
+
 {{- define "tcgp.validateRole" -}}
 {{- if not (has .Values.role (list "control-plane" "data-plane" "frontend")) -}}
 {{- fail (printf "不支持的 role=%s，可选 control-plane|data-plane|frontend" .Values.role) -}}
@@ -98,6 +102,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if not (regexMatch "^https?://" $dataPlaneURL) -}}
 {{- fail "单集群 staging 必须显式配置 config.DATA_PLANE_URL" -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.serviceMonitor.enabled -}}
+{{- if eq .Values.role "frontend" -}}
+{{- fail "frontend 不提供指标端点，不得启用 serviceMonitor" -}}
+{{- end -}}
+{{- if not .Values.serviceMonitor.interval -}}
+{{- fail "serviceMonitor.interval 不能为空" -}}
+{{- end -}}
+{{- if not .Values.serviceMonitor.scrapeTimeout -}}
+{{- fail "serviceMonitor.scrapeTimeout 不能为空" -}}
 {{- end -}}
 {{- end -}}
 {{- if .Values.autoscaling.enabled -}}

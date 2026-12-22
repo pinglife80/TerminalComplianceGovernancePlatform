@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.6 |
+| 版本 | V1.8 |
 | 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
@@ -119,7 +119,7 @@
 |---|---|---|---|
 | RBAC 四角色与权限边界 | 支持（M1 证据，本地） | ADMIN/operator/auditor/observer 权限矩阵与 axe/越权用例通过；OIDC 组映射与拒绝用例本地准备已完成（#207/#208），真实 IdP 由 M2-02 接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) |
 | 门户六页与五态 | 支持（M1 证据） | `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 真实数据渲染与状态验证 | M2-01/08 目标环境复验 |
-| 指标、结构化日志、trace 与脱敏 | 支持（M1 证据） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过 | 目标 APM/ServiceMonitor 由 M2-03 |
+| 指标、结构化日志、trace 与脱敏 | 支持（M1 证据） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过；Helm 可选 Prometheus Operator ServiceMonitor（control-plane `/actuator/prometheus`、data-plane `/metrics`，默认关闭，frontend 禁止启用）与静态正反例已验证（#212） | 目标 APM/ServiceMonitor 接入与演练由 M2-03 #183；目标集群未验证 |
 | APM、外部告警通道、ServiceMonitor | 外部阻塞 | 产品选型与集群未就绪 | M2-03 |
 | 实时推送、断线重连、品牌定制、中英双语 | 未支持 | 属 R3/M4 | 不在 M2 试点 |
 
@@ -128,8 +128,8 @@
 | 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
 |---|---|---|---|
 | 本地单节点 K3s staging | 支持（M1 证据） | 迁移、RLS、NetworkPolicy、四类 smoke 与重启恢复；不等同生产高可用 | 不作为 M2 目标环境验收替代 |
-| 目标生产形态环境、多节点/托管中间件、Ingress/TLS、GitOps | 外部阻塞 | 当前只有本地单节点；目标集群/配额/网络未就绪 | M2-01 |
-| 备份恢复、故障切换与重建 | 外部阻塞 | 本地恢复演练与单点 K3s 经验存在；目标环境 RPO/RTO 未验证 | M2-05 |
+| 目标生产形态环境、多节点/托管中间件、Ingress/TLS、GitOps | 外部阻塞 | 当前只有本地单节点；目标集群/配额/网络未就绪；生产 values/Secret 引用、Argo CD 清单、预检脚本与部署检查清单已准备（#213，静态验证通过） | M2-01 #181 |
+| 备份恢复、故障切换与重建 | 外部阻塞 | 本地恢复演练与单点 K3s 经验存在；目标环境备份/恢复/重建/故障切换 runbook 操作清单已补齐（#215，待目标环境执行）；目标环境 RPO/RTO 未验证 | M2-05 #185 |
 | 镜像不可变 digest、SBOM、cosign、发布审批与回滚 | 部分支持 | `.github/workflows/release.yml` 已实现 SBOM/cosign 与发布上传，F-07 禁桩与 Release 触发链路已修复（#193/#195）；ADR-0001 M2 评估结论为暂不拆分镜像流水线，D8 触发条件 M2 复核维持内部评审；正式 Release 资产补齐与目标环境发布/回滚证据仍待人工审批与环境 | M2-06 |
 | 目标环境容量与 SLO 基线 | 外部阻塞 | 本地 2,000 终端基线已形成（P95 224.383ms/P99 242.109ms）；目标环境未测 | M2-07 |
 | 无高危漏洞、密钥/依赖门禁、D8 触发复核 | 部分支持 | M1 内部安全评审与 CI 扫描通过；F-07 配置断言、发布演练与 D8 复核待 M2-06 | M2-06 |
@@ -177,3 +177,4 @@ M2-02（真实身份/KMS）、M2-03（APM/外部告警）、M2-01/05/07（目标
 | V1.5 | 2026-12-22 | #204/#205 完成告警状态机、去重聚合、自动升级、通知重试/降级/失败告警、查询与处理 API、审计与主链 E2E；关闭 GAP-M2-04-03，外部通知通道验证留 M2-03 |
 | V1.6 | 2026-12-22 | #207/#208 完成 M2-02 本地 OIDC 技术准备（PKCE、JWKS 校验/轮换、组映射/最小权限/ADMIN 独占/MFA 声明拒绝、会话 Cookie/CSRF/登出/刷新轮换与租户区域校验）并经本地标准 OIDC 测试 IdP 验证；真实 IdP/AD、break-glass 与外部 KMS/Vault 仍外部阻塞 |
 | V1.7 | 2026-12-22 | #210 补齐外部 KMS/Vault 与 break-glass 接入清单（runbook §7.3.1）、ADR-0001 镜像流水线暂不拆分评估结论与 D8 M2 复核记录；未改变外部阻塞口径 |
+| V1.8 | 2026-12-22 | #212 补齐 Helm ServiceMonitor 模板与静态正反例；#213 补齐生产部署预检脚本与检查清单；#214 补齐 Release 解析/产物校验脚本回归测试并接入 CI；#215 补齐目标环境备份/恢复/故障切换 runbook 操作清单；目标环境接入、演练与发布验收仍外部阻塞 |

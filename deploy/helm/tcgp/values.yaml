@@ -138,6 +138,19 @@ autoscaling:
   metrics: []
   behavior: {}
 
+# Prometheus Operator ServiceMonitor（M2-03 目标环境指标接入；需集群已安装 monitoring.coreos.com CRD）。
+# 默认关闭，避免目标集群未安装 CRD 时阻断 Helm/Argo CD 同步；frontend 不提供指标端点，不得启用。
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  # 例如 kube-prometheus-stack 的 release 标签，确保 Prometheus 选中该 ServiceMonitor。
+  additionalLabels: {}
+  # 留空时 control-plane 使用 /actuator/prometheus、data-plane 使用 /metrics。
+  path: ""
+  relabelings: []
+  metricRelabelings: []
+
 # 数据库迁移 Job（Flyway）。existingSecret 需包含 FLYWAY_URL/FLYWAY_USER/FLYWAY_PASSWORD。
 migrations:
   enabled: false

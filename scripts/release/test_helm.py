@@ -659,6 +659,196 @@ class HelmReleaseTest(unittest.TestCase):
             finalize["env"]["TAG"], "${{ needs.release-meta.outputs.tag }}"
         )
 
+    def test_service_monitor_disabled_by_default_and_role_specific_endpoints(self) -> None:
+        for role in ROLES:
+            with self.subTest(role=role):
+                self.assertFalse(
+                    any(doc.get("kind") == "ServiceMonitor" for doc in self.production[role]),
+                    "生产基线默认不启用 ServiceMonitor，避免目标集群未装 CRD 时阻断同步",
+                )
+
+        control = render(
+            "control-plane",
+            settings=valid_settings("control-plane")
+            + (
+                ("serviceMonitor.enabled", "true"),
+                ("serviceMonitor.additionalLabels.release", "monitoring"),
+                ("serviceMonitor.interval", "15s"),
+                ("serviceMonitor.scrapeTimeout", "5s"),
+            ),
+        )
+        monitor = document(control, "ServiceMonitor", "tcgp-control-plane")
+        self.assertEqual(monitor["apiVersion"], "monitoring.coreos.com/v1")
+        self.assertEqual(monitor["metadata"]["labels"]["release"], "monitoring")
+        self.assertEqual(monitor["metadata"]["labels"]["tcgp.io/role"], "control-plane")
+        service = document(control, "Service", "tcgp-control-plane")
+        self.assertEqual(
+            monitor["spec"]["selector"]["matchLabels"], service["spec"]["selector"]
+        )
+        self.assertEqual(monitor["spec"]["namespaceSelector"]["matchNames"], ["tcgp"])
+        endpoint = monitor["spec"]["endpoints"][0]
+        self.assertEqual(endpoint["port"], "http")
+        self.assertEqual(endpoint["path"], "/actuator/prometheus")
+        self.assertEqual(endpoint["scheme"], "http")
+        self.assertEqual(endpoint["interval"], "15s")
+        self.assertEqual(endpoint["scrapeTimeout"], "5s")
+
+        data = render(
+            "data-plane",
+            settings=valid_settings("data-plane")
+            + (("serviceMonitor.enabled", "true"),),
+        )
+        data_endpoint = document(data, "ServiceMonitor", "tcgp-data-plane")["spec"]["endpoints"][0]
+        self.assertEqual(data_endpoint["path"], "/metrics")
+
+        custom = render(
+            "control-plane",
+            settings=valid_settings("control-plane")
+            + (
+                ("serviceMonitor.enabled", "true"),
+                ("serviceMonitor.path", "/custom-metrics"),
+                ("serviceMonitor.relabelings[0].targetLabel", "cluster"),
+                ("serviceMonitor.relabelings[0].replacement", "center"),
+            ),
+        )
+        custom_endpoint = document(custom, "ServiceMonitor", "tcgp-control-plane")["spec"]["endpoints"][0]
+        self.assertEqual(custom_endpoint["path"], "/custom-metrics")
+        self.assertEqual(
+            custom_endpoint["relabelings"][0],
+            {"targetLabel": "cluster", "replacement": "center"},
+        )
+
+        self.expect_failure(
+            "frontend",
+            "frontend 不提供指标端点",
+            settings=valid_settings("frontend") + (("serviceMonitor.enabled", "true"),),
+        )
+        self.expect_failure(
+            "control-plane",
+            "serviceMonitor.interval 不能为空",
+            settings=valid_settings("control-plane")
+            + (
+                ("serviceMonitor.enabled", "true"),
+                ("serviceMonitor.interval", ""),
+            ),
+        )
+
+    def test_production_preflight_script_static_and_cluster_guard(self) -> None:
+        script = ROOT / "scripts/release/preflight-production.sh"
+        self.assertTrue(script.is_file())
+        digests = {
+            "CONTROL_DIGEST": DIGESTS["control-plane"],
+            "DATA_DIGEST": DIGESTS["data-plane"],
+            "FRONTEND_DIGEST": DIGESTS["frontend"],
+            "FLYWAY_DIGEST": FLYWAY_DIGEST,
+        }
+        env = os.environ.copy()
+        env.update(digests)
+        env["HELM_BIN"] = HELM
+        env["CHECK_CLUSTER"] = "0"
+        static = subprocess.run(
+            ["bash", str(script)], cwd=ROOT, env=env, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        self.assertEqual(static.returncode, 0, static.stderr)
+        self.assertIn("静态渲染与生产约束检查通过", static.stdout)
+        self.assertIn("SKIP: 目标集群检查", static.stdout)
+
+        missing = env.copy()
+        missing.pop("DATA_DIGEST")
+        failed = subprocess.run(
+            ["bash", str(script)], cwd=ROOT, env=missing, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("DATA_DIGEST 必填", failed.stderr)
+
+        guard = env.copy()
+        guard["CHECK_CLUSTER"] = "1"
+        guard.pop("KUBE_CONTEXT", None)
+        cluster = subprocess.run(
+            ["bash", str(script)], cwd=ROOT, env=guard, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        self.assertNotEqual(cluster.returncode, 0)
+        self.assertIn("KUBE_CONTEXT 必填", cluster.stderr)
+
+    def test_production_preflight_cluster_checks_with_fake_kubectl(self) -> None:
+        script = ROOT / "scripts/release/preflight-production.sh"
+        digests = {
+            "CONTROL_DIGEST": DIGESTS["control-plane"],
+            "DATA_DIGEST": DIGESTS["data-plane"],
+            "FRONTEND_DIGEST": DIGESTS["frontend"],
+            "FLYWAY_DIGEST": FLYWAY_DIGEST,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = Path(directory) / "bin"
+            bin_dir.mkdir()
+            kubectl = bin_dir / "kubectl"
+            kubectl.write_text(
+                """#!/usr/bin/env bash
+set -euo pipefail
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --context|-n) shift 2 ;;
+    *) break ;;
+  esac
+done
+case "$1 $2" in
+  "config get-contexts") exit 0 ;;
+  "get namespace"|"get ingressclass"|"get clusterissuer"|"get crd") exit 0 ;;
+  "get secret")
+    name="$3"
+    case "$name" in
+      tcgp-control-plane-secrets)
+        keys=$'CONTROL_PLANE_DB_URL\\nCONTROL_PLANE_DB_USERNAME\\nCONTROL_PLANE_DB_PASSWORD\\nAUTH_OIDC_CLIENT_SECRET' ;;
+      tcgp-control-plane-db-migrations|tcgp-region-db-migrations)
+        keys=$'FLYWAY_URL\\nFLYWAY_USER\\nFLYWAY_PASSWORD' ;;
+      tcgp-data-plane-secrets)
+        keys=$'POSTGRES_DSN\\nKAFKA_BROKERS\\nDETECTION_IDENTITY_PEPPER\\nDETECTION_HMAC_KEY\\nL3_FAKE_KMS_KEY_ID\\nL3_FAKE_KMS_KEK' ;;
+      *) exit 1 ;;
+    esac
+    if [[ -n "${MOCK_MISSING_SECRET_KEY:-}" ]]; then
+      keys="$(grep -vxF "${MOCK_MISSING_SECRET_KEY}" <<<"${keys}" || true)"
+    fi
+    printf '%s\\n' "${keys}"
+    ;;
+  *) exit 1 ;;
+esac
+""",
+                encoding="utf-8",
+            )
+            kubectl.chmod(kubectl.stat().st_mode | 0o111)
+            env = os.environ.copy()
+            env.update(digests)
+            env["HELM_BIN"] = HELM
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+            env.update(
+                {
+                    "CHECK_CLUSTER": "1",
+                    "KUBE_CONTEXT": "fake-prod",
+                    "NAMESPACE": "tcgp",
+                    "REQUIRE_SERVICEMONITOR": "1",
+                }
+            )
+            ok = subprocess.run(
+                ["bash", str(script)], cwd=ROOT, env=env, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+            self.assertIn("preflight-production: PASS（静态 + 目标集群只读前置检查", ok.stdout)
+            self.assertIn("Secret tcgp-data-plane-secrets 键齐全", ok.stdout)
+            self.assertIn("Prometheus Operator ServiceMonitor CRD 存在", ok.stdout)
+
+            failed_env = env.copy()
+            failed_env["MOCK_MISSING_SECRET_KEY"] = "FLYWAY_USER"
+            failed = subprocess.run(
+                ["bash", str(script)], cwd=ROOT, env=failed_env, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("缺少键：FLYWAY_USER", failed.stderr)
+
     def test_release_entrypoints_use_roles_and_complete_smoke(self) -> None:
         deploy = (ROOT / "scripts/release/deploy-staging.sh").read_text()
         for role in ROLES:
