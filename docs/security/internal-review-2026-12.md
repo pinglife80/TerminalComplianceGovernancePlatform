@@ -7,7 +7,7 @@
 | 评审范围 | M1 控制面、数据面、前端门户、接口契约、CI 与部署配置 |
 | 评审人 | 架构组、安全负责人 |
 | 关联 Issue | D8 外部复核资源、[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) |
-| 当前复核 | 2026-12-22：M1 仍处于“重新验收中”（#148 外部阻塞未解除），代码基线已冻结为 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce` 并通过 main CI run 50894355706；当前实现审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`，整改验证见 PR #156～#168（已合并入 `main@72b5d0d`）与 [recovery-drill.md](../recovery-drill.md)、[perf-baseline.md](../perf-baseline.md)；本记录保留历史评审与已关闭事项，不作为当前 M1 完成证据 |
+| 当前复核 | 2026-12-22：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #156～#168 与 PR #171），main CI run 50961638892 全绿；当前实现审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`。复核证据见 [final-acceptance.md](../final-acceptance.md)、[staging-k3s.md](../staging-k3s.md)（用户授权的本地单节点 K3s staging，不等同托管云）、[recovery-drill.md](../recovery-drill.md) 与 [perf-baseline.md](../perf-baseline.md)；本记录保留历史评审、当前复核结论与残余风险，不将外部未实现能力写成现状 |
 
 ## 1. 评审方法
 
@@ -58,7 +58,7 @@
 
 ## 6. 结论
 
-2026-12-19 的历史内部安全评审已归档，当时未发现未处置的高危或严重漏洞；该结论不代替当前 SHA 的重新扫描与 M1 重验。D4 首个真机档位及 #85 值班约定均已关闭，不作为当前阻塞；外部评估继续按 D8 触发条件管理。当前 M1 仍为“重新验收中”，须在重验后更新安全结论与证据。
+2026-12-19 的历史内部安全评审已归档，当时未发现未处置的高危或严重漏洞。2026-12-22 已在最终代码基线 `1787fb2` 上完成当前复核：`make verify-strict`（176 控制面测试、Go `-race` 全包、前端 26 tests + build、算法 15 tests）、`make contract-check STRICT=1`、`isolation-redaction`/`db-migration`/`e2e-mainline`/`coverage` CI、恢复演练、2,000 终端性能基线、本地单节点 K3s staging（四类 smoke、NetworkPolicy 正反例、数据库 RLS 跨区域 0 行）均通过，证据见 [final-acceptance.md](../final-acceptance.md) 与 [staging-k3s.md](../staging-k3s.md)；M1 已完成。D4 首个真机档位及 #85 值班约定均已关闭，不作为当前阻塞；外部评估继续按 D8 触发条件管理。真实 OIDC/AD、外部 KMS/Vault、WORM/冷热归档与托管云生产环境仍未实现或未验证，继续作为残余风险保留。
 
 ## 7. 参考
 

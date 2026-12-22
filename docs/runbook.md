@@ -2,7 +2,7 @@
 
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
-> 当前边界（2026-12-22）：M1 仍处于“重新验收中”，代码基线已冻结为 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce` 并通过 main CI run 50894355706；#148 真实 Kubernetes staging 外部阻塞未解除，不恢复 M1 完成勾选。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的当前基线 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书与外部服务内容仅描述已有配置或目标约定，不代表已在真实集群验证。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
+> 当前边界（2026-12-22）：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（命令矩阵见 [final-acceptance.md](final-acceptance.md)）。#148 已按用户授权以本地单节点 K3s `tcgp-staging` 完成部署、迁移、NetworkPolicy、四类真实 staging smoke 与重启恢复验证（记录与边界见 [staging-k3s.md](staging-k3s.md)）；本地单节点 K3s **不等同于托管云 staging/生产集群**。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的最终 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书、Ingress 控制器与外部服务内容仅描述已有配置、本地验证结果或目标约定，不代表已在托管云/生产环境验证（Ingress 控制器与 cert-manager TLS 未在本地集群验证）。区域 72 小时自治/恢复后 5 分钟对账属于 M2 目标；当前没有告警自动创建 Issue 能力，真实 OIDC 与外部 KMS/Vault 适配也未完成。
 
 ## 1. 本地启动
 
@@ -21,7 +21,7 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
 数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
 
-门户 Web 联调（M1 重新验收中）：前端 6 个页面分别为设备资产、检测结果、处置状态、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**` 并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`，无敏感查看）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链。
+门户 Web 联调（M1 已完成）：前端 6 个页面分别为设备资产、检测结果、处置状态、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**` 并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`，无敏感查看）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链。
 如需源码方式单独启动，数据面示例：
 `DEMO_MODE=true DEMO_CONTROL_PLANE_URL=http://localhost:8080 DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111 REGION_ID=22222222-2222-4222-8222-222222222222 DETECTION_RULES_PATH=../tests/e2e/rules DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。
 采集接入默认关闭，按需设置以下环境变量：
@@ -151,7 +151,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    gh release download <tag> --pattern 'sbom-*.spdx.json'
    gh release download <tag> --pattern 'release-digests.txt'
    ```
-> 以下 staging/生产步骤是目标操作约定。真实集群、域名证书和外部凭据尚未就绪，当前没有 staging/生产集群验证结论；实际执行后必须补充当前 SHA、环境与命令证据。
+> staging 部署已在代码基线 `1787fb2` 的本地单节点 K3s 上验证（见 [staging-k3s.md](staging-k3s.md)）；以下生产集群、域名证书、托管中间件与外部凭据步骤仍是目标操作约定，托管云/生产能力尚未验证。任何实际执行后必须补充当前 SHA、环境与命令证据，不得用本地单节点结果替代托管环境验收。
 
 6. staging 部署（必须使用 Release 中的 digest）：
    ```bash
@@ -189,9 +189,9 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 - 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；外部 KMS/Vault 适配尚未完成，不能仅凭 Secret 引用宣称落地。
 - 目标证书有效期 90 天、到期前 30 天自动续期；续期失败的目标路径为 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。外部 IM 通道与演练由 M2-03 验收。
 
-### 3.2 Kubernetes 生产部署目标（Helm + Argo CD，未做真实集群验证）
+### 3.2 Kubernetes 生产部署目标（Helm + Argo CD，本地单节点 K3s 已验证 staging 子集；托管集群与 Argo CD 同步未验证）
 
-Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。本地/CI 与生产目标共用镜像和清单，环境差异只落在 values/Secret 上。当前仅将现有 Chart/Argo CD 文件作为静态部署基线，不得据此宣称真实集群已部署或验证。
+Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。本地/CI 与生产目标共用镜像和清单，环境差异只落在 values/Secret 上。现有 Chart 已在代码基线 `1787fb2` 的本地单节点 K3s `tcgp-staging` 上以不可变 digest 完成三角色部署、迁移、四类真实 smoke 与生产 profile 前端 HPA/PDB/拓扑对象验证（[staging-k3s.md](staging-k3s.md)）；Argo CD 控制器同步、托管云集群、Ingress 控制器与 cert-manager TLS 未在本地验证，不得据此宣称生产已部署。
 
 1. 本地校验 Chart（CI 与 `publish-chart` 执行相同检查）：
    ```bash
@@ -223,7 +223,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在 `86a53e6` 基线的恢复演练中执行通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在最终代码基线 `1787fb2` 重跑通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（真实集群入口）
 
@@ -243,7 +243,7 @@ bash scripts/release/smoke-staging.sh
 - Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程与六页五态/axe/安全回归）；
 - 恢复：`tests/e2e/staging-recovery.sh`（控制面/数据面 Pod 真实重启后规则状态、持久数据与审计链保持）。
 
-四类命令均可用 `STAGING_MAINLINE_SMOKE_CMD`、`AUTHORIZATION_SMOKE_CMD`、`WEB_SMOKE_CMD`、`RECOVERY_SMOKE_CMD` 覆盖为真实等价命令，经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。脚本名称或最终 PASS 文案本身不构成证据；执行后必须留存当前 SHA、集群版本、values、digest 与四类检查的原始输出（本地单节点 K3s 验证记录与边界见最终验收文档与 #148/#154 评论）。
+四类命令均可用 `STAGING_MAINLINE_SMOKE_CMD`、`AUTHORIZATION_SMOKE_CMD`、`WEB_SMOKE_CMD`、`RECOVERY_SMOKE_CMD` 覆盖为真实等价命令，经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。脚本名称或最终 PASS 文案本身不构成证据；执行后必须留存当前 SHA、集群版本、values、digest 与四类检查的原始输出（本地单节点 K3s 验证记录与边界见 [staging-k3s.md](staging-k3s.md) 与 [final-acceptance.md](final-acceptance.md)）。
 
 ### 3.5 恢复演练（本地真实主链，非集群恢复验收）
 
@@ -253,7 +253,7 @@ bash scripts/release/smoke-staging.sh
 bash scripts/release/recovery-drill.sh
 ```
 
-演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代真实 Kubernetes staging、真实设备、外部 KMS 或跨区域灾备验证。2026-12-22 已在 `86a53e6` 基线执行通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
+演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代本地单节点 K3s staging（另见 [staging-k3s.md](staging-k3s.md)）、真实设备、外部 KMS 或跨区域灾备验证。2026-12-22 已在最终代码基线 `1787fb2` 重跑通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
 
 ### 3.6 2,000 终端真实主链性能基线
 
@@ -263,7 +263,7 @@ bash scripts/release/recovery-drill.sh
 bash scripts/release/perf-baseline.sh
 ```
 
-默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。2026-12-22 已在 `86a53e6` 基线执行 2,000 终端基线通过，实测 P95/P99、积压与资源数据见 [2,000 终端性能基线报告](perf-baseline.md)。
+默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。2026-12-22 已在最终代码基线 `1787fb2` 重跑 2,000 终端基线通过（检测 P95 224.383ms/P99 242.109ms、处置 P95 211.888ms、成功率 1.0000、最终 Outbox 积压 0），实测 P95/P99、积压与资源数据见 [2,000 终端性能基线报告](perf-baseline.md) 与 `.artifacts/final-1787fb2/perf-baseline.log`。
 
 ## 4. 回滚
 
@@ -404,7 +404,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 
 ### 7.1 已关闭事项（非当前阻塞）
 
-- D1 已确认（ADR-0005），部署形态为中心托管 K8s + 区域 K3s；该决策不证明真实集群已经部署或验证。
+- D1 已确认（ADR-0005），部署形态为中心托管 K8s + 区域 K3s；本地单节点 K3s staging 已验证单区域 staging 子集（[staging-k3s.md](staging-k3s.md)），该决策不证明托管云生产集群或多节点高可用已验证。
 - D2、D3、D5、D8 已确认：身份源方案见 ADR-0006，中间件见 ADR-0007，合规口径见 `docs/compliance-baseline.md`，历史内部安全评审见 `docs/security/internal-review-2026-12.md`。D2 决策关闭不等于 OIDC 已实现。
 - D4 已完成首个受支持档位的真机验证（TC-D4-01~08），适配器、验证边界与脱敏夹具见 `docs/device-lab.md`；[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) 已关闭，不再作为真机到位阻塞。
 - [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) 已关闭，域名/证书/值班约定不再重复列为当前阻塞；真实人员与敏感值仍在内部系统或 Secret 维护。
@@ -414,11 +414,11 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 - Prometheus/Grafana 与 SLO 告警已在本地 Compose `observability` profile 落地；Alertmanager 本地仅演示路由与静默，不代表外部通知可达。
 - 真实单区域 Compose 主链已通过 `make smoke`、Playwright journey/states 与 CI `e2e-mainline` 验证；恢复演练与 2,000 终端基线分别见 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)，均由脚本生成当前 SHA 的原始日志与数据库快照。
 - CI 已将 `db-migration`、`isolation-redaction`、`e2e-mainline`（真实主链 + Web）、`coverage` 接入 workflow；`compliance` 对 release-please/Dependabot 改为允许路径白名单的等价门禁并有单测。2026-12-22 已通过 GitHub API 更新 `main` 分支保护：required checks 为 `verify`、`secret-scan`、`docs`、`compliance`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage`（8 项，`strict=true`、`enforce_admins=true`、`required_linear_history=true`、`allow_force_pushes=false`、`allow_deletions=false`），实际 API 返回见 #149 评论。
-- 前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA 与 Argo CD 清单是现有静态部署基线；当前没有真实 staging/生产集群验证结论，必须经 #148 真实环境与 #154 全量重验后才能记录环境结论。`python3 scripts/release/test_helm.py`、`bash scripts/release/test-migrations.sh` 与 `helm lint/template` 只属于本地静态/一次性验证。
+- 前端镜像、Helm values、迁移 Job、Ingress/NetworkPolicy/PDB/HPA 与 Argo CD 清单是现有部署基线；本地单节点 K3s `tcgp-staging` 已在 `1787fb2` 上验证三角色部署、迁移、NetworkPolicy 正反例、四类真实 staging smoke、重启恢复与生产 profile 前端 HPA/PDB/拓扑对象（[staging-k3s.md](staging-k3s.md)）。托管云 staging/生产集群、多节点跨 zone 实际打散、Ingress 控制器/cert-manager TLS、外部自定义 metrics adapter 与 Argo CD 同步尚未验证；`python3 scripts/release/test_helm.py`、`bash scripts/release/test-migrations.sh` 与 `helm lint/template` 仍属于本地静态/一次性验证。
 
 ### 7.3 外部未就绪项
 
-- 真实集群/Kubeconfig、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待外部环境就绪，按 [M2 清单 §4.2](milestone-2-issues.md#42-外部未就绪项当前外部阻塞) 单列跟踪。
+- 托管云/生产集群（含多节点与高可用）、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待外部环境就绪，按 [M2 清单 §4.2](milestone-2-issues.md#42-外部未就绪项当前外部阻塞) 单列跟踪；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
 - 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；外部输入就绪后仍须完成应用适配和目标环境验证。
 
 ### 7.4 目标能力（非当前现状）
