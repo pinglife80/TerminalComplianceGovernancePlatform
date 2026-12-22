@@ -13,6 +13,8 @@ make verify
 make smoke
 ```
 
+> 本地开发/测试资源建议（默认本地自建，不需要托管云或生产级资源）：轻量编码/单服务建议至少 4 vCPU / 8 GiB RAM（工程建议，未作为项目验收基线）；完整 Compose 主链、E2E、恢复演练与本地 K3s staging 的最小推荐基线为 **8 vCPU / 30 GiB RAM / 100 GiB 可用 SSD**（磁盘为建议值；8 vCPU / 30 GiB 已在 M1 主链、恢复与 2,000 终端基线实测通过）；更高本地压测或并行环境建议 16 vCPU / 64 GiB 并独占主机。A/B/C 目标生产形态、最小约束、优劣与本地/目标性能测试推荐统一见 [deployment-topologies.md](deployment-topologies.md)。
+
 前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。如需 Vite 热更新开发，先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080）。容器内构建也可单独验证：
 ```bash
 docker build -f frontend/Dockerfile -t tcgp-frontend:local .
@@ -182,7 +184,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    gh release download <tag> --pattern 'sbom-*.spdx.json'
    gh release download <tag> --pattern 'release-digests.txt'
    ```
-> staging 部署已在代码基线 `1787fb2` 的本地单节点 K3s 上验证（见 [staging-k3s.md](staging-k3s.md)）；以下生产集群、域名证书、托管中间件与外部凭据步骤仍是目标操作约定，托管云/生产能力尚未验证。任何实际执行后必须补充当前 SHA、环境与命令证据，不得用本地单节点结果替代托管环境验收。
+> staging 部署已在代码基线 `1787fb2` 的本地单节点 K3s 上验证（见 [staging-k3s.md](staging-k3s.md)）；以下生产集群、域名证书、中间件与外部凭据步骤按选定的 A/B/C 部署形态（[ADR-0008](adr/0008-deployment-topologies.md)，默认推荐 C）作为目标操作约定，尚未在目标生产环境验证。任何实际执行后必须补充当前 SHA、环境与命令证据，不得用本地单节点或开发机结果替代目标环境验收。
 
 6. staging 部署（必须使用 Release 中的 digest）：
    ```bash
@@ -221,9 +223,9 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 - 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；外部 KMS/Vault 适配尚未完成，不能仅凭 Secret 引用宣称落地。
 - 目标证书有效期 90 天、到期前 30 天自动续期；续期失败的目标路径为 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。外部 IM 通道与演练由 M2-03 验收。
 
-### 3.2 Kubernetes 生产部署目标（Helm + Argo CD，本地单节点 K3s 已验证 staging 子集；托管集群与 Argo CD 同步未验证）
+### 3.2 选定部署形态（A/B/C）的 Kubernetes 生产部署目标（Helm + Argo CD，本地单节点 K3s 已验证 staging 子集；目标生产环境未验证）
 
-Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。本地/CI 与生产目标共用镜像和清单，环境差异只落在 values/Secret 上。现有 Chart 已在代码基线 `1787fb2` 的本地单节点 K3s `tcgp-staging` 上以不可变 digest 完成三角色部署、迁移、四类真实 smoke 与生产 profile 前端 HPA/PDB/拓扑对象验证（[staging-k3s.md](staging-k3s.md)）；Argo CD 控制器同步、托管云集群、Ingress 控制器与 cert-manager TLS 未在本地验证，不得据此宣称生产已部署。
+Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。A/B/C 三种部署形态共用同一套镜像和清单，环境差异只落在基础设施、values/Secret 与 GitOps 目标上（形态说明见 [deployment-topologies.md](deployment-topologies.md)）。现有 Chart 已在代码基线 `1787fb2` 的本地单节点 K3s `tcgp-staging` 上以不可变 digest 完成三角色部署、迁移、四类真实 smoke 与生产 profile 前端 HPA/PDB/拓扑对象验证（[staging-k3s.md](staging-k3s.md)）；Argo CD 控制器同步、任一形态的目标生产集群、Ingress 控制器与 cert-manager TLS 未在本地验证，不得据此宣称生产已部署。
 
 1. 本地校验 Chart（CI 与 `publish-chart` 执行相同检查）；生产/预发 profile 强制要求显式不可变 digest，控制面生产 profile 还必须显式配置跨集群 `DATA_PLANE_URL`：
    ```bash
@@ -503,7 +505,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 
 ### 5.2 目标环境备份、恢复、重建与故障切换清单（M2-05 #215，待目标环境执行）
 
-> 边界：本节是目标生产形态环境的操作约定与验证清单，尚未在目标集群/托管中间件上执行；本地 Compose 恢复演练证据（§3.5）与本地单节点 K3s 经验不等同于本节验收。托管或自建中间件的实际命令按最终选型替换，但前置检查、验证点、回滚与证据要求不得删减。所有连接串/密钥仅通过 Secret 或受控执行环境注入，不写入命令记录或仓库。
+> 边界：本节是选定部署形态（A/B/C，见 [deployment-topologies.md](deployment-topologies.md)）的目标生产形态环境操作约定与验证清单，尚未在目标集群/目标中间件上执行；本地 Compose 恢复演练证据（§3.5）与本地单节点 K3s 经验不等同于本节验收。托管或自建中间件的实际命令按最终选型替换，但前置检查、验证点、回滚与证据要求不得删减。所有连接串/密钥仅通过 Secret 或受控执行环境注入，不写入命令记录或仓库。
 
 **前置检查（每次备份/恢复/切换前）**
 - [ ] 确认操作窗口、变更单号、影响租户/区域、通知对象与回滚决策人；冻结规则/配置变更，避免备份与恢复期间期望状态漂移。
@@ -570,7 +572,7 @@ pg_restore --clean --if-exists --no-owner --dbname="$TARGET_PG_DSN" "tcgp_<times
 
 ### 7.1 已关闭事项（非当前阻塞）
 
-- D1 已确认（ADR-0005），部署形态为中心托管 K8s + 区域 K3s；本地单节点 K3s staging 已验证单区域 staging 子集（[staging-k3s.md](staging-k3s.md)），该决策不证明托管云生产集群或多节点高可用已验证。
+- D1 已由 ADR-0008 修订：支持 A/B/C 三种真实部署形态，默认推荐 C（中心托管 K8s + 区域 K3s）；本地单节点 K3s staging 已验证单区域 staging 子集（[staging-k3s.md](staging-k3s.md)），该决策不证明任一形态的目标生产集群或多节点高可用已验证。
 - D2、D3、D5、D8 已确认：身份源方案见 ADR-0006，中间件见 ADR-0007，合规口径见 `docs/compliance-baseline.md`，历史内部安全评审见 `docs/security/internal-review-2026-12.md`。D2 决策关闭不等于 OIDC 已实现。
 - D4 已完成首个受支持档位的真机验证（TC-D4-01~08），适配器、验证边界与脱敏夹具见 `docs/device-lab.md`；[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) 已关闭，不再作为真机到位阻塞。
 - [#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85) 已关闭，域名/证书/值班约定不再重复列为当前阻塞；真实人员与敏感值仍在内部系统或 Secret 维护。
@@ -584,7 +586,7 @@ pg_restore --clean --if-exists --no-owner --dbname="$TARGET_PG_DSN" "tcgp_<times
 
 ### 7.3 外部未就绪项
 
-- 托管云/生产集群（含多节点与高可用）、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待外部环境就绪，按 [M2 清单 §4.2](milestone-2-issues.md#42-外部未就绪项当前外部阻塞) 单列跟踪；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
+- 按选定部署形态（A/B/C）的目标生产环境（含多节点与高可用）、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待目标环境与人工条件就绪，按 [M2 清单 §4.2](milestone-2-issues.md#42-外部未就绪项当前外部阻塞) 单列跟踪；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
 - 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；外部输入就绪后仍须完成应用适配和目标环境验证。
 
 #### 7.3.1 外部 KMS/Vault 与 break-glass 接入清单（M2-02 技术准备，产品未定前不冒充完成）

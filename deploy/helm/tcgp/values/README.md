@@ -1,5 +1,7 @@
 # Helm values 分层说明
 
+> 部署形态：同一 Chart 支持 A/B/C 三种真实部署形态（A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s，默认推荐 C），差异只在基础设施、values、Secret 与 GitOps 目标；各形态架构、要求、优劣、最小约束与开发/测试资源推荐见 [docs/deployment-topologies.md](../../../../docs/deployment-topologies.md) 与 [ADR-0008](../../../../docs/adr/0008-deployment-topologies.md)。本地开发/测试默认本地自建，不替代目标生产环境验收。
+
 ## 角色与环境
 
 生产角色基线：

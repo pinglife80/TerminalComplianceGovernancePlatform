@@ -2,11 +2,12 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | accepted（2026-12-19 确认 D3） |
+| 状态 | accepted（2026-12-19 确认 D3；2026-12-23 由 ADR-0008 修订） |
 | 日期 | 2026-12-19 |
 | 决策者 | 架构组、SRE |
 | 关联 Issue | D3 中间件选型、[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81) |
 | 适用基线 | 系统设计方案 V1.4 第 9、10 章；ADR-0005 |
+| 修订记录 | 2026-12-23：[ADR-0008](0008-deployment-topologies.md) 支持 A/B/C 三种部署形态；本 ADR 的版本、HA、备份与参数仍作为默认推荐（形态 C）基线，形态 A 使用等价托管服务，形态 B 必须自建同等 HA 能力并完成 #185 演练 |
 
 ## 背景
 
