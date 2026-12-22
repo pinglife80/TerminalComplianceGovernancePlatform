@@ -5,5 +5,7 @@ spring:
       - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
 
 tcgp:
+  security:
+    trusted-headers-enabled: true
   audit:
     store: memory

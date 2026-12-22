@@ -21,6 +21,8 @@ config:
   # 不得填写 tcgp-data-plane、*.svc 或 *.svc.cluster.local。
   DATA_PLANE_URL: ""
   SPRING_PROFILES_ACTIVE: ""
+  # 生产默认关闭测试身份请求头；真实 OIDC 接入前业务接口 fail-closed 返回 401。
+  TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"
 
 # 由 External Secrets / Sealed Secrets 提供，禁止在 Git 写入明文。
 existingSecret: tcgp-control-plane-secrets

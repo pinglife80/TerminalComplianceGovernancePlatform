@@ -51,6 +51,7 @@ make verify
 | `TCGP_DATA_PLANE_URL` | 数据面地址 | `http://localhost:8081` |
 | `TCGP_TENANT_ID` | 默认租户（仅开发） | `t-dev` |
 | `TCGP_REGION_ID` | 默认区域（仅开发） | `local` |
+| `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED` | 是否信任 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id` 测试身份请求头；生产默认 `false`，仅本地 demo 与测试开启 | `false` |
 | `POSTGRES_DSN` | 数据库连接串 | 见 `.env.example` |
 | `KAFKA_BROKERS` | Kafka 地址 | `localhost:9092` |
 | `REDIS_URL` | Redis 地址 | `redis://localhost:6379/0` |

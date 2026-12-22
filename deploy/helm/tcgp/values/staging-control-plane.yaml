@@ -14,6 +14,8 @@ config:
   # staging 三个角色在同一名称空间，可使用 ClusterIP Service 名称。
   DATA_PLANE_URL: http://tcgp-data-plane:8081
   SPRING_PROFILES_ACTIVE: ""
+  # staging smoke 使用测试身份请求头；仅覆盖层开启，生产基线保持 false。
+  TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "true"
 
 # 单集群 staging 的区域数据面位于同命名空间，需在基线 egress 之上放行 8081；
 # 生产跨集群仍由 center-control-plane.yaml 的 HTTPS 443 规则访问区域网关。

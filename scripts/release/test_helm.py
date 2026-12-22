@@ -272,6 +272,23 @@ class HelmReleaseTest(unittest.TestCase):
         )
         self.assertEqual(config["data"]["DATA_PLANE_URL"], EXTERNAL_DATA_PLANE_URL)
 
+    def test_trusted_headers_disabled_in_production_and_only_test_overlay_enabled(self) -> None:
+        production = document(
+            self.production["control-plane"], "ConfigMap", "tcgp-control-plane-config"
+        )
+        self.assertEqual(
+            production["data"].get("TCGP_SECURITY_TRUSTED_HEADERS_ENABLED"), "false"
+        )
+        self.assertNotIn(
+            production["data"].get("SPRING_PROFILES_ACTIVE"), {"demo", "in-memory"}
+        )
+        staging = document(
+            self.staging["control-plane"], "ConfigMap", "tcgp-control-plane-config"
+        )
+        self.assertEqual(
+            staging["data"].get("TCGP_SECURITY_TRUSTED_HEADERS_ENABLED"), "true"
+        )
+
     def test_staging_uses_same_namespace_service_discovery(self) -> None:
         config = document(
             self.staging["control-plane"], "ConfigMap", "tcgp-control-plane-config"
