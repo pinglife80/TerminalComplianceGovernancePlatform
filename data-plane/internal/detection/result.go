@@ -20,6 +20,9 @@ type Result struct {
 	RuleVersion     string    `json:"rule_version"`
 	Verdict         Verdict   `json:"verdict"`
 	RiskLevel       RiskLevel `json:"risk_level"`
+	ActionType      string    `json:"action_type,omitempty"`
+	ActionTarget    string    `json:"action_target,omitempty"`
+	RequireApproval bool      `json:"require_approval,omitempty"`
 	MatchedEvidence []string  `json:"matched_evidence"`
 	EvaluatedAt     time.Time `json:"evaluated_at"`
 }

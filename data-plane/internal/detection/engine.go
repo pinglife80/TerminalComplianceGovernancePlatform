@@ -133,7 +133,7 @@ func buildResult(tenantID, regionID, deviceHash, eventID, traceID string, rule *
 		evidence = outcome.evidence
 	}
 	version := fmt.Sprintf("%d", rule.Version)
-	return Result{
+	result := Result{
 		ResultID:        ResultID(tenantID, regionID, eventID, rule.ID, version),
 		TenantID:        tenantID,
 		RegionID:        regionID,
@@ -147,6 +147,12 @@ func buildResult(tenantID, regionID, deviceHash, eventID, traceID string, rule *
 		MatchedEvidence: capEvidence(evidence),
 		EvaluatedAt:     evaluatedAt,
 	}
+	if verdict == VerdictFail {
+		result.ActionType = rule.ActionType
+		result.ActionTarget = rule.ActionTarget
+		result.RequireApproval = rule.RequireApproval
+	}
+	return result
 }
 
 func capEvidence(evidence []string) []string {

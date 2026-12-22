@@ -31,10 +31,11 @@ const (
 )
 
 var (
-	ruleIDPattern     = regexp.MustCompile(`^R-[A-Z]{2,8}-[0-9]{3}$`)
-	scopePattern      = regexp.MustCompile(`^(\*|[A-Za-z0-9_-]+)$`)
-	deviceGroupRegexp = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	durationPattern   = regexp.MustCompile(`^([1-9][0-9]*)([smhd])$`)
+	ruleIDPattern       = regexp.MustCompile(`^R-[A-Z]{2,8}-[0-9]{3}$`)
+	scopePattern        = regexp.MustCompile(`^(\*|[A-Za-z0-9_-]+)$`)
+	deviceGroupRegexp   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	durationPattern     = regexp.MustCompile(`^([1-9][0-9]*)([smhd])$`)
+	actionTargetPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
 )
 
 // Verdict 是单条规则的三值评估结果。
@@ -65,25 +66,31 @@ type Scope struct {
 
 // Rule 是从磁盘加载并完成语义校验的规则。
 type Rule struct {
-	ID         string
-	Name       string
-	Version    int
-	Risk       RiskLevel
-	Scope      Scope
-	When       any
-	ValidFrom  *time.Time
-	ValidUntil *time.Time
+	ID              string
+	Name            string
+	Version         int
+	Risk            RiskLevel
+	Scope           Scope
+	ActionType      string
+	ActionTarget    string
+	RequireApproval bool
+	When            any
+	ValidFrom       *time.Time
+	ValidUntil      *time.Time
 }
 
 // CompiledRule 是可直接执行的规则；predicate 无副作用。
 type CompiledRule struct {
-	ID      string
-	Version int
-	Risk    RiskLevel
-	Scope   Scope
-	from    *time.Time
-	to      *time.Time
-	when    predicate
+	ID              string
+	Version         int
+	Risk            RiskLevel
+	Scope           Scope
+	ActionType      string
+	ActionTarget    string
+	RequireApproval bool
+	from            *time.Time
+	to              *time.Time
+	when            predicate
 }
 
 // LoadAndCompile 读取规则文件或目录，选中每个规则 ID 的最高版本并编译。
@@ -162,13 +169,16 @@ func CompileRules(rules []Rule) ([]*CompiledRule, error) {
 			return nil, fmt.Errorf("detection: rule %s: %w", rule.ID, err)
 		}
 		compiled = append(compiled, &CompiledRule{
-			ID:      rule.ID,
-			Version: rule.Version,
-			Risk:    rule.Risk,
-			Scope:   rule.Scope,
-			from:    rule.ValidFrom,
-			to:      rule.ValidUntil,
-			when:    condition,
+			ID:              rule.ID,
+			Version:         rule.Version,
+			Risk:            rule.Risk,
+			Scope:           rule.Scope,
+			ActionType:      rule.ActionType,
+			ActionTarget:    rule.ActionTarget,
+			RequireApproval: rule.RequireApproval,
+			from:            rule.ValidFrom,
+			to:              rule.ValidUntil,
+			when:            condition,
 		})
 	}
 	return compiled, nil
@@ -187,7 +197,9 @@ type ruleJSON struct {
 	When   any    `json:"when"`
 	Risk   string `json:"risk"`
 	Action struct {
-		Type string `json:"type"`
+		Type            string `json:"type"`
+		Target          string `json:"target"`
+		RequireApproval *bool  `json:"requireApproval"`
 	} `json:"action"`
 	Window struct {
 		Cooldown  string `json:"cooldown"`
@@ -244,8 +256,12 @@ func convertRule(raw ruleJSON) (Rule, error) {
 	default:
 		return Rule{}, fmt.Errorf("risk 非法: %q", raw.Risk)
 	}
-	if raw.Action.Type == "" {
-		return Rule{}, fmt.Errorf("action.type 不能为空")
+	if !validActionType(raw.Action.Type) {
+		return Rule{}, fmt.Errorf("action.type 非法: %q", raw.Action.Type)
+	}
+	if raw.Action.Target != "" &&
+		(len(raw.Action.Target) > 64 || !actionTargetPattern.MatchString(raw.Action.Target)) {
+		return Rule{}, fmt.Errorf("action.target 非法: %q", raw.Action.Target)
 	}
 	cooldown, ok := ParseDuration(raw.Window.Cooldown)
 	if !ok {
@@ -270,15 +286,42 @@ func convertRule(raw ruleJSON) (Rule, error) {
 		from, to = &parsedFrom, &parsedTo
 	}
 	return Rule{
-		ID:         raw.ID,
-		Name:       raw.Name,
-		Version:    raw.Version,
-		Risk:       risk,
-		Scope:      Scope{Tenant: raw.Scope.Tenant, Region: raw.Scope.Region, DeviceGroup: raw.Scope.DeviceGroup},
-		When:       raw.When,
-		ValidFrom:  from,
-		ValidUntil: to,
+		ID:              raw.ID,
+		Name:            raw.Name,
+		Version:         raw.Version,
+		Risk:            risk,
+		Scope:           Scope{Tenant: raw.Scope.Tenant, Region: raw.Scope.Region, DeviceGroup: raw.Scope.DeviceGroup},
+		ActionType:      raw.Action.Type,
+		ActionTarget:    raw.Action.Target,
+		RequireApproval: requiresApproval(raw.Action.Type, risk, raw.Action.RequireApproval),
+		When:            raw.When,
+		ValidFrom:       from,
+		ValidUntil:      to,
 	}, nil
+}
+
+func validActionType(value string) bool {
+	switch value {
+	case "BLOCK", "ALLOW", "QUARANTINE", "RATE_LIMIT", "PORT_ISOLATE", "VLAN_MOVE":
+		return true
+	default:
+		return false
+	}
+}
+
+func requiresApproval(actionType string, risk RiskLevel, explicit *bool) bool {
+	if explicit != nil && *explicit {
+		return true
+	}
+	if risk == RiskHigh || risk == RiskCritical {
+		return true
+	}
+	switch actionType {
+	case "BLOCK", "QUARANTINE", "VLAN_MOVE", "PORT_ISOLATE":
+		return true
+	default:
+		return false
+	}
 }
 
 // ParseDuration 解析 DSL 的 <正整数><s|m|h|d> 时长格式。

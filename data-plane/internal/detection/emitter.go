@@ -31,6 +31,9 @@ type CloudEventData struct {
 	TraceID         string    `json:"trace_id,omitempty"`
 	Verdict         Verdict   `json:"verdict"`
 	RiskLevel       RiskLevel `json:"risk_level"`
+	ActionType      string    `json:"action_type,omitempty"`
+	ActionTarget    string    `json:"action_target,omitempty"`
+	RequireApproval bool      `json:"require_approval,omitempty"`
 	RuleID          string    `json:"rule_id"`
 	RuleVersion     string    `json:"rule_version"`
 	MatchedEvidence []string  `json:"matched_evidence,omitempty"`
@@ -88,6 +91,9 @@ func NewCloudEvent(result Result) CloudEvent {
 			TraceID:         result.TraceID,
 			Verdict:         result.Verdict,
 			RiskLevel:       result.RiskLevel,
+			ActionType:      result.ActionType,
+			ActionTarget:    result.ActionTarget,
+			RequireApproval: result.RequireApproval,
 			RuleID:          result.RuleID,
 			RuleVersion:     result.RuleVersion,
 			MatchedEvidence: result.MatchedEvidence,

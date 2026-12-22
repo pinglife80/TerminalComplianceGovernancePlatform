@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.2 |
+| 版本 | V1.3 |
 | 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
@@ -93,7 +93,7 @@
 | command_id 幂等、重试、DLQ、回读、补偿与终态审计 | 支持（M1 证据） | 设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→重启持久化恢复通过 | M2-01/05/07 复验 |
 | 模拟适配器 | 支持（M1 证据） | 支持 BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE 与故障注入，用于回归与恢复演练 | 保持 |
 | 华为 VRP 真实设备 | 支持（范围限定） | 仅 S5720S-28P-PWR-LI-AC / VRP 5.170 / V200R011C10SPC600 的 `PORT_ISOLATE`（`shutdown`）已按 D4 验证 | 仅按 [device-lab.md](device-lab.md) 档位支持；其他型号不承诺 |
-| 高风险动作审批、双人复核、生效窗口与自动到期 | 部分支持 | 规则发布有审批与生效窗口校验；处置动作级审批/双人复核/自动到期未验收（FR-ENF-05 P0） | P0 缺口 [#189](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/189) |
+| 高风险动作审批、双人复核、生效窗口与自动到期 | 部分支持 | 规则发布有审批与生效窗口校验；规则 action_type/action_target/require_approval 已传递到 FAIL 检测结果与 compliance.result.v1（#199）；处置动作级审批状态机/API/双人复核/自动到期仍未验收（FR-ENF-05 P0） | P0 缺口 [#189](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/189)（审批执行闭环继续） |
 | RATE_LIMIT / ALLOW 设备执行 | 未支持 | 规则语义可表达，但 `action.command.v1` 与适配器执行枚举不包含这两个设备动作 | 不在 M2 试点设备动作；后续按设计评审 |
 | 配置快照、差异与一键恢复（FR-ENF-07） | 未支持 | 无完整实现与验收 | 不在 M2 试点；后续 R1/P1 |
 | 准入联动（802.1X/MAB/Portal/RADIUS CoA/DHCP） | 未支持 | 属 R2/M3 | M3-06 |
@@ -170,3 +170,4 @@ M2-02（真实身份/KMS）、M2-03（APM/外部告警）、M2-01/05/07（目标
 | V1.0 | 2026-12-22 | 首次冻结 M2 单区域试点范围、R1 支持矩阵、P0 缺口与承接 Issue（#188～#191） |
 | V1.1 | 2026-12-22 | #191 字段字典与合成样例回归完成，更新 Syslog/HTTP Pull 字段字典状态并关闭 GAP-M2-04-04 |
 | V1.2 | 2026-12-22 | #188 Syslog TLS 与 HTTP Pull TLS/mTLS 实现并测试通过，更新支持矩阵并关闭 GAP-M2-04-01 |
+| V1.3 | 2026-12-22 | #199 规则动作/审批要求传递到检测结果与契约，更新高风险审批状态；#189 执行闭环继续开放 |
