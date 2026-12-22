@@ -1,6 +1,11 @@
 package com.tcgp.controlplane.security;
 
 import com.tcgp.controlplane.api.ApiError;
+import com.tcgp.controlplane.security.oidc.AuthAuditLogger;
+import com.tcgp.controlplane.security.oidc.OidcAuthProperties;
+import com.tcgp.controlplane.security.oidc.OidcSession;
+import com.tcgp.controlplane.security.oidc.OidcSessionService;
+import com.tcgp.controlplane.security.oidc.OidcTokens;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +14,8 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -24,7 +31,8 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 强制所有业务请求携带租户与区域上下文，缺失或非法直接返回 422，不进入控制器。
  *
- * <p>生产/默认配置关闭测试身份请求头，fail-closed 返回 401 AUTH_401；仅本地 demo 与测试 profile 开启。
+ * <p>OIDC 模式从服务端会话派生身份与区域，忽略任何测试身份请求头，并对写请求校验 CSRF；
+ * 未启用 OIDC 时保持测试请求头模式（仅 demo/test）或 fail-closed 401 AUTH_401。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -42,6 +50,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     static final String CODE_CONTEXT_INVALID = "TENANT_CONTEXT_INVALID";
     static final String CODE_ROLE_INVALID = "ROLE_INVALID";
     static final String CODE_AUTH_REQUIRED = "AUTH_401";
+    static final String CODE_AUTHZ_DENIED = "AUTHZ_403";
 
     private static final String DEFAULT_USER = "dev-user";
     private static final Pattern TRACE_ID_PATTERN = Pattern.compile("[0-9a-f]{32}");
@@ -50,39 +59,48 @@ public class TenantContextFilter extends OncePerRequestFilter {
 
     private final ObjectMapper objectMapper;
     private final boolean trustedHeadersEnabled;
+    private final OidcAuthProperties oidcProperties;
+    private final OidcSessionService oidcSessionService;
+    private final AuthAuditLogger authAuditLogger;
 
     public TenantContextFilter(
             ObjectMapper objectMapper,
-            @Value("${tcgp.security.trusted-headers-enabled:false}") boolean trustedHeadersEnabled) {
+            @Value("${tcgp.security.trusted-headers-enabled:false}") boolean trustedHeadersEnabled,
+            OidcAuthProperties oidcProperties,
+            OidcSessionService oidcSessionService,
+            AuthAuditLogger authAuditLogger) {
         this.objectMapper = objectMapper;
         this.trustedHeadersEnabled = trustedHeadersEnabled;
+        this.oidcProperties = oidcProperties;
+        this.oidcSessionService = oidcSessionService;
+        this.authAuditLogger = authAuditLogger;
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return path.equals("/api/v1/health")
+        if (path.equals("/api/v1/health")
                 || path.equals("/actuator")
                 || path.startsWith("/actuator/")
-                || path.startsWith("/error");
+                || path.startsWith("/error")) {
+            return true;
+        }
+        return path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/callback");
     }
 
     @Override
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        String requestId = firstNonBlank(request.getHeader(HEADER_REQUEST_ID));
-        String traceId = resolveTraceId(request);
-        if (traceId != null) {
-            requestId = traceId;
-        }
-        if (requestId == null) {
-            requestId = UUID.randomUUID().toString();
-        }
+        String requestId = resolveRequestId(request);
         response.setHeader(HEADER_TRACE_ID, requestId);
 
+        if (oidcProperties.isEnabled()) {
+            doFilterOidc(request, response, filterChain, requestId);
+            return;
+        }
         if (!trustedHeadersEnabled) {
-            rejectAuthentication(response, requestId);
+            rejectAuthentication(response, requestId, "请求未通过认证：当前环境不接受测试身份请求头");
             return;
         }
 
@@ -148,7 +166,119 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 roles,
                 requestId,
                 firstNonBlank(request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT)));
+        proceed(filterChain, request, response, context, requestId);
+    }
 
+    private void doFilterOidc(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain,
+            String requestId)
+            throws ServletException, IOException {
+        String sessionId = OidcTokens.readCookie(request, oidcProperties.getSessionCookieName());
+        if (sessionId == null) {
+            rejectAuthentication(response, requestId, "未登录或会话已过期");
+            return;
+        }
+        Optional<OidcSession> maybeSession = oidcSessionService.resolve(sessionId);
+        if (maybeSession.isEmpty()) {
+            rejectAuthentication(response, requestId, "未登录或会话已过期");
+            return;
+        }
+        OidcSession session = maybeSession.get();
+        String userAgent = firstNonBlank(
+                request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT));
+        UUID auditRegion = session.identity().regionIds().stream().sorted().findFirst().orElse(null);
+
+        if (isMutating(request.getMethod())) {
+            String csrfHeader = firstNonBlank(request.getHeader(oidcProperties.getCsrfHeaderName()));
+            if (!OidcTokens.constantTimeEquals(session.csrfToken(), csrfHeader)) {
+                authAuditLogger.denied(
+                        session.identity().tenantId(),
+                        auditRegion,
+                        session.identity().userId(),
+                        session.identity().roles(),
+                        "auth.csrf",
+                        "csrf_token_invalid",
+                        requestId,
+                        userAgent);
+                rejectForbidden(
+                        response,
+                        requestId,
+                        "CSRF 校验失败",
+                        oidcProperties.getCsrfHeaderName(),
+                        "请求头缺失或与双提交令牌不一致");
+                return;
+            }
+        }
+
+        UUID regionId = resolveOidcRegion(session, request, response, requestId, userAgent);
+        if (regionId == null) {
+            return;
+        }
+        TenantContext context = new TenantContext(
+                session.identity().tenantId(),
+                regionId,
+                session.identity().userId(),
+                session.identity().roles(),
+                requestId,
+                userAgent);
+        proceed(filterChain, request, response, context, requestId);
+    }
+
+    private UUID resolveOidcRegion(
+            OidcSession session,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            String requestId,
+            String userAgent)
+            throws IOException {
+        String regionRaw = firstNonBlank(request.getHeader(HEADER_REGION));
+        if (regionRaw == null) {
+            UUID fallback = session.identity().regionIds().stream().sorted().findFirst().orElse(null);
+            if (fallback == null) {
+                rejectAuthentication(response, requestId, "会话未授权任何区域");
+            }
+            return fallback;
+        }
+        UUID requested = parseUuid(regionRaw);
+        if (requested == null) {
+            reject(
+                    response,
+                    requestId,
+                    CODE_CONTEXT_INVALID,
+                    "区域上下文格式非法",
+                    List.of(HEADER_REGION + " 必须为 UUID"));
+            return null;
+        }
+        if (!session.identity().regionIds().contains(requested)) {
+            authAuditLogger.denied(
+                    session.identity().tenantId(),
+                    requested,
+                    session.identity().userId(),
+                    session.identity().roles(),
+                    "auth.context",
+                    "region_not_allowed",
+                    requestId,
+                    userAgent);
+            rejectForbidden(
+                    response,
+                    requestId,
+                    "无权限或越域访问",
+                    "regionId",
+                    "请求区域不在会话授权范围内");
+            return null;
+        }
+        return requested;
+    }
+
+    private void proceed(
+            FilterChain filterChain,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            TenantContext context,
+            String requestId)
+            throws ServletException, IOException {
         request.setAttribute(TenantContext.ATTRIBUTE, context);
         MDC.put("traceId", requestId);
         try {
@@ -159,16 +289,42 @@ public class TenantContextFilter extends OncePerRequestFilter {
         }
     }
 
-    private void rejectAuthentication(HttpServletResponse response, String requestId) throws IOException {
+    private static boolean isMutating(String method) {
+        if (method == null) {
+            return false;
+        }
+        String normalized = method.toUpperCase(Locale.ROOT);
+        return normalized.equals("POST")
+                || normalized.equals("PUT")
+                || normalized.equals("PATCH")
+                || normalized.equals("DELETE");
+    }
+
+    private void rejectAuthentication(
+            HttpServletResponse response, String requestId, String message) throws IOException {
         response.setStatus(401);
         response.setCharacterEncoding("UTF-8");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        ApiError error =
-                ApiError.of(
-                        CODE_AUTH_REQUIRED,
-                        "请求未通过认证：当前环境不接受测试身份请求头",
-                        requestId,
-                        false);
+        ApiError error = ApiError.of(CODE_AUTH_REQUIRED, message, requestId, false);
+        objectMapper.writeValue(response.getWriter(), error);
+    }
+
+    private void rejectForbidden(
+            HttpServletResponse response,
+            String requestId,
+            String message,
+            String field,
+            String reason)
+            throws IOException {
+        response.setStatus(403);
+        response.setCharacterEncoding("UTF-8");
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        ApiError error = new ApiError(
+                CODE_AUTHZ_DENIED,
+                message,
+                List.of(new ApiError.Detail(field, reason)),
+                requestId,
+                false);
         objectMapper.writeValue(response.getWriter(), error);
     }
 
@@ -183,6 +339,18 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 .toList();
         ApiError error = new ApiError(code, message, errorDetails, requestId, false);
         objectMapper.writeValue(response.getWriter(), error);
+    }
+
+    public static String resolveRequestId(HttpServletRequest request) {
+        String requestId = firstNonBlank(request.getHeader(HEADER_REQUEST_ID));
+        String traceId = resolveTraceId(request);
+        if (traceId != null) {
+            requestId = traceId;
+        }
+        if (requestId == null) {
+            requestId = UUID.randomUUID().toString();
+        }
+        return requestId;
     }
 
     /**

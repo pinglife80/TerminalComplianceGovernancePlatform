@@ -48,6 +48,30 @@ tcgp:
   security:
     # 默认与生产配置关闭测试身份请求头，fail-closed；仅本地 demo 与测试 profile 开启。
     trusted-headers-enabled: ${TCGP_SECURITY_TRUSTED_HEADERS_ENABLED:false}
+  auth:
+    oidc:
+      # M2-02 本地技术准备：默认关闭；启用时禁止与测试身份请求头并存（ADR-0006）。
+      enabled: ${AUTH_OIDC_ENABLED:false}
+      issuer: ${AUTH_OIDC_ISSUER:}
+      client-id: ${AUTH_OIDC_CLIENT_ID:}
+      client-secret: ${AUTH_OIDC_CLIENT_SECRET:}
+      audience: ${AUTH_OIDC_AUDIENCE:}
+      redirect-uri: ${AUTH_OIDC_REDIRECT_URI:}
+      post-login-redirect: ${AUTH_OIDC_POST_LOGIN_REDIRECT:/}
+      post-logout-redirect: ${AUTH_OIDC_POST_LOGOUT_REDIRECT:/}
+      scope: ${AUTH_OIDC_SCOPE:openid profile email}
+      group-claim: ${AUTH_GROUP_CLAIM:groups}
+      tenant-claim: ${AUTH_OIDC_TENANT_CLAIM:tenant_id}
+      region-claim: ${AUTH_OIDC_REGION_CLAIM:region_ids}
+      amr-claim: ${AUTH_OIDC_AMR_CLAIM:amr}
+      cookie-secure: ${AUTH_OIDC_COOKIE_SECURE:true}
+      allow-insecure-cookies: ${AUTH_OIDC_ALLOW_INSECURE_COOKIES:false}
+      session-absolute-ttl: ${AUTH_OIDC_SESSION_ABSOLUTE_TTL:8h}
+      session-idle-ttl: ${AUTH_OIDC_SESSION_IDLE_TTL:30m}
+      auth-request-ttl: ${AUTH_OIDC_AUTH_REQUEST_TTL:5m}
+      clock-skew: ${AUTH_OIDC_CLOCK_SKEW:60s}
+      http-connect-timeout: ${AUTH_OIDC_HTTP_CONNECT_TIMEOUT:2s}
+      http-read-timeout: ${AUTH_OIDC_HTTP_READ_TIMEOUT:5s}
   audit:
     store: ${AUDIT_STORE:postgres}
     retry:

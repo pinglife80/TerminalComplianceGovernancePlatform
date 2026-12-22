@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.5 |
+| 版本 | V1.6 |
 | 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
@@ -72,7 +72,7 @@
 | device_id 五级优先级派生与 HMAC-SHA-256 | 支持（M1 证据） | 全局 MAC > 证书指纹 > 设备证明账号 > IP+Hostname > sysName；跨租户/区域不同摘要 | 保持；新增场景回归不降低优先级 |
 | 租户/区域隔离与 RLS | 支持（M1 证据） | 应用角色非 owner/BYPASSRLS，跨区域 RLS 0 行，越权 403 | M2-01/05 在目标环境复验 |
 | L3 `*_cipher` / `*_hmac` 与明文查看审计 | 支持（M1 证据） | 落盘字段加密/HMAC，L3 默认脱敏，明文查看写审计；当前使用 fake KMS | 生产密钥接入由 [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 关闭 |
-| 真实 OIDC/AD、MFA、break-glass | 外部阻塞 | ADR-0006 已确定，当前仅本地账号/测试桩 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02） |
+| 真实 OIDC/AD、MFA、break-glass | 外部阻塞（本地 OIDC 技术准备完成） | ADR-0006 已确定；本地标准 OIDC 测试 IdP 已验证 Authorization Code + PKCE、发现文档/JWKS 签名与轮换、组映射/最小权限/ADMIN 独占/缺组与缺 MFA 拒绝、租户/区域声明、HttpOnly+Secure+SameSite=Lax 会话 Cookie（8h/30m）、双提交 CSRF、RP-initiated 登出与单次刷新令牌轮换；真实 IdP/AD、break-glass 与生产 MFA 策略仍待接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02，本地准备 #207/#208） |
 | 外部 KMS/Vault 与轮换/历史读取 | 外部阻塞 | ADR-0004 已确定，当前仅 fake KMS 与接口抽象 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02） |
 | 来源可信度融合、被动指纹、在线状态与 IP 绑定历史 | 部分支持/未完整 | 具备稳定键优先级与冲突标记基础，完整融合与指纹库未验收 | 不在 M2 试点；后续 R1 收口/M3 |
 
@@ -107,7 +107,7 @@
 | 基础告警与失败终态审计 | 支持（M1 证据） | 设备拒绝/回滚/重试耗尽等告警与审计通过；仅本地指标/告警路由 | M2-03 接入外部通道 |
 | 告警生命周期状态机与通知闭环 | 支持（M2-04 基线） | V10 迁移新增区域 `alert/alert_event/alert_notification`（FORCE RLS）；状态机 `NEW→ACKNOWLEDGED→ESCALATED→RESOLVED→CLOSED` 与 `NEW→RESOLVED`，非法迁移 409；去重聚合、按级别自动升级阈值、处置/对账/投递/证书/容量告警源监控、查询与处理 API（RBAC/幂等/控制面与区域审计）、通知重试 3 次后降级并产生失败告警；主链 E2E 覆盖处置失败告警确认/升级/解决/关闭与对账告警同步 | 外部商业通知通道验证由 M2-03（外部阻塞）；抑制/静默完整策略后续运营（#190 已关闭，见 #204/#205） |
 | 审计双链、篡改/删尾/整链删除检测、待补写恢复 | 支持（M1 证据） | 恢复演练与 staging 授权 smoke 通过，双链最终有效 | 目标环境由 M2-01/08 复验 |
-| L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计 | 真实角色由 M2-02 接入 |
+| L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计 | 角色映射本地准备已完成（#207/#208），真实角色由 M2-02 接入 |
 | 审计查询与链校验 | 支持（M1 证据） | 审计页、Trace/设备过滤与双链校验通过 | M2-02/08 复验 |
 | 审计导出水印/签名/审批 | 未支持 | UC-06 导出闭环未实现 | 不在 M2 试点；后续 R1/R2 |
 | 冷热分层、WORM 3 年、根哈希归档 | 未支持 | 属 R2/M3 | M3-07 |
@@ -117,7 +117,7 @@
 
 | 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
 |---|---|---|---|
-| RBAC 四角色与权限边界 | 支持（M1 证据，本地） | ADMIN/operator/auditor/observer 权限矩阵与 axe/越权用例通过；真实 IdP 由 M2-02 接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) |
+| RBAC 四角色与权限边界 | 支持（M1 证据，本地） | ADMIN/operator/auditor/observer 权限矩阵与 axe/越权用例通过；OIDC 组映射与拒绝用例本地准备已完成（#207/#208），真实 IdP 由 M2-02 接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) |
 | 门户六页与五态 | 支持（M1 证据） | `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 真实数据渲染与状态验证 | M2-01/08 目标环境复验 |
 | 指标、结构化日志、trace 与脱敏 | 支持（M1 证据） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过 | 目标 APM/ServiceMonitor 由 M2-03 |
 | APM、外部告警通道、ServiceMonitor | 外部阻塞 | 产品选型与集群未就绪 | M2-03 |
@@ -175,3 +175,4 @@ M2-02（真实身份/KMS）、M2-03（APM/外部告警）、M2-01/05/07（目标
 | V1.3 | 2026-12-22 | #199 规则动作/审批要求传递到检测结果与契约，更新高风险审批状态；#189 执行闭环继续开放 |
 | V1.4 | 2026-12-22 | #201/#202 完成动作审批状态机、双人复核/单人替代声明、审批 API、生效窗口与自动到期、审计与主链 E2E；冻结试点“默认关闭未经审批自动阻断”口径并关闭 GAP-M2-04-02 |
 | V1.5 | 2026-12-22 | #204/#205 完成告警状态机、去重聚合、自动升级、通知重试/降级/失败告警、查询与处理 API、审计与主链 E2E；关闭 GAP-M2-04-03，外部通知通道验证留 M2-03 |
+| V1.6 | 2026-12-22 | #207/#208 完成 M2-02 本地 OIDC 技术准备（PKCE、JWKS 校验/轮换、组映射/最小权限/ADMIN 独占/MFA 声明拒绝、会话 Cookie/CSRF/登出/刷新轮换与租户区域校验）并经本地标准 OIDC 测试 IdP 验证；真实 IdP/AD、break-glass 与外部 KMS/Vault 仍外部阻塞 |

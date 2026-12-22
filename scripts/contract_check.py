@@ -2,7 +2,7 @@
 """契约深度校验，供 make contract-check 与 CI 调用。
 
 默认行为：
-- OpenAPI：结构、operationId、路径参数、错误模型、L3 字段边界；安装
+- OpenAPI：结构、operationId、路径参数、错误模型、3xx 重定向 Location 声明、L3 字段边界；安装
   openapi-spec-validator 时再做官方规范校验。
 - Proto：proto3、包名与目录一致、枚举零值、字段号唯一与保留段、import 完整性；
   安装 buf 时再执行 buf lint。
@@ -112,6 +112,14 @@ def is_error_schema(spec: dict, schema: dict) -> bool:
     return {"field", "reason"}.issubset(item_required)
 
 
+def is_redirect_code(code) -> bool:
+    return str(code).startswith("3")
+
+
+def is_success_code(code) -> bool:
+    return str(code).startswith("2") or is_redirect_code(code)
+
+
 def check_openapi(path: Path) -> None:
     spec = load_yaml(path)
     if spec is None:
@@ -177,9 +185,19 @@ def check_openapi(path: Path) -> None:
             if not isinstance(responses, dict) or not responses:
                 fail(f"{where} 缺少 responses")
             else:
-                if not any(str(code).startswith("2") for code in responses):
-                    fail(f"{where} 缺少 2xx 成功响应")
+                if not any(is_success_code(code) for code in responses):
+                    fail(f"{where} 缺少 2xx/3xx 成功响应")
                 for code, response in responses.items():
+                    if is_redirect_code(code):
+                        if not isinstance(response, dict):
+                            fail(f"{where} 重定向响应 {code} 定义非法")
+                            continue
+                        if "$ref" in response:
+                            response = resolve_ref(spec, response["$ref"]) or {}
+                        headers = response.get("headers") or {}
+                        if not any(str(name).lower() == "location" for name in headers):
+                            fail(f"{where} 重定向响应 {code} 必须声明 Location 头")
+                        continue
                     if not str(code).startswith("4"):
                         continue
                     if not isinstance(response, dict):

@@ -193,11 +193,21 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     }
 
     private static String cacheKey(HttpServletRequest request, String key) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String tenant = context != null
+                ? context.tenantId().toString()
+                : String.valueOf(request.getHeader("X-Tenant-Id"));
+        String region = context != null
+                ? context.regionId().toString()
+                : String.valueOf(request.getHeader("X-Region-Id"));
+        String user = context != null
+                ? context.userId()
+                : String.valueOf(request.getHeader("X-User-Id"));
         return String.join(
                 "|",
-                String.valueOf(request.getHeader("X-Tenant-Id")),
-                String.valueOf(request.getHeader("X-Region-Id")),
-                String.valueOf(request.getHeader("X-User-Id")),
+                tenant,
+                region,
+                user,
                 request.getMethod(),
                 request.getRequestURI(),
                 key);
