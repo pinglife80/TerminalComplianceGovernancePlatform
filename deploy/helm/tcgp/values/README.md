@@ -28,7 +28,7 @@
 
 - staging 控制面显式使用同 namespace 的 `http://tcgp-data-plane:8081`。
 - 生产控制面 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`（默认 fail-closed，测试身份请求头返回 401 `AUTH_401`）；仅 staging 覆盖层与本地 demo/测试 profile 显式开启。
-- OIDC 本地技术准备已完成（#207/#208）：非敏感配置通过 `config` 注入 `AUTH_OIDC_ISSUER`、`AUTH_OIDC_CLIENT_ID`、`AUTH_OIDC_AUDIENCE`、`AUTH_OIDC_REDIRECT_URI`、`AUTH_GROUP_CLAIM`、`AUTH_OIDC_COOKIE_SECURE` 等，`AUTH_OIDC_CLIENT_SECRET` 仅由 `existingSecret` 注入，禁止进入 Git；启用时 `AUTH_OIDC_ENABLED=true` 且必须保持 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，启动断言会拒绝两者并存或缺少必填项/非安全 Cookie。真实企业 IdP/AD、break-glass 与外部 KMS/Vault 仍待 M2-02 外部环境验证。
+- OIDC 本地技术准备已完成（#207/#208）：非敏感配置通过 `config` 注入 `AUTH_OIDC_ISSUER`、`AUTH_OIDC_CLIENT_ID`、`AUTH_OIDC_AUDIENCE`、`AUTH_OIDC_REDIRECT_URI`、`AUTH_GROUP_CLAIM`、`AUTH_OIDC_COOKIE_SECURE` 等，`AUTH_OIDC_CLIENT_SECRET` 仅由 `existingSecret` 注入，禁止进入 Git；启用时 `AUTH_OIDC_ENABLED=true` 且必须保持 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，启动断言会拒绝两者并存或缺少必填项/非安全 Cookie。真实企业 IdP/AD、break-glass 与外部 KMS/Vault 的适配代码在 M2-02 用本地标准组件验证，企业生产服务现场接入与目标环境验证归 M4-08。
 - 生产控制面必须显式设置 `config.DATA_PLANE_URL` 为区域 Ingress/网关的 HTTPS 地址；空地址、明文 HTTP、裸 Service 名称和 `*.svc*` 均渲染失败。不得假设另一集群的 ClusterIP Service 可达。
 - 生产 NetworkPolicy 同时声明 Ingress/Egress，空 egress 会渲染失败。生产基线的 `0.0.0.0/0` 仅配合端口限制，实际部署必须按区域网关、数据库、Kafka 与设备 CIDR 进一步收敛。
 - control-plane HPA 的 `tcgp_reconciliation_diff` 依赖 Prometheus Adapter；data-plane 的 `kafka_consumergroup_lag{topic="detected.results"}` 依赖 Kafka Exporter/Prometheus Adapter。生产后端启用 HPA 必须有业务指标和 PDB，多副本必须配置 topology spread；这些外部组件与网络连通性仍需集群验证。
@@ -37,9 +37,9 @@
 
 采集 TLS 证书/私钥与 CA 同样只能由 Secret 以文件挂载注入：通过 `extraVolumes` 引用 Secret、`extraVolumeMounts` 挂载到容器只读路径，并在 `config` 中仅填写 `INGEST_SYSLOG_TLS_CERT_FILE`、`INGEST_SYSLOG_TLS_KEY_FILE`、`INGEST_SYSLOG_TLS_CLIENT_CA_FILE`、`INGEST_PULL_CA_FILE`、`INGEST_PULL_CLIENT_CERT_FILE`、`INGEST_PULL_CLIENT_KEY_FILE` 等路径；`extraPorts` 与 `networkPolicy.additionalFrom` 只开放所需 TLS 端口和来源网段。生产设置 `INGEST_PULL_REQUIRE_TLS=true` 并关闭明文 Syslog 监听。
 
-Prometheus Operator ServiceMonitor（M2-03 #212）：values 提供 `serviceMonitor.enabled`（默认 `false`）、`interval`、`scrapeTimeout`、`additionalLabels`、`path`、`relabelings`、`metricRelabelings`。启用后 control-plane 采集 `/actuator/prometheus`、data-plane 采集 `/metrics`，`scheme=http` 通过同命名空间 `http` Service 端口抓取；frontend 不提供指标端点，启用会被 Helm 校验拒绝。生产基线默认关闭以避免目标集群未安装 `monitoring.coreos.com` CRD 时阻断 Argo CD 同步；安装 Prometheus Operator 后按集群 Prometheus 选择器配置 `additionalLabels`（如 `release: kube-prometheus-stack`）再开启。目标环境采集验证仍归 M2-03 #183，不以模板存在冒充已接入。
+Prometheus Operator ServiceMonitor（M2-03 #212）：values 提供 `serviceMonitor.enabled`（默认 `false`）、`interval`、`scrapeTimeout`、`additionalLabels`、`path`、`relabelings`、`metricRelabelings`。启用后 control-plane 采集 `/actuator/prometheus`、data-plane 采集 `/metrics`，`scheme=http` 通过同命名空间 `http` Service 端口抓取；frontend 不提供指标端点，启用会被 Helm 校验拒绝。生产基线默认关闭以避免目标集群未安装 `monitoring.coreos.com` CRD 时阻断 Argo CD 同步；安装 Prometheus Operator 后按集群 Prometheus 选择器配置 `additionalLabels`（如 `release: kube-prometheus-stack`）再开启。目标环境采集验证归 M4-08（原 M2-03 #183 目标环境部分），不以模板存在冒充已接入。
 
-告警生命周期默认由区域数据面消费 `action_alert`、未发布 outbox、接入背压/死信阈值与配置证书到期产生告警；`ALERT_WORKER_INTERVAL`、`ALERT_ESCALATE_HIGH`、`ALERT_ESCALATE_CRITICAL`、`ALERT_NOTIFY_MAX_ATTEMPTS`、`ALERT_NOTIFY_BACKOFF`、`ALERT_CERT_WARNING` 可通过非敏感 `config` 覆盖。`ALERT_WEBHOOK_URL` 仅在 M2-03 外部通道就绪后配置可信内网地址；默认使用日志通知渠道，失败重试耗尽后降级并产生失败告警。
+告警生命周期默认由区域数据面消费 `action_alert`、未发布 outbox、接入背压/死信阈值与配置证书到期产生告警；`ALERT_WORKER_INTERVAL`、`ALERT_ESCALATE_HIGH`、`ALERT_ESCALATE_CRITICAL`、`ALERT_NOTIFY_MAX_ATTEMPTS`、`ALERT_NOTIFY_BACKOFF`、`ALERT_CERT_WARNING` 可通过非敏感 `config` 覆盖。`ALERT_WEBHOOK_URL` 仅在 M4-08 外部通道现场接入后配置可信内网地址（M2-03 本地验证告警规则与降级）；默认使用日志通知渠道，失败重试耗尽后降级并产生失败告警。
 
 高风险动作审批默认要求双人复核（`ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS=2`、`ENFORCEMENT_SINGLE_OPERATOR_MODE=false`）；生产区域 values 必须显式配置审批阈值与窗口，不得静默启用单人替代。`staging-data-plane.yaml` 为单节点合成验证显式开启 `ENFORCEMENT_SINGLE_OPERATOR_MODE=true`，要求审批携带 `changeTicket` 并在 `action_approval` 与审计中声明；该取值不得直接复制到生产区域。
 

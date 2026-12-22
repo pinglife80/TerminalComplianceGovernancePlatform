@@ -64,7 +64,7 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `ALERT_WORKER_INTERVAL` | `2s` | 告警同步/自动升级/到期通知处理周期 |
 | `ALERT_ESCALATE_HIGH` / `ALERT_ESCALATE_CRITICAL` | `15m` / `5m` | NEW 告警未确认自动升级阈值 |
 | `ALERT_NOTIFY_MAX_ATTEMPTS` / `ALERT_NOTIFY_BACKOFF` | `3` / `1s` | 通知失败重试次数与指数退避基数 |
-| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | 空 / `3s` | 可选通知 Webhook；外部通道联调留待 M2-03，生产关闭或指向可信内网通道 |
+| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | 空 / `3s` | 可选通知 Webhook；外部通道联调留待 M4-08（原 M2-03），M2 验证本地告警规则与降级；生产关闭或指向可信内网通道 |
 | `ALERT_CAPACITY_BACKPRESSURE_THRESHOLD` / `ALERT_CAPACITY_DLQ_THRESHOLD` | `1000` / `100` | 接入背压/死信容量告警阈值 |
 | `ALERT_CERT_WARNING` | `720h` | 采集证书到期预警窗口 |
 
@@ -76,7 +76,7 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 
 高风险动作审批（M2-04 #189）：试点默认关闭未经审批的自动阻断，`BLOCK`/`QUARANTINE`/`VLAN_MOVE`/`PORT_ISOLATE` 等设备动作在 FAIL 检测结果后先持久化为 `CREATED + approval_state=PENDING`，未审批/拒绝/逾期/生效窗口外均不会进入设备执行。审批统一经控制面 `POST /api/v1/actions/{actionId}:approve`（需 `enforcement:execute` 权限与 `Idempotency-Key`，请求体 `approved`、`note`、可选 `validUntil`/`changeTicket`，控制面写入 `action.approve` 审计并经区域内部端点转发）；数据面将审批申请、审批/拒绝、审批逾期、生效窗口到期回滚写入区域审计哈希链，并在 `ENFORCEMENT_WORKER_INTERVAL` 周期内恢复已审批动作及执行到期清理。默认双人复核要求 2 名不同审批人；`ENFORCEMENT_SINGLE_OPERATOR_MODE=true` 时降为 1 人且必须填写 `changeTicket` 声明单人替代。生效窗口到期对 `EFFECTIVE` 动作自动补偿回滚，续期必须重新审批。本地/CI 主链 E2E 使用单人替代声明（`CHG-E2E-*`）覆盖待审批、审批执行、拒绝、逾期与窗口到期回滚；生产区域 Helm values 不默认开启单人模式，按组织审批能力显式配置。
 
-告警生命周期与通知（M2-04 #190）：区域数据面通过 V10 迁移持久化 `alert`、`alert_event`、`alert_notification`（租户/区域 FORCE RLS）。状态机为 `NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED`，允许 `NEW → RESOLVED`（自动恢复），其余迁移返回 409；去重键对活跃告警聚合计数，按级别阈值自动升级未确认告警。控制面接口为 `GET /api/v1/alerts`、`GET /api/v1/alerts/{alertId}`、`POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close`（需 `alert:read`/`alert:write` 与 `Idempotency-Key`，写控制面 `alert.*` 审计）；区域审计链记录 `alert.created/acknowledged/escalated/resolved/closed` 与 `alert.notification.failed`。Worker 周期同步 `action_alert` 为处置/对账告警、监控未发布 outbox 投递失败、接入背压/死信阈值与配置证书到期（`INGEST_SYSLOG_TLS_CERT_FILE`/`INGEST_PULL_CLIENT_CERT_FILE`）；告警创建与迁移生成通知任务，失败按 `ALERT_NOTIFY_BACKOFF` 指数退避重试至 `ALERT_NOTIFY_MAX_ATTEMPTS` 后降级到日志渠道，并生成 `NOTIFICATION_FAILED` 告警与审计，不吞错。演练：在 staging/本地制造一次处置失败或回读不一致告警，使用控制面 API 依次确认、升级、解决、关闭并查询 `alert_event` 与 `audit_record`；外部商业通知通道与静默/维护窗口策略由 M2-03/后续运营承接。
+告警生命周期与通知（M2-04 #190）：区域数据面通过 V10 迁移持久化 `alert`、`alert_event`、`alert_notification`（租户/区域 FORCE RLS）。状态机为 `NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED`，允许 `NEW → RESOLVED`（自动恢复），其余迁移返回 409；去重键对活跃告警聚合计数，按级别阈值自动升级未确认告警。控制面接口为 `GET /api/v1/alerts`、`GET /api/v1/alerts/{alertId}`、`POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close`（需 `alert:read`/`alert:write` 与 `Idempotency-Key`，写控制面 `alert.*` 审计）；区域审计链记录 `alert.created/acknowledged/escalated/resolved/closed` 与 `alert.notification.failed`。Worker 周期同步 `action_alert` 为处置/对账告警、监控未发布 outbox 投递失败、接入背压/死信阈值与配置证书到期（`INGEST_SYSLOG_TLS_CERT_FILE`/`INGEST_PULL_CLIENT_CERT_FILE`）；告警创建与迁移生成通知任务，失败按 `ALERT_NOTIFY_BACKOFF` 指数退避重试至 `ALERT_NOTIFY_MAX_ATTEMPTS` 后降级到日志渠道，并生成 `NOTIFICATION_FAILED` 告警与审计，不吞错。演练：在 staging/本地制造一次处置失败或回读不一致告警，使用控制面 API 依次确认、升级、解决、关闭并查询 `alert_event` 与 `audit_record`；外部商业通知通道与静默/维护窗口策略由 M4-08/后续运营承接（M2-03 验证本地告警规则、通知降级与演练记录）。
 
 OIDC 认证（M2-02 本地技术准备 #207/#208）：控制面 BFF 已实现 OIDC Authorization Code + PKCE（`state`/`nonce`/`code_verifier` 一次性事务 Cookie 绑定）、发现文档与 JWKS 校验（`iss`/`aud`/`exp`/`nbf`/`nonce`，60 秒时钟偏差，未知 `kid` 强制刷新 JWKS 支持轮换窗口）、组映射与拒绝用例（未匹配组/缺组/缺 MFA 默认拒绝，ADMIN 组必须独占，多组取权限并集）、租户/区域声明校验、`HttpOnly + Secure + SameSite=Lax` 会话 Cookie（绝对 8h/空闲 30m）、写请求双提交 CSRF、RP-initiated 登出与单次刷新令牌轮换。接口：`GET /api/v1/auth/login`（302 跳转 IdP 并写短期 `TCGP_AUTH_TX`）、`GET /api/v1/auth/callback`（302 返回门户并下发 `TCGP_SESSION`/`TCGP_CSRF`）、`GET /api/v1/auth/session`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`（后两者需 `Idempotency-Key` 与 `X-CSRF-Token`）；未启用 OIDC 时返回 503。启用配置（`tcgp.auth.oidc.*` / `AUTH_OIDC_*`）：`AUTH_OIDC_ENABLED=true`、`AUTH_OIDC_ISSUER`、`AUTH_OIDC_CLIENT_ID`、`AUTH_OIDC_CLIENT_SECRET`（仅由 Secret 注入）、`AUTH_OIDC_AUDIENCE`、`AUTH_OIDC_REDIRECT_URI`、`AUTH_OIDC_POST_LOGIN_REDIRECT`/`AUTH_OIDC_POST_LOGOUT_REDIRECT`、`AUTH_OIDC_SCOPE`、`AUTH_GROUP_CLAIM`（默认 `groups`）、`AUTH_OIDC_TENANT_CLAIM`/`AUTH_OIDC_REGION_CLAIM`/`AUTH_OIDC_AMR_CLAIM`、`AUTH_OIDC_COOKIE_SECURE`（默认 `true`，仅本地 HTTP 调试显式 `AUTH_OIDC_ALLOW_INSECURE_COOKIES=true`）、`AUTH_OIDC_SESSION_ABSOLUTE_TTL`/`AUTH_OIDC_SESSION_IDLE_TTL`/`AUTH_OIDC_AUTH_REQUEST_TTL`/`AUTH_OIDC_CLOCK_SKEW`/`AUTH_OIDC_HTTP_CONNECT_TIMEOUT`/`AUTH_OIDC_HTTP_READ_TIMEOUT`；组映射默认按 ADR-0006（`tcgp-security-admin`→ADMIN 独占、`tcgp-operator`→OPERATOR、`tcgp-auditor`→AUDITOR、`tcgp-observer`→VIEWER），可用 `tcgp.auth.oidc.group-mapping.*` 覆盖；ADMIN/AUDITOR 需要 `amr` 含 `mfa`/`otp`/`webauthn`/`hwk`。启动断言：启用 OIDC 时禁止与 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true` 并存，且要求 issuer/redirect-uri 为 https（除非显式允许不安全本地调试），缺少必填项或 Cookie 非 Secure 拒绝启动。会话建立后租户、用户与角色只取自服务端会话并忽略伪造的 `X-Tenant-Id`/`X-Roles`/`X-User-Id`，`X-Region-Id` 仅可选择会话授权区域并校验归属（越域 403 并审计）。登录成功/失败、登出、角色变更、CSRF 与区域越权均写控制面审计；refresh_token 必须单次使用并轮换，IdP 返回 `invalid_grant` 或缺失新 refresh_token 时撤销会话并审计拒绝；刷新响应若返回 `id_token`，必须保持相同 `sub`/`tenant_id` 并携带组与 `amr` 声明，映射被拒绝或身份不一致时撤销会话并写审计拒绝（不返回 `id_token` 时保留原会话声明仅轮换令牌）。运维验证：`OidcLoginFlowIntegrationTest` 使用本地标准 OIDC 测试 IdP 覆盖上述正向与拒绝用例，真实企业 IdP/AD、break-glass 与外部 KMS/Vault 接入仍由 #182 外部阻塞。
 
@@ -221,9 +221,9 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 - 目标 TLS 在入口 Ingress 或云负载均衡终止，仅开放 HTTPS；HTTP 请求返回 301 跳转 HTTPS。
 - 目标采用 ACME（Let's Encrypt）与 cert-manager `ClusterIssuer` 自动签发；单域名走 HTTP-01，泛域名走 DNS-01。该链路尚未在真实集群部署验证。
 - 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；外部 KMS/Vault 适配尚未完成，不能仅凭 Secret 引用宣称落地。
-- 目标证书有效期 90 天、到期前 30 天自动续期；续期失败的目标路径为 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。外部 IM 通道与演练由 M2-03 验收。
+- 目标证书有效期 90 天、到期前 30 天自动续期；续期失败的目标路径为 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。外部 IM 通道与演练由 M4-08 验收（原 M2-03 目标环境部分）。
 
-### 3.2 选定部署形态（A/B/C）的 Kubernetes 生产部署目标（Helm + Argo CD，本地单节点 K3s 已验证 staging 子集；目标生产环境未验证）
+### 3.2 选定部署形态（A/B/C 或 D/E）的生产部署目标与检查清单（Helm + Argo CD / Compose / K3s 单节点；本地 staging 已验证子集，目标环境验收归 M4-08）
 
 Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。A/B/C 三种部署形态共用同一套镜像和清单，环境差异只落在基础设施、values/Secret 与 GitOps 目标上（形态说明见 [deployment-topologies.md](deployment-topologies.md)）。现有 Chart 已在代码基线 `1787fb2` 的本地单节点 K3s `tcgp-staging` 上以不可变 digest 完成三角色部署、迁移、四类真实 smoke 与生产 profile 前端 HPA/PDB/拓扑对象验证（[staging-k3s.md](staging-k3s.md)）；Argo CD 控制器同步、任一形态的目标生产集群、Ingress 控制器与 cert-manager TLS 未在本地验证，不得据此宣称生产已部署。
 
@@ -257,7 +257,7 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
      --set "image.digest=${FRONTEND_DIGEST}" > /dev/null
    ```
    单仓库机读正反例回归可执行 `python3 scripts/release/test_helm.py`（覆盖缺失 digest、生产 URL、ServiceMonitor 与 staging egress）。
-2. 生产部署预检（M2-01 #213，只读）：
+2. 生产部署预检（原 M2-01 #213，只读；静态/本地验证属 M2，目标集群预检归 M4-08）：
    ```bash
    CONTROL_DIGEST=sha256:<64位小写十六进制> \
    DATA_DIGEST=sha256:<64位小写十六进制> \
@@ -278,12 +278,12 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    - [ ] Secret 键（仅引用，禁止入库）：
      - 控制面 `tcgp-control-plane-secrets`：`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`；启用 OIDC 时另含 `AUTH_OIDC_CLIENT_SECRET`
      - 控制面迁移 `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
-     - 数据面 `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`；外部 KMS 适配完成前运行时仍读取 `L3_FAKE_KMS_KEY_ID`/`L3_FAKE_KMS_KEK`（不得视为生产密钥闭环，外部 KMS 由 M2-02 #182 关闭）
+     - 数据面 `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`；外部 KMS 适配完成前运行时仍读取 `L3_FAKE_KMS_KEY_ID`/`L3_FAKE_KMS_KEK`（不得视为生产密钥闭环；外部 KMS 适配代码由 M2-02 在本地标准组件验证，企业生产服务现场接入由 M4-08 完成）
      - 区域迁移 `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
-   - [ ] 集群前置：目标 namespace、IngressClass、cert-manager ClusterIssuer/DNS、Argo CD `Application` CRD 与 `tcgp` Project 就绪；如需指标采集，安装 Prometheus Operator 后开启 `serviceMonitor.enabled=true` 并配置 `serviceMonitor.additionalLabels`（`frontend` 不得启用；control-plane 路径 `/actuator/prometheus`、data-plane 路径 `/metrics`）。ServiceMonitor 模板与静态渲染由 `test_helm.py` 验证；目标集群采集由 M2-03 #183 验收。
+   - [ ] 集群前置：目标 namespace、IngressClass、cert-manager ClusterIssuer/DNS、Argo CD `Application` CRD 与 `tcgp` Project 就绪；如需指标采集，安装 Prometheus Operator 后开启 `serviceMonitor.enabled=true` 并配置 `serviceMonitor.additionalLabels`（`frontend` 不得启用；control-plane 路径 `/actuator/prometheus`、data-plane 路径 `/metrics`）。ServiceMonitor 模板与静态渲染由 `test_helm.py` 验证；目标集群采集由 M4-08 验收（原 M2-03 #183）。
    - [ ] 网络与安全：NetworkPolicy egress/CIDR、设备网段、Kafka/数据库端口、Syslog TLS mTLS 端口与 Secret 文件挂载、镜像拉取 Secret；无明文密钥或测试桩进入生产 profile。
    - [ ] 迁移与发布：Flyway Job 作为 Helm/Argo CD PreSync hook 执行；首次部署与重复部署/迁移幂等证据归档；回滚目标版本、回滚步骤与通知对象确认。
-   - [ ] 备份与演练：目标环境备份/恢复、故障切换与重建演练按 M2-05 #185 执行并归档原始输出；发布后按 §3.4 执行四类 smoke，留存当前 SHA、集群版本、values、digest 与输出。
+   - [ ] 备份与演练：目标环境备份/恢复、故障切换与重建演练按 M4-08 执行并归档原始输出；M2-05 负责备份/恢复脚本与本地演练；发布后按 §3.4 执行四类 smoke，留存当前 SHA、集群版本、values、digest 与输出。
 4. 通过 Argo CD 应用 `deploy/argocd/application-center.yaml` 与各区域复制替换后的 `application-region-template.yaml` 部署；自动同步关闭 prune、保留 selfHeal 检测漂移，删除资源需人工确认。目录约定见 [deploy/argocd/README.md](../deploy/argocd/README.md)。
 5. 生产 values 显式关闭 demo Profile、`DEMO_MODE=false`，并由网关/Ingress 终止 TLS；控制面通过 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false` 默认关闭测试身份请求头，关闭态下非健康检查请求返回 401 `AUTH_401`（fail-closed）。本地 demo、测试 profile、staging 覆盖层与恢复演练显式开启该开关。真实企业 IdP 接入尚未完成，禁止把替换 values/Secret 视为已接入；OIDC 协议、令牌校验、组映射与会话本地技术准备已完成并有本地标准 IdP 测试覆盖，仍需完成企业 IdP/AD 对接、break-glass 流程、外部 KMS/Vault 与目标环境验证后，才可按正式身份方案放开业务访问。域名与证书占位按 §3.1 替换。
 
@@ -592,7 +592,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 
 预期 `DataPlaneDown` 进入 firing，恢复数据面后约 2 分钟内转为 resolved。
 
-### 5.2 目标环境备份、恢复、重建与故障切换清单（M2-05 #215，待目标环境执行）
+### 5.2 目标环境备份、恢复、重建与故障切换清单（原 M2-05 #215，目标环境执行归 M4-08）
 
 > 边界：本节是选定部署形态（A/B/C，见 [deployment-topologies.md](deployment-topologies.md)）的目标生产形态环境操作约定与验证清单，尚未在目标集群/目标中间件上执行；本地 Compose 恢复演练证据（§3.5）与本地单节点 K3s 经验不等同于本节验收。托管或自建中间件的实际命令按最终选型替换，但前置检查、验证点、回滚与证据要求不得删减。所有连接串/密钥仅通过 Secret 或受控执行环境注入，不写入命令记录或仓库。
 
@@ -634,7 +634,7 @@ pg_restore --clean --if-exists --no-owner --dbname="$TARGET_PG_DSN" "tcgp_<times
 - [ ] 数据一致性：控制面/区域关键表行数与时间点对比、Outbox 无异常积压、设备/动作/告警状态与审计链 `valid=true`；抽查最近规则版本、审批记录与告警事件连续。
 - [ ] 时延测量：记录从故障注入/备份时间点到可用与数据恢复完成的实际 RPO/RTO；未达标项建 Issue 并注明整改或正式豁免。
 - [ ] 回滚方案：若恢复后发现数据或版本不一致，停止流量并回退到已验证的上一恢复点/不可变 digest；数据库迁移只允许向前兼容，不使用破坏性 down；回滚操作同样留原始输出与决策记录。
-- [ ] 归档并更新 [recovery-drill.md](recovery-drill.md) 或新增目标环境演练报告（绑定 SHA、环境、命令、原始输出与边界），完成前方可关闭 M2-05 验收项。
+- [ ] 归档并更新 [recovery-drill.md](recovery-drill.md) 或新增目标环境演练报告（绑定 SHA、环境、命令、原始输出与边界），完成前方可关闭 M4-08 目标环境验收项。
 
 ### 5.3 形态 D：Compose 单机受限部署备份与恢复（ADR-0009）
 
@@ -654,7 +654,7 @@ COMPOSE_ENV_FILE=deploy/compose/prod/compose.env \
 
 - 备份产物包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256` 与 `manifest.txt`；`manifest.txt` 明确 `secrets_included=false`，不得把 secret 与备份混放。备份目录按 `BACKUP_KEEP`（默认 14）保留最近目录，建议复制到独立加密存储。
 - 恢复前确认已停止写入与变更窗口，`checksums.sha256` 校验通过；恢复使用 `pg_restore --clean --if-exists --exit-on-error`，完成后按 §3.8 启动应用并执行健康、TLS、主链 smoke、RLS/审计链与迁移幂等验证。需要自动启动应用可显式设置 `RESTORE_START_SERVICES=1`。
-- 脚本仅校验备份/恢复与 Compose 配置，不替代 M2-05 目标环境 RPO/RTO 与故障切换演练；后续目标主机演练必须留存当前 SHA、命令、原始输出、备份校验与恢复耗时。
+- 脚本仅校验备份/恢复与 Compose 配置，M2-05 负责本地脚本与演练，不替代 M4-08 目标环境 RPO/RTO 与故障切换演练；后续目标主机演练必须留存当前 SHA、命令、原始输出、备份校验与恢复耗时。
 
 ### 5.4 形态 E：K3s 单节点备份与恢复（ADR-0010）
 
@@ -689,7 +689,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 | 三级升级 | `tcgp-leadership@example.com` | 数据主权、批量误阻断、审计不可用等重大事件 | 立即上报 |
 
 - 值班目标按周轮换，每周一 10:00（Asia/Shanghai）交接，覆盖 7×24；#85 关闭表示该约定已确认，实际人员排班仍在内部值班系统维护。
-- 外部告警目标统一发送至 IM 群 `tcgp-alerts`，P0/P1 同时抄送一级邮箱组；当前仅有本地 Alertmanager 路由演示，真实外部通道与可达性由 M2-03 验收。
+- 外部告警目标统一发送至 IM 群 `tcgp-alerts`，P0/P1 同时抄送一级邮箱组；当前仅有本地 Alertmanager 路由演示，真实外部通道与可达性由 M4-08 验收（原 M2-03 目标环境部分）。
 - 邮箱组与 IM 群均为别名占位，实际人员名单在内部值班系统维护，不入库。
 
 ### 6.2 升级与复盘
@@ -717,8 +717,8 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 
 ### 7.3 外部未就绪项
 
-- 按选定部署形态（A/B/C）的目标生产环境（含多节点与高可用）、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待目标环境与人工条件就绪，按 [M2 清单 §4.2](milestone-2-issues.md#42-外部未就绪项当前外部阻塞) 单列跟踪；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
-- 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；外部输入就绪后仍须完成应用适配和目标环境验证。
+- 按选定部署形态（默认 D/E 最小试点，或 A/B/C 高可用/中大规模）的目标生产环境、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待目标环境与人工条件就绪；按 2026-12-23 M2 重新基线，上述目标环境项已迁至 [M4-08](milestone-4-issues.md)，并保留在 [M2 清单 §4.2](milestone-2-issues.md#42-m4-08-承接的外部未就绪项不阻塞-m2) 说明，不阻塞 M2 功能与本地代码路径验证；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
+- 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；M2 使用本地标准组件/兼容实现验证适配代码路径，企业生产服务现场接入与目标环境验证归 M4-08。
 
 #### 7.3.1 外部 KMS/Vault 与 break-glass 接入清单（M2-02 技术准备，产品未定前不冒充完成）
 
@@ -728,7 +728,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
   2. **配置与认证**：外部 endpoint、TLS CA/客户端证书、首选认证方式（KMS IAM 角色、Vault K8s/AppRole 等）全部通过 `existingSecret`/短期令牌注入；新增 `KMS_PROVIDER`/外部 endpoint/key 前缀/TLS CA 路径等配置项需同步 config、values 文档与启动断言（生产 profile 禁止 fake KMS 回落）。
   3. **轮换与历史读取**：在外部 KMS 创建新 KEK 版本后，新写入使用 `CurrentVersion`，读取保留旧版本窗口；通过 `DecryptAndRotate` 完成懒重加密并记录迁移进度；验证轮换过程中无密文损坏、回滚可读。
   4. **故障与降级**：KMS 不可用时不得回落 fake KMS；按设计选择 fail-closed（敏感字段读写返回 503/错误并告警）或经评审的本地只读缓存策略，恢复后补写/重试；故障行为须有审计与告警。
-  5. **验收证据**：外部 KMS/Vault 测试环境完成适配器实现与测试、DEK/KEK 轮换、历史读取、懒重加密、依赖故障与回滚演练，保留 run/原始输出与 Secret 扫描结果；在此之前仅允许本地隔离 fake KMS，并保持矩阵“外部阻塞”口径。
+  5. **验收证据**：外部 KMS/Vault 测试环境完成适配器实现与测试、DEK/KEK 轮换、历史读取、懒重加密、依赖故障与回滚演练，保留 run/原始输出与 Secret 扫描结果；在此之前仅允许本地隔离 fake KMS/本地标准组件，并保持矩阵“目标环境现场接入待 M4-08 验证”口径。
 - break-glass 前置清单（与真实 IdP/KMS 配套，当前未实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault、双人审批后启用、TTL 24 小时、登录与全部操作强制审计并触发 P1 告警、支持紧急吊销；完成前本地测试账号不得进入生产 profile。
 
 ### 7.4 目标能力（非当前现状）

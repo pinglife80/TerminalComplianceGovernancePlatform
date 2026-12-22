@@ -32,9 +32,9 @@
 | 区域对账差异 | 0 条未解释 | 控制面 `tcgp_reconciliation_diff`；数据面 `enforcement_reconciliation_differences_total` |
 | 审计链校验 | 每日通过 | `GET /api/v1/audit:verify`，定时任务每小时执行 |
 
-## 目标生产环境指标接入准备（M2-03 #212，目标集群未验证）
+## 目标生产环境指标接入准备（M2-03 #212 本地/标准组件验证；目标集群验证归 M4-08）
 
-Helm Chart 提供可选 Prometheus Operator `ServiceMonitor`（`tcgp.serviceMonitor.*` / values `serviceMonitor`）：control-plane 采集 `/actuator/prometheus`、data-plane 采集 `/metrics`，通过同命名空间 `http` Service 端口抓取，frontend 不提供指标端点不得启用。默认 `serviceMonitor.enabled=false`，目标集群安装 `monitoring.coreos.com` CRD 后按 Prometheus 选择器配置 `additionalLabels` 再开启。`serviceMonitor.path`、`interval`、`scrapeTimeout`、`relabelings`/`metricRelabelings` 可按环境覆盖；模板、selector 与正反例由 `helm lint` 与 `scripts/release/test_helm.py` 静态验证。目标环境 APM/ServiceMonitor 接入、采集脱敏与告警演练仍由 M2-03 #183 验收，本地模板不替代目标环境证据。
+Helm Chart 提供可选 Prometheus Operator `ServiceMonitor`（`tcgp.serviceMonitor.*` / values `serviceMonitor`）：control-plane 采集 `/actuator/prometheus`、data-plane 采集 `/metrics`，通过同命名空间 `http` Service 端口抓取，frontend 不提供指标端点不得启用。默认 `serviceMonitor.enabled=false`，目标集群安装 `monitoring.coreos.com` CRD 后按 Prometheus 选择器配置 `additionalLabels` 再开启。`serviceMonitor.path`、`interval`、`scrapeTimeout`、`relabelings`/`metricRelabelings` 可按环境覆盖；模板、selector 与正反例由 `helm lint` 与 `scripts/release/test_helm.py` 静态验证。目标环境 APM/ServiceMonitor 接入、采集脱敏与告警演练由 M4-08 验收（原 M2-03 #183 目标环境部分），本地模板不替代目标环境证据。
 
 ## M1 真实主链当前证据（2026-12-22，代码验证基线 `main@1787fb2`，M1 已完成）
 
