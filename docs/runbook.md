@@ -59,6 +59,12 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS` | `2` | 双人复核所需不同审批人数（仅支持 1 或 2；同一审批人重复提交幂等） |
 | `ENFORCEMENT_SINGLE_OPERATOR_MODE` | `false` | 单人项目替代双人复核：阈值降为 1，审批必须提交 `changeTicket` 并在 `action_approval` 与审计记录声明；生产启用需变更单授权 |
 | `ENFORCEMENT_WORKER_INTERVAL` | `2s` | 审批通过动作恢复执行与到期清理周期 |
+| `ALERT_WORKER_INTERVAL` | `2s` | 告警同步/自动升级/到期通知处理周期 |
+| `ALERT_ESCALATE_HIGH` / `ALERT_ESCALATE_CRITICAL` | `15m` / `5m` | NEW 告警未确认自动升级阈值 |
+| `ALERT_NOTIFY_MAX_ATTEMPTS` / `ALERT_NOTIFY_BACKOFF` | `3` / `1s` | 通知失败重试次数与指数退避基数 |
+| `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | 空 / `3s` | 可选通知 Webhook；外部通道联调留待 M2-03，生产关闭或指向可信内网通道 |
+| `ALERT_CAPACITY_BACKPRESSURE_THRESHOLD` / `ALERT_CAPACITY_DLQ_THRESHOLD` | `1000` / `100` | 接入背压/死信容量告警阈值 |
+| `ALERT_CERT_WARNING` | `720h` | 采集证书到期预警窗口 |
 
 采集 TLS/mTLS 约束：最低 TLS 1.2，代码不提供跳过证书校验开关；证书与私钥只通过文件路径从集群 Secret 挂载注入，生产 Helm values 不得出现证书内容。Kubernetes 部署需通过 `extraVolumes`/`extraVolumeMounts` 挂载只读 Secret，并把监听端口加入 `extraPorts` 与 `additionalFrom`（设备网段白名单）；示例值只写路径，不写密钥。校验脚本 `scripts/release/test_helm.py` 与 Go 测试覆盖自签 CA、错误 CA、mTLS 缺证书拒绝、重连、缺文件/非法配置与 HTTPS 强制；本地 Compose/CI 仍可使用 `http://pull-fixture` 与明文 Syslog，生产不得复用。
 
@@ -67,6 +73,8 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 规则按 ID 取最高版本；同一 `event_id + rule_id + rule_version` 只产生一条结果。
 
 高风险动作审批（M2-04 #189）：试点默认关闭未经审批的自动阻断，`BLOCK`/`QUARANTINE`/`VLAN_MOVE`/`PORT_ISOLATE` 等设备动作在 FAIL 检测结果后先持久化为 `CREATED + approval_state=PENDING`，未审批/拒绝/逾期/生效窗口外均不会进入设备执行。审批统一经控制面 `POST /api/v1/actions/{actionId}:approve`（需 `enforcement:execute` 权限与 `Idempotency-Key`，请求体 `approved`、`note`、可选 `validUntil`/`changeTicket`，控制面写入 `action.approve` 审计并经区域内部端点转发）；数据面将审批申请、审批/拒绝、审批逾期、生效窗口到期回滚写入区域审计哈希链，并在 `ENFORCEMENT_WORKER_INTERVAL` 周期内恢复已审批动作及执行到期清理。默认双人复核要求 2 名不同审批人；`ENFORCEMENT_SINGLE_OPERATOR_MODE=true` 时降为 1 人且必须填写 `changeTicket` 声明单人替代。生效窗口到期对 `EFFECTIVE` 动作自动补偿回滚，续期必须重新审批。本地/CI 主链 E2E 使用单人替代声明（`CHG-E2E-*`）覆盖待审批、审批执行、拒绝、逾期与窗口到期回滚；生产区域 Helm values 不默认开启单人模式，按组织审批能力显式配置。
+
+告警生命周期与通知（M2-04 #190）：区域数据面通过 V10 迁移持久化 `alert`、`alert_event`、`alert_notification`（租户/区域 FORCE RLS）。状态机为 `NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED`，允许 `NEW → RESOLVED`（自动恢复），其余迁移返回 409；去重键对活跃告警聚合计数，按级别阈值自动升级未确认告警。控制面接口为 `GET /api/v1/alerts`、`GET /api/v1/alerts/{alertId}`、`POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close`（需 `alert:read`/`alert:write` 与 `Idempotency-Key`，写控制面 `alert.*` 审计）；区域审计链记录 `alert.created/acknowledged/escalated/resolved/closed` 与 `alert.notification.failed`。Worker 周期同步 `action_alert` 为处置/对账告警、监控未发布 outbox 投递失败、接入背压/死信阈值与配置证书到期（`INGEST_SYSLOG_TLS_CERT_FILE`/`INGEST_PULL_CLIENT_CERT_FILE`）；告警创建与迁移生成通知任务，失败按 `ALERT_NOTIFY_BACKOFF` 指数退避重试至 `ALERT_NOTIFY_MAX_ATTEMPTS` 后降级到日志渠道，并生成 `NOTIFICATION_FAILED` 告警与审计，不吞错。演练：在 staging/本地制造一次处置失败或回读不一致告警，使用控制面 API 依次确认、升级、解决、关闭并查询 `alert_event` 与 `audit_record`；外部商业通知通道与静默/维护窗口策略由 M2-03/后续运营承接。
 
 配置 `POSTGRES_DSN` 与 `KAFKA_BROKERS` 后，`tenant_id`/`region_id` 必须为 UUID。检测结果与完整 CloudEvent 在同一事务分别写入 `compliance_result`、`outbox`，relay 再投递 Kafka 并回填 `published_at`。数据库唯一约束保证进程重启后的幂等；Kafka 采用至少一次语义，消费方按 `result_id` 去重；设备事件使用稳定 `device_id_hash` 分区键，relay 通过数据库会话级设备锁保证多副本下同设备首投顺序。Kafka 失败保留 Outbox、累计 `attempts/last_error` 并持续重试，不在业务事务内远程发布。
 
@@ -98,7 +106,7 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 
 `make smoke` 执行真实主链验收，不依赖 `POST /api/v1/demo/journey`：
 
-- `tests/e2e/mainline-journey.sh` 使用 `deploy/compose/docker-compose.dev.yml` 与 `tests/e2e/docker-compose.mainline.yml` 启动隔离 Compose 栈（控制面 28080、数据面 28081、Syslog UDP 11514，数据面 `DEMO_MODE=false`），发布真实规则并通过真实 Syslog UDP 与 HTTP Pull fixture 贯穿检测、PostgreSQL/Outbox/Kafka、审批门禁、唯一处置命令、回读与审计；覆盖重复事件幂等、待审批→审批执行与幂等重放、拒绝不可执行、待审批逾期、生效窗口到期自动回滚、设备拒绝 FAILED、回读不一致 ROLLED_BACK、超时 RETRYING→重启恢复，关联产物写入 `.artifacts/e2e/journey.env`；
+- `tests/e2e/mainline-journey.sh` 使用 `deploy/compose/docker-compose.dev.yml` 与 `tests/e2e/docker-compose.mainline.yml` 启动隔离 Compose 栈（控制面 28080、数据面 28081、Syslog UDP 11514，数据面 `DEMO_MODE=false`），发布真实规则并通过真实 Syslog UDP 与 HTTP Pull fixture 贯穿检测、PostgreSQL/Outbox/Kafka、审批门禁、唯一处置命令、回读与审计；覆盖重复事件幂等、待审批→审批执行与幂等重放、拒绝不可执行、待审批逾期、生效窗口到期自动回滚、设备拒绝 FAILED、回读不一致 ROLLED_BACK、超时 RETRYING→重启恢复、处置失败/对账告警同步与控制面确认→升级→解决→关闭生命周期（含非法迁移 409、VIEWER 403、审计与通知 SENT），关联产物写入 `.artifacts/e2e/journey.env`；
 - `tests/e2e/smoke.sh` 校验控制面/数据面健康端点；
 - `tests/e2e/detection-delivery.sh` 查询区域 PostgreSQL 并消费 Kafka，验证结果落库、Outbox 已发布、CloudEvents 契约与 L3 脱敏。
 

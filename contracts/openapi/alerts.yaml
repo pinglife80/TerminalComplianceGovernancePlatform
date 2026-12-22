@@ -1,0 +1,486 @@
+openapi: 3.0.3
+info:
+  title: TCGP Alert Lifecycle API
+  version: 1.0.0
+  description: |
+    控制面告警生命周期接口。告警明细归属区域数据面，控制面 BFF 代理并执行
+    RBAC、幂等与审计；状态机为 NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED，
+    允许 NEW → RESOLVED（自动恢复）。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+security:
+  - bearerAuth: []
+tags:
+  - name: alerts
+    description: 告警查询与生命周期处理
+paths:
+  /api/v1/alerts:
+    get:
+      operationId: listAlerts
+      summary: 分页查询告警
+      tags:
+        - alerts
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AlertState"
+        - name: level
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AlertLevel"
+        - name: source
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AlertSource"
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+      responses:
+        "200":
+          description: 告警分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/alerts/{alertId}:
+    get:
+      operationId: getAlert
+      summary: 查询告警详情与事件
+      tags:
+        - alerts
+      parameters:
+        - $ref: "#/components/parameters/AlertId"
+      responses:
+        "200":
+          description: 告警详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/alerts/{alertId}:ack:
+    post:
+      operationId: ackAlert
+      summary: 确认告警（NEW → ACKNOWLEDGED）
+      tags:
+        - alerts
+      parameters:
+        - $ref: "#/components/parameters/AlertId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertActionRequest"
+      responses:
+        "200":
+          description: 确认后的告警
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/alerts/{alertId}:escalate:
+    post:
+      operationId: escalateAlert
+      summary: 升级告警（NEW/ACKNOWLEDGED → ESCALATED）
+      tags:
+        - alerts
+      parameters:
+        - $ref: "#/components/parameters/AlertId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertActionRequest"
+      responses:
+        "200":
+          description: 升级后的告警
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/alerts/{alertId}:resolve:
+    post:
+      operationId: resolveAlert
+      summary: 解决告警（未闭环状态 → RESOLVED）
+      tags:
+        - alerts
+      parameters:
+        - $ref: "#/components/parameters/AlertId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertActionRequest"
+      responses:
+        "200":
+          description: 解决后的告警
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/alerts/{alertId}:close:
+    post:
+      operationId: closeAlert
+      summary: 关闭告警（RESOLVED → CLOSED）
+      tags:
+        - alerts
+      parameters:
+        - $ref: "#/components/parameters/AlertId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertActionRequest"
+      responses:
+        "200":
+          description: 关闭后的告警
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    AlertId:
+      name: alertId
+      in: path
+      required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Forbidden:
+      description: 无权限或越域
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Conflict:
+      description: 状态冲突或非法迁移
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InvalidArgument:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InternalError:
+      description: 服务内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+  schemas:
+    AlertSource:
+      type: string
+      enum:
+        - ENFORCEMENT
+        - RECONCILIATION
+        - DELIVERY
+        - CERTIFICATE
+        - CAPACITY
+        - INGEST
+        - AUDIT
+        - PLATFORM
+    AlertLevel:
+      type: string
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - CRITICAL
+    AlertState:
+      type: string
+      description: 告警状态机，见系统设计 §5.8
+      enum:
+        - NEW
+        - ACKNOWLEDGED
+        - ESCALATED
+        - RESOLVED
+        - CLOSED
+    AlertEventType:
+      type: string
+      enum:
+        - CREATED
+        - RECURRED
+        - ACKNOWLEDGED
+        - ESCALATED
+        - RESOLVED
+        - CLOSED
+        - NOTIFICATION_FAILED
+    AlertActionRequest:
+      type: object
+      required:
+        - note
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+      additionalProperties: false
+    AlertEvent:
+      type: object
+      required:
+        - eventId
+        - type
+        - toState
+        - actor
+        - note
+        - occurredAt
+      properties:
+        eventId:
+          type: string
+        type:
+          $ref: "#/components/schemas/AlertEventType"
+        fromState:
+          $ref: "#/components/schemas/AlertState"
+        toState:
+          $ref: "#/components/schemas/AlertState"
+        actor:
+          type: string
+        note:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        traceId:
+          type: string
+      additionalProperties: false
+    Alert:
+      type: object
+      required:
+        - alertId
+        - tenantId
+        - regionId
+        - source
+        - kind
+        - level
+        - state
+        - title
+        - message
+        - occurrences
+        - escalationCount
+        - firstSeenAt
+        - lastSeenAt
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        alertId:
+          type: string
+        tenantId:
+          type: string
+        regionId:
+          type: string
+        source:
+          $ref: "#/components/schemas/AlertSource"
+        kind:
+          type: string
+        level:
+          $ref: "#/components/schemas/AlertLevel"
+        state:
+          $ref: "#/components/schemas/AlertState"
+        title:
+          type: string
+        message:
+          type: string
+        deviceIdHash:
+          type: string
+        ruleId:
+          type: string
+        commandId:
+          type: string
+        occurrences:
+          type: integer
+          minimum: 1
+        owner:
+          type: string
+        acknowledgedBy:
+          type: string
+        acknowledgedAt:
+          type: string
+          format: date-time
+        escalatedBy:
+          type: string
+        escalatedAt:
+          type: string
+          format: date-time
+        escalationCount:
+          type: integer
+          minimum: 0
+        resolvedBy:
+          type: string
+        resolvedAt:
+          type: string
+          format: date-time
+        closedBy:
+          type: string
+        closedAt:
+          type: string
+          format: date-time
+        firstSeenAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertEvent"
+      additionalProperties: false
+    AlertPage:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+        - partial
+        - failedRegions
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+        partial:
+          type: boolean
+        failedRegions:
+          type: array
+          items:
+            type: string
+      additionalProperties: false

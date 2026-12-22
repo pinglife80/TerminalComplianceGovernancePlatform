@@ -16,6 +16,7 @@ type Config struct {
 	L3          L3
 	Delivery    Delivery
 	Enforcement Enforcement
+	Alerting    Alerting
 	Demo        Demo
 }
 
@@ -49,6 +50,20 @@ type Enforcement struct {
 	RequiredApprovers      int
 	SingleOperatorMode     bool
 	WorkerInterval         time.Duration
+}
+
+// Alerting 配置告警生命周期、升级阈值、通知重试与监控阈值。
+type Alerting struct {
+	WorkerInterval                time.Duration
+	EscalateHigh                  time.Duration
+	EscalateCritical              time.Duration
+	NotifyMaxAttempts             int
+	NotifyBackoff                 time.Duration
+	WebhookURL                    string
+	WebhookTimeout                time.Duration
+	CapacityBackpressureThreshold uint64
+	CapacityDeadLetterThreshold   uint64
+	CertWarning                   time.Duration
 }
 
 // Demo 是本地 E2E 演示配置，默认关闭，生产环境不得启用。
@@ -172,6 +187,18 @@ func Load() Config {
 			RequiredApprovers:      intEnv("ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS", 2),
 			SingleOperatorMode:     envBool("ENFORCEMENT_SINGLE_OPERATOR_MODE", false),
 			WorkerInterval:         durationEnv("ENFORCEMENT_WORKER_INTERVAL", 2*time.Second),
+		},
+		Alerting: Alerting{
+			WorkerInterval:                durationEnv("ALERT_WORKER_INTERVAL", 2*time.Second),
+			EscalateHigh:                  durationEnv("ALERT_ESCALATE_HIGH", 15*time.Minute),
+			EscalateCritical:              durationEnv("ALERT_ESCALATE_CRITICAL", 5*time.Minute),
+			NotifyMaxAttempts:             intEnv("ALERT_NOTIFY_MAX_ATTEMPTS", 3),
+			NotifyBackoff:                 durationEnv("ALERT_NOTIFY_BACKOFF", time.Second),
+			WebhookURL:                    env("ALERT_WEBHOOK_URL", ""),
+			WebhookTimeout:                durationEnv("ALERT_WEBHOOK_TIMEOUT", 3*time.Second),
+			CapacityBackpressureThreshold: uint64(intEnv("ALERT_CAPACITY_BACKPRESSURE_THRESHOLD", 1000)),
+			CapacityDeadLetterThreshold:   uint64(intEnv("ALERT_CAPACITY_DLQ_THRESHOLD", 100)),
+			CertWarning:                   durationEnv("ALERT_CERT_WARNING", 720*time.Hour),
 		},
 		Demo: Demo{
 			Enabled:         envBool("DEMO_MODE", false),

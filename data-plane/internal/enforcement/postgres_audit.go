@@ -1,18 +1,15 @@
 package enforcement
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tcgp/data-plane/internal/regionaudit"
 )
 
 // CommandAuditWriter 持久化处置终态审计；实现必须按 command_id 幂等。
@@ -22,7 +19,8 @@ type CommandAuditWriter interface {
 
 // PostgresAuditWriter 将处置终态与审批事件追加到数据面 V5 区域审计哈希链。
 type PostgresAuditWriter struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	writer *regionaudit.Writer
 }
 
 func NewPostgresAuditWriter(pool *pgxpool.Pool) *PostgresAuditWriter {
@@ -239,110 +237,13 @@ func (w *PostgresAuditWriter) writeAudit(
 	if w == nil || w.pool == nil {
 		return errors.New("enforcement: postgres audit writer requires a pool")
 	}
-	if scope.TenantID == "" || scope.RegionID == "" {
-		return ErrScopeRequired
+	if w.writer == nil {
+		w.writer = regionaudit.NewWriter(w.pool)
 	}
-	chainScope := "region:" + scope.RegionID
-	occurredAt = occurredAt.UTC().Truncate(time.Microsecond)
-	tx, err := w.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return fmt.Errorf("enforcement: begin audit: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := setCommandScope(ctx, tx, scope); err != nil {
-		return err
-	}
-	// 链内追加与重复检查必须在同一数据库锁内，覆盖空链的并发首写。
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		scope.TenantID+":"+chainScope); err != nil {
-		return fmt.Errorf("enforcement: lock audit chain: %w", err)
-	}
-	if dedupe != nil {
-		exists, err := dedupe(ctx, tx)
-		if err != nil {
-			return fmt.Errorf("enforcement: check audit dedupe: %w", err)
-		}
-		if exists {
-			return tx.Commit(ctx)
-		}
-	}
-	var previousHash []byte
-	var sequence int64
-	err = tx.QueryRow(ctx, `SELECT seq_no, hash FROM audit_record
-		WHERE tenant_id = $1 AND chain_scope = $2 ORDER BY seq_no DESC LIMIT 1`,
-		scope.TenantID, chainScope).Scan(&sequence, &previousHash)
-	if errors.Is(err, pgx.ErrNoRows) {
-		sequence = 0
-		previousHash = make([]byte, sha256.Size)
-	} else if err != nil {
-		return fmt.Errorf("enforcement: read audit chain tail: %w", err)
-	}
-	sequence++
-	digest, err := auditHash(previousHash, scope, chainScope, sequence, actor, event, resource,
-		before, after, result, traceID, occurredAt)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_record (
-			tenant_id, region_id, chain_scope, seq_no, actor, action, resource,
-			before_state, after_state, result, trace_id, prev_hash, hash, occurred_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14)`,
-		scope.TenantID, scope.RegionID, chainScope, sequence, actor, event, resource,
-		before, after, result, traceID, previousHash, digest, occurredAt.UTC()); err != nil {
-		return fmt.Errorf("enforcement: append audit: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("enforcement: commit audit: %w", err)
-	}
-	return nil
-}
-
-func auditHash(
-	previous []byte,
-	scope CommandScope,
-	chainScope string,
-	sequence int64,
-	actor, event, resource string,
-	before, after []byte,
-	result, traceID string,
-	occurredAt time.Time,
-) ([]byte, error) {
-	canonicalBefore, err := canonicalAuditJSON(before)
-	if err != nil {
-		return nil, fmt.Errorf("enforcement: canonicalize audit before state: %w", err)
-	}
-	canonicalAfter, err := canonicalAuditJSON(after)
-	if err != nil {
-		return nil, fmt.Errorf("enforcement: canonicalize audit after state: %w", err)
-	}
-	digest := sha256.New()
-	_, _ = digest.Write(previous)
-	for _, part := range [][]byte{
-		[]byte(scope.TenantID), []byte(scope.RegionID), []byte(chainScope),
-		[]byte(fmt.Sprintf("%d", sequence)), []byte(actor), []byte(event),
-		[]byte(resource), canonicalBefore, canonicalAfter, []byte(result), []byte(traceID),
-		[]byte(occurredAt.UTC().Format(time.RFC3339Nano)),
-	} {
-		writeAuditPart(digest, part)
-	}
-	return digest.Sum(nil), nil
-}
-
-func canonicalAuditJSON(raw []byte) ([]byte, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil, nil
-	}
-	var decoded any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, err
-	}
-	return json.Marshal(decoded)
-}
-
-func writeAuditPart(digest hash.Hash, value []byte) {
-	var size [8]byte
-	binary.BigEndian.PutUint64(size[:], uint64(len(value)))
-	_, _ = digest.Write(size[:])
-	_, _ = digest.Write(value)
+	return w.writer.Append(ctx, regionaudit.Entry{
+		Scope: regionaudit.Scope{TenantID: scope.TenantID, RegionID: scope.RegionID},
+		Actor: actor, Action: event, Resource: resource,
+		Before: before, After: after, Result: result, TraceID: traceID,
+		OccurredAt: occurredAt, Dedupe: dedupe,
+	})
 }

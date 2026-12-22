@@ -1,5 +1,6 @@
 package com.tcgp.controlplane.bff;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.tcgp.controlplane.security.TenantContext;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -200,6 +201,62 @@ public class DataPlaneClient {
                 .body(body)
                 .retrieve()
                 .body(ActionItem.class));
+    }
+
+    public DataPlanePage<AlertItem> listAlerts(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String state,
+            String level,
+            String source) {
+        return execute(() -> client.get()
+                .uri(builder -> {
+                    builder.path("/api/v1/alerts")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "state", state);
+                    queryParam(builder, "level", level);
+                    queryParam(builder, "source", source);
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<DataPlanePage<AlertItem>>() {}));
+    }
+
+    public AlertItem getAlert(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String alertId) {
+        return execute(() -> client.get()
+                .uri(builder -> builder.path("/api/v1/alerts/{alertId}").build(alertId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(AlertItem.class));
+    }
+
+    public AlertItem transitionAlert(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String alertId,
+            String action,
+            String note) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("note", note);
+        return execute(() -> client.post()
+                .uri(builder -> builder
+                        .path("/api/v1/alerts/{alertId}:" + action)
+                        .build(alertId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(AlertItem.class));
     }
 
     public DataPlanePage<RegionAuditRecord> listAuditRecords(
@@ -431,6 +488,50 @@ public class DataPlaneClient {
 
     public record SensitiveValue(String deviceIdHash, String field, String value) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AlertItem(
+            String alertId,
+            String tenantId,
+            String regionId,
+            String source,
+            String kind,
+            String level,
+            String state,
+            String title,
+            String message,
+            String deviceIdHash,
+            String ruleId,
+            String commandId,
+            int occurrences,
+            String owner,
+            String acknowledgedBy,
+            Instant acknowledgedAt,
+            String escalatedBy,
+            Instant escalatedAt,
+            int escalationCount,
+            String resolvedBy,
+            Instant resolvedAt,
+            String closedBy,
+            Instant closedAt,
+            Instant firstSeenAt,
+            Instant lastSeenAt,
+            Instant createdAt,
+            Instant updatedAt,
+            int version,
+            List<AlertEventItem> events) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AlertEventItem(
+            String eventId,
+            String type,
+            String fromState,
+            String toState,
+            String actor,
+            String note,
+            Instant occurredAt,
+            String traceId) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ActionItem(
             String actionId,
             String tenantId,
@@ -455,6 +556,7 @@ public class DataPlaneClient {
             Instant effectiveUntil,
             List<ActionApprovalEntry> approvals) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ActionApprovalEntry(
             String approver,
             String decision,

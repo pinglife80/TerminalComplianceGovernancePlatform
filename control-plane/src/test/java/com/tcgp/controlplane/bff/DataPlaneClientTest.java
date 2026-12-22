@@ -256,6 +256,86 @@ class DataPlaneClientTest {
     }
 
     @Test
+    void listsGetsAndTransitionsAlerts() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/alerts?page=2&pageSize=10&state=NEW&level=HIGH&source=ENFORCEMENT"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"items":[{"alertId":"alt-1","tenantId":"tenant-1","regionId":"region-1",
+                        "source":"ENFORCEMENT","kind":"EXECUTION_FAILED","level":"HIGH","state":"NEW",
+                        "title":"处置失败","message":"command failed","occurrences":1,
+                        "escalationCount":0,"firstSeenAt":"2026-12-22T00:00:00Z",
+                        "lastSeenAt":"2026-12-22T00:00:00Z","createdAt":"2026-12-22T00:00:00Z",
+                        "updatedAt":"2026-12-22T00:00:00Z","version":1}],
+                        "page":2,"pageSize":10,"total":1}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/alerts/alt-1"))
+                .andRespond(withSuccess(
+                        """
+                        {"alertId":"alt-1","tenantId":"tenant-1","regionId":"region-1",
+                        "source":"ENFORCEMENT","kind":"EXECUTION_FAILED","level":"HIGH","state":"NEW",
+                        "title":"处置失败","message":"command failed","occurrences":1,
+                        "escalationCount":0,"firstSeenAt":"2026-12-22T00:00:00Z",
+                        "lastSeenAt":"2026-12-22T00:00:00Z","createdAt":"2026-12-22T00:00:00Z",
+                        "updatedAt":"2026-12-22T00:00:00Z","version":1,
+                        "events":[{"eventId":"evt-1","type":"CREATED","toState":"NEW","actor":"system",
+                        "note":"处置失败","occurredAt":"2026-12-22T00:00:00Z"}]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/alerts/alt-1:escalate"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"note\":\"升级值班主管\"")))
+                .andRespond(withSuccess(
+                        """
+                        {"alertId":"alt-1","tenantId":"tenant-1","regionId":"region-1",
+                        "source":"ENFORCEMENT","kind":"EXECUTION_FAILED","level":"HIGH","state":"ESCALATED",
+                        "title":"处置失败","message":"command failed","occurrences":1,
+                        "escalatedBy":"operator-a","escalatedAt":"2026-12-22T00:05:00Z",
+                        "escalationCount":1,"firstSeenAt":"2026-12-22T00:00:00Z",
+                        "lastSeenAt":"2026-12-22T00:00:00Z","createdAt":"2026-12-22T00:00:00Z",
+                        "updatedAt":"2026-12-22T00:05:00Z","version":3}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.DataPlanePage<DataPlaneClient.AlertItem> page = client.listAlerts(
+                context(), TENANT_ID, REGION_ID, 2, 10, " NEW ", " HIGH ", " ENFORCEMENT ");
+        DataPlaneClient.AlertItem detail = client.getAlert(context(), TENANT_ID, REGION_ID, "alt-1");
+        DataPlaneClient.AlertItem escalated = client.transitionAlert(
+                context(), TENANT_ID, REGION_ID, "alt-1", "escalate", "升级值班主管");
+
+        server.verify();
+        assertThat(page.total()).isEqualTo(1);
+        assertThat(page.items()).singleElement().satisfies(alert -> {
+            assertThat(alert.alertId()).isEqualTo("alt-1");
+            assertThat(alert.level()).isEqualTo("HIGH");
+            assertThat(alert.state()).isEqualTo("NEW");
+        });
+        assertThat(detail.events()).singleElement()
+                .extracting(DataPlaneClient.AlertEventItem::eventId).isEqualTo("evt-1");
+        assertThat(escalated.state()).isEqualTo("ESCALATED");
+        assertThat(escalated.escalationCount()).isEqualTo(1);
+    }
+
+    @Test
+    void mapsAlertTransitionConflictToConflictError() {
+        server.expect(requestTo("http://data-plane/api/v1/alerts/alt-1:close"))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.transitionAlert(
+                        context(), TENANT_ID, REGION_ID, "alt-1", "close", "非法关闭"),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("CONFLICT_409");
+    }
+
+    @Test
     void readsSensitiveFieldUsingNormalizedName() {
         server.expect(requestTo(
                         "http://data-plane/api/v1/devices/device-hash/sensitive?field=hostname"))

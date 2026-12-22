@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.4 |
+| 版本 | V1.5 |
 | 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
@@ -36,6 +36,7 @@
 | 设备与动作 | 模拟适配器（闭环与故障注入）；华为 VRP 仅支持 `PORT_ISOLATE`（`shutdown`）单档位 | 多厂商/多固件矩阵、准入联动（NAC/RADIUS CoA/DHCP 强制）、配置快照与一键恢复 |
 | 规则与策略 | M1 已验证的规则 DSL、校验、回归、审批、发布、回滚与 Outbox/Kafka 幂等链路 | 灰度/定时下发、高级名单、自动拉黑/解封、完整策略编排 UI |
 | 高风险动作审批口径 | 试点关闭“未经审批的自动阻断”：`BLOCK`/`QUARANTINE`/`VLAN_MOVE`/`PORT_ISOLATE` 与 HIGH/CRITICAL 风险动作默认必须审批；双人复核默认要求 2 名不同审批人；单人项目可显式配置 `ENFORCEMENT_SINGLE_OPERATOR_MODE=true`，以变更单号 + 理由 + 自动检查 + 事后审计替代双人复核并在审批/审计记录声明；未审批/拒绝/过期动作不可执行，生效窗口到期自动回滚 | 跨区域审批流、审批移动端/独立流程引擎、紧急通道事后补审自动化 |
+| 告警运营口径 | 试点启用区域告警生命周期（NEW/ACKNOWLEDGED/ESCALATED/RESOLVED/CLOSED），关键处置、对账等告警必须可确认/升级/解决/关闭并审计；通知默认本地日志渠道，可选 Webhook，失败重试 3 次后降级并产生失败告警；外部商业通道与静默/抑制策略不在 M2 代码验收内 | 外部 APM/通知商业产品联调（M2-03 外部阻塞）、完整 SLO 错误预算（M4） |
 | 审计与留存 | 双链审计、篡改检测、待补写恢复、L3 明文查看审计 | WORM 归档、冷热分层、审计导出水印/签名/审批、报表 |
 | 可观测与运维 | 指标、结构化日志、trace、本地 Prometheus；目标 APM/外部告警按 M2-03 | 完整 SLO/错误预算（M4）、多活容灾、跨区域演练 |
 | 供应链 | 现有 SBOM/cosign/不可变制品流程核查与目标环境发布演练按 M2-06 | 全部云厂商覆盖、外部渗透/等保测评（D8 未触发时） |
@@ -104,7 +105,7 @@
 | 能力项 | 结论 | 当前证据/边界 | M2 动作/归属 |
 |---|---|---|---|
 | 基础告警与失败终态审计 | 支持（M1 证据） | 设备拒绝/回滚/重试耗尽等告警与审计通过；仅本地指标/告警路由 | M2-03 接入外部通道 |
-| 告警生命周期状态机与通知闭环 | 部分支持 | 具备告警类型/存储基础，但 NEW→ACK→ESCALATED→RESOLVED→CLOSED 与通知状态机未验收（FR-ALT-01/02 P0） | P0 缺口 [#190](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/190)；外部通道 M2-03 |
+| 告警生命周期状态机与通知闭环 | 支持（M2-04 基线） | V10 迁移新增区域 `alert/alert_event/alert_notification`（FORCE RLS）；状态机 `NEW→ACKNOWLEDGED→ESCALATED→RESOLVED→CLOSED` 与 `NEW→RESOLVED`，非法迁移 409；去重聚合、按级别自动升级阈值、处置/对账/投递/证书/容量告警源监控、查询与处理 API（RBAC/幂等/控制面与区域审计）、通知重试 3 次后降级并产生失败告警；主链 E2E 覆盖处置失败告警确认/升级/解决/关闭与对账告警同步 | 外部商业通知通道验证由 M2-03（外部阻塞）；抑制/静默完整策略后续运营（#190 已关闭，见 #204/#205） |
 | 审计双链、篡改/删尾/整链删除检测、待补写恢复 | 支持（M1 证据） | 恢复演练与 staging 授权 smoke 通过，双链最终有效 | 目标环境由 M2-01/08 复验 |
 | L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计 | 真实角色由 M2-02 接入 |
 | 审计查询与链校验 | 支持（M1 证据） | 审计页、Trace/设备过滤与双链校验通过 | M2-02/08 复验 |
@@ -141,7 +142,7 @@
 |---|---|---|---|---|
 | GAP-M2-04-01 | Syslog TLS 与 HTTP Pull TLS/mTLS 传输加密 | FR-ING-01、NFR-SEC-01 | 生产采集链路不能满足全链路加密 | 已关闭：[#188](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188)，见 runbook 采集 TLS/mTLS 配置 |
 | GAP-M2-04-02 | 高风险处置动作审批、双人复核、生效窗口与自动到期 | FR-ENF-05 | 自动阻断动作缺少完整审批约束闭环 | 已关闭：[#189](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/189)（#199/#201/#202），见 V9 迁移、[runbook.md](runbook.md) 审批配置与主链 E2E |
-| GAP-M2-04-03 | 告警生命周期状态机与通知闭环 | FR-ALT-01/02 | 告警不可完整确认、升级、关闭，外部通道未闭环 | [#190](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/190) |
+| GAP-M2-04-03 | 告警生命周期状态机与通知闭环 | FR-ALT-01/02 | 告警不可完整确认、升级、关闭，外部通道未闭环 | 已关闭：[#190](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/190)（#204/#205），见 V10 迁移、[runbook.md](runbook.md) 告警配置与主链 E2E；外部通道 M2-03 |
 | GAP-M2-04-04 | 试点接入字段字典与脱敏样例回归 | FR-NRM-01/04、FR-ING-01 | 真实试点报文字段差异可能导致解析失败或口径漂移 | 已关闭：[#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191)，见 [m2-pilot-ingest-field-dictionary.md](m2-pilot-ingest-field-dictionary.md) |
 
 M2-02（真实身份/KMS）、M2-03（APM/外部告警）、M2-01/05/07（目标环境、灾备、容量）与 M2-06（供应链）由独立工作包承接，不在本表重复建 Issue。
@@ -173,3 +174,4 @@ M2-02（真实身份/KMS）、M2-03（APM/外部告警）、M2-01/05/07（目标
 | V1.2 | 2026-12-22 | #188 Syslog TLS 与 HTTP Pull TLS/mTLS 实现并测试通过，更新支持矩阵并关闭 GAP-M2-04-01 |
 | V1.3 | 2026-12-22 | #199 规则动作/审批要求传递到检测结果与契约，更新高风险审批状态；#189 执行闭环继续开放 |
 | V1.4 | 2026-12-22 | #201/#202 完成动作审批状态机、双人复核/单人替代声明、审批 API、生效窗口与自动到期、审计与主链 E2E；冻结试点“默认关闭未经审批自动阻断”口径并关闭 GAP-M2-04-02 |
+| V1.5 | 2026-12-22 | #204/#205 完成告警状态机、去重聚合、自动升级、通知重试/降级/失败告警、查询与处理 API、审计与主链 E2E；关闭 GAP-M2-04-03，外部通知通道验证留 M2-03 |

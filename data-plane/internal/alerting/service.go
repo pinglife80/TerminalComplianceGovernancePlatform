@@ -1,0 +1,548 @@
+package alerting
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/tcgp/data-plane/internal/regionaudit"
+)
+
+// Store 是告警生命周期服务依赖的持久化能力。
+type Store interface {
+	Record(context.Context, Scope, AlertInput) (Alert, AlertEvent, bool, error)
+	Transition(context.Context, Scope, string, Action, string, string, string, time.Time) (Alert, AlertEvent, error)
+	EscalateOverdue(context.Context, Scope, EscalationPolicy, time.Time) ([]AlertEscalation, error)
+	ListAlerts(context.Context, Scope, AlertFilter, Paging) (AlertPage, error)
+	GetAlert(context.Context, Scope, string) (Alert, error)
+	ListDeliveryFailures(context.Context, Scope, int) ([]DeliveryFailure, error)
+	ClaimNotification(context.Context, Scope, string, time.Duration, time.Time) (Notification, bool, error)
+	MarkNotificationSent(context.Context, Scope, string, time.Time) error
+	MarkNotificationFailed(context.Context, Scope, string, string, time.Duration, time.Time) (bool, error)
+}
+
+// AuditAppender 是区域审计链追加依赖，生产由 regionaudit.Writer 实现。
+type AuditAppender interface {
+	Append(context.Context, regionaudit.Entry) error
+}
+
+type CapacityPolicy struct {
+	BackpressureThreshold uint64
+	DeadLetterThreshold   uint64
+}
+
+type ServiceOptions struct {
+	EscalationPolicy   EscalationPolicy
+	NotificationPolicy NotificationPolicy
+	CapacityPolicy     CapacityPolicy
+	PrimaryAdapter     NotificationAdapter
+	FallbackAdapter    NotificationAdapter
+	WorkerID           string
+	Now                func() time.Time
+}
+
+type Service struct {
+	store              Store
+	audit              AuditAppender
+	escalationPolicy   EscalationPolicy
+	notificationPolicy NotificationPolicy
+	capacityPolicy     CapacityPolicy
+	primary            NotificationAdapter
+	fallback           NotificationAdapter
+	workerID           string
+	now                func() time.Time
+}
+
+func NewService(store Store, audit AuditAppender, options ServiceOptions) *Service {
+	now := options.Now
+	if now == nil {
+		now = time.Now
+	}
+	workerID := options.WorkerID
+	if workerID == "" {
+		workerID = "alert-worker"
+	}
+	return &Service{
+		store: store, audit: audit,
+		escalationPolicy:   options.EscalationPolicy.Normalize(),
+		notificationPolicy: options.NotificationPolicy.Normalize(),
+		capacityPolicy:     options.CapacityPolicy,
+		primary:            options.PrimaryAdapter,
+		fallback:           options.FallbackAdapter,
+		workerID:           workerID,
+		now:                now,
+	}
+}
+
+func (s *Service) Record(ctx context.Context, scope Scope, input AlertInput) (Alert, error) {
+	alert, _, _, err := s.recordAndAudit(ctx, scope, input)
+	return alert, err
+}
+
+func (s *Service) recordAndAudit(
+	ctx context.Context, scope Scope, input AlertInput,
+) (Alert, AlertEvent, bool, error) {
+	alert, event, created, err := s.store.Record(ctx, scope, input)
+	if err != nil {
+		return Alert{}, AlertEvent{}, false, err
+	}
+	if !created || s.audit == nil {
+		return alert, event, created, nil
+	}
+	after, err := json.Marshal(map[string]any{
+		"alert_id": alert.AlertID, "event_id": event.ID,
+		"source": alert.Source, "kind": alert.Kind, "level": alert.Level,
+		"state": alert.State, "occurrences": alert.Occurrences,
+		"title": alert.Title, "device_id_hash": alert.DeviceIDHash,
+		"rule_id": alert.RuleID, "command_id": alert.CommandID,
+	})
+	if err != nil {
+		return alert, event, created, fmt.Errorf("alerting: encode created audit: %w", err)
+	}
+	if err := s.appendAudit(ctx, scope, "system", "alert.created", alert.AlertID,
+		nil, after, "SUCCESS", input.TraceID, event.OccurredAt, "event_id", event.ID); err != nil {
+		return alert, event, created, err
+	}
+	return alert, event, created, nil
+}
+
+func (s *Service) Transition(
+	ctx context.Context, scope Scope, alertID string, action Action, actor, note string,
+) (Alert, error) {
+	now := s.now().UTC()
+	alert, event, err := s.store.Transition(ctx, scope, alertID, action, actor, note, "", now)
+	if err != nil {
+		return Alert{}, err
+	}
+	if err := s.auditEvent(ctx, scope, event, alert.AlertID, actor, note, ""); err != nil {
+		return alert, err
+	}
+	return alert, nil
+}
+
+func (s *Service) List(
+	ctx context.Context, scope Scope, filter AlertFilter, paging Paging,
+) (AlertPage, error) {
+	return s.store.ListAlerts(ctx, scope, filter, paging)
+}
+
+func (s *Service) Get(ctx context.Context, scope Scope, alertID string) (Alert, error) {
+	return s.store.GetAlert(ctx, scope, alertID)
+}
+
+// EscalateOverdue 执行到期升级扫描并对每条自动升级写审计。
+func (s *Service) EscalateOverdue(ctx context.Context, scope Scope) (int, error) {
+	escalations, err := s.store.EscalateOverdue(
+		ctx, scope, s.escalationPolicy, s.now().UTC())
+	if err != nil {
+		return 0, err
+	}
+	var failures []error
+	for _, item := range escalations {
+		if s.audit == nil {
+			continue
+		}
+		after, marshalErr := transitionAfter(item.Alert, item.Event)
+		if marshalErr != nil {
+			failures = append(failures, marshalErr)
+			continue
+		}
+		if err := s.appendAudit(ctx, scope, "system", "alert."+strings.ToLower(string(item.Event.EventType)),
+			item.Alert.AlertID, nil, after, "SUCCESS", "", item.Event.OccurredAt,
+			"event_id", item.Event.ID); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return len(escalations), errors.Join(failures...)
+}
+
+// SyncActionAlerts 将处置/对账 action_alert 同步为统一告警，确定性 ID 保证幂等。
+func (s *Service) SyncActionAlerts(ctx context.Context, scope Scope, source ActionAlertSource) (int, error) {
+	if source == nil {
+		return 0, nil
+	}
+	rows, err := source.ListActionAlerts(ctx, scope, 100)
+	if err != nil {
+		return 0, fmt.Errorf("alerting: list action alerts: %w", err)
+	}
+	createdCount := 0
+	var failures []error
+	now := s.now().UTC()
+	for _, row := range rows {
+		input, ok, err := actionAlertInput(row, now)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		_, _, created, err := s.recordAndAudit(ctx, scope, input)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if created {
+			createdCount++
+		}
+	}
+	return createdCount, errors.Join(failures...)
+}
+
+func actionAlertInput(row ActionAlert, now time.Time) (AlertInput, bool, error) {
+	commandID := strings.TrimSpace(row.CommandID)
+	if commandID == "" {
+		return AlertInput{}, false, nil
+	}
+	occurred := row.At
+	if occurred.IsZero() {
+		occurred = now
+	}
+	message := strings.TrimSpace(row.Message)
+	if message == "" {
+		message = "处置告警: " + row.Kind
+	}
+	message = truncateRunes(message, 1000)
+	key := ""
+	input := AlertInput{
+		Source: SourceEnforcement, Kind: strings.TrimSpace(row.Kind), Level: LevelHigh,
+		DeviceIDHash: strings.ToLower(strings.TrimSpace(row.DeviceIDHash)),
+		CommandID:    commandID, OccurredAt: occurred, Actor: "result-consumer",
+		Message: message,
+	}
+	switch strings.ToUpper(row.Kind) {
+	case "ROLLED_BACK":
+		key = "reconciliation:readback-mismatch:" + commandID
+		input.Source = SourceReconciliation
+		input.Kind = "READBACK_MISMATCH"
+		input.Title = "处置回读不一致已回滚"
+	case "ROLLBACK_FAILED":
+		key = "enforcement:rollback-failed:" + commandID
+		input.Kind = "ROLLBACK_FAILED"
+		input.Level = LevelCritical
+		input.Title = "处置补偿回滚失败"
+	default:
+		key = "enforcement:execution-failed:" + commandID
+		input.Kind = "EXECUTION_FAILED"
+		input.Title = "处置执行失败"
+	}
+	input.DedupKey = key
+	input.AlertID = deterministicAlertID(key)
+	return input, true, nil
+}
+
+func deterministicAlertID(key string) string {
+	digest := sha256.Sum256([]byte(key))
+	return "alt-" + hex.EncodeToString(digest[:16])
+}
+
+// EvaluateDeliveryFailures 将 outbox 投递失败同步为统一告警。
+func (s *Service) EvaluateDeliveryFailures(ctx context.Context, scope Scope) (int, error) {
+	failures, err := s.store.ListDeliveryFailures(ctx, scope, 100)
+	if err != nil {
+		return 0, err
+	}
+	createdCount := 0
+	var errs []error
+	now := s.now().UTC()
+	for _, failure := range failures {
+		key := "delivery:outbox:" + failure.OutboxID
+		reason := strings.TrimSpace(failure.LastError)
+		if reason == "" {
+			reason = "投递重试中"
+		}
+		occurred := failure.CreatedAt
+		if occurred.IsZero() {
+			occurred = now
+		}
+		input := AlertInput{
+			AlertID: deterministicAlertID(key), Source: SourceDelivery,
+			Kind: "OUTBOX_PUBLISH_FAILED", Level: LevelHigh,
+			Title:    "检测结果投递失败",
+			Message:  truncateRunes("outbox 事件 "+failure.OutboxID+" 投递失败: "+reason, 1000),
+			DedupKey: key, OccurredAt: occurred, Actor: "system",
+		}
+		_, _, created, err := s.recordAndAudit(ctx, scope, input)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if created {
+			createdCount++
+		}
+	}
+	return createdCount, errors.Join(errs...)
+}
+
+// EvaluateCapacity 根据接入计数阈值产生容量类告警。
+func (s *Service) EvaluateCapacity(
+	ctx context.Context, scope Scope, snapshot CapacitySnapshot,
+) (int, error) {
+	now := s.now().UTC()
+	createdCount := 0
+	var errs []error
+	backpressure := snapshot.Backpressured + snapshot.RateLimited + snapshot.SinkErrors
+	if s.capacityPolicy.BackpressureThreshold > 0 &&
+		backpressure >= s.capacityPolicy.BackpressureThreshold {
+		input := AlertInput{
+			Source: SourceCapacity, Kind: "INGEST_BACKPRESSURE", Level: LevelHigh,
+			Title: "接入背压或丢弃超过阈值",
+			Message: fmt.Sprintf("backpressured=%d rate_limited=%d sink_errors=%d",
+				snapshot.Backpressured, snapshot.RateLimited, snapshot.SinkErrors),
+			DedupKey: "capacity:ingest-backpressure", OccurredAt: now, Actor: "system",
+		}
+		_, _, created, err := s.recordAndAudit(ctx, scope, input)
+		if err != nil {
+			errs = append(errs, err)
+		} else if created {
+			createdCount++
+		}
+	}
+	if s.capacityPolicy.DeadLetterThreshold > 0 &&
+		snapshot.DeadLettered >= s.capacityPolicy.DeadLetterThreshold {
+		input := AlertInput{
+			Source: SourceCapacity, Kind: "INGEST_DEAD_LETTER", Level: LevelHigh,
+			Title:    "接入死信超过阈值",
+			Message:  fmt.Sprintf("dead_lettered=%d", snapshot.DeadLettered),
+			DedupKey: "capacity:ingest-dlq", OccurredAt: now, Actor: "system",
+		}
+		_, _, created, err := s.recordAndAudit(ctx, scope, input)
+		if err != nil {
+			errs = append(errs, err)
+		} else if created {
+			createdCount++
+		}
+	}
+	return createdCount, errors.Join(errs...)
+}
+
+// EvaluateCertificates 检查配置证书到期情况，提前产生证书类告警。
+func (s *Service) EvaluateCertificates(
+	ctx context.Context, scope Scope, targets []CertificateTarget, warning time.Duration,
+) (int, error) {
+	if warning <= 0 {
+		warning = 30 * 24 * time.Hour
+	}
+	now := s.now().UTC()
+	createdCount := 0
+	var errs []error
+	for _, target := range targets {
+		certFile := strings.TrimSpace(target.CertFile)
+		if certFile == "" {
+			continue
+		}
+		notAfter, err := certificateNotAfter(certFile)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("alerting: inspect certificate %s: %w", target.Label, err))
+			continue
+		}
+		if notAfter.After(now.Add(warning)) {
+			continue
+		}
+		level := LevelHigh
+		if !notAfter.After(now) || notAfter.Sub(now) <= 7*24*time.Hour {
+			level = LevelCritical
+		}
+		label := strings.TrimSpace(target.Label)
+		if label == "" {
+			label = "certificate"
+		}
+		key := fmt.Sprintf("certificate:%s:%s", label, notAfter.UTC().Format(time.RFC3339))
+		remaining := notAfter.Sub(now)
+		message := fmt.Sprintf("证书 %s 将于 %s 到期（剩余 %s）",
+			label, notAfter.UTC().Format(time.RFC3339), remaining.Truncate(time.Second))
+		if !notAfter.After(now) {
+			message = fmt.Sprintf("证书 %s 已于 %s 过期", label, notAfter.UTC().Format(time.RFC3339))
+		}
+		input := AlertInput{
+			AlertID: deterministicAlertID(key), Source: SourceCertificate,
+			Kind: "CERTIFICATE_EXPIRING", Level: level,
+			Title: "采集证书到期风险", Message: message,
+			DedupKey: key, OccurredAt: now, Actor: "system",
+		}
+		_, _, created, err := s.recordAndAudit(ctx, scope, input)
+		if err != nil {
+			errs = append(errs, err)
+		} else if created {
+			createdCount++
+		}
+	}
+	return createdCount, errors.Join(errs...)
+}
+
+func certificateNotAfter(path string) (time.Time, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return time.Time{}, errors.New("no PEM certificate block")
+	}
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return certificate.NotAfter.UTC(), nil
+}
+
+// ProcessNotifications 处理到期通知：失败重试、降级并产生失败告警与审计。
+func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, error) {
+	now := s.now().UTC()
+	processed := 0
+	var failures []error
+	for processed < 50 && ctx.Err() == nil {
+		notification, claimed, err := s.store.ClaimNotification(
+			ctx, scope, s.workerID, 30*time.Second, now)
+		if err != nil {
+			failures = append(failures, err)
+			break
+		}
+		if !claimed {
+			break
+		}
+		processed++
+		adapter := s.primary
+		if adapter == nil {
+			adapter = s.fallback
+		}
+		var sendErr error
+		if adapter == nil {
+			sendErr = errors.New("no notification adapter configured")
+		} else {
+			sendErr = adapter.Send(ctx, notification)
+		}
+		if sendErr == nil {
+			if err := s.store.MarkNotificationSent(ctx, scope, notification.ID, now); err != nil {
+				failures = append(failures, err)
+			}
+			continue
+		}
+		sanitized := sanitizeNotificationError(sendErr)
+		backoff := s.notificationPolicy.Backoff(notification.Attempts)
+		final, err := s.store.MarkNotificationFailed(
+			ctx, scope, notification.ID, sanitized, backoff, now)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if !final {
+			continue
+		}
+		degraded := false
+		if s.fallback != nil && s.fallback != adapter {
+			if fallbackErr := s.fallback.Send(ctx, notification); fallbackErr == nil {
+				degraded = true
+			}
+		}
+		failureInput := AlertInput{
+			Source: SourceDelivery, Kind: "NOTIFICATION_FAILED", Level: LevelHigh,
+			Title: "告警通知发送失败",
+			Message: truncateRunes(fmt.Sprintf("告警 %s 通知 %d 次尝试后失败: %s",
+				notification.AlertID, notification.Attempts, sanitized), 1000),
+			DedupKey:   "notification-failed:" + notification.ID,
+			OccurredAt: now, Actor: "system", SuppressNotification: true,
+		}
+		if _, _, _, err := s.recordAndAudit(ctx, scope, failureInput); err != nil {
+			failures = append(failures, err)
+		}
+		if s.audit != nil {
+			after, err := json.Marshal(map[string]any{
+				"notification_id": notification.ID, "alert_id": notification.AlertID,
+				"attempts": notification.Attempts, "max_attempts": notification.MaxAttempts,
+				"error": sanitized, "fallback_degraded": degraded,
+			})
+			if err != nil {
+				failures = append(failures, err)
+			} else if err := s.appendAudit(ctx, scope, "system", "alert.notification.failed",
+				notification.AlertID, nil, after, "FAILURE", "", now,
+				"notification_id", notification.ID); err != nil {
+				failures = append(failures, err)
+			}
+		}
+	}
+	return processed, errors.Join(failures...)
+}
+
+func sanitizeNotificationError(err error) string {
+	if err == nil {
+		return ""
+	}
+	return truncateRunes(strings.TrimSpace(err.Error()), 500)
+}
+
+func truncateRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
+
+func transitionAfter(alert Alert, event AlertEvent) ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"alert_id": alert.AlertID, "event_id": event.ID,
+		"from_state": event.FromState, "state": event.ToState,
+		"actor": event.Actor, "note": event.Note,
+	})
+}
+
+func (s *Service) auditEvent(
+	ctx context.Context, scope Scope, event AlertEvent, alertID, actor, note, traceID string,
+) error {
+	if s.audit == nil {
+		return nil
+	}
+	after, err := json.Marshal(map[string]any{
+		"alert_id": alertID, "event_id": event.ID,
+		"from_state": event.FromState, "state": event.ToState,
+		"actor": actor, "note": note,
+	})
+	if err != nil {
+		return fmt.Errorf("alerting: encode transition audit: %w", err)
+	}
+	return s.appendAudit(ctx, scope, actor,
+		"alert."+strings.ToLower(string(event.EventType)), alertID,
+		nil, after, "SUCCESS", traceID, event.OccurredAt, "event_id", event.ID)
+}
+
+func (s *Service) appendAudit(
+	ctx context.Context,
+	scope Scope,
+	actor, action, resource string,
+	before, after []byte,
+	result, traceID string,
+	occurredAt time.Time,
+	field, value string,
+) error {
+	if s.audit == nil {
+		return nil
+	}
+	chainScope := "region:" + scope.RegionID
+	return s.audit.Append(ctx, regionaudit.Entry{
+		Scope: regionaudit.Scope{TenantID: scope.TenantID, RegionID: scope.RegionID},
+		Actor: actor, Action: action, Resource: resource,
+		Before: before, After: after, Result: result, TraceID: traceID,
+		OccurredAt: occurredAt,
+		Dedupe: func(ctx context.Context, tx pgx.Tx) (bool, error) {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (
+				SELECT 1 FROM audit_record
+				WHERE tenant_id = $1 AND chain_scope = $2 AND resource = $3 AND action = $4
+				  AND after_state->>$5 = $6)`,
+				scope.TenantID, chainScope, resource, action, field, value).Scan(&exists); err != nil {
+				return false, err
+			}
+			return exists, nil
+		},
+	})
+}
