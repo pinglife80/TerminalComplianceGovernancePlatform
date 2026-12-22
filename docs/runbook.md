@@ -133,12 +133,12 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 ## 3. 发布
 
 1. 确认主干 CI `verify` 与 `secret-scan` 全绿。
-2. 由 release-please 生成版本 PR；该 PR 由 `GITHUB_TOKEN` 创建，不会自动触发 CI，需 close/reopen 后等检查通过再 squash 合并，合并后生成 tag 与 Release。
-3. 手动触发制品发布（release-please 创建的 Release 不会触发该事件，原因同上）：
+2. 由 release-please 生成版本 PR；该 PR 由 `GITHUB_TOKEN` 创建，不会自动触发 CI，需 close/reopen 后等检查通过再 squash 合并，合并后生成 tag 与 Release。同一 push 工作流中的 `release-meta` 通过 `scripts/release/resolve-release-tag.sh` 解析 tag 并进入 `approval` 作业，不再因 `GITHUB_TOKEN` 不触发 `release` 事件而漏发制品。
+3. `approval` 作业绑定 `prod` Environment，必须人工审批后才会执行镜像、前端包、Chart、SBOM 与 digest 发布。需要补发或重放时，手动触发同一入口（仍须 `prod` 审批且 tag 必须匹配 `vX.Y.Z`）：
    ```bash
    gh workflow run release.yml --ref main -f tag=v0.2.2
    ```
-   workflow 绑定 `prod` Environment，需人工审批后才会继续。
+   `release` 事件继续保留；空 tag、非法 tag 或非白名单事件会被 `resolve-release-tag.sh` 拒绝。
 4. 发布产物：
    - 镜像（linux/amd64 + linux/arm64）：`tcgp-control-plane`、`tcgp-data-plane`、`tcgp-algorithm`、`tcgp-frontend`
    - 兼容静态包：`tcgp-frontend-<tag>.tar.gz`

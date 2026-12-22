@@ -18,34 +18,60 @@ permissions:
   packages: write
   id-token: write
 
-env:
-  TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
-
 jobs:
   release-please:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - id: release
+        uses: googleapis/release-please-action@v5
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  release-meta:
+    # 即使 release-please 被跳过或失败也运行，统一解析本次是否应进入审批发布。
+    needs: release-please
+    if: always()
+    runs-on: ubuntu-latest
+    outputs:
+      should_publish: ${{ steps.resolve.outputs.should_publish }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.ref }}
+
+      - id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_CREATED: ${{ needs.release-please.outputs.release_created }}
+          RELEASE_PLEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: bash scripts/release/resolve-release-tag.sh >> "$GITHUB_OUTPUT"
+
   approval:
-    # 制品发布前必须人工确认；prod Environment 需配置 required reviewers。
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    # 制品发布前必须人工确认；prod Environment 配置 required reviewers。
+    needs: release-meta
+    if: needs.release-meta.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     environment: prod
     steps:
       - name: 发布审批
+        env:
+          TAG: ${{ needs.release-meta.outputs.tag }}
         run: echo "Release ${TAG} approved"
 
   publish-images:
-    # release-please 使用 GITHUB_TOKEN 创建的 Release 不会触发 release 事件，
-    # 因此保留 workflow_dispatch 作为手动发布入口。
-    needs: approval
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: [release-meta, approval]
+    if: needs.release-meta.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release-meta.outputs.tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          ref: ${{ needs.release-meta.outputs.tag }}
 
       - uses: docker/setup-qemu-action@v4
 
@@ -82,7 +108,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/tcgp-${{ matrix.name }}
           tags: |
-            type=raw,value=${{ github.event.release.tag_name || github.event.inputs.tag }}
+            type=raw,value=${{ needs.release-meta.outputs.tag }}
 
       - id: build
         uses: docker/build-push-action@v7
@@ -137,13 +163,15 @@ jobs:
           retention-days: 1
 
   publish-frontend:
-    needs: approval
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: [release-meta, approval]
+    if: needs.release-meta.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release-meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          ref: ${{ needs.release-meta.outputs.tag }}
 
       - uses: pnpm/action-setup@v4
         with:
@@ -169,18 +197,21 @@ jobs:
         run: gh release upload "${TAG}" "tcgp-frontend-${TAG}.tar.gz" --clobber
 
   publish-chart:
-    needs: approval
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: [release-meta, approval]
+    if: needs.release-meta.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release-meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          ref: ${{ needs.release-meta.outputs.tag }}
 
       - uses: azure/setup-helm@v4
 
       - name: Package Helm chart
         run: |
+          set -euo pipefail
           VERSION="${TAG#v}"
           helm lint deploy/helm/tcgp
           for values in \
@@ -198,8 +229,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   finalize-release:
-    needs: [publish-images, publish-frontend, publish-chart]
+    needs: [release-meta, publish-images, publish-frontend, publish-chart]
+    if: needs.release-meta.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release-meta.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v4
         with:

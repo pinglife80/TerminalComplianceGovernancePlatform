@@ -1186,14 +1186,18 @@ jobs:
   release-please:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - id: release
+        uses: googleapis/release-please-action@v5
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 ```
 
-实际 `.github/workflows/release.yml` 在 `release` 与 `workflow_dispatch` 事件下继续发布镜像、前端包、Helm Chart 与 SBOM，并通过 `environment: prod` 要求人工审批。release-please 使用 `GITHUB_TOKEN` 创建的 Release 不会触发 `release` 事件，因此合并版本 PR 后必须手动 dispatch：
+实际 `.github/workflows/release.yml` 在 release-please 创建 Release 的同一 push 运行中，通过 `release-meta` 作业调用 `scripts/release/resolve-release-tag.sh` 解析 `release_created`/`tag_name`，再进入绑定 `environment: prod` 的 `approval` 人工审批，随后发布镜像、前端包、Helm Chart 与 SBOM。这样不再依赖被 `GITHUB_TOKEN` 抑制的 `release` 事件，也不会漏发制品。保留 `release` 事件与 `workflow_dispatch` 作为补发/重放入口，均必须经过 `prod` 审批；空 tag 与非法 tag 会在发布前失败：
 
 ```bash
 gh workflow run release.yml --ref main -f tag=v0.2.2
