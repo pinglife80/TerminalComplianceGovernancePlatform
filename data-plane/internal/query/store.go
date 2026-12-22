@@ -84,20 +84,40 @@ type Device struct {
 	LastSeenAt     time.Time `json:"lastSeenAt"`
 }
 
+// ActionApproval 是处置动作审批记录视图。
+type ActionApproval struct {
+	Approver       string    `json:"approver"`
+	Decision       string    `json:"decision"`
+	Note           string    `json:"note"`
+	ChangeTicket   string    `json:"changeTicket"`
+	SingleOperator bool      `json:"singleOperator"`
+	DecidedAt      time.Time `json:"decidedAt"`
+}
+
 // Action 是处置指令列表项。
 type Action struct {
-	ActionID      string    `json:"actionId"`
-	TenantID      string    `json:"tenantId"`
-	RegionID      string    `json:"regionId"`
-	DeviceIDHash  string    `json:"deviceIdHash"`
-	ActionType    string    `json:"actionType"`
-	Target        string    `json:"target,omitempty"`
-	State         string    `json:"state"`
-	CommandID     string    `json:"commandId"`
-	RuleVersion   string    `json:"ruleVersion"`
-	RollbackState *string   `json:"rollbackState"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ActionID          string           `json:"actionId"`
+	TenantID          string           `json:"tenantId"`
+	RegionID          string           `json:"regionId"`
+	DeviceIDHash      string           `json:"deviceIdHash"`
+	ActionType        string           `json:"actionType"`
+	Target            string           `json:"target,omitempty"`
+	State             string           `json:"state"`
+	CommandID         string           `json:"commandId"`
+	RuleVersion       string           `json:"ruleVersion"`
+	RollbackState     *string          `json:"rollbackState"`
+	RequireApproval   bool             `json:"requireApproval"`
+	ApprovalState     string           `json:"approvalState"`
+	RequiredApprovals int              `json:"requiredApprovals"`
+	ApprovalExpiresAt *time.Time       `json:"approvalExpiresAt,omitempty"`
+	ApprovedBy        string           `json:"approvedBy,omitempty"`
+	ApprovedAt        *time.Time       `json:"approvedAt,omitempty"`
+	ApprovalNote      string           `json:"approvalNote,omitempty"`
+	EffectiveFrom     *time.Time       `json:"effectiveFrom,omitempty"`
+	EffectiveUntil    *time.Time       `json:"effectiveUntil,omitempty"`
+	Approvals         []ActionApproval `json:"approvals"`
+	CreatedAt         time.Time        `json:"createdAt"`
+	UpdatedAt         time.Time        `json:"updatedAt"`
 }
 
 // Page 是统一分页响应。
@@ -374,7 +394,20 @@ func (s *PostgresStore) ListActions(
 	rows, err := tx.Query(ctx, `
 		SELECT action_id, tenant_id::text, region_id::text, encode(device_id_hash, 'hex'),
 		       action_type, COALESCE(target, ''), state, rule_version, command_id,
-		       created_at, updated_at
+		       created_at, updated_at,
+		       require_approval, approval_state, required_approvals, approval_expires_at,
+		       COALESCE(approved_by, ''), approved_at, COALESCE(approval_note, ''),
+		       effective_from, effective_until,
+		       COALESCE((
+		           SELECT json_agg(json_build_object(
+		               'approver', ap.approver, 'decision', ap.decision, 'note', ap.note,
+		               'changeTicket', COALESCE(ap.change_ticket, ''),
+		               'singleOperator', ap.single_operator, 'decidedAt', ap.decided_at)
+		               ORDER BY ap.decided_at, ap.approver)
+		           FROM action_approval ap
+		           WHERE ap.tenant_id = action.tenant_id AND ap.region_id = action.region_id
+		             AND ap.action_id = action.id
+		       ), '[]'::json)::text
 		FROM action
 		WHERE `+where+`
 		ORDER BY created_at DESC, action_id
@@ -387,11 +420,26 @@ func (s *PostgresStore) ListActions(
 	items := make([]Action, 0, paging.PageSize)
 	for rows.Next() {
 		var item Action
+		var (
+			approvalExpiresAt, approvedAt, effectiveFrom, effectiveUntil *time.Time
+			approvalsJSON                                                string
+		)
 		if err := rows.Scan(
 			&item.ActionID, &item.TenantID, &item.RegionID, &item.DeviceIDHash,
 			&item.ActionType, &item.Target, &item.State, &item.RuleVersion,
-			&item.CommandID, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			&item.CommandID, &item.CreatedAt, &item.UpdatedAt,
+			&item.RequireApproval, &item.ApprovalState, &item.RequiredApprovals,
+			&approvalExpiresAt, &item.ApprovedBy, &approvedAt, &item.ApprovalNote,
+			&effectiveFrom, &effectiveUntil, &approvalsJSON); err != nil {
 			return Page[Action]{}, fmt.Errorf("query: scan action: %w", err)
+		}
+		item.ApprovalExpiresAt = approvalExpiresAt
+		item.ApprovedAt = approvedAt
+		item.EffectiveFrom = effectiveFrom
+		item.EffectiveUntil = effectiveUntil
+		item.Approvals = []ActionApproval{}
+		if err := json.Unmarshal([]byte(approvalsJSON), &item.Approvals); err != nil {
+			return Page[Action]{}, fmt.Errorf("query: decode action approvals: %w", err)
 		}
 		if item.State == "ROLLED_BACK" {
 			rollback := "回滚已完成"

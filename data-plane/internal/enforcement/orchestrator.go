@@ -159,15 +159,26 @@ func NewOrchestrator(adapter Adapter, options ...OrchestratorOption) *Orchestrat
 
 // Submit 由数据库唯一约束决定首次写入，重复提交返回已持久化的首条命令。
 func (o *Orchestrator) Submit(action Action) (Command, error) {
+	return o.SubmitApproval(action, Approval{State: ApprovalNotRequired, RequiredApprovals: 1})
+}
+
+// SubmitApproval 按审批元数据提交命令；需审批动作在通过前保持不可执行。
+func (o *Orchestrator) SubmitApproval(action Action, approval Approval) (Command, error) {
 	action = NormalizeAction(action, o.now())
 	if err := action.Validate(); err != nil {
 		return Command{}, err
+	}
+	if approval.State == "" {
+		approval.State = ApprovalNotRequired
+	}
+	if approval.RequiredApprovals <= 0 {
+		approval.RequiredApprovals = 1
 	}
 	o.rememberScope(action.CommandID, CommandScope{TenantID: action.TenantID, RegionID: action.RegionID})
 	if o.persistent != nil {
 		now := o.now()
 		command, _, err := o.persistent.Create(context.Background(), Command{
-			Action: action, State: StatePending, CreatedAt: now, UpdatedAt: now,
+			Action: action, State: StatePending, Approval: approval, CreatedAt: now, UpdatedAt: now,
 		})
 		return command, err
 	}
@@ -175,7 +186,7 @@ func (o *Orchestrator) Submit(action Action) (Command, error) {
 		return existing, nil
 	}
 	now := o.now()
-	command := Command{Action: action, State: StatePending, CreatedAt: now, UpdatedAt: now}
+	command := Command{Action: action, State: StatePending, Approval: approval, CreatedAt: now, UpdatedAt: now}
 	o.store.Save(command)
 	return command, nil
 }
@@ -216,6 +227,9 @@ func (o *Orchestrator) ProcessInScope(ctx context.Context, scope CommandScope, c
 		if command.State.Terminal() {
 			return command, nil
 		}
+		if !command.Executable(o.now()) {
+			return command, ErrApprovalRequired
+		}
 		return command, ErrClaimLost
 	}
 	return o.processClaimed(ctx, command)
@@ -224,6 +238,10 @@ func (o *Orchestrator) ProcessInScope(ctx context.Context, scope CommandScope, c
 func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Command, error) {
 	if command.State.Terminal() {
 		return command, nil
+	}
+	if (command.State == StatePending || command.State == StateApproved) &&
+		!command.Executable(o.now()) {
+		return command, ErrApprovalRequired
 	}
 	if command.State == StateCompensating {
 		return o.compensate(ctx, command, command.LastError)
@@ -342,6 +360,36 @@ func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Com
 		}
 	}
 	return o.fail(command, "retry attempts exhausted")
+}
+
+// ExpireEffectiveInScope 原子领取生效窗口到期的 EFFECTIVE 命令并执行补偿回滚。
+func (o *Orchestrator) ExpireEffectiveInScope(ctx context.Context, scope CommandScope) ([]Command, error) {
+	claimer, ok := o.persistent.(interface {
+		ClaimExpiredEffective(context.Context, CommandScope, string, time.Duration) (Command, bool, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	processed := []Command{}
+	var failures []error
+	for ctx.Err() == nil {
+		command, claimed, err := claimer.ClaimExpiredEffective(
+			ctx, scope, o.workerID, o.commandLease)
+		if err != nil {
+			failures = append(failures, err)
+			break
+		}
+		if !claimed {
+			break
+		}
+		o.rememberScope(command.Action.CommandID, scope)
+		updated, compensateErr := o.compensate(ctx, command, "effective window expired")
+		processed = append(processed, updated)
+		if compensateErr != nil && !errors.Is(compensateErr, ErrCompensationFailed) {
+			failures = append(failures, compensateErr)
+		}
+	}
+	return processed, errors.Join(failures...)
 }
 
 // RecoverPending 保留内存路径；持久路径在仅登记一个作用域时恢复该作用域。

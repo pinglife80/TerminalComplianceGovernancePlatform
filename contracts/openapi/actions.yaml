@@ -309,6 +309,14 @@ components:
         note:
           type: string
           maxLength: 500
+        validUntil:
+          type: string
+          format: date-time
+          description: 审批通过后的生效窗口截止时间；省略时使用服务默认生效窗口
+        changeTicket:
+          type: string
+          maxLength: 128
+          description: 单人项目以变更单替代双人复核时必填，并写入审批与审计记录
       additionalProperties: false
     ActionRollback:
       type: object
@@ -356,10 +364,81 @@ components:
           type: string
           nullable: true
           description: 回滚相关状态说明，无回滚时为 null
+        requireApproval:
+          type: boolean
+          description: 是否必须先完成审批才能执行
+        approvalState:
+          type: string
+          enum:
+            - NOT_REQUIRED
+            - PENDING
+            - APPROVED
+            - REJECTED
+            - EXPIRED
+          description: 审批生命周期状态
+        requiredApprovals:
+          type: integer
+          minimum: 1
+          maximum: 2
+          description: 完成审批所需的不同审批人数（双人复核=2，单人替代=1）
+        approvalExpiresAt:
+          type: string
+          format: date-time
+          description: 待审批决策截止时间，逾期自动失效
+        approvedBy:
+          type: string
+          description: 完成审批的审批人标识列表
+        approvedAt:
+          type: string
+          format: date-time
+        approvalNote:
+          type: string
+          maxLength: 500
+        effectiveFrom:
+          type: string
+          format: date-time
+          description: 审批通过后的生效窗口起点
+        effectiveUntil:
+          type: string
+          format: date-time
+          description: 生效窗口终点，到期自动回滚
+        approvals:
+          type: array
+          description: 审批复核记录，按决定时间排序
+          items:
+            $ref: "#/components/schemas/ActionApprovalRecord"
         createdAt:
           type: string
           format: date-time
         updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    ActionApprovalRecord:
+      type: object
+      required:
+        - approver
+        - decision
+        - note
+        - singleOperator
+        - decidedAt
+      properties:
+        approver:
+          type: string
+        decision:
+          type: string
+          enum:
+            - APPROVED
+            - REJECTED
+        note:
+          type: string
+          maxLength: 500
+        changeTicket:
+          type: string
+          maxLength: 128
+        singleOperator:
+          type: boolean
+        decidedAt:
           type: string
           format: date-time
       additionalProperties: false

@@ -115,6 +115,49 @@ wait_rollout() {
   wait_health
 }
 
+approve_action() {
+  local action_id="$1" approved="$2" note="$3" key="$4" change_ticket="${5:-}"
+  python3 - "${CONTROL_BASE}" "${TENANT_ID}" "${REGION_ID}" "${action_id}" "${approved}" "${note}" "${key}" "${change_ticket}" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.request
+
+base, tenant, region, action_id, approved, note, key, change_ticket = sys.argv[1:9]
+payload = {"approved": approved.lower() == "true", "note": note}
+if change_ticket:
+    payload["changeTicket"] = change_ticket
+request = urllib.request.Request(
+    base + "/api/v1/actions/" + action_id + ":approve",
+    data=json.dumps(payload).encode("utf-8"),
+    method="POST",
+    headers={
+        "Content-Type": "application/json",
+        "X-Tenant-Id": tenant,
+        "X-Region-Id": region,
+        "X-Roles": "ADMIN",
+        "X-User-Id": "staging-approval-e2e",
+        "X-Request-Id": "staging-approve-" + key,
+        "Idempotency-Key": key,
+    },
+)
+try:
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = json.loads(response.read().decode("utf-8"))
+except urllib.error.HTTPError as error:
+    raise SystemExit(f"FAIL staging 审批失败 HTTP {error.code}: {error.read().decode('utf-8', 'replace')}")
+if approved.lower() == "true" and body.get("approvalState") != "APPROVED":
+    raise SystemExit(f"FAIL staging 审批未通过: {body}")
+if approved.lower() != "true" and body.get("approvalState") != "REJECTED":
+    raise SystemExit(f"FAIL staging 拒绝状态异常: {body}")
+print(f"PASS staging 审批 action={action_id} approved={approved} state={body.get('state')}")
+PY
+}
+
+action_id_for_event() {
+  query "SELECT a.action_id FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE a.tenant_id='${TENANT_ID}' AND a.region_id='${REGION_ID}' AND e.event_id='$1' LIMIT 1;"
+}
+
 set_dataplane_env() {
   local args=()
   while (($# > 0)); do
@@ -377,12 +420,18 @@ wait_value "重复 Syslog 只生成一个结果" \
   "SELECT count(*) FROM compliance_result WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND event_id='${SYSLOG_EVENT_ID}';" "1"
 wait_value "三个唯一结果已投递 Outbox/Kafka" \
   "SELECT count(*) FROM outbox WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND published_at IS NOT NULL AND payload->'data'->>'event_id' IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}','${PASS_EVENT_ID}');" "3"
+wait_value "Syslog/HTTP FAIL 生成待审批动作" \
+  "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version WHERE a.tenant_id='${TENANT_ID}' AND a.region_id='${REGION_ID}' AND r.verdict='FAIL' AND r.event_id IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}') AND a.state='CREATED' AND a.approval_state='PENDING';" "2"
+approve_action "$(action_id_for_event "${SYSLOG_EVENT_ID}")" true "staging 审批通过 Syslog 阻断" "staging-approve-syslog-${RUN_ID}" "CHG-STAGING-${RUN_ID}"
+approve_action "$(action_id_for_event "${HTTP_EVENT_ID}")" true "staging 审批通过 HTTP Pull 阻断" "staging-approve-http-${RUN_ID}" "CHG-STAGING-${RUN_ID}"
 wait_value "Syslog/HTTP FAIL 命令回读成功" \
   "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version WHERE a.tenant_id='${TENANT_ID}' AND a.region_id='${REGION_ID}' AND r.verdict='FAIL' AND r.event_id IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}') AND a.state='EFFECTIVE';" "2"
 wait_value "设备身份已加密持久化" \
   "SELECT count(DISTINCT d.id) FROM device d JOIN event_record e ON e.tenant_id=d.tenant_id AND e.region_id=d.region_id AND e.device_id_hash=d.mac_hmac WHERE e.tenant_id='${TENANT_ID}' AND e.region_id='${REGION_ID}' AND e.event_id IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}','${PASS_EVENT_ID}') AND d.mac_cipher IS NOT NULL AND d.mac_hmac IS NOT NULL;" "3"
 wait_value "成功命令终态审计" \
-  "SELECT count(*) FROM audit_record ar JOIN action a ON a.command_id=ar.resource WHERE ar.tenant_id='${TENANT_ID}' AND ar.region_id='${REGION_ID}' AND a.tenant_id='${TENANT_ID}' AND a.region_id='${REGION_ID}' AND ar.resource IN (SELECT a2.command_id FROM action a2 JOIN compliance_result r ON r.tenant_id=a2.tenant_id AND r.region_id=a2.region_id AND r.device_id_hash=a2.device_id_hash AND r.rule_version=a2.rule_version WHERE r.event_id IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}'));" "2"
+  "SELECT count(*) FROM audit_record ar JOIN action a ON a.command_id=ar.resource WHERE ar.tenant_id='${TENANT_ID}' AND ar.region_id='${REGION_ID}' AND ar.action='command.completed' AND a.tenant_id='${TENANT_ID}' AND a.region_id='${REGION_ID}' AND ar.resource IN (SELECT a2.command_id FROM action a2 JOIN compliance_result r ON r.tenant_id=a2.tenant_id AND r.region_id=a2.region_id AND r.device_id_hash=a2.device_id_hash AND r.rule_version=a2.rule_version WHERE r.event_id IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}'));" "2"
+wait_value "审批申请与通过审计" \
+  "SELECT count(*) FROM audit_record ar WHERE ar.tenant_id='${TENANT_ID}' AND ar.region_id='${REGION_ID}' AND ar.action IN ('action.approval.requested','action.approval.approved') AND ar.resource IN (SELECT a2.command_id FROM action a2 JOIN compliance_result r ON r.tenant_id=a2.tenant_id AND r.region_id=a2.region_id AND r.device_id_hash=a2.device_id_hash AND r.rule_version=a2.rule_version WHERE r.event_id IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}'));" "4"
 wait_value "真实事件保留 trace ID" \
   "SELECT count(*) FROM event_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND event_id='${SYSLOG_EVENT_ID}' AND trace_id IS NOT NULL;" "1"
 
@@ -418,12 +467,15 @@ set_dataplane_env \
   ENFORCEMENT_MAX_ATTEMPTS=3 \
   ENFORCEMENT_BACKOFF=100ms
 write_single_record REJECT
+wait_value "设备拒绝场景动作待审批" \
+  "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${REJECT_EVENT_ID}' AND a.approval_state='PENDING';" "1"
+approve_action "$(action_id_for_event "${REJECT_EVENT_ID}")" true "staging 审批后触发设备拒绝" "staging-approve-reject-${RUN_ID}" "CHG-STAGING-${RUN_ID}"
 wait_value "设备拒绝进入 FAILED" \
   "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${REJECT_EVENT_ID}' AND a.state='FAILED';" "1"
 wait_value "设备拒绝写入告警" \
   "SELECT count(*) FROM action_alert al WHERE al.tenant_id='${TENANT_ID}' AND al.region_id='${REGION_ID}' AND al.kind='EXECUTION_FAILED' AND al.command_id IN (SELECT a.command_id FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${REJECT_EVENT_ID}');" "1"
 wait_value "FAILED 终态审计" \
-  "SELECT count(*) FROM audit_record ar WHERE ar.tenant_id='${TENANT_ID}' AND ar.region_id='${REGION_ID}' AND ar.resource IN (SELECT a.command_id FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${REJECT_EVENT_ID}');" "1"
+  "SELECT count(*) FROM audit_record ar WHERE ar.tenant_id='${TENANT_ID}' AND ar.region_id='${REGION_ID}' AND ar.action='command.completed' AND ar.resource IN (SELECT a.command_id FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${REJECT_EVENT_ID}');" "1"
 
 # 回读持续缺少目标项，编排补偿并进入 ROLLED_BACK。
 set_dataplane_env \
@@ -432,6 +484,9 @@ set_dataplane_env \
   ENFORCEMENT_MAX_ATTEMPTS=3 \
   ENFORCEMENT_BACKOFF=100ms
 write_single_record MISMATCH
+wait_value "回读不一致场景动作待审批" \
+  "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${MISMATCH_EVENT_ID}' AND a.approval_state='PENDING';" "1"
+approve_action "$(action_id_for_event "${MISMATCH_EVENT_ID}")" true "staging 审批后触发回读不一致" "staging-approve-mismatch-${RUN_ID}" "CHG-STAGING-${RUN_ID}"
 wait_value "回读不一致进入 ROLLED_BACK" \
   "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${MISMATCH_EVENT_ID}' AND a.state='ROLLED_BACK';" "1"
 wait_value "回读不一致写入回滚告警" \
@@ -454,6 +509,9 @@ set_dataplane_env \
   ENFORCEMENT_MAX_ATTEMPTS=2 \
   ENFORCEMENT_BACKOFF=2s
 write_single_record RECOVERY
+wait_value "恢复场景动作待审批" \
+  "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${RECOVERY_EVENT_ID}' AND a.approval_state='PENDING';" "1"
+approve_action "$(action_id_for_event "${RECOVERY_EVENT_ID}")" true "staging 审批后触发超时恢复" "staging-approve-recovery-${RUN_ID}" "CHG-STAGING-${RUN_ID}"
 wait_value "超时命令进入可恢复 RETRYING" \
   "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${RECOVERY_EVENT_ID}' AND a.state='RETRYING' AND a.attempts=1;" "1"
 kubectl -n "${NAMESPACE}" delete pod -l \
@@ -463,7 +521,7 @@ wait_rollout
 wait_value "Pod 重启后 RecoverPending 完成重试" \
   "SELECT count(*) FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${RECOVERY_EVENT_ID}' AND a.state='FAILED' AND a.attempts=2;" "1"
 wait_value "恢复后的 FAILED 终态审计" \
-  "SELECT count(*) FROM audit_record ar WHERE ar.tenant_id='${TENANT_ID}' AND ar.region_id='${REGION_ID}' AND ar.resource IN (SELECT a.command_id FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${RECOVERY_EVENT_ID}');" "1"
+  "SELECT count(*) FROM audit_record ar WHERE ar.tenant_id='${TENANT_ID}' AND ar.region_id='${REGION_ID}' AND ar.action='command.completed' AND ar.resource IN (SELECT a.command_id FROM action a JOIN compliance_result r ON r.tenant_id=a.tenant_id AND r.region_id=a.region_id AND r.device_id_hash=a.device_id_hash AND r.rule_version=a.rule_version JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id='${RECOVERY_EVENT_ID}');" "1"
 
 clear_dataplane_fault_env
 write_journey_env

@@ -34,6 +34,8 @@
 
 采集 TLS 证书/私钥与 CA 同样只能由 Secret 以文件挂载注入：通过 `extraVolumes` 引用 Secret、`extraVolumeMounts` 挂载到容器只读路径，并在 `config` 中仅填写 `INGEST_SYSLOG_TLS_CERT_FILE`、`INGEST_SYSLOG_TLS_KEY_FILE`、`INGEST_SYSLOG_TLS_CLIENT_CA_FILE`、`INGEST_PULL_CA_FILE`、`INGEST_PULL_CLIENT_CERT_FILE`、`INGEST_PULL_CLIENT_KEY_FILE` 等路径；`extraPorts` 与 `networkPolicy.additionalFrom` 只开放所需 TLS 端口和来源网段。生产设置 `INGEST_PULL_REQUIRE_TLS=true` 并关闭明文 Syslog 监听。
 
+高风险动作审批默认要求双人复核（`ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS=2`、`ENFORCEMENT_SINGLE_OPERATOR_MODE=false`）；生产区域 values 必须显式配置审批阈值与窗口，不得静默启用单人替代。`staging-data-plane.yaml` 为单节点合成验证显式开启 `ENFORCEMENT_SINGLE_OPERATOR_MODE=true`，要求审批携带 `changeTicket` 并在 `action_approval` 与审计中声明；该取值不得直接复制到生产区域。
+
 ## staging 部署与完整 smoke
 
 `scripts/release/deploy-staging.sh` 对每个角色先用同一组 values/digest 执行 `helm template`，成功后才 `helm upgrade --install --wait`，随后等待 rollout，并为未显式提供的控制面、数据面、Web 地址建立 port-forward。必须提供四个批准 digest：

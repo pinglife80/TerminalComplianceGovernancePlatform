@@ -16,23 +16,33 @@ import (
 
 // ResultProcessor 将检测结果转换为唯一持久命令，并在终态写入审计。
 type ResultProcessor struct {
-	orchestrator *Orchestrator
-	scope        CommandScope
-	blockTarget  string
-	audit        CommandAuditWriter
+	orchestrator  *Orchestrator
+	scope         CommandScope
+	blockTarget   string
+	audit         CommandAuditWriter
+	approvalAudit ApprovalAuditWriter
+	policy        ApprovalPolicy
 }
 
 type ResultProcessorOptions struct {
-	BlockTarget string
-	Audit       CommandAuditWriter
+	BlockTarget   string
+	Audit         CommandAuditWriter
+	ApprovalAudit ApprovalAuditWriter
+	Policy        ApprovalPolicy
 }
 
 func NewResultProcessor(orchestrator *Orchestrator, scope CommandScope, options ResultProcessorOptions) *ResultProcessor {
 	if options.BlockTarget == "" {
 		options.BlockTarget = "any"
 	}
+	if options.ApprovalAudit == nil {
+		if audit, ok := options.Audit.(ApprovalAuditWriter); ok {
+			options.ApprovalAudit = audit
+		}
+	}
 	return &ResultProcessor{orchestrator: orchestrator, scope: scope,
-		blockTarget: options.BlockTarget, audit: options.Audit}
+		blockTarget: options.BlockTarget, audit: options.Audit,
+		approvalAudit: options.ApprovalAudit, policy: options.Policy.Normalize()}
 }
 
 // Process 返回是否触发了处置。非 FAIL 结果只确认消费，不生成命令。
@@ -57,16 +67,49 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 	if data.RuleVersion == "" {
 		return Command{}, false, errors.New("enforcement: result rule_version is required")
 	}
+	actionType := ActionBlock
+	if raw := strings.ToUpper(strings.TrimSpace(data.ActionType)); raw != "" {
+		candidate := ActionType(raw)
+		if !candidate.Supported() {
+			// M2 试点设备动作仅支持 BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE。
+			return Command{}, false, nil
+		}
+		actionType = candidate
+	}
+	target := strings.TrimSpace(data.ActionTarget)
+	if target == "" {
+		target = p.blockTarget
+	}
+	now := time.Now().UTC()
+	requiresApproval := p.requiresApproval(data, actionType)
 	action := NormalizeAction(Action{
 		TenantID: data.TenantID, RegionID: data.RegionID, DeviceIDHash: data.DeviceIDHash,
-		ActionType: ActionBlock, Target: p.blockTarget, RuleVersion: data.RuleVersion,
+		ActionType: actionType, Target: target, RuleVersion: data.RuleVersion,
 		RequestedAt: data.EvaluatedAt, TraceID: data.TraceID,
-	}, time.Now())
-	command, err := p.orchestrator.Submit(action)
+	}, now)
+	command, err := p.orchestrator.SubmitApproval(
+		action, ApprovalMetadata(requiresApproval, p.policy, now))
 	if err != nil {
 		return Command{}, true, fmt.Errorf("enforcement: submit result command: %w", err)
 	}
+	if command.Approval.State == ApprovalPending {
+		if p.approvalAudit != nil {
+			if err := p.approvalAudit.RecordApprovalRequest(ctx, command); err != nil {
+				return command, true, err
+			}
+		}
+		return command, true, nil
+	}
+	if command.Approval.State == ApprovalRejected || command.Approval.State == ApprovalExpired {
+		return command, true, nil
+	}
+	if command.Approval.State == ApprovalApproved && !command.Executable(now) {
+		return command, true, nil
+	}
 	command, processErr := p.orchestrator.ProcessInScope(ctx, p.scope, action.CommandID)
+	if errors.Is(processErr, ErrApprovalRequired) {
+		return command, true, nil
+	}
 	if processErr != nil && !errors.Is(processErr, ErrCommandFailed) && !errors.Is(processErr, ErrCompensationFailed) {
 		return command, true, processErr
 	}
@@ -80,6 +123,21 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 	}
 	// 设备拒绝与补偿失败已是持久终态，提交 Kafka offset，避免反复执行同一命令。
 	return command, true, nil
+}
+
+func (p *ResultProcessor) requiresApproval(data detection.CloudEventData, actionType ActionType) bool {
+	if data.RequireApproval {
+		return true
+	}
+	if data.RiskLevel == detection.RiskHigh || data.RiskLevel == detection.RiskCritical {
+		return true
+	}
+	switch actionType {
+	case ActionBlock, ActionQuarantine, ActionVLANMove, ActionPortIsolate:
+		return true
+	default:
+		return false
+	}
 }
 
 func (p *ResultProcessor) ProcessMessage(ctx context.Context, payload []byte) (Command, bool, error) {

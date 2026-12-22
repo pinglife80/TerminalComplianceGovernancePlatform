@@ -8,7 +8,7 @@ BEGIN
     SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY[
         'device', 'device_identity_history', 'event_record', 'compliance_result',
-        'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+        'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
         'ingest_dead_letter', 'audit_record', 'outbox'
     ]) AS t
     WHERE NOT EXISTS (
@@ -44,7 +44,7 @@ BEGIN
     SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY[
         'device', 'device_identity_history', 'event_record', 'compliance_result',
-        'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+        'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
         'ingest_dead_letter', 'audit_record', 'outbox'
     ]) AS t
     WHERE NOT EXISTS (
@@ -68,7 +68,7 @@ BEGIN
     WHERE schemaname = 'public'
       AND tablename IN (
           'device', 'device_identity_history', 'event_record', 'compliance_result',
-          'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+          'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
           'ingest_dead_letter', 'audit_record', 'outbox'
       )
       AND NOT rowsecurity;
@@ -86,7 +86,7 @@ BEGIN
     WHERE relnamespace = 'public'::regnamespace
       AND relname IN (
           'device', 'device_identity_history', 'event_record', 'compliance_result',
-          'action', 'action_attempt', 'action_dead_letter', 'action_alert',
+          'action', 'action_attempt', 'action_dead_letter', 'action_alert', 'action_approval',
           'ingest_dead_letter', 'audit_record', 'outbox'
       )
       AND NOT relforcerowsecurity;

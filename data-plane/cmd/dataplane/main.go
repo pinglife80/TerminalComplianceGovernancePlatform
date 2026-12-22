@@ -91,19 +91,23 @@ func main() {
 			}
 		}()
 	}
-	resultConsumer, err := buildResultConsumer(cfg, pool, enforcementStats)
+	enforcementRuntime, err := buildEnforcement(cfg, pool, enforcementStats)
 	if err != nil {
-		log.Fatalf("build enforcement result consumer: %v", err)
+		log.Fatalf("build enforcement runtime: %v", err)
 	}
-	if resultConsumer != nil {
+	var approvalHandler http.Handler
+	if enforcementRuntime != nil {
+		approvalHandler = enforcementRuntime.approvalHandler
 		defer func() {
-			if err := resultConsumer.Close(); err != nil {
+			if err := enforcementRuntime.consumer.Close(); err != nil {
 				log.Printf("close enforcement result consumer: %v", err)
 			}
 		}()
-		start("enforcement-result-consumer", resultConsumer.Run)
-		log.Printf("enforcement result consumer enabled topic=%s group=%s adapter=%s",
-			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, cfg.Enforcement.Adapter)
+		start("enforcement-result-consumer", enforcementRuntime.consumer.Run)
+		start("enforcement-worker", enforcementRuntime.worker)
+		log.Printf("enforcement result consumer enabled topic=%s group=%s adapter=%s single_operator=%t",
+			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, cfg.Enforcement.Adapter,
+			cfg.Enforcement.SingleOperatorMode)
 	}
 	if err := startSources(cfg, processor, start); err != nil {
 		log.Fatalf("configure ingest sources: %v", err)
@@ -129,6 +133,9 @@ func main() {
 		mux.Handle("GET /api/v1/compliance-results", query.NewComplianceResultsHandler(store))
 		mux.Handle("GET /api/v1/compliance-results/{resultId}", query.NewComplianceResultHandler(store))
 		mux.Handle("GET /api/v1/actions", query.NewActionsHandler(store))
+		if approvalHandler != nil {
+			mux.Handle("POST /api/v1/actions/", approvalHandler)
+		}
 		mux.Handle("GET /api/v1/events", query.NewEventsHandler(store))
 		mux.Handle("GET /api/v1/audit-records", query.NewAuditRecordsHandler(store))
 		mux.Handle("GET /api/v1/audit-records:verify", query.NewAuditVerifyHandler(store))
@@ -296,12 +303,21 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) erro
 	return nil
 }
 
-func buildResultConsumer(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.Stats) (*enforcement.KafkaResultConsumer, error) {
+type enforcementRuntime struct {
+	consumer        *enforcement.KafkaResultConsumer
+	approvalHandler http.Handler
+	worker          func(context.Context) error
+}
+
+func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.Stats) (*enforcementRuntime, error) {
 	if !cfg.Enforcement.Enabled || pool == nil || cfg.Delivery.KafkaBrokers == "" || cfg.Detection.RulesPath == "" {
 		return nil, nil
 	}
 	if cfg.Enforcement.Adapter != "simulator" {
 		return nil, fmt.Errorf("unsupported ENFORCEMENT_ADAPTER %q (M1 supports simulator)", cfg.Enforcement.Adapter)
+	}
+	if cfg.Enforcement.RequiredApprovers != 1 && cfg.Enforcement.RequiredApprovers != 2 {
+		return nil, fmt.Errorf("ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS must be 1 or 2, got %d", cfg.Enforcement.RequiredApprovers)
 	}
 	simulator := enforcement.NewSimulator(
 		enforcement.WithReadbackMismatch(cfg.Enforcement.SimulatorReadbackDrift))
@@ -331,12 +347,61 @@ func buildResultConsumer(cfg config.Config, pool *pgxpool.Pool, stats *enforceme
 	if recoveryErr != nil {
 		log.Printf("enforcement startup recovery completed with errors: %v", recoveryErr)
 	}
+	policy := enforcement.ApprovalPolicy{
+		ApprovalTTL:        cfg.Enforcement.ApprovalTTL,
+		EffectiveWindow:    cfg.Enforcement.EffectiveWindow,
+		RequiredApprovers:  cfg.Enforcement.RequiredApprovers,
+		SingleOperatorMode: cfg.Enforcement.SingleOperatorMode,
+	}
+	auditWriter := enforcement.NewPostgresAuditWriter(pool)
+	approvals := enforcement.NewApprovalService(commandStore, orchestrator, auditWriter, policy, nil)
 	processor := enforcement.NewResultProcessor(orchestrator, scope, enforcement.ResultProcessorOptions{
-		BlockTarget: cfg.Enforcement.BlockTarget,
-		Audit:       enforcement.NewPostgresAuditWriter(pool),
+		BlockTarget:   cfg.Enforcement.BlockTarget,
+		Audit:         auditWriter,
+		ApprovalAudit: auditWriter,
+		Policy:        policy,
 	})
-	return enforcement.NewKafkaResultConsumer(strings.Split(cfg.Delivery.KafkaBrokers, ","),
-		cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, processor), nil
+	worker := func(ctx context.Context) error {
+		interval := cfg.Enforcement.WorkerInterval
+		if interval <= 0 {
+			interval = 2 * time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		sweep := func() {
+			if _, err := orchestrator.RecoverPendingInScope(ctx, scope); err != nil && ctx.Err() == nil {
+				log.Printf("enforcement worker recover pending failed: %v", err)
+			}
+			if _, err := approvals.Expire(ctx, scope); err != nil && ctx.Err() == nil {
+				log.Printf("enforcement worker expire approvals failed: %v", err)
+			}
+			unaudited, err := commandStore.ListUnauditedTerminal(ctx, scope, 100)
+			if err != nil && ctx.Err() == nil {
+				log.Printf("enforcement worker list unaudited terminal failed: %v", err)
+			}
+			for _, command := range unaudited {
+				if err := auditWriter.RecordCommand(ctx, command); err != nil && ctx.Err() == nil {
+					log.Printf("enforcement worker audit terminal failed command=%s error=%v",
+						command.Action.CommandID, err)
+				}
+			}
+		}
+		sweep()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}
+	return &enforcementRuntime{
+		consumer: enforcement.NewKafkaResultConsumer(strings.Split(cfg.Delivery.KafkaBrokers, ","),
+			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, processor),
+		approvalHandler: enforcement.NewActionApprovalHandler(approvals),
+		worker:          worker,
+	}, nil
 }
 
 func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.EnvelopeService) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {

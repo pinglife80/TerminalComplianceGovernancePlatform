@@ -2,6 +2,7 @@ package com.tcgp.controlplane.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
@@ -206,12 +207,93 @@ class ControllerOpenApiContractTest {
                                 "v1",
                                 null,
                                 Instant.parse("2026-12-21T00:00:00Z"),
-                                Instant.parse("2026-12-21T00:01:00Z"))),
+                                Instant.parse("2026-12-21T00:01:00Z"),
+                                true,
+                                "APPROVED",
+                                2,
+                                Instant.parse("2026-12-21T00:02:00Z"),
+                                "operator-a,operator-b",
+                                Instant.parse("2026-12-21T00:01:30Z"),
+                                "契约审批通过",
+                                Instant.parse("2026-12-21T00:01:30Z"),
+                                Instant.parse("2026-12-22T00:01:30Z"),
+                                List.of(
+                                        new DataPlaneClient.ActionApprovalEntry(
+                                                "operator-a",
+                                                "APPROVED",
+                                                "同意隔离",
+                                                "CHG-CONTRACT-001",
+                                                true,
+                                                Instant.parse("2026-12-21T00:01:10Z")),
+                                        new DataPlaneClient.ActionApprovalEntry(
+                                                "operator-b",
+                                                "APPROVED",
+                                                "复核通过",
+                                                "",
+                                                false,
+                                                Instant.parse("2026-12-21T00:01:30Z"))))),
                         1,
                         20,
                         1));
         ResponseEntity<String> actions = get("/api/v1/actions", "OPERATOR");
         assertResponseSchema("actions.yaml", "/api/v1/actions", "get", "200", actions);
+    }
+
+    @Test
+    void actionApprovalResponseMatchesTheOpenApiSchema() {
+        when(dataPlaneClient.approveAction(
+                        any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.ActionItem(
+                        "act-contract",
+                        TENANT_ID.toString(),
+                        REGION_ID.toString(),
+                        "abc123",
+                        "BLOCK",
+                        "device",
+                        "APPROVED",
+                        "cmd-contract",
+                        "1",
+                        null,
+                        Instant.parse("2026-12-21T00:00:00Z"),
+                        Instant.parse("2026-12-21T00:01:00Z"),
+                        true,
+                        "APPROVED",
+                        2,
+                        Instant.parse("2026-12-21T00:02:00Z"),
+                        "operator-a,operator-b",
+                        Instant.parse("2026-12-21T00:01:30Z"),
+                        "契约审批通过",
+                        Instant.parse("2026-12-21T00:01:30Z"),
+                        Instant.parse("2026-12-22T00:01:30Z"),
+                        List.of(
+                                new DataPlaneClient.ActionApprovalEntry(
+                                        "operator-a",
+                                        "APPROVED",
+                                        "同意阻断",
+                                        "CHG-CONTRACT-001",
+                                        true,
+                                        Instant.parse("2026-12-21T00:01:10Z")),
+                                new DataPlaneClient.ActionApprovalEntry(
+                                        "operator-b",
+                                        "APPROVED",
+                                        "复核通过",
+                                        "",
+                                        false,
+                                        Instant.parse("2026-12-21T00:01:30Z")))));
+        ObjectNode approval = JSON.createObjectNode();
+        approval.put("approved", true);
+        approval.put("note", "契约审批通过");
+
+        ResponseEntity<String> response =
+                post("/api/v1/actions/act-contract:approve", approval, "contract-approve-1");
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertResponseSchema(
+                "actions.yaml",
+                "/api/v1/actions/{actionId}:approve",
+                "post",
+                "200",
+                response);
     }
 
     @Test
