@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
@@ -104,7 +105,9 @@ func main() {
 		log.Printf("enforcement result consumer enabled topic=%s group=%s adapter=%s",
 			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, cfg.Enforcement.Adapter)
 	}
-	startSources(cfg, processor, start)
+	if err := startSources(cfg, processor, start); err != nil {
+		log.Fatalf("configure ingest sources: %v", err)
+	}
 	if outboxRelay != nil {
 		start("detection-outbox-relay", outboxRelay.Run)
 		log.Printf("detection outbox relay enabled topic=%s", cfg.Delivery.Topic)
@@ -197,7 +200,56 @@ func main() {
 
 type starter func(name string, run func(context.Context) error)
 
-func startSources(cfg config.Config, handler ingest.Handler, start starter) {
+func startSources(cfg config.Config, handler ingest.Handler, start starter) error {
+	var syslogTLSConfig *tls.Config
+	if cfg.Ingest.SyslogTLSAddr == "" &&
+		(cfg.Ingest.SyslogTLSCertFile != "" || cfg.Ingest.SyslogTLSKeyFile != "" || cfg.Ingest.SyslogTLSClientCAFile != "") {
+		return fmt.Errorf("INGEST_SYSLOG_TLS_ADDR is required when syslog TLS files are configured")
+	}
+	if cfg.Ingest.SyslogTLSAddr != "" {
+		tlsConfig, err := syslog.NewTLSConfig(
+			cfg.Ingest.SyslogTLSCertFile,
+			cfg.Ingest.SyslogTLSKeyFile,
+			cfg.Ingest.SyslogTLSClientCAFile,
+		)
+		if err != nil {
+			return err
+		}
+		syslogTLSConfig = tlsConfig
+	}
+
+	var pullSource *httppull.Source
+	if cfg.Ingest.PullURL == "" &&
+		(cfg.Ingest.PullCAFile != "" || cfg.Ingest.PullClientCertFile != "" || cfg.Ingest.PullClientKeyFile != "") {
+		return fmt.Errorf("INGEST_PULL_URL is required when pull TLS files are configured")
+	}
+	if cfg.Ingest.PullURL != "" {
+		client, err := httppull.NewClientWithTLS(cfg.Ingest.HTTPTimeout, httppull.TLSOptions{
+			CAFile:         cfg.Ingest.PullCAFile,
+			ClientCertFile: cfg.Ingest.PullClientCertFile,
+			ClientKeyFile:  cfg.Ingest.PullClientKeyFile,
+		})
+		if err != nil {
+			return err
+		}
+		if (cfg.Ingest.PullCAFile != "" || cfg.Ingest.PullClientCertFile != "" || cfg.Ingest.PullClientKeyFile != "") &&
+			!strings.HasPrefix(strings.ToLower(cfg.Ingest.PullURL), "https://") {
+			return fmt.Errorf("INGEST_PULL_URL must use https when pull TLS files are configured")
+		}
+		pullSource = &httppull.Source{
+			ID:         cfg.Ingest.PullSourceID,
+			URL:        cfg.Ingest.PullURL,
+			Interval:   cfg.Ingest.PullInterval,
+			Client:     client,
+			RequireTLS: cfg.Ingest.PullRequireTLS,
+			Handler:    handler,
+			OnError:    func(err error) { log.Printf("http pull failed: %v", err) },
+		}
+		if err := pullSource.Validate(); err != nil {
+			return err
+		}
+	}
+
 	started := 0
 	if cfg.Ingest.SyslogUDPAddr != "" {
 		server := &syslog.UDPServer{
@@ -221,22 +273,27 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) {
 		log.Printf("syslog tcp listener on %s", cfg.Ingest.SyslogTCPAddr)
 		started++
 	}
-	if cfg.Ingest.PullURL != "" {
-		source := &httppull.Source{
-			ID:       cfg.Ingest.PullSourceID,
-			URL:      cfg.Ingest.PullURL,
-			Interval: cfg.Ingest.PullInterval,
-			Client:   httppull.NewClient(cfg.Ingest.HTTPTimeout),
-			Handler:  handler,
-			OnError:  func(err error) { log.Printf("http pull failed: %v", err) },
+	if cfg.Ingest.SyslogTLSAddr != "" {
+		server := &syslog.TLSServer{
+			Addr:      cfg.Ingest.SyslogTLSAddr,
+			SourceID:  cfg.Ingest.SyslogSourceID,
+			Handler:   handler,
+			TLSConfig: syslogTLSConfig,
+			Logger:    log.Default(),
 		}
-		start("http-pull", source.Run)
-		log.Printf("http pull source %s -> %s", source.ID, source.URL)
+		start("syslog-tls", server.ListenAndServe)
+		log.Printf("syslog tls listener on %s", cfg.Ingest.SyslogTLSAddr)
+		started++
+	}
+	if pullSource != nil {
+		start("http-pull", pullSource.Run)
+		log.Printf("http pull source %s -> %s", pullSource.ID, pullSource.URL)
 		started++
 	}
 	if started == 0 {
 		log.Print("no ingest source configured; only health and stats endpoints are active")
 	}
+	return nil
 }
 
 func buildResultConsumer(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.Stats) (*enforcement.KafkaResultConsumer, error) {

@@ -74,19 +74,27 @@ type L3 struct {
 
 // Ingest 是采集接入配置；地址为空的数据源不启动。
 type Ingest struct {
-	SyslogUDPAddr  string
-	SyslogTCPAddr  string
-	SyslogSourceID string
-	PullURL        string
-	PullInterval   time.Duration
-	PullSourceID   string
-	HTTPTimeout    time.Duration
-	RatePerSecond  float64
-	Burst          int
-	MaxInFlight    int
-	DeadLetterSize int
-	MaxSampleBytes int
-	OutputPath     string
+	SyslogUDPAddr         string
+	SyslogTCPAddr         string
+	SyslogTLSAddr         string
+	SyslogTLSCertFile     string
+	SyslogTLSKeyFile      string
+	SyslogTLSClientCAFile string
+	SyslogSourceID        string
+	PullURL               string
+	PullInterval          time.Duration
+	PullSourceID          string
+	HTTPTimeout           time.Duration
+	PullCAFile            string
+	PullClientCertFile    string
+	PullClientKeyFile     string
+	PullRequireTLS        bool
+	RatePerSecond         float64
+	Burst                 int
+	MaxInFlight           int
+	DeadLetterSize        int
+	MaxSampleBytes        int
+	OutputPath            string
 }
 
 func Load() Config {
@@ -95,19 +103,27 @@ func Load() Config {
 		RegionID: env("REGION_ID", "region-local"),
 		Version:  env("SERVICE_VERSION", "0.1.0"),
 		Ingest: Ingest{
-			SyslogUDPAddr:  env("INGEST_SYSLOG_UDP_ADDR", ""),
-			SyslogTCPAddr:  env("INGEST_SYSLOG_TCP_ADDR", ""),
-			SyslogSourceID: env("INGEST_SYSLOG_SOURCE_ID", "syslog-default"),
-			PullURL:        env("INGEST_PULL_URL", ""),
-			PullInterval:   durationEnv("INGEST_PULL_INTERVAL", 30*time.Second),
-			PullSourceID:   env("INGEST_PULL_SOURCE_ID", "http-pull-default"),
-			HTTPTimeout:    durationEnv("INGEST_HTTP_TIMEOUT", 10*time.Second),
-			RatePerSecond:  floatEnv("INGEST_RATE_PER_SEC", 1000),
-			Burst:          intEnv("INGEST_BURST", 1000),
-			MaxInFlight:    intEnv("INGEST_MAX_IN_FLIGHT", 256),
-			DeadLetterSize: intEnv("INGEST_DLQ_SIZE", 1000),
-			MaxSampleBytes: intEnv("INGEST_DLQ_MAX_SAMPLE_BYTES", 4096),
-			OutputPath:     env("INGEST_OUTPUT_PATH", ""),
+			SyslogUDPAddr:         env("INGEST_SYSLOG_UDP_ADDR", ""),
+			SyslogTCPAddr:         env("INGEST_SYSLOG_TCP_ADDR", ""),
+			SyslogTLSAddr:         env("INGEST_SYSLOG_TLS_ADDR", ""),
+			SyslogTLSCertFile:     env("INGEST_SYSLOG_TLS_CERT_FILE", ""),
+			SyslogTLSKeyFile:      env("INGEST_SYSLOG_TLS_KEY_FILE", ""),
+			SyslogTLSClientCAFile: env("INGEST_SYSLOG_TLS_CLIENT_CA_FILE", ""),
+			SyslogSourceID:        env("INGEST_SYSLOG_SOURCE_ID", "syslog-default"),
+			PullURL:               env("INGEST_PULL_URL", ""),
+			PullInterval:          durationEnv("INGEST_PULL_INTERVAL", 30*time.Second),
+			PullSourceID:          env("INGEST_PULL_SOURCE_ID", "http-pull-default"),
+			HTTPTimeout:           durationEnv("INGEST_HTTP_TIMEOUT", 10*time.Second),
+			PullCAFile:            env("INGEST_PULL_CA_FILE", ""),
+			PullClientCertFile:    env("INGEST_PULL_CLIENT_CERT_FILE", ""),
+			PullClientKeyFile:     env("INGEST_PULL_CLIENT_KEY_FILE", ""),
+			PullRequireTLS:        envBool("INGEST_PULL_REQUIRE_TLS", false),
+			RatePerSecond:         floatEnv("INGEST_RATE_PER_SEC", 1000),
+			Burst:                 intEnv("INGEST_BURST", 1000),
+			MaxInFlight:           intEnv("INGEST_MAX_IN_FLIGHT", 256),
+			DeadLetterSize:        intEnv("INGEST_DLQ_SIZE", 1000),
+			MaxSampleBytes:        intEnv("INGEST_DLQ_MAX_SAMPLE_BYTES", 4096),
+			OutputPath:            env("INGEST_OUTPUT_PATH", ""),
 		},
 		Detection: Detection{
 			TenantID:       env("DETECTION_TENANT_ID", "tenant-local"),

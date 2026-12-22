@@ -32,6 +32,8 @@
 
 所有密钥（数据库连接串、Kafka 地址、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`、本地/测试 `L3_FAKE_KMS_KEK` 与迁移凭据）只能通过 `existingSecret` 引用 External Secrets / Sealed Secrets 生成的 Secret，不进入 Git。非敏感配置才放入 `config`/`env` ConfigMap；生产外部 KMS 适配尚未完成。
 
+采集 TLS 证书/私钥与 CA 同样只能由 Secret 以文件挂载注入：通过 `extraVolumes` 引用 Secret、`extraVolumeMounts` 挂载到容器只读路径，并在 `config` 中仅填写 `INGEST_SYSLOG_TLS_CERT_FILE`、`INGEST_SYSLOG_TLS_KEY_FILE`、`INGEST_SYSLOG_TLS_CLIENT_CA_FILE`、`INGEST_PULL_CA_FILE`、`INGEST_PULL_CLIENT_CERT_FILE`、`INGEST_PULL_CLIENT_KEY_FILE` 等路径；`extraPorts` 与 `networkPolicy.additionalFrom` 只开放所需 TLS 端口和来源网段。生产设置 `INGEST_PULL_REQUIRE_TLS=true` 并关闭明文 Syslog 监听。
+
 ## staging 部署与完整 smoke
 
 `scripts/release/deploy-staging.sh` 对每个角色先用同一组 values/digest 执行 `helm template`，成功后才 `helm upgrade --install --wait`，随后等待 rollout，并为未显式提供的控制面、数据面、Web 地址建立 port-forward。必须提供四个批准 digest：
