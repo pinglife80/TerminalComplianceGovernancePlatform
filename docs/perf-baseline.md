@@ -2,28 +2,28 @@
 
 | 项 | 内容 |
 |---|---|
-| 被验证基线 | `86a53e6a65c281cda054af6b2a36f9bbd6a1273f`（含 Outbox/消费批量化修复与性能基线脚本） |
+| 被验证基线 | `1787fb2691169465b870bbc0251f6bc267f24f6d`（最终代码基线，含 Outbox/消费批量化修复、性能基线脚本及 PR #171 staging 修复；本报告已在最终基线重跑） |
 | 执行日期 | 2026-12-22（Asia/Shanghai） |
 | 执行环境 | Linux 6.8.0 x86_64，8 vCPU，30 GiB 内存；Docker Engine 29.4.1；独立 Compose 项目 `tcgp-perf-baseline`（控制面 28280 demo Profile、数据面 28281、Syslog UDP 11534、PostgreSQL 16、Kafka 3.7.0、HTTP Pull fixture 9000，均在本机） |
 | 运行参数 | `PERF_DEVICES=2000`；Syslog 1,000 终端 + HTTP Pull 1,000 终端；每个合成终端在 90,000 ms 窗口内产生 1 条未授权 USB 事件（约 22.2 事件/秒）；`PERF_ENFORCE=1` |
 | 可重复命令 | `bash scripts/release/perf-baseline.sh`（参数通过 `PERF_DEVICES`/`PERF_SYSLOG_DEVICES`/`PERF_WINDOW_MS` 覆盖） |
-| 原始产物 | `.artifacts/perf/`：`perf-run.log`、`run-params.json`、`environment.txt`、`images.txt`、`perf-events.csv`（2,000 行逐事件明细）、`timeseries.csv`、`resources.csv`、`http-inventory.csv`、`syslog-send-times.csv`、`data-plane-metrics.json`、`ingest-stats.json`、`detection-stats.json`、`enforcement-stats.json`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log` |
-| 结论 | 本报告覆盖的本地真实主链 2,000 终端基线 PASS；不替代 #148 真实 Kubernetes staging，也不代表 NFR-PERF-03 50,000 EPS 目标已验收 |
+| 原始产物 | `.artifacts/perf/`：`perf-events.csv`（2,000 行逐事件明细）、`timeseries.csv`、`resources.csv`、`http-inventory.csv`、`syslog-send-times.csv`、`data-plane-metrics.json`、`ingest-stats.json`、`detection-stats.json`、`enforcement-stats.json`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`；最终 SHA 日志副本：`.artifacts/final-1787fb2/perf-baseline.log`、`.artifacts/final-1787fb2/perf-summary.json` |
+| 结论 | 最终代码基线上本地真实主链 2,000 终端基线 PASS；本地单节点 K3s staging 的部署/主链/授权/Web/恢复验证另见 [staging-k3s.md](staging-k3s.md)，本性能报告不代表 NFR-PERF-03 50,000 EPS 目标或生产硬件容量 |
 
-## 1. 实测结果
+## 1. 实测结果（基线 `1787fb2`）
 
 | 指标 | 实测值 | 口径与门槛 | 结果 |
 |---|---|---|---|
 | 事件 / 结果 / 处置命令 / EFFECTIVE / 终态审计 | 2000 / 2000 / 2000 / 2000 / 2000 | 双入口各 1,000，逐事件关联 | PASS |
-| 检测时延（事件时间→结果） | P50 29.758 ms，P95 223.054 ms，P99 237.936 ms，Max 275.935 ms | NFR-PERF-01：P95 ≤ 10s，P99 ≤ 30s | PASS |
-| 检测管道时延（入库→结果） | P50 5.646 ms，P95 9.13 ms，P99 12.822 ms | 观察项 | — |
-| 处置回读时延（决策→生效） | P50 149.009 ms，P95 202.073 ms，P99 221.364 ms，Max 278.019 ms | NFR-PERF-02：P95 ≤ 5s | PASS |
-| Outbox 投递时延（created_at→published_at） | P50 94.296 ms，P95 144.136 ms，P99 156.095 ms | 观察项 | — |
-| Outbox 积压 | 峰值未发布 5 条，峰值积压年龄 148.649 ms，最终未发布 0 条 | 无未解释积压 | PASS |
+| 检测时延（事件时间→结果） | P50 31.791 ms，P95 224.383 ms，P99 242.109 ms，Max 308.992 ms | NFR-PERF-01：P95 ≤ 10s，P99 ≤ 30s | PASS |
+| 检测管道时延（入库→结果） | P50 5.995 ms，P95 10.303 ms，P99 15.914 ms | 观察项 | — |
+| 处置回读时延（决策→生效） | P50 156.195 ms，P95 211.888 ms，P99 236.018 ms，Max 263.671 ms | NFR-PERF-02：P95 ≤ 5s | PASS |
+| Outbox 投递时延（created_at→published_at） | P50 95.656 ms，P95 149.311 ms，P99 161.57 ms | 观察项 | — |
+| Outbox 积压 | 峰值未发布 5 条，峰值积压年龄 157.351 ms，最终未发布 0 条 | 无未解释积压 | PASS |
 | 处置成功率 | 1.0000（2000 成功 / 0 失败 / 0 回滚） | ≥ 99% | PASS |
 | 错误率 | 端到端失败率 0；采集错误率 0；检测错误率 0；处置失败/回滚率 0；死信 0；告警 0 | 端到端失败率 ≤ 1% | PASS |
-| API 读接口 P95 | `/api/v1/compliance-results` 5.825 ms；`/api/v1/actions` 12.867 ms（各 20 次采样） | NFR-PERF-04：P95 ≤ 300 ms | PASS |
-| 资源峰值 | 控制面 CPU 0.79%、内存 250.9 MiB；数据面 CPU 21.99%、内存 13.59 MiB；Kafka CPU 234.0%、内存 398.3 MiB；PostgreSQL CPU 131.07%、内存 59.98 MiB；pull-fixture CPU 6.41%、内存 12.63 MiB | 8 vCPU / 30 GiB 单机 | — |
+| API 读接口 P95 | `/api/v1/compliance-results` 5.167 ms；`/api/v1/actions` 13.733 ms（各 20 次采样） | NFR-PERF-04：P95 ≤ 300 ms | PASS |
+| 资源峰值 | 控制面 CPU 2.68%、内存 250.8 MiB；数据面 CPU 25.11%、内存 13.69 MiB；Kafka CPU 218.15%、内存 385.5 MiB；PostgreSQL CPU 118.83%、内存 60.69 MiB；pull-fixture CPU 6.29%、内存 12.61 MiB | 8 vCPU / 30 GiB 单机 | — |
 
 所有 2,000 条原始明细保存在 `.artifacts/perf/perf-events.csv`，含 `event_id`、`source_id`、`result_id`、`command_id`、`state`、`attempts`、`detection_event_ms`、`detection_pipeline_ms`、`outbox_publish_ms`、`enforcement_ms` 与各阶段时间戳；未包含 L3 明文或真实终端数据（合成 MAC 与文档保留 IP `192.0.2.0/24`）。
 
@@ -42,8 +42,8 @@ $ bash scripts/release/perf-baseline.sh
 PASS Kafka 消费组就绪（含冷启动 __consumer_offsets 初始化）
 PASS 生成 HTTP Pull 负载 1000 条，窗口 90000 ms
 PASS 发送 Syslog 负载 1000 条，窗口 90000 ms
-PASS 负载与处置完成: events=2000 results=2000 effective=2000 audit=2000 outbox_pending=0 elapsed_ms=93863
-PASS 2,000 终端真实主链性能基线通过（基线 86a53e6a65c281cda054af6b2a36f9bbd6a1273f）
+PASS 负载与处置完成: events=2000 results=2000 effective=2000 audit=2000 outbox_pending=0 elapsed_ms=94077
+PASS 2,000 终端真实主链性能基线通过（基线 1787fb2691169465b870bbc0251f6bc267f24f6d）
 ```
 
 `db-summary.json` 关键字段：
@@ -54,7 +54,7 @@ PASS 2,000 终端真实主链性能基线通过（基线 86a53e6a65c281cda054af6
 
 ## 4. 边界与未覆盖项
 
-- 本基线在单区域本地 Docker Compose 执行，使用本地模拟设备适配器与本地 PostgreSQL/Kafka，同一物理机内的 8 vCPU/30 GiB；**不代表**生产网络、跨主机 Kafka/数据库、真实交换机或 Kubernetes staging 的性能结论。
+- 本基线在单区域本地 Docker Compose 执行，使用本地模拟设备适配器与本地 PostgreSQL/Kafka，同一物理机内的 8 vCPU/30 GiB；**不代表**生产网络、跨主机 Kafka/数据库、真实交换机或本地单节点 K3s staging 的性能结论（K3s staging 已完成部署与真实主链 smoke，见 [staging-k3s.md](staging-k3s.md)）。
 - 负载为 2,000 个合成终端在 90 秒窗口内各 1 条事件（约 22.2 事件/秒），通过真实 Syslog UDP 与 HTTP Pull 入口进入同一检测/Outbox/Kafka/处置/回读/审计主链；未覆盖 NFR-PERF-03 的 50,000 EPS 峰值容量目标与多区域/长稳测试。
 - 未使用 demo `POST /api/v1/demo/journey` 或历史 12ms/25ms 数据；所有延迟均由真实主链数据库时间戳与进程指标计算。
-- 结果绑定基线 `86a53e6` 与 `.artifacts/perf/` 原始输出；最终 M1 冻结前需在 #154 记录的最终 SHA 上重跑。
+- 结果绑定最终代码基线 `1787fb2` 与 `.artifacts/perf/`、`.artifacts/final-1787fb2/perf-*` 原始输出；历史基线 `86a53e6` 的旧样本仅作追溯，不再作为最终 SHA 证据。

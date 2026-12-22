@@ -32,24 +32,25 @@
 | 区域对账差异 | 0 条未解释 | 控制面 `tcgp_reconciliation_diff`；数据面 `enforcement_reconciliation_differences_total` |
 | 审计链校验 | 每日通过 | `GET /api/v1/audit:verify`，定时任务每小时执行 |
 
-## M1 真实主链当前证据（2026-12-22，已合并入 `main@72b5d0d` 并通过 main CI run 50894355706；#148 外部阻塞未解除）
+## M1 真实主链当前证据（2026-12-22，代码验证基线 `main@1787fb2`，M1 已完成）
 
-审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；以下为 2026-12-22 在整改验证基线 `86a53e6`（PR #156～#168）上执行的真实主链、恢复演练与覆盖率证据，整改 PR 栈已合并入 `main@72b5d0d5796fdb3336113148c9af70a2b0f3a2ce` 并通过 main CI run [50894355706](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50894355706)；#148 真实 Kubernetes staging 外部阻塞未解除，M1 仍为“重新验收中”。不得用 demo、模块单测或未来 M2/R3 指标替代。
+审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；整改 PR #156～#168 已合并入 `main@72b5d0d`，PR #171 修复本地 K3s staging 实测缺陷并合并入最终代码验证基线 `1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿；以下为同一最终 SHA 上重跑的真实主链、恢复演练、覆盖率与本地单节点 K3s staging 证据，M1 已完成（#148 按用户授权以本地单节点 K3s 验收，边界见 [final-acceptance.md](final-acceptance.md) 与 [staging-k3s.md](staging-k3s.md)）。不得用 demo、模块单测或未来 M2/R3 指标替代。
 
 | 证据项 | 当前实测值 | 采集方式与证据 |
 |---|---|---|
-| 单区域 2,000 终端真实主链 | 2,000 事件 / 2,000 结果 / 2,000 EFFECTIVE 命令 / 2,000 终态审计；Syslog 1,000 + HTTP Pull 1,000；90s 窗口（约 22.2 事件/秒） | `bash scripts/release/perf-baseline.sh`（基线 `86a53e6`），报告 [perf-baseline.md](perf-baseline.md) |
-| 检测时延（事件时间→结果） | P50 29.758ms / P95 223.054ms / P99 237.936ms，Max 275.935ms（NFR-PERF-01 P95≤10s、P99≤30s） | 主链 PostgreSQL 逐事件原始明细 `perf-events.csv`、`perf-summary.json` |
-| 处置回读时延（决策→生效） | P50 149.009ms / P95 202.073ms / P99 221.364ms，Max 278.019ms（NFR-PERF-02 P95≤5s） | `action.attempt_finished_at - compliance_result.evaluated_at`，阈值由 `scripts/release/perf_analyze.py` 强制 |
-| Outbox/Kafka 投递与积压 | 发布 P50 94.296ms / P95 144.136ms / P99 156.095ms；峰值未发布 5 条、峰值积压年龄 148.649ms；最终未发布 0；投递失败/重试 0 | `timeseries.csv`、`db-summary.json`、`data-plane-metrics.json` |
+| 单区域 2,000 终端真实主链 | 2,000 事件 / 2,000 结果 / 2,000 EFFECTIVE 命令 / 2,000 终态审计；Syslog 1,000 + HTTP Pull 1,000；90s 窗口（约 22.2 事件/秒） | `bash scripts/release/perf-baseline.sh`（基线 `1787fb2`），报告 [perf-baseline.md](perf-baseline.md)，日志 `.artifacts/final-1787fb2/perf-baseline.log` |
+| 检测时延（事件时间→结果） | P50 31.791ms / P95 224.383ms / P99 242.109ms，Max 308.992ms（NFR-PERF-01 P95≤10s、P99≤30s） | 主链 PostgreSQL 逐事件原始明细 `perf-events.csv`、`.artifacts/final-1787fb2/perf-summary.json` |
+| 处置回读时延（决策→生效） | P50 156.195ms / P95 211.888ms / P99 236.018ms，Max 263.671ms（NFR-PERF-02 P95≤5s） | `action.attempt_finished_at - compliance_result.evaluated_at`，阈值由 `scripts/release/perf_analyze.py` 强制 |
+| Outbox/Kafka 投递与积压 | 发布 P50 95.656ms / P95 149.311ms / P99 161.57ms；峰值未发布 5 条、峰值积压年龄 157.351ms；最终未发布 0；投递失败/重试 0 | `timeseries.csv`、`db-summary.json`、`data-plane-metrics.json` |
 | 错误率与处置成功率 | 处置成功率 1.0000（2000/2000）；端到端失败率、采集错误率、检测错误率、处置失败/回滚率均为 0；死信 0、告警 0 | `perf-summary.json`、`enforcement-stats.json` |
-| API 读接口 P95 | `/api/v1/compliance-results` 5.825ms；`/api/v1/actions` 12.867ms（NFR-PERF-04 ≤300ms） | 每端点 20 次采样 `api-latency.csv` |
-| 资源峰值 | 数据面 CPU 21.99% / 内存 13.59MiB；PostgreSQL CPU 131.07% / 内存 59.98MiB；Kafka CPU 234.0% / 398.3MiB；控制面 CPU 0.79% / 内存 250.9MiB（8 vCPU / 30GiB 单机） | `resources.csv`、`environment.txt` |
-| 恢复演练 | 空库/重复迁移控制面 2/区域 8 不变；控制面与数据面真实重启；PENDING/RUNNING/RETRYING/COMPENSATING 恢复、设备拒绝/回读补偿/重试耗尽；DLQ 跨重启保留与幂等重放；审计内容篡改/删尾/整链删除与告警；待补写跨重启且无业务写入自动落链；最终双链 `valid=true` | `bash scripts/release/recovery-drill.sh`（基线 `86a53e6`），报告 [recovery-drill.md](recovery-drill.md) |
-| 核心域覆盖率 | 数据面合计 75.29%（detection 76.64%、query 79.23%、enforcement 71.45%、ingest 75.13%、pipeline 72.46%、normalize 83.25%、identity 86.72%、l3 74.52%）；控制面 175 tests 通过且 JaCoCo ≥70% check 通过；算法 98.39% | CI `coverage`/`verify` job（PR #162），`scripts/release/coverage-dataplane.sh` |
-| CI 门禁 | `verify`、`db-migration`、`isolation-redaction`、`e2e-mainline`（真实 `make smoke` + Playwright journey/states）、`coverage`、`docs`、`secret-scan`、`compliance` 在堆叠分支 CI 通过；机器人 PR 使用等价路径白名单门禁 | GitHub Actions run、`scripts/check_pr.py` 与 `scripts/test_check_pr.py` |
+| API 读接口 P95 | `/api/v1/compliance-results` 5.167ms；`/api/v1/actions` 13.733ms（NFR-PERF-04 ≤300ms） | 每端点 20 次采样 `api-latency.csv` |
+| 资源峰值 | 数据面 CPU 25.11% / 内存 13.69MiB；PostgreSQL CPU 118.83% / 内存 60.69MiB；Kafka CPU 218.15% / 385.5MiB；控制面 CPU 2.68% / 内存 250.8MiB（8 vCPU / 30GiB 单机） | `resources.csv`、`.artifacts/final-1787fb2/perf-summary.json` |
+| 恢复演练 | 空库/重复迁移控制面 2/区域 8 不变；控制面与数据面真实重启；PENDING/RUNNING/RETRYING/COMPENSATING 恢复、设备拒绝/回读补偿/重试耗尽；DLQ 跨重启保留与幂等重放；审计内容篡改/删尾/整链删除与告警；待补写跨重启且无业务写入自动落链；最终双链 `valid=true` | `bash scripts/release/recovery-drill.sh`（基线 `1787fb2`），报告 [recovery-drill.md](recovery-drill.md)，日志 `.artifacts/final-1787fb2/recovery-drill.log` |
+| 核心域覆盖率 | 数据面合计 75.33%（detection 76.64%、query 79.23%、enforcement 71.45%、ingest 75.31%、pipeline 72.46%、normalize 83.25%、identity 87.50%、l3 74.52%）；控制面 176 tests 通过且 JaCoCo check 通过；算法 15 tests、98.39% | `make verify-strict`（`.artifacts/final-1787fb2/verify-strict.log`）、`bash scripts/release/coverage-dataplane.sh`（`.artifacts/final-1787fb2/coverage-dataplane.log`） |
+| CI 门禁 | `verify`、`db-migration`、`isolation-redaction`、`e2e-mainline`（真实 `make smoke` + Playwright journey/states）、`coverage`、`docs`、`secret-scan`、`compliance` 为 `main` 必需检查；机器人 PR 使用等价路径白名单门禁 | main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892)（`1787fb2`）、`scripts/check_pr.py` 与 `scripts/test_check_pr.py` |
+| 本地单节点 K3s staging | 三角色 Helm + 不可变 digest 部署；控制面 2/数据面 8 迁移、重复迁移不变、RLS 跨区域 0 行；四类真实 staging smoke 全部 PASS；控制面/数据面 Pod 重启后持久数据与双链保持；NetworkPolicy 正反例与 HPA/PDB/拓扑对象验证通过 | `bash scripts/release/deploy-staging.sh`，日志 `.artifacts/staging/final-deploy-staging-2.log`，报告 [staging-k3s.md](staging-k3s.md) |
 
-**边界**：以上为单区域本地 Compose + 模拟适配器/本地 fake KMS 的真实主链基线，不代表 NFR-PERF-03 的 50,000 EPS 目标、真实硬件或 Kubernetes staging 已验收；真实集群验证仍按 #148 外部阻塞单列，最终 SHA 与验收勾选以 #154 为准。
+**边界**：以上性能为单区域本地 Compose + 模拟适配器/本地 fake KMS 的真实主链基线，不代表 NFR-PERF-03 的 50,000 EPS 目标、真实硬件或多区域容量；本地单节点 K3s staging 不等同于托管云 staging，且单节点未验证跨 zone 实际打散、Ingress 控制器/cert-manager TLS 与外部自定义 metrics adapter；真实 OIDC、外部 KMS/Vault、WORM/冷热归档、多区域自治与外部 APM 未实现或未接入，属于 M2/R3 目标。
 
 R1 退出口径仍为系统设计 §14.1 的单区域 2,000 终端验收。任何口径调整均须先通过 ADR/设计变更，不得静默豁免。
 
