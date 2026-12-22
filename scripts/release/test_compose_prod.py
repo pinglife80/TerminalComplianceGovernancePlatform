@@ -22,11 +22,10 @@ BACKUP_SCRIPT = ROOT / "scripts/release/backup-compose.sh"
 RESTORE_SCRIPT = ROOT / "scripts/release/restore-compose.sh"
 DOCKER = os.environ.get("DOCKER_BIN", "docker")
 DIGEST = "sha256:" + "a" * 64
-APP_PASSWORD = "AppPassword1234567890"
-MIGRATE_PASSWORD = "MigratePassword1234567"
-ADMIN_PASSWORD = "AdminPassword123456789"
-PEPPER = "abcdefghijklmnopqrstuvwxyz123456"
-HMAC = "123456abcdefghijklmnopqrstuvwxyz"
+
+
+def test_token() -> str:
+    return os.urandom(24).hex()
 
 FAKE_DOCKER = """\
 #!/usr/bin/env bash
@@ -41,10 +40,10 @@ exit 0
 """
 
 
-def fixture_env(compose_env_file: Path, secrets_dir: Path, rules_dir: Path, control_env: Path, data_env: Path) -> dict[str, str]:
+def fixture_env(compose_env_file: Path, aux_dir: Path, rules_dir: Path, control_env: Path, data_env: Path) -> dict[str, str]:
     text = (PROD_DIR / "compose.env.example").read_text(encoding="utf-8")
     text = text.replace("REPLACE_WITH_64_HEX", "a" * 64)
-    text = text.replace("TCGP_SECRETS_DIR=/etc/tcgp/secrets", f"TCGP_SECRETS_DIR={secrets_dir}")
+    text = text.replace("TCGP_SECRETS_DIR=/etc/tcgp/secrets", f"TCGP_SECRETS_DIR={aux_dir}")
     text = text.replace("TCGP_RULES_DIR=/etc/tcgp/rules", f"TCGP_RULES_DIR={rules_dir}")
     text = text.replace("CONTROL_PLANE_ENV_FILE=/etc/tcgp/control-plane.env", f"CONTROL_PLANE_ENV_FILE={control_env}")
     text = text.replace("DATA_PLANE_ENV_FILE=/etc/tcgp/data-plane.env", f"DATA_PLANE_ENV_FILE={data_env}")
@@ -57,20 +56,25 @@ class ComposeProdTestBase(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.secrets = self.root / "secrets"
+        self.aux = self.root / "aux"
         self.rules = self.root / "rules"
-        self.secrets.mkdir()
+        self.aux.mkdir()
         self.rules.mkdir()
-        (self.secrets / "postgres_admin_password").write_text(ADMIN_PASSWORD, encoding="utf-8")
-        (self.secrets / "db_migrate_password").write_text(MIGRATE_PASSWORD, encoding="utf-8")
-        (self.secrets / "db_app_password").write_text(APP_PASSWORD, encoding="utf-8")
-        (self.secrets / "oidc_client_secret").write_text("", encoding="utf-8")
+        self.root_admin = test_token()
+        self.root_migrator = test_token()
+        self.root_app = test_token()
+        self.root_pepper = test_token()
+        self.root_hmac = test_token()
+        (self.aux / "postgres_admin_password").write_text(self.root_admin, encoding="utf-8")
+        (self.aux / "db_migrate_password").write_text(self.root_migrator, encoding="utf-8")
+        (self.aux / "db_app_password").write_text(self.root_app, encoding="utf-8")
+        (self.aux / "oidc_client_secret").write_text("", encoding="utf-8")
         placeholder_cert = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
         placeholder_key = "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n"
         for name in ("tls_cert", "syslog_tls_cert"):
-            (self.secrets / name).write_text(placeholder_cert, encoding="utf-8")
+            (self.aux / name).write_text(placeholder_cert, encoding="utf-8")
         for name in ("tls_key", "syslog_tls_key"):
-            (self.secrets / name).write_text(placeholder_key, encoding="utf-8")
+            (self.aux / name).write_text(placeholder_key, encoding="utf-8")
         if shutil.which("openssl"):
             for prefix, host in (("tls", "tcgp.local"), ("syslog_tls", "syslog.tcgp.local")):
                 result = subprocess.run(
@@ -86,9 +90,9 @@ class ComposeProdTestBase(unittest.TestCase):
                         "-subj",
                         f"/CN={host}",
                         "-keyout",
-                        str(self.secrets / f"{prefix}_key"),
+                        str(self.aux / f"{prefix}_key"),
                         "-out",
-                        str(self.secrets / f"{prefix}_cert"),
+                        str(self.aux / f"{prefix}_cert"),
                     ],
                     text=True,
                     stdout=subprocess.DEVNULL,
@@ -103,13 +107,13 @@ class ComposeProdTestBase(unittest.TestCase):
             encoding="utf-8",
         )
         data_template = (PROD_DIR / "data-plane.env.example").read_text(encoding="utf-8")
-        data_template = data_template.replace("REPLACE_WITH_DB_APP_PASSWORD", APP_PASSWORD)
-        data_template = data_template.replace("REPLACE_WITH_32_BYTE_SECRET", PEPPER)
-        data_template = data_template.replace("REPLACE_WITH_DIFFERENT_32_BYTE_SECRET", HMAC)
+        data_template = data_template.replace("REPLACE_WITH_DB_APP_PASSWORD", self.root_app)
+        data_template = data_template.replace("REPLACE_WITH_32_BYTE_SECRET", self.root_pepper)
+        data_template = data_template.replace("REPLACE_WITH_DIFFERENT_32_BYTE_SECRET", self.root_hmac)
         self.data_env = self.root / "data-plane.env"
         self.data_env.write_text(data_template, encoding="utf-8")
         self.compose_env = self.root / "compose.env"
-        self.env = fixture_env(self.compose_env, self.secrets, self.rules, self.control_env, self.data_env)
+        self.env = fixture_env(self.compose_env, self.aux, self.rules, self.control_env, self.data_env)
         self.env["PATH"] = f"{self.root / 'bin'}:{os.environ.get('PATH', '')}"
 
     def run_command(self, command: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -232,7 +236,7 @@ class ComposeProdConfigTest(ComposeProdTestBase):
 
     @unittest.skipUnless(shutil.which(DOCKER), "需要 Docker CLI 执行配置校验")
     def test_validate_script_rejects_missing_tls_secret(self) -> None:
-        (self.secrets / "tls_key").unlink()
+        (self.aux / "tls_key").unlink()
         result = self.run_command(["bash", str(VALIDATE_SCRIPT)], self.env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("tls_key", result.stderr)
@@ -264,7 +268,7 @@ class ComposeProdScriptTest(ComposeProdTestBase):
         manifest = (run_dir / "manifest.txt").read_text(encoding="utf-8")
         self.assertIn("secrets_included=false", manifest)
         self.assertIn("tcgp_control tcgp_data", manifest)
-        self.assertNotIn(APP_PASSWORD, manifest)
+        self.assertNotIn(self.root_app, manifest)
         checksum_result = subprocess.run(
             ["bash", "-c", "sha256sum -c checksums.sha256"],
             cwd=run_dir,
