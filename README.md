@@ -9,6 +9,7 @@
 - 当前代码验证基线：`main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171，含 PR #156～#168 整改与本地 K3s staging 实测修复）；main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿，`main` 分支保护 8 项必需检查已生效
 - 当前有效证据：真实主链与恢复演练见 [docs/recovery-drill.md](docs/recovery-drill.md)，2,000 终端性能基线见 [docs/perf-baseline.md](docs/perf-baseline.md)，本地单节点 K3s staging 部署与四类 smoke 见 [docs/staging-k3s.md](docs/staging-k3s.md)，最终命令矩阵、验收结论与遗留风险见 [docs/final-acceptance.md](docs/final-acceptance.md)；#148 按用户授权以本地单节点 K3s 完成并如实标注边界（不等同于托管云 staging），历史 demo 输出不作为验收证据
 - 交付路线图：[docs/roadmap.md](docs/roadmap.md)；M1 已完成并冻结，M2（R1 产品化与单区域试点）为当前活跃里程碑，M2-04 执行中，试点范围与支持矩阵见 [docs/m2-pilot-support-matrix.md](docs/m2-pilot-support-matrix.md)
+- 部署形态：支持 A/B/C 三种真实部署形态（A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s，推荐 C）；开发/测试默认本地自建，资源与性能推荐见 [docs/deployment-topologies.md](docs/deployment-topologies.md) 与 [ADR-0008](docs/adr/0008-deployment-topologies.md)
 - 前端：React 19 + TypeScript + Ant Design 6，pnpm
 - 控制面：Java 17 + Spring Boot 4.2，Maven
 - 数据面：Go 1.26
@@ -26,6 +27,8 @@ make verify
 
 本地缺少 Node/Java 等工具链时 `make verify` 会跳过对应模块；提交前请安装依赖或使用 `make verify-strict`。
 
+> 本地开发/测试不需要托管云或生产级 HA 资源：完整本地 Compose 主链、E2E、恢复演练与本地 K3s staging 的项目实测推荐基线为 8 vCPU / 30 GiB RAM（磁盘建议 100 GiB SSD）；轻量编码/单服务建议至少 4 vCPU / 8 GiB（未作为验收基线）。详见 [docs/deployment-topologies.md](docs/deployment-topologies.md) §3。
+
 ## 3. 目录地图
 
 | 路径 | 作用 |
@@ -36,7 +39,7 @@ make verify
 | `algorithm/` | Python 算法服务 |
 | `contracts/` | OpenAPI / Proto / 事件 Schema |
 | `deploy/` | Helm、Argo CD、本地 Compose |
-| `infra/` | Terraform（D1 已关闭，按 ADR-0005 采用中心托管 K8s + 区域 K3s；云厂商与机房待采购） |
+| `infra/` | Terraform（D1 已由 ADR-0008 扩展为支持 A/B/C 三种部署形态；按选定形态补充基础设施模块，云厂商/机房与具体实现待确定） |
 | `tests/` | E2E、性能、混沌、安全 |
 | `docs/` | 流程、设计基线、ADR、Runbook、决策与里程碑 |
 | `assets/` | 脱敏截图与文档核验证据 |
@@ -61,6 +64,7 @@ make verify
 ## 5. 文档入口
 
 - 路线图：[docs/roadmap.md](docs/roadmap.md)
+- 部署形态与环境资源基线：[docs/deployment-topologies.md](docs/deployment-topologies.md)
 - 流程：[docs/playbook.md](docs/playbook.md)
 - 规范索引：[规范/规范索引.md](规范/规范索引.md)
 - 决策清单：[docs/decision-list.md](docs/decision-list.md)
