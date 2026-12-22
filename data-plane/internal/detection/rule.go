@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // DSLVersion 是当前支持的规则 DSL 语法版本。
@@ -219,7 +220,7 @@ func convertRule(raw ruleJSON) (Rule, error) {
 	if !ruleIDPattern.MatchString(raw.ID) {
 		return Rule{}, fmt.Errorf("id 格式非法: %q", raw.ID)
 	}
-	if strings.TrimSpace(raw.Name) == "" || len(raw.Name) > 40 {
+	if strings.TrimSpace(raw.Name) == "" || utf8.RuneCountInString(raw.Name) > 40 {
 		return Rule{}, fmt.Errorf("name 长度必须为 1..40")
 	}
 	if raw.Version < 1 {

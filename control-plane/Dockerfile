@@ -7,9 +7,9 @@ COPY contracts/rules /contracts/rules
 RUN mvn -B -q -DskipTests package
 
 FROM eclipse-temurin:25-jre
-RUN groupadd --system app && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
+RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build --chown=app:app /workspace/target/*.jar /app/app.jar
-USER app
+USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

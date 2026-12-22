@@ -225,22 +225,25 @@ bash scripts/release/test-migrations.sh
 
 脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/8，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在 `86a53e6` 基线的恢复演练中执行通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
-### 3.4 staging 核心旅程验证（目标入口，真实环境未就绪）
+### 3.4 staging 核心旅程验证（真实集群入口）
 
-前置条件：真实 staging 已部署且控制面、数据面、Web 地址可达，调用方已准备授权、Web、恢复三类真实 smoke 命令及其依赖，本机具有 `make`。必填 `CONTROL_BASE`、`DATA_BASE`、`WEB_BASE_URL` 与三个 `*_SMOKE_CMD`；`NAMESPACE` 默认 `tcgp-staging`，`KUBE_CONTEXT` 默认空。健康地址默认取 `${CONTROL_BASE}/api/v1/health`、`${DATA_BASE}/api/v1/health`，Web 地址默认取 `WEB_BASE_URL`，可分别用 `CONTROL_URL`、`DATA_URL`、`WEB_URL` 覆盖。
+前置条件：staging 已部署且控制面、数据面、Web 地址可达；本机具有 `kubectl`、`python3`、`curl` 与 `pnpm`（Web 浏览器回归）。必填 `CONTROL_BASE`、`DATA_BASE`、`WEB_BASE_URL`；`NAMESPACE` 默认 `tcgp-staging`，`KUBE_CONTEXT` 默认空。健康地址默认取 `${CONTROL_BASE}/api/v1/health`、`${DATA_BASE}/api/v1/health`，Web 地址默认取 `WEB_BASE_URL`，可分别用 `CONTROL_URL`、`DATA_URL`、`WEB_URL` 覆盖。
 
 ```bash
-# 配置模板：所有占位值与三类子命令都必须替换为真实环境值和可执行命令。
-CONTROL_BASE='https://<control-staging-host>' \
-DATA_BASE='https://<data-staging-host>' \
-WEB_BASE_URL='https://<web-staging-host>' \
-AUTHORIZATION_SMOKE_CMD='<真实授权 smoke 命令>' \
-WEB_SMOKE_CMD='<真实 Web smoke 命令>' \
-RECOVERY_SMOKE_CMD='<真实恢复 smoke 命令>' \
+CONTROL_BASE='http://127.0.0.1:18080' \
+DATA_BASE='http://127.0.0.1:18081' \
+WEB_BASE_URL='http://127.0.0.1:18082' \
 bash scripts/release/smoke-staging.sh
 ```
 
-脚本导出上述环境变量，依次执行 `make smoke`、授权 smoke、Web smoke、恢复 smoke；后三类命令经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。当前 `make smoke` 的真实 Syslog/HTTP Pull 主链仍按 GAP-01/Task 5 重验，Web 入库浏览器回归按 GAP-07/Task 7 重验；脚本名称或最终 PASS 文案本身不构成证据。本轮未执行该脚本，当前没有真实 staging 验证结论；执行后必须留存当前 SHA、环境、变更单号及四类检查的原始输出。
+脚本导出上述环境变量，依次执行四类真实 smoke：
+
+- 主链：`tests/e2e/staging-journey.sh`（已部署集群内真实 Syslog UDP + HTTP Pull、重复幂等、PostgreSQL/Outbox/Kafka、设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→删除数据面 Pod→RecoverPending 重试、审计与关联产物）；
+- 授权：`tests/e2e/staging-auth.sh`（租户/区域上下文、角色矩阵、规则写权限、L3 明文授权与审计、双链校验）；
+- Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程与六页五态/axe/安全回归）；
+- 恢复：`tests/e2e/staging-recovery.sh`（控制面/数据面 Pod 真实重启后规则状态、持久数据与审计链保持）。
+
+四类命令均可用 `STAGING_MAINLINE_SMOKE_CMD`、`AUTHORIZATION_SMOKE_CMD`、`WEB_SMOKE_CMD`、`RECOVERY_SMOKE_CMD` 覆盖为真实等价命令，经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。脚本名称或最终 PASS 文案本身不构成证据；执行后必须留存当前 SHA、集群版本、values、digest 与四类检查的原始输出（本地单节点 K3s 验证记录与边界见最终验收文档与 #148/#154 评论）。
 
 ### 3.5 恢复演练（本地真实主链，非集群恢复验收）
 
