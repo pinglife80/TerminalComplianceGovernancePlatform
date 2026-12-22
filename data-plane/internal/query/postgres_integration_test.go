@@ -392,7 +392,8 @@ var schemaStatements = []string{
 		evaluated_at TIMESTAMPTZ NOT NULL
 	)`,
 	`CREATE TABLE action (
-		action_id TEXT PRIMARY KEY,
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		action_id TEXT NOT NULL,
 		tenant_id UUID NOT NULL,
 		region_id UUID NOT NULL,
 		device_id_hash BYTEA NOT NULL,
@@ -402,7 +403,30 @@ var schemaStatements = []string{
 		rule_version TEXT NOT NULL,
 		command_id TEXT NOT NULL,
 		created_at TIMESTAMPTZ NOT NULL,
-		updated_at TIMESTAMPTZ NOT NULL
+		updated_at TIMESTAMPTZ NOT NULL,
+		require_approval BOOLEAN NOT NULL DEFAULT false,
+		approval_state TEXT NOT NULL DEFAULT 'NOT_REQUIRED',
+		required_approvals SMALLINT NOT NULL DEFAULT 1,
+		approval_expires_at TIMESTAMPTZ,
+		approved_by TEXT,
+		approved_at TIMESTAMPTZ,
+		approval_note TEXT,
+		effective_from TIMESTAMPTZ,
+		effective_until TIMESTAMPTZ,
+		expired_at TIMESTAMPTZ
+	)`,
+	`CREATE TABLE action_approval (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		tenant_id UUID NOT NULL,
+		region_id UUID NOT NULL,
+		action_id UUID NOT NULL,
+		approver TEXT NOT NULL,
+		decision TEXT NOT NULL,
+		note TEXT NOT NULL,
+		change_ticket TEXT,
+		single_operator BOOLEAN NOT NULL DEFAULT false,
+		decided_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 	)`,
 	`CREATE POLICY rls_device ON device USING (
 		tenant_id = NULLIF(current_setting('tcgp.tenant_id', true), '')::uuid

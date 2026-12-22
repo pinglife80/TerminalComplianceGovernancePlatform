@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.tcgp.controlplane.audit.InMemoryAuditSink;
 import com.tcgp.controlplane.bff.BffUpstreamException;
 import com.tcgp.controlplane.bff.DataPlaneClient;
 import java.time.Instant;
@@ -26,8 +27,10 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTestRestTemplate
@@ -43,8 +46,12 @@ class BffControllerIntegrationTest {
     @MockitoBean
     private DataPlaneClient dataPlaneClient;
 
+    @MockitoSpyBean(name = "auditChainSink")
+    private InMemoryAuditSink auditSink;
+
     @BeforeEach
     void stubDataPlane() {
+        auditSink.clear();
         when(dataPlaneClient.listComplianceResults(
                         any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DataPlaneClient.DataPlanePage<>(
@@ -76,7 +83,17 @@ class BffControllerIntegrationTest {
                                 "v1",
                                 null,
                                 Instant.parse("2026-12-21T00:00:00Z"),
-                                Instant.parse("2026-12-21T00:01:00Z"))),
+                                Instant.parse("2026-12-21T00:01:00Z"),
+                                true,
+                                "APPROVED",
+                                2,
+                                Instant.parse("2026-12-21T00:02:00Z"),
+                                "operator-a,operator-b",
+                                Instant.parse("2026-12-21T00:01:30Z"),
+                                "试点审批通过",
+                                Instant.parse("2026-12-21T00:01:30Z"),
+                                Instant.parse("2026-12-22T00:01:30Z"),
+                                List.of())),
                         1,
                         20,
                         1));
@@ -409,6 +426,92 @@ class BffControllerIntegrationTest {
         assertThat(response.getBody())
                 .contains("\"partial\":true")
                 .contains("error");
+    }
+
+    @Test
+    void actionApprovalRequiresExecutePermissionValidatesAndWritesAudit() {
+        String validUntil = Instant.now().plusSeconds(3600).toString();
+        DataPlaneClient.ActionItem approved = new DataPlaneClient.ActionItem(
+                "act-001", TENANT_ID.toString(), REGION_ID.toString(), "abc123",
+                "BLOCK", "device", "APPROVED", "cmd-001", "1", null,
+                Instant.parse("2026-12-21T00:00:00Z"), Instant.parse("2026-12-21T00:01:00Z"),
+                true, "APPROVED", 1, Instant.parse("2026-12-22T00:02:00Z"),
+                "operator-a", Instant.parse("2026-12-21T00:01:00Z"), "同意阻断",
+                Instant.parse("2026-12-21T00:01:00Z"), Instant.parse("2026-12-21T01:01:00Z"),
+                List.of(new DataPlaneClient.ActionApprovalEntry(
+                        "operator-a", "APPROVED", "同意阻断", "CHG-1", true,
+                        Instant.parse("2026-12-21T00:01:00Z"))));
+        when(dataPlaneClient.approveAction(
+                        any(), eq(TENANT_ID), eq(REGION_ID), eq("act-001"), eq(true),
+                        eq("同意阻断"), eq(validUntil), eq("CHG-1")))
+                .thenReturn(approved);
+
+        HttpHeaders operator = headers("OPERATOR");
+        operator.set("X-User-Id", "operator-1");
+        operator.set("Idempotency-Key", "approve-1");
+        operator.setContentType(MediaType.APPLICATION_JSON);
+        String body = "{\"approved\":true,\"note\":\"同意阻断\",\"changeTicket\":\"CHG-1\",\"validUntil\":\""
+                + validUntil + "\"}";
+        ResponseEntity<String> ok = restTemplate.exchange(
+                "/api/v1/actions/act-001:approve",
+                HttpMethod.POST,
+                new HttpEntity<>(body, operator),
+                String.class);
+
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ok.getBody())
+                .contains("\"approvalState\":\"APPROVED\"")
+                .contains("\"requiredApprovals\":1");
+        verify(dataPlaneClient).approveAction(
+                any(), eq(TENANT_ID), eq(REGION_ID), eq("act-001"), eq(true),
+                eq("同意阻断"), eq(validUntil), eq("CHG-1"));
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("action.approve");
+            assertThat(event.resource()).isEqualTo("action:act-001");
+            assertThat(event.actor()).isEqualTo("operator-1");
+            assertThat(event.decision()).isEqualTo("ALLOW");
+            assertThat(event.afterState()).contains("approvalState=APPROVED");
+        });
+
+        for (String role : List.of("VIEWER", "AUDITOR")) {
+            HttpHeaders forbidden = headers(role);
+            forbidden.set("Idempotency-Key", "approve-" + role);
+            forbidden.setContentType(MediaType.APPLICATION_JSON);
+            ResponseEntity<String> denied = restTemplate.exchange(
+                    "/api/v1/actions/act-001:approve",
+                    HttpMethod.POST,
+                    new HttpEntity<>("{\"approved\":true,\"note\":\"同意阻断\"}", forbidden),
+                    String.class);
+            assertThat(denied.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(denied.getBody()).contains("AUTHZ_403");
+        }
+
+        HttpHeaders invalidHeaders = headers("OPERATOR");
+        invalidHeaders.set("Idempotency-Key", "approve-invalid");
+        invalidHeaders.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> invalid = restTemplate.exchange(
+                "/api/v1/actions/act-001:approve",
+                HttpMethod.POST,
+                new HttpEntity<>("{\"note\":\"缺少 approved\"}", invalidHeaders),
+                String.class);
+        assertThat(invalid.getStatusCode().value()).isEqualTo(422);
+        assertThat(invalid.getBody()).contains("VAL_422");
+
+        HttpHeaders conflictHeaders = headers("OPERATOR");
+        conflictHeaders.set("Idempotency-Key", "approve-conflict");
+        conflictHeaders.setContentType(MediaType.APPLICATION_JSON);
+        when(dataPlaneClient.approveAction(
+                        any(), eq(TENANT_ID), eq(REGION_ID), eq("act-001"), eq(true),
+                        eq("冲突"), isNull(), isNull()))
+                .thenThrow(new BffUpstreamException(
+                        HttpStatus.CONFLICT, "CONFLICT_409", "下游状态冲突"));
+        ResponseEntity<String> conflict = restTemplate.exchange(
+                "/api/v1/actions/act-001:approve",
+                HttpMethod.POST,
+                new HttpEntity<>("{\"approved\":true,\"note\":\"冲突\"}", conflictHeaders),
+                String.class);
+        assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(conflict.getBody()).contains("CONFLICT_409");
     }
 
     private static HttpHeaders headers() {

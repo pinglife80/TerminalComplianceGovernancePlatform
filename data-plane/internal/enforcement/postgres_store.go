@@ -45,17 +45,30 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 	if err := setCommandScope(ctx, tx, CommandScope{TenantID: command.Action.TenantID, RegionID: command.Action.RegionID}); err != nil {
 		return Command{}, false, err
 	}
+	approval := command.Approval
+	if approval.State == "" {
+		approval.State = ApprovalNotRequired
+	}
+	if approval.RequiredApprovals <= 0 {
+		approval.RequiredApprovals = 1
+	}
+	approval.Required = approval.State != ApprovalNotRequired
 	row := tx.QueryRow(ctx, `
 		INSERT INTO action (
 			action_id, tenant_id, region_id, device_id_hash, action_type, target,
 			state, rule_version, command_id, idempotency_key, requested_by,
 			created_at, updated_at, requested_at, trace_id, attempts, snapshot,
 			snapshot_taken, execution_result, last_error, next_attempt_at,
-			attempt_started_at, attempt_finished_at
+			attempt_started_at, attempt_finished_at,
+			require_approval, approval_state, required_approvals,
+			approval_expires_at, approval_requested_at, approved_by, approved_at,
+			approval_note, effective_from, effective_until, expired_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $1, $9, 'orchestrator',
 			$10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, NULLIF($18, ''),
-			$19, $20, $21
+			$19, $20, $21,
+			$22, $23, $24, $25, $26, NULLIF($27, ''), $28, NULLIF($29, ''),
+			$30, $31, $32
 		)
 		ON CONFLICT (tenant_id, region_id, command_id) DO NOTHING
 		RETURNING `+commandSelectColumns,
@@ -64,7 +77,12 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 		command.Action.RuleVersion, command.Action.IdempotencyKey, command.CreatedAt,
 		command.UpdatedAt, command.Action.RequestedAt, command.Action.TraceID, command.Attempts,
 		snapshot, command.SnapshotTaken, result, command.LastError, timePointer(command.NextAttemptAt),
-		timePointer(command.AttemptStartedAt), timePointer(command.AttemptFinishedAt))
+		timePointer(command.AttemptStartedAt), timePointer(command.AttemptFinishedAt),
+		approval.Required, string(approval.State), approval.RequiredApprovals,
+		timePointer(approval.ExpiresAt), timePointer(approval.RequestedAt),
+		approval.ApprovedBy, timePointer(approval.ApprovedAt), approval.Note,
+		timePointer(approval.EffectiveFrom), timePointer(approval.EffectiveUntil),
+		timePointer(approval.ExpiredAt))
 	created, err := scanCommand(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, getErr := getCommandTx(ctx, tx, CommandScope{TenantID: command.Action.TenantID, RegionID: command.Action.RegionID}, command.Action.CommandID)
@@ -137,7 +155,16 @@ func (s *PostgresCommandStore) claim(ctx context.Context, scope CommandScope, co
 		WITH candidate AS (
 			SELECT id FROM action
 			WHERE tenant_id = $1 AND region_id = $2
-			  AND state IN ('CREATED', 'DISPATCHING', 'VERIFYING', 'RETRYING', 'COMPENSATING')
+			  AND (
+				(approval_state = 'NOT_REQUIRED'
+				  AND state IN ('CREATED', 'DISPATCHING', 'VERIFYING', 'RETRYING', 'COMPENSATING'))
+				OR (approval_state = 'APPROVED'
+				  AND state IN ('DISPATCHING', 'VERIFYING', 'RETRYING', 'COMPENSATING'))
+				OR (approval_state = 'APPROVED'
+				  AND state = 'APPROVED'
+				  AND (effective_from IS NULL OR effective_from <= now())
+				  AND (effective_until IS NULL OR effective_until > now()))
+			  )
 			  AND (lease_until IS NULL OR lease_until <= now())
 			  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
 			  `+filter+`
@@ -344,6 +371,7 @@ func updateCommandTx(ctx context.Context, tx pgx.Tx, command *Command) error {
 	}
 	retainLease := command.State == StateRunning || command.State == StateRetrying ||
 		command.State == StateVerifying || command.State == StateCompensating ||
+		command.State == StateApproved ||
 		(command.State == StatePending && !command.LeaseUntil.IsZero())
 	oldVersion := command.Version
 	row := tx.QueryRow(ctx, `
@@ -411,14 +439,20 @@ const commandSelectColumns = `id, action_id, tenant_id, region_id, encode(device
 	action_type, COALESCE(target, ''), state, rule_version, command_id, idempotency_key,
 	COALESCE(trace_id, ''), created_at, updated_at, requested_at, attempts, snapshot,
 	snapshot_taken, execution_result, COALESCE(last_error, ''), next_attempt_at,
-	COALESCE(lease_owner, ''), lease_until, attempt_started_at, attempt_finished_at, version`
+	COALESCE(lease_owner, ''), lease_until, attempt_started_at, attempt_finished_at,
+	require_approval, approval_state, required_approvals, approval_expires_at,
+	approval_requested_at, COALESCE(approved_by, ''), approved_at, COALESCE(approval_note, ''),
+	effective_from, effective_until, expired_at, version`
 
 func qualifiedCommandColumns(alias string) string {
 	return `target.id, target.action_id, target.tenant_id, target.region_id, encode(target.device_id_hash, 'hex'),
 	target.action_type, COALESCE(target.target, ''), target.state, target.rule_version, target.command_id, target.idempotency_key,
 	COALESCE(target.trace_id, ''), target.created_at, target.updated_at, target.requested_at, target.attempts, target.snapshot,
 	target.snapshot_taken, target.execution_result, COALESCE(target.last_error, ''), target.next_attempt_at,
-	COALESCE(target.lease_owner, ''), target.lease_until, target.attempt_started_at, target.attempt_finished_at, target.version`
+	COALESCE(target.lease_owner, ''), target.lease_until, target.attempt_started_at, target.attempt_finished_at,
+	target.require_approval, target.approval_state, target.required_approvals, target.approval_expires_at,
+	target.approval_requested_at, COALESCE(target.approved_by, ''), target.approved_at, COALESCE(target.approval_note, ''),
+	target.effective_from, target.effective_until, target.expired_at, target.version`
 }
 
 func getCommandTx(ctx context.Context, tx pgx.Tx, scope CommandScope, commandID string) (Command, error) {
@@ -433,20 +467,34 @@ func getCommandTx(ctx context.Context, tx pgx.Tx, scope CommandScope, commandID 
 
 func scanCommand(row pgx.Row) (Command, error) {
 	var command Command
-	var state string
+	var state, approvalState string
 	var snapshot, result []byte
+	var requiredApprovals int32
 	var requestedAt, nextAttempt, leaseUntil, started, finished *time.Time
+	var approvalExpiresAt, approvalRequestedAt, approvedAt *time.Time
+	var effectiveFrom, effectiveUntil, expiredAt *time.Time
 	err := row.Scan(&command.RecordID, &command.Action.CommandID, &command.Action.TenantID,
 		&command.Action.RegionID, &command.Action.DeviceIDHash, &command.Action.ActionType,
 		&command.Action.Target, &state, &command.Action.RuleVersion, &command.Action.CommandID,
 		&command.Action.IdempotencyKey, &command.Action.TraceID, &command.CreatedAt, &command.UpdatedAt,
 		&requestedAt, &command.Attempts, &snapshot, &command.SnapshotTaken, &result, &command.LastError,
-		&nextAttempt, &command.LeaseOwner, &leaseUntil, &started, &finished, &command.Version)
+		&nextAttempt, &command.LeaseOwner, &leaseUntil, &started, &finished,
+		&command.Approval.Required, &approvalState, &requiredApprovals, &approvalExpiresAt,
+		&approvalRequestedAt, &command.Approval.ApprovedBy, &approvedAt, &command.Approval.Note,
+		&effectiveFrom, &effectiveUntil, &expiredAt, &command.Version)
 	if err != nil {
 		return Command{}, err
 	}
 	command.Action.RequestedAt = valueTime(requestedAt)
 	command.State = goState(state)
+	command.Approval.State = ApprovalState(approvalState)
+	command.Approval.RequiredApprovals = int(requiredApprovals)
+	command.Approval.ExpiresAt = valueTime(approvalExpiresAt)
+	command.Approval.RequestedAt = valueTime(approvalRequestedAt)
+	command.Approval.ApprovedAt = valueTime(approvedAt)
+	command.Approval.EffectiveFrom = valueTime(effectiveFrom)
+	command.Approval.EffectiveUntil = valueTime(effectiveUntil)
+	command.Approval.ExpiredAt = valueTime(expiredAt)
 	command.NextAttemptAt = valueTime(nextAttempt)
 	command.LeaseUntil = valueTime(leaseUntil)
 	command.AttemptStartedAt = valueTime(started)

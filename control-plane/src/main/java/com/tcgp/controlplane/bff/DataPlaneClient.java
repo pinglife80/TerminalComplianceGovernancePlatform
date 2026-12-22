@@ -2,6 +2,7 @@ package com.tcgp.controlplane.bff;
 
 import com.tcgp.controlplane.security.TenantContext;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -169,6 +171,35 @@ public class DataPlaneClient {
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
                 .body(new ParameterizedTypeReference<DataPlanePage<ActionItem>>() {}));
+    }
+
+    public ActionItem approveAction(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String actionId,
+            boolean approved,
+            String note,
+            String validUntil,
+            String changeTicket) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("approved", approved);
+        body.put("note", note);
+        if (StringUtils.hasText(validUntil)) {
+            body.put("validUntil", validUntil.trim());
+        }
+        if (StringUtils.hasText(changeTicket)) {
+            body.put("changeTicket", changeTicket.trim());
+        }
+        return execute(() -> client.post()
+                .uri(builder -> builder
+                        .path("/api/v1/actions/{actionId}:approve")
+                        .build(actionId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(ActionItem.class));
     }
 
     public DataPlanePage<RegionAuditRecord> listAuditRecords(
@@ -342,6 +373,12 @@ public class DataPlaneClient {
             if (status == 404) {
                 throw new BffUpstreamException(HttpStatus.NOT_FOUND, "RES_404", "请求的资源不存在");
             }
+            if (status == 403) {
+                throw new BffUpstreamException(HttpStatus.FORBIDDEN, "AUTHZ_403", "下游拒绝访问");
+            }
+            if (status == 409) {
+                throw new BffUpstreamException(HttpStatus.CONFLICT, "CONFLICT_409", "下游状态冲突");
+            }
             if (status == 400 || status == 422) {
                 throw new BffUpstreamException(
                         HttpStatus.valueOf(422), "VAL_422", "下游请求参数校验失败");
@@ -406,7 +443,25 @@ public class DataPlaneClient {
             String ruleVersion,
             String rollbackState,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            Boolean requireApproval,
+            String approvalState,
+            Integer requiredApprovals,
+            Instant approvalExpiresAt,
+            String approvedBy,
+            Instant approvedAt,
+            String approvalNote,
+            Instant effectiveFrom,
+            Instant effectiveUntil,
+            List<ActionApprovalEntry> approvals) {}
+
+    public record ActionApprovalEntry(
+            String approver,
+            String decision,
+            String note,
+            String changeTicket,
+            boolean singleOperator,
+            Instant decidedAt) {}
 
     public record RegionAuditRecord(
             String id,

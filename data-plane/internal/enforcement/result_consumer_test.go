@@ -11,8 +11,12 @@ import (
 )
 
 type memoryCommandAudit struct {
-	mu      sync.Mutex
-	records map[string]Command
+	mu           sync.Mutex
+	records      map[string]Command
+	requests     map[string]Command
+	decisions    []ApprovalDecision
+	approvalExp  []string
+	effectiveExp []string
 }
 
 func (a *memoryCommandAudit) RecordCommand(_ context.Context, command Command) error {
@@ -25,27 +29,87 @@ func (a *memoryCommandAudit) RecordCommand(_ context.Context, command Command) e
 	return nil
 }
 
+func (a *memoryCommandAudit) RecordApprovalRequest(_ context.Context, command Command) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.requests == nil {
+		a.requests = make(map[string]Command)
+	}
+	a.requests[command.Action.CommandID] = command
+	return nil
+}
+
+func (a *memoryCommandAudit) RecordApprovalDecision(
+	_ context.Context, _ Command, decision ApprovalDecision,
+) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.decisions = append(a.decisions, decision)
+	return nil
+}
+
+func (a *memoryCommandAudit) RecordApprovalExpired(
+	_ context.Context, command Command, kind string,
+) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.approvalExp = append(a.approvalExp, kind)
+	return nil
+}
+
+func (a *memoryCommandAudit) RecordEffectiveExpired(
+	_ context.Context, command Command, _ time.Time,
+) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.effectiveExp = append(a.effectiveExp, command.Action.CommandID)
+	return nil
+}
+
 func TestResultProcessorProductionOutcomes(t *testing.T) {
 	scope := CommandScope{TenantID: "11111111-1111-4111-8111-111111111111", RegionID: "22222222-2222-4222-8222-222222222222"}
-	newProcessor := func(simulator *Simulator) (*ResultProcessor, *countingResultAdapter, *memoryCommandAudit) {
+	newProcessor := func(simulator *Simulator) (*ResultProcessor, *countingResultAdapter, *memoryCommandAudit, *MemoryCommandStore) {
 		adapter := &countingResultAdapter{Simulator: simulator}
 		audit := &memoryCommandAudit{}
-		orchestrator := NewOrchestrator(adapter, WithBaseBackoff(time.Millisecond))
-		return NewResultProcessor(orchestrator, scope, ResultProcessorOptions{Audit: audit}), adapter, audit
+		store := NewMemoryCommandStore()
+		orchestrator := NewOrchestrator(adapter, WithCommandStore(store), WithBaseBackoff(time.Millisecond))
+		return NewResultProcessor(orchestrator, scope, ResultProcessorOptions{Audit: audit}), adapter, audit, store
+	}
+	approve := func(store *MemoryCommandStore, command Command) {
+		t.Helper()
+		command.State = StatePending
+		command.Approval.State = ApprovalApproved
+		command.Approval.ApprovedBy = "operator-a"
+		now := time.Now().UTC()
+		command.Approval.ApprovedAt = now
+		command.Approval.EffectiveFrom = now.Add(-time.Minute)
+		command.Approval.EffectiveUntil = now.Add(time.Hour)
+		store.Save(command)
 	}
 
-	t.Run("pass and duplicate fail execute once", func(t *testing.T) {
-		processor, adapter, audit := newProcessor(NewSimulator())
+	t.Run("pass is ignored and fail waits for approval before executing once", func(t *testing.T) {
+		processor, adapter, audit, store := newProcessor(NewSimulator())
 		event := resultConsumerEvent(scope, "01")
 		event.Data.Verdict = detection.VerdictPass
 		if _, handled, err := processor.Process(t.Context(), event); err != nil || handled {
 			t.Fatalf("pass result: handled=%t err=%v", handled, err)
 		}
 		event.Data.Verdict = detection.VerdictFail
+		pending, handled, err := processor.Process(t.Context(), event)
+		if err != nil || !handled || pending.Approval.State != ApprovalPending || pending.State != StatePending {
+			t.Fatalf("pending fail result: command=%+v handled=%t err=%v", pending, handled, err)
+		}
+		if adapter.applies != 0 {
+			t.Fatalf("unapproved action executed: applies=%d", adapter.applies)
+		}
+		if len(audit.requests) != 1 {
+			t.Fatalf("approval request audit count=%d", len(audit.requests))
+		}
+		approve(store, pending)
 		for range 2 {
 			command, handled, err := processor.Process(t.Context(), event)
 			if err != nil || !handled || command.State != StateSucceeded {
-				t.Fatalf("fail result: command=%+v handled=%t err=%v", command, handled, err)
+				t.Fatalf("approved fail result: command=%+v handled=%t err=%v", command, handled, err)
 			}
 		}
 		if adapter.applies != 1 || len(audit.records) != 1 {
@@ -53,27 +117,83 @@ func TestResultProcessorProductionOutcomes(t *testing.T) {
 		}
 	})
 
+	t.Run("rejected and expired approvals never execute", func(t *testing.T) {
+		for _, state := range []ApprovalState{ApprovalRejected, ApprovalExpired} {
+			processor, adapter, _, store := newProcessor(NewSimulator())
+			event := resultConsumerEvent(scope, "09")
+			event.Data.ActionTarget = "device"
+			pending, _, err := processor.Process(t.Context(), event)
+			if err != nil {
+				t.Fatalf("submit pending: %v", err)
+			}
+			pending.State = StateRejected
+			pending.Approval.State = state
+			store.Save(pending)
+			command, handled, err := processor.Process(t.Context(), event)
+			if err != nil || !handled || command.State != StateRejected {
+				t.Fatalf("state=%s command=%+v handled=%t err=%v", state, command, handled, err)
+			}
+			if adapter.applies != 0 {
+				t.Fatalf("state=%s executed unapproved action", state)
+			}
+		}
+	})
+
 	t.Run("device rejection is committed as FAILED", func(t *testing.T) {
 		simulator := NewSimulator()
 		simulator.InjectFault("", FaultCommandRejected, 0)
-		processor, _, audit := newProcessor(simulator)
-		command, handled, err := processor.Process(t.Context(), resultConsumerEvent(scope, "02"))
+		processor, adapter, audit, store := newProcessor(simulator)
+		event := resultConsumerEvent(scope, "02")
+		pending, _, err := processor.Process(t.Context(), event)
+		if err != nil {
+			t.Fatalf("submit pending: %v", err)
+		}
+		approve(store, pending)
+		command, handled, err := processor.Process(t.Context(), event)
 		if err != nil || !handled || command.State != StateFailed {
 			t.Fatalf("rejected result: command=%+v handled=%t err=%v", command, handled, err)
 		}
-		if audit.records[command.Action.CommandID].State != StateFailed {
+		if adapter.applies != 1 || audit.records[command.Action.CommandID].State != StateFailed {
 			t.Fatal("failed terminal state was not audited")
 		}
 	})
 
 	t.Run("readback mismatch compensates as ROLLED_BACK", func(t *testing.T) {
-		processor, _, audit := newProcessor(NewSimulator(WithReadbackMismatch(true)))
-		command, handled, err := processor.Process(t.Context(), resultConsumerEvent(scope, "03"))
+		processor, _, audit, store := newProcessor(NewSimulator(WithReadbackMismatch(true)))
+		event := resultConsumerEvent(scope, "03")
+		pending, _, err := processor.Process(t.Context(), event)
+		if err != nil {
+			t.Fatalf("submit pending: %v", err)
+		}
+		approve(store, pending)
+		command, handled, err := processor.Process(t.Context(), event)
 		if err != nil || !handled || command.State != StateRolledBack {
 			t.Fatalf("mismatch result: command=%+v handled=%t err=%v", command, handled, err)
 		}
 		if audit.records[command.Action.CommandID].State != StateRolledBack {
 			t.Fatal("rolled back terminal state was not audited")
+		}
+	})
+
+	t.Run("rule action type and target are propagated, unsupported actions are ignored", func(t *testing.T) {
+		processor, adapter, _, _ := newProcessor(NewSimulator())
+		event := resultConsumerEvent(scope, "04")
+		event.Data.ActionType = "QUARANTINE"
+		event.Data.ActionTarget = "vlan-isolated"
+		event.Data.RequireApproval = true
+		pending, handled, err := processor.Process(t.Context(), event)
+		if err != nil || !handled || pending.Action.ActionType != ActionQuarantine ||
+			pending.Action.Target != "vlan-isolated" || pending.Approval.State != ApprovalPending {
+			t.Fatalf("quarantine action: command=%+v handled=%t err=%v", pending, handled, err)
+		}
+		if adapter.applies != 0 {
+			t.Fatal("pending quarantine must not execute")
+		}
+		unsupported := resultConsumerEvent(scope, "05")
+		unsupported.Data.ActionType = "ALLOW"
+		unsupported.Data.ActionTarget = "device"
+		if command, handled, err := processor.Process(t.Context(), unsupported); err != nil || handled || command.Action.CommandID != "" {
+			t.Fatalf("unsupported action: command=%+v handled=%t err=%v", command, handled, err)
 		}
 	})
 }

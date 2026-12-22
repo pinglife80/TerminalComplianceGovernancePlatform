@@ -54,12 +54,19 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `DETECTION_RESULT_PATH` | 空 | 未配置 PostgreSQL 时的检测结果 NDJSON；为空时仅进程内幂等 |
 | `DETECTION_EVENT_PATH` | 空 | 未配置 Outbox 时的事件 NDJSON；为空时仅计数 |
 | `DETECTION_BUDGET` / `DETECTION_P95_BUDGET` | `2s` / `100ms` | 单事件评估预算与 P95 基线 |
+| `ENFORCEMENT_APPROVAL_TTL` | `24h` | 待审批决策截止时长；逾期动作转 `REJECTED/EXPIRED` 并写审计，不可执行 |
+| `ENFORCEMENT_EFFECTIVE_WINDOW` | `24h` | 审批通过后的默认生效窗口；到期自动回滚并写审计，续期必须重新审批 |
+| `ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS` | `2` | 双人复核所需不同审批人数（仅支持 1 或 2；同一审批人重复提交幂等） |
+| `ENFORCEMENT_SINGLE_OPERATOR_MODE` | `false` | 单人项目替代双人复核：阈值降为 1，审批必须提交 `changeTicket` 并在 `action_approval` 与审计记录声明；生产启用需变更单授权 |
+| `ENFORCEMENT_WORKER_INTERVAL` | `2s` | 审批通过动作恢复执行与到期清理周期 |
 
 采集 TLS/mTLS 约束：最低 TLS 1.2，代码不提供跳过证书校验开关；证书与私钥只通过文件路径从集群 Secret 挂载注入，生产 Helm values 不得出现证书内容。Kubernetes 部署需通过 `extraVolumes`/`extraVolumeMounts` 挂载只读 Secret，并把监听端口加入 `extraPorts` 与 `additionalFrom`（设备网段白名单）；示例值只写路径，不写密钥。校验脚本 `scripts/release/test_helm.py` 与 Go 测试覆盖自签 CA、错误 CA、mTLS 缺证书拒绝、重连、缺文件/非法配置与 HTTPS 强制；本地 Compose/CI 仍可使用 `http://pull-fixture` 与明文 Syslog，生产不得复用。
 
 检测默认关闭。本地启用示例：
 `DETECTION_RULES_PATH=../control-plane/src/main/resources/rules/samples DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。
 规则按 ID 取最高版本；同一 `event_id + rule_id + rule_version` 只产生一条结果。
+
+高风险动作审批（M2-04 #189）：试点默认关闭未经审批的自动阻断，`BLOCK`/`QUARANTINE`/`VLAN_MOVE`/`PORT_ISOLATE` 等设备动作在 FAIL 检测结果后先持久化为 `CREATED + approval_state=PENDING`，未审批/拒绝/逾期/生效窗口外均不会进入设备执行。审批统一经控制面 `POST /api/v1/actions/{actionId}:approve`（需 `enforcement:execute` 权限与 `Idempotency-Key`，请求体 `approved`、`note`、可选 `validUntil`/`changeTicket`，控制面写入 `action.approve` 审计并经区域内部端点转发）；数据面将审批申请、审批/拒绝、审批逾期、生效窗口到期回滚写入区域审计哈希链，并在 `ENFORCEMENT_WORKER_INTERVAL` 周期内恢复已审批动作及执行到期清理。默认双人复核要求 2 名不同审批人；`ENFORCEMENT_SINGLE_OPERATOR_MODE=true` 时降为 1 人且必须填写 `changeTicket` 声明单人替代。生效窗口到期对 `EFFECTIVE` 动作自动补偿回滚，续期必须重新审批。本地/CI 主链 E2E 使用单人替代声明（`CHG-E2E-*`）覆盖待审批、审批执行、拒绝、逾期与窗口到期回滚；生产区域 Helm values 不默认开启单人模式，按组织审批能力显式配置。
 
 配置 `POSTGRES_DSN` 与 `KAFKA_BROKERS` 后，`tenant_id`/`region_id` 必须为 UUID。检测结果与完整 CloudEvent 在同一事务分别写入 `compliance_result`、`outbox`，relay 再投递 Kafka 并回填 `published_at`。数据库唯一约束保证进程重启后的幂等；Kafka 采用至少一次语义，消费方按 `result_id` 去重；设备事件使用稳定 `device_id_hash` 分区键，relay 通过数据库会话级设备锁保证多副本下同设备首投顺序。Kafka 失败保留 Outbox、累计 `attempts/last_error` 并持续重试，不在业务事务内远程发布。
 
@@ -91,7 +98,7 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 
 `make smoke` 执行真实主链验收，不依赖 `POST /api/v1/demo/journey`：
 
-- `tests/e2e/mainline-journey.sh` 使用 `deploy/compose/docker-compose.dev.yml` 与 `tests/e2e/docker-compose.mainline.yml` 启动隔离 Compose 栈（控制面 28080、数据面 28081、Syslog UDP 11514，数据面 `DEMO_MODE=false`），发布真实规则并通过真实 Syslog UDP 与 HTTP Pull fixture 贯穿检测、PostgreSQL/Outbox/Kafka、唯一处置命令、回读与审计；覆盖重复事件幂等、设备拒绝 FAILED、回读不一致 ROLLED_BACK、超时 RETRYING→重启恢复，关联产物写入 `.artifacts/e2e/journey.env`；
+- `tests/e2e/mainline-journey.sh` 使用 `deploy/compose/docker-compose.dev.yml` 与 `tests/e2e/docker-compose.mainline.yml` 启动隔离 Compose 栈（控制面 28080、数据面 28081、Syslog UDP 11514，数据面 `DEMO_MODE=false`），发布真实规则并通过真实 Syslog UDP 与 HTTP Pull fixture 贯穿检测、PostgreSQL/Outbox/Kafka、审批门禁、唯一处置命令、回读与审计；覆盖重复事件幂等、待审批→审批执行与幂等重放、拒绝不可执行、待审批逾期、生效窗口到期自动回滚、设备拒绝 FAILED、回读不一致 ROLLED_BACK、超时 RETRYING→重启恢复，关联产物写入 `.artifacts/e2e/journey.env`；
 - `tests/e2e/smoke.sh` 校验控制面/数据面健康端点；
 - `tests/e2e/detection-delivery.sh` 查询区域 PostgreSQL 并消费 Kafka，验证结果落库、Outbox 已发布、CloudEvents 契约与 L3 脱敏。
 

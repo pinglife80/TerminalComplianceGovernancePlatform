@@ -66,11 +66,11 @@ def result_id(event_id):
     return "res-" + hashlib.sha256("\0".join(parts).encode()).hexdigest()[:32]
 
 def command_id(device):
-    parts = [device, "BLOCK", "any", "1"]
+    parts = [device, "BLOCK", "device", "1"]
     return "cmd-" + hashlib.sha256("\0".join(parts).encode()).hexdigest()[:32]
 
 values = {}
-for label in ("syslog", "http", "pass", "reject", "mismatch", "recovery"):
+for label in ("syslog", "http", "pass", "denied", "expired", "window", "reject", "mismatch", "recovery"):
     prefix = label.upper()
     event_id = f"{label}-{run_id}"
     mac = mac_for(label)
@@ -147,6 +147,53 @@ wait_control_health() {
   done
   echo "FAIL control-plane 健康检查超时" >&2
   return 1
+}
+
+approve_action() {
+  local action_id="$1" approved="$2" note="$3" key="$4" change_ticket="${5:-}" valid_until="${6:-}" expect_replay="${7:-}"
+  python3 - "${CONTROL_BASE}" "${TENANT_ID}" "${REGION_ID}" "${action_id}" "${approved}" "${note}" "${key}" "${change_ticket}" "${valid_until}" "${expect_replay}" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.request
+
+base, tenant, region, action_id, approved, note, key, change_ticket, valid_until, expect_replay = sys.argv[1:11]
+payload = {"approved": approved.lower() == "true", "note": note}
+if change_ticket:
+    payload["changeTicket"] = change_ticket
+if valid_until:
+    payload["validUntil"] = valid_until
+request = urllib.request.Request(
+    base + "/api/v1/actions/" + action_id + ":approve",
+    data=json.dumps(payload).encode("utf-8"),
+    method="POST",
+    headers={
+        "Content-Type": "application/json",
+        "X-Tenant-Id": tenant,
+        "X-Region-Id": region,
+        "X-Roles": "ADMIN",
+        "X-User-Id": "approval-e2e-" + approved,
+        "X-Request-Id": "approve-" + key,
+        "Idempotency-Key": key,
+    },
+)
+try:
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = json.loads(response.read().decode("utf-8"))
+        replayed = response.headers.get("Idempotency-Replayed") == "true"
+except urllib.error.HTTPError as error:
+    raise SystemExit(f"FAIL 审批失败 HTTP {error.code}: {error.read().decode('utf-8', 'replace')}")
+if expect_replay == "true" and not replayed:
+    raise SystemExit(f"FAIL 审批幂等重放缺少 Idempotency-Replayed: {body}")
+if expect_replay != "true" and replayed:
+    raise SystemExit(f"FAIL 首次审批不应命中幂等缓存: {body}")
+expected = "APPROVED" if approved.lower() == "true" else "REJECTED"
+if approved.lower() == "true" and body.get("approvalState") not in ("PENDING", "APPROVED"):
+    raise SystemExit(f"FAIL 审批通过响应状态异常: {body}")
+if approved.lower() != "true" and body.get("approvalState") != expected:
+    raise SystemExit(f"FAIL 拒绝响应状态异常: {body}")
+print(f"PASS 审批接口 action={action_id} approved={approved} approvalState={body.get('approvalState')} state={body.get('state')} replay={replayed}")
+PY
 }
 
 publish_mainline_rule() {
@@ -291,9 +338,14 @@ PY
 wait_value "两个真实入口事件与重复事件幂等" "SELECT count(*) FROM event_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND event_id IN ('${SYSLOG_EVENT_ID}','${HTTP_EVENT_ID}','${PASS_EVENT_ID}');" "3"
 wait_value "重复 Syslog 只生成一个结果" "SELECT count(*) FROM compliance_result WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND event_id='${SYSLOG_EVENT_ID}';" "1"
 wait_value "三个唯一结果已投递 Outbox/Kafka" "SELECT count(*) FROM outbox WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND published_at IS NOT NULL AND payload->>'id' IN ('${SYSLOG_RESULT_ID}','${HTTP_RESULT_ID}','${PASS_RESULT_ID}');" "3"
+wait_value "Syslog/HTTP FAIL 生成待审批动作" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND state='CREATED' AND approval_state='PENDING' AND command_id IN ('${SYSLOG_COMMAND_ID}','${HTTP_COMMAND_ID}');" "2"
+approve_action "${SYSLOG_ACTION_ID}" true "E2E 审批通过 Syslog 阻断" "approve-syslog-${RUN_ID}" "CHG-E2E-${RUN_ID}"
+approve_action "${SYSLOG_ACTION_ID}" true "E2E 审批通过 Syslog 阻断" "approve-syslog-${RUN_ID}" "CHG-E2E-${RUN_ID}" "" "true"
+approve_action "${HTTP_ACTION_ID}" true "E2E 审批通过 HTTP Pull 阻断" "approve-http-${RUN_ID}" "CHG-E2E-${RUN_ID}"
 wait_value "Syslog/HTTP FAIL 命令回读成功" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND state='EFFECTIVE' AND command_id IN ('${SYSLOG_COMMAND_ID}','${HTTP_COMMAND_ID}');" "2"
 wait_value "设备身份已加密持久化" "SELECT count(*) FROM device WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND mac_cipher IS NOT NULL AND mac_hmac IS NOT NULL AND encode(mac_hmac,'hex') IN ('${SYSLOG_DEVICE_ID_HASH}','${HTTP_DEVICE_ID_HASH}','${PASS_DEVICE_ID_HASH}');" "3"
-wait_value "成功命令终态审计" "SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND resource IN ('${SYSLOG_COMMAND_ID}','${HTTP_COMMAND_ID}');" "2"
+wait_value "成功命令终态审计" "SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND action='command.completed' AND resource IN ('${SYSLOG_COMMAND_ID}','${HTTP_COMMAND_ID}');" "2"
+wait_value "审批申请与通过审计" "SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND action IN ('action.approval.requested','action.approval.approved') AND resource IN ('${SYSLOG_COMMAND_ID}','${HTTP_COMMAND_ID}');" "4"
 wait_value "真实事件保留 trace ID" "SELECT count(*) FROM event_record WHERE event_id='${SYSLOG_EVENT_ID}' AND trace_id IS NOT NULL;" "1"
 
 curl -fsS "${DATA_BASE}/api/v1/ingest/stats" > "${ARTIFACT_DIR}/ingest-stats.json"
@@ -312,20 +364,46 @@ print(f"PASS 真实入口指标 ingest={ingest} detection={detection}")
 PY
 write_journey_env
 
+# 被拒绝的审批动作不可生效。
+write_single_record DENIED
+wait_value "拒绝场景动作待审批" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${DENIED_COMMAND_ID}' AND approval_state='PENDING' AND state='CREATED';" "1"
+approve_action "${DENIED_ACTION_ID}" false "E2E 拒绝高风险动作" "approve-denied-${RUN_ID}"
+wait_value "被拒绝动作不可生效" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${DENIED_COMMAND_ID}' AND state='REJECTED' AND approval_state='REJECTED';" "1"
+wait_value "拒绝审批写入审计" "SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND resource='${DENIED_COMMAND_ID}' AND action='action.approval.rejected';" "1"
+
+# 生效窗口到期自动回滚并审计。
+write_single_record WINDOW
+wait_value "窗口场景动作待审批" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${WINDOW_COMMAND_ID}' AND approval_state='PENDING';" "1"
+WINDOW_VALID_UNTIL="$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) + timedelta(seconds=6)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
+approve_action "${WINDOW_ACTION_ID}" true "E2E 审批生效窗口" "approve-window-${RUN_ID}" "CHG-WINDOW-${RUN_ID}" "${WINDOW_VALID_UNTIL}"
+wait_value "窗口场景审批后生效" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${WINDOW_COMMAND_ID}' AND state='EFFECTIVE';" "1"
+wait_value "生效窗口到期自动回滚" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${WINDOW_COMMAND_ID}' AND state='ROLLED_BACK' AND approval_state='APPROVED';" "1"
+wait_value "生效窗口到期审计" "SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND resource='${WINDOW_COMMAND_ID}' AND action='action.window.expired';" "1"
+
+# 待审批动作逾期自动失效并审计。
+write_single_record EXPIRED
+wait_value "逾期场景动作待审批" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${EXPIRED_COMMAND_ID}' AND approval_state='PENDING';" "1"
+wait_value "待审批动作逾期自动失效" "SELECT count(*) FROM action WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND command_id='${EXPIRED_COMMAND_ID}' AND state='REJECTED' AND approval_state='EXPIRED';" "1"
+wait_value "审批逾期写入审计" "SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND resource='${EXPIRED_COMMAND_ID}' AND action='action.approval.expired';" "1"
+
 # 同一生产装配切换显式模拟策略，验证设备拒绝为持久 FAILED。
 # 先重建带故障策略的数据面，再投递记录，避免旧进程在重建窗口内提前成功执行。
 restart_dataplane COMMAND_REJECTED false
 write_single_record REJECT
+wait_value "设备拒绝场景动作待审批" "SELECT count(*) FROM action WHERE command_id='${REJECT_COMMAND_ID}' AND approval_state='PENDING';" "1"
+approve_action "${REJECT_ACTION_ID}" true "E2E 审批后触发设备拒绝" "approve-reject-${RUN_ID}" "CHG-REJECT-${RUN_ID}"
 wait_value "设备拒绝进入 FAILED" "SELECT count(*) FROM action WHERE command_id='${REJECT_COMMAND_ID}' AND state='FAILED';" "1"
 wait_value "设备拒绝写入告警" "SELECT count(*) FROM action_alert WHERE command_id='${REJECT_COMMAND_ID}' AND kind='EXECUTION_FAILED';" "1"
-wait_value "FAILED 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${REJECT_COMMAND_ID}' AND result='FAILURE';" "1"
+wait_value "FAILED 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${REJECT_COMMAND_ID}' AND action='command.completed' AND result='FAILURE';" "1"
 
 # 回读持续缺少目标项，编排必须补偿并进入 ROLLED_BACK。
 restart_dataplane "" true
 write_single_record MISMATCH
+wait_value "回读不一致场景动作待审批" "SELECT count(*) FROM action WHERE command_id='${MISMATCH_COMMAND_ID}' AND approval_state='PENDING';" "1"
+approve_action "${MISMATCH_ACTION_ID}" true "E2E 审批后触发回读不一致" "approve-mismatch-${RUN_ID}" "CHG-MISMATCH-${RUN_ID}"
 wait_value "回读不一致进入 ROLLED_BACK" "SELECT count(*) FROM action WHERE command_id='${MISMATCH_COMMAND_ID}' AND state='ROLLED_BACK';" "1"
 wait_value "回读不一致写入回滚告警" "SELECT count(*) FROM action_alert WHERE command_id='${MISMATCH_COMMAND_ID}' AND kind='ROLLED_BACK';" "1"
-wait_value "ROLLED_BACK 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${MISMATCH_COMMAND_ID}';" "1"
+wait_value "ROLLED_BACK 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${MISMATCH_COMMAND_ID}' AND action='command.completed';" "1"
 curl -fsS "${DATA_BASE}/api/v1/enforcement/stats" > "${ARTIFACT_DIR}/mismatch-stats.json"
 python3 - "${ARTIFACT_DIR}/mismatch-stats.json" <<'PY'
 import json
@@ -339,12 +417,14 @@ PY
 # 第一次超时后杀死进程，等待重试到期再启动；启动恢复必须完成第二次尝试。
 restart_dataplane TIMEOUT false 2s 2
 write_single_record RECOVERY
+wait_value "恢复场景动作待审批" "SELECT count(*) FROM action WHERE command_id='${RECOVERY_COMMAND_ID}' AND approval_state='PENDING';" "1"
+approve_action "${RECOVERY_ACTION_ID}" true "E2E 审批后触发超时恢复" "approve-recovery-${RUN_ID}" "CHG-RECOVERY-${RUN_ID}"
 wait_value "超时命令进入可恢复 RETRYING" "SELECT count(*) FROM action WHERE command_id='${RECOVERY_COMMAND_ID}' AND state='RETRYING' AND attempts=1;" "1"
 "${compose[@]}" kill -s KILL data-plane >/dev/null
 sleep 3
 restart_dataplane TIMEOUT false 2s 2
 wait_value "重启 RecoverPendingInScope 完成重试" "SELECT count(*) FROM action WHERE command_id='${RECOVERY_COMMAND_ID}' AND state='FAILED' AND attempts=2;" "1"
-wait_value "恢复后的 FAILED 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${RECOVERY_COMMAND_ID}' AND result='FAILURE';" "1"
+wait_value "恢复后的 FAILED 终态审计" "SELECT count(*) FROM audit_record WHERE resource='${RECOVERY_COMMAND_ID}' AND action='command.completed' AND result='FAILURE';" "1"
 
 # 留给并行 UI 测试一个无故障的真实数据面，关联 ID 仍指向上述 Syslog/HTTP 成功样本。
 restart_dataplane "" false

@@ -2,6 +2,8 @@ package com.tcgp.controlplane.bff;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -193,6 +195,64 @@ class DataPlaneClientTest {
             assertThat(action.commandId()).isEqualTo("command-1");
             assertThat(action.updatedAt()).isEqualTo(Instant.parse("2026-12-21T00:00:01Z"));
         });
+    }
+
+    @Test
+    void approvesActionWithBodyAndDeserializesApprovalMetadata() {
+        server.expect(requestTo("http://data-plane/api/v1/actions/act-001:approve"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andExpect(header("X-Roles", "AUDITOR,VIEWER"))
+                .andExpect(header("X-User-Id", "alice"))
+                .andExpect(content().string(containsString("\"approved\":true")))
+                .andExpect(content().string(containsString("\"changeTicket\":\"CHG-1\"")))
+                .andExpect(content().string(containsString("\"validUntil\":\"2026-12-22T01:10:00Z\"")))
+                .andRespond(withSuccess(
+                        """
+                        {"actionId":"act-001","tenantId":"tenant-1","regionId":"region-1",
+                        "deviceIdHash":"device-hash","actionType":"BLOCK","target":"device",
+                        "state":"APPROVED","commandId":"cmd-001","ruleVersion":"1",
+                        "rollbackState":null,"requireApproval":true,"approvalState":"APPROVED",
+                        "requiredApprovals":2,"approvalExpiresAt":"2026-12-22T01:00:00Z",
+                        "approvedBy":"operator-a,operator-b","approvedAt":"2026-12-22T00:10:00Z",
+                        "approvalNote":"同意阻断","effectiveFrom":"2026-12-22T00:10:00Z",
+                        "effectiveUntil":"2026-12-22T01:10:00Z",
+                        "approvals":[{"approver":"operator-a","decision":"APPROVED",
+                        "note":"同意阻断","changeTicket":"CHG-1","singleOperator":false,
+                        "decidedAt":"2026-12-22T00:10:00Z"}],
+                        "createdAt":"2026-12-22T00:00:00Z","updatedAt":"2026-12-22T00:10:00Z"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.ActionItem action = client.approveAction(
+                context(), TENANT_ID, REGION_ID, "act-001", true, "同意阻断",
+                "2026-12-22T01:10:00Z", "CHG-1");
+
+        server.verify();
+        assertThat(action.approvalState()).isEqualTo("APPROVED");
+        assertThat(action.requireApproval()).isTrue();
+        assertThat(action.requiredApprovals()).isEqualTo(2);
+        assertThat(action.approvals()).singleElement().satisfies(approval -> {
+            assertThat(approval.approver()).isEqualTo("operator-a");
+            assertThat(approval.changeTicket()).isEqualTo("CHG-1");
+            assertThat(approval.decidedAt()).isEqualTo(Instant.parse("2026-12-22T00:10:00Z"));
+        });
+    }
+
+    @Test
+    void mapsApprovalConflictToConflictError() {
+        server.expect(requestTo("http://data-plane/api/v1/actions/act-001:approve"))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        BffUpstreamException error = catchThrowableOfType(
+                () -> client.approveAction(
+                        context(), TENANT_ID, REGION_ID, "act-001", true, "同意阻断", null, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(error.code()).isEqualTo("CONFLICT_409");
     }
 
     @Test

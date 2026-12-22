@@ -44,6 +44,11 @@ type Enforcement struct {
 	SimulatorFaultTimes    int
 	SimulatorFaultDevice   string
 	SimulatorReadbackDrift bool
+	ApprovalTTL            time.Duration
+	EffectiveWindow        time.Duration
+	RequiredApprovers      int
+	SingleOperatorMode     bool
+	WorkerInterval         time.Duration
 }
 
 // Demo 是本地 E2E 演示配置，默认关闭，生产环境不得启用。
@@ -162,6 +167,11 @@ func Load() Config {
 			SimulatorFaultTimes:    intEnv("ENFORCEMENT_SIMULATOR_FAULT_TIMES", 0),
 			SimulatorFaultDevice:   env("ENFORCEMENT_SIMULATOR_FAULT_DEVICE_ID_HASH", ""),
 			SimulatorReadbackDrift: envBool("ENFORCEMENT_SIMULATOR_READBACK_MISMATCH", false),
+			ApprovalTTL:            durationEnv("ENFORCEMENT_APPROVAL_TTL", 24*time.Hour),
+			EffectiveWindow:        durationEnv("ENFORCEMENT_EFFECTIVE_WINDOW", 24*time.Hour),
+			RequiredApprovers:      intEnv("ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS", 2),
+			SingleOperatorMode:     envBool("ENFORCEMENT_SINGLE_OPERATOR_MODE", false),
+			WorkerInterval:         durationEnv("ENFORCEMENT_WORKER_INTERVAL", 2*time.Second),
 		},
 		Demo: Demo{
 			Enabled:         envBool("DEMO_MODE", false),
