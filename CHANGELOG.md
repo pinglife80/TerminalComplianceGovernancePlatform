@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.6.1...v0.7.0) (2026-12-23)
+
+
+### 新功能
+
+* **frontend:** 补齐 M3-11 门户审批、告警中心与 OIDC 登录会话 ([#242](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/242)) ([#257](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/257)) ([414dcd4](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/414dcd467832a729f0abcf202258989ee6b8678a))
+* **m3:** 落地 M3-01~M3-05 开发态能力与验证基线 ([#259](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/259)) ([396c3ac](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/396c3ac097b46d2806dcd532f9afcceecc57803a))
+
 ## [0.6.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.6.0...v0.6.1) (2026-12-23)
 
 
