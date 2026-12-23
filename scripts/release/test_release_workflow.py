@@ -111,6 +111,19 @@ class ReleaseWorkflowSupplyChainTest(unittest.TestCase):
         self.assertIn("sbom-${{ matrix.name }}.spdx.json", upload["run"])
         self.assertIn("gh release upload", upload["run"])
 
+    def test_publish_chart_renders_production_values_with_required_digests(self) -> None:
+        step = self.find_step("publish-chart", name="Package Helm chart")
+        run = step["run"]
+        self.assertIn("DIGEST=\"sha256:", run)
+        self.assertIn("center-control-plane.yaml", run)
+        self.assertIn("center-frontend.yaml", run)
+        self.assertIn("region-data-plane.yaml", run)
+        self.assertIn("--set image.digest=\"${DIGEST}\"", run)
+        self.assertIn("--set migrations.image.digest=\"${DIGEST}\"", run)
+        self.assertIn("--set config.DATA_PLANE_URL=https://region-gateway.example.com", run)
+        self.assertIn("helm package deploy/helm/tcgp", run)
+        self.assertIn("gh release upload \"${TAG}\"", run)
+
     def test_finalize_release_writes_notes_digests_and_self_verifies(self) -> None:
         finalize = self.jobs["finalize-release"]
         self.assertIn("actions/checkout", "\n".join(str(step.get("uses")) for step in finalize["steps"]))

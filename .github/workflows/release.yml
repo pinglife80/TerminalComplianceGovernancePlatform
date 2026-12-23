@@ -223,13 +223,20 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
+          DIGEST="sha256:$(printf 'a%.0s' {1..64})"
           helm lint deploy/helm/tcgp
-          for values in \
-            deploy/helm/tcgp/values/center-control-plane.yaml \
-            deploy/helm/tcgp/values/center-frontend.yaml \
-            deploy/helm/tcgp/values/region-data-plane.yaml; do
-            helm template tcgp-release deploy/helm/tcgp -f "${values}" > /dev/null
-          done
+          helm template tcgp-release deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/center-control-plane.yaml \
+            --set image.digest="${DIGEST}" \
+            --set migrations.image.digest="${DIGEST}" \
+            --set config.DATA_PLANE_URL=https://region-gateway.example.com > /dev/null
+          helm template tcgp-release deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/center-frontend.yaml \
+            --set image.digest="${DIGEST}" > /dev/null
+          helm template tcgp-release deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/region-data-plane.yaml \
+            --set image.digest="${DIGEST}" \
+            --set migrations.image.digest="${DIGEST}" > /dev/null
           helm package deploy/helm/tcgp \
             --version "${VERSION}" \
             --app-version "${VERSION}" \

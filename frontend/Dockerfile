@@ -13,7 +13,11 @@ RUN cd frontend && pnpm install --frozen-lockfile
 COPY frontend ./frontend
 RUN cd frontend && pnpm gen:api && pnpm build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24
+# 发布前补齐 Alpine 安全更新（M2-06 Trivy 高危门禁），再恢复非特权运行用户。
+USER root
+RUN apk upgrade --no-cache
+USER 101
 ENV CONTROL_PLANE_URL=http://control-plane:8080
 COPY --from=build /workspace/frontend/dist /usr/share/nginx/html
 COPY frontend/nginx/default.conf.template /etc/nginx/templates/default.conf.template
