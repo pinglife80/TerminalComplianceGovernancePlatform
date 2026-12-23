@@ -265,7 +265,7 @@ public class OidcAuthController {
         Optional<OidcSession> revoked = sessionService.revoke(
                 OidcTokens.readCookie(request, properties.getSessionCookieName()));
         String logoutUrl = null;
-        if (revoked.isPresent()) {
+        if (revoked.isPresent() && !revoked.get().identity().breakGlass()) {
             try {
                 logoutUrl = oidcClient.endSessionUrl(revoked.get().idToken());
             } catch (OidcUnavailableException ex) {

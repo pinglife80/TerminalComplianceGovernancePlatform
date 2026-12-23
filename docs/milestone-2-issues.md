@@ -76,12 +76,12 @@
 | 对应规范 | FR-GOV-03、NFR-SEC-01；ADR-0004、ADR-0006；D2、D5；[compliance-baseline.md](compliance-baseline.md) |
 | 不做范围 | 不在 M2 完成企业生产 IdP/AD 与生产 KMS/Vault 的现场接入、凭证联调与场址验收（归 M4-08）；不建设企业 IdP 或密钥产品本身；不保留生产可用的 `X-Roles` 直通；不将 fake KMS 结果作为生产密钥闭环 |
 
-当前进展（2026-12-23）：数据面已实现 Vault Transit KMS 适配器（`L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_*` 配置，令牌支持环境变量或 Secret 文件），并补充本地契约测试（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、503/403/取消超时 fail-closed、配置校验）；HMAC 盐已改为由 KMS 按 `KDF(租户主密钥, region_id)` 派生（`L3_HMAC_TENANT_KEY_ID`，本地 fake 与 Vault Transit `hmac` 语义一致，仅进程内存缓存、不落库/不导出），身份派生器在启动时预取盐并 fail-closed；HMAC 盐轮换双写窗口与索引重建已完成（`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`、KMS 盐版本化、V11 过渡列双写双读、`dataplane rebuild-hmac` 分批校验重建与 fail-closed，见 runbook §7.3.2），本地契约与 PostgreSQL 集成测试通过；本地/测试仍使用 fake KMS。break-glass 实现与企业 Vault 现场联调尚未完成（现场部分归 M4-08）。
+当前进展（2026-12-23）：数据面已实现 Vault Transit KMS 适配器（`L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_*` 配置，令牌支持环境变量或 Secret 文件），并补充本地契约测试（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、503/403/取消超时 fail-closed、配置校验）；HMAC 盐已改为由 KMS 按 `KDF(租户主密钥, region_id)` 派生（`L3_HMAC_TENANT_KEY_ID`，本地 fake 与 Vault Transit `hmac` 语义一致，仅进程内存缓存、不落库/不导出），身份派生器在启动时预取盐并 fail-closed；HMAC 盐轮换双写窗口与索引重建已完成（`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`、KMS 盐版本化、V11 过渡列双写双读、`dataplane rebuild-hmac` 分批校验重建与 fail-closed，见 runbook §7.3.2），本地契约与 PostgreSQL 集成测试通过；break-glass 应急账号已实现单账号 PBKDF2 校验器文件（外部 Secret/KMS/Vault 挂载）、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、应急会话全操作强制审计与 P1（CRITICAL）告警、紧急吊销即时失效，并经本地标准 OIDC 测试 IdP 端到端与状态机单元测试验证（runbook §7.3.3）；本地/测试仍使用 fake KMS。企业 Vault 现场联调、多副本共享状态与离线审批流程尚未完成（现场部分归 M4-08）。
 
 **验收标准**
 
 - [ ] OIDC Authorization Code + PKCE、AD/LDAP 组映射、角色最小权限、MFA、会话与登出、租户/区域上下文校验按 ADR-0006 完成代码路径与拒绝用例，并使用本地标准 IdP（如 Keycloak）或等价兼容实现验证；未匹配组默认拒绝。
-- [ ] break-glass 账号按 ADR-0006 完成双人审批、短 TTL、全量审计与告警的代码路径与本地演练，凭证不落仓库。
+- [x] break-glass 账号按 ADR-0006 完成双人审批、短 TTL、全量审计与告警的代码路径与本地演练，凭证不落仓库。
 - [ ] 外部 KMS/Vault 适配器完成信封加密与 HMAC 盐派生（KDF(租户主密钥, region_id)）、DEK/KEK 轮换、懒重加密、历史读取与依赖故障 fail-closed；使用本地 Vault/dev 或协议级契约测试验证，生产 profile 禁止 `L3_FAKE_KMS_*`。
 - [ ] 生产 profile 关闭测试桩请求头与 fake KMS，配置断言与越权、跨租户/跨区域反例测试完成；企业 IdP/KMS 现场联调、真实组/租户声明验证与证据归档归 M4-08。
 

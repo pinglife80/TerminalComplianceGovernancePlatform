@@ -23,6 +23,10 @@ config:
   SPRING_PROFILES_ACTIVE: ""
   # 生产默认关闭测试身份请求头；真实 OIDC 接入前业务接口 fail-closed 返回 401。
   TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"
+  # break-glass 应急账号（M2-02 本地代码路径）：默认关闭；启用时需 OIDC 已启用、
+  # config.BREAK_GLASS_ENABLED=true、BREAK_GLASS_TENANT_ID/REGION_IDS/ACCOUNT_ID，
+  # 并通过 extraVolumes/extraVolumeMounts 将 Secret 中的 PBKDF2 校验器文件只读挂载后
+  # 设置 config.BREAK_GLASS_CREDENTIAL_FILE=<挂载路径>（禁止在 values 中写明文口令）。
 
 # Prometheus Operator ServiceMonitor：目标集群安装 CRD 后开启；默认关闭避免无 CRD 时阻断同步。
 serviceMonitor:

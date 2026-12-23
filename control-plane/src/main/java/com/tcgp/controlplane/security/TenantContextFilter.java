@@ -1,6 +1,7 @@
 package com.tcgp.controlplane.security;
 
 import com.tcgp.controlplane.api.ApiError;
+import com.tcgp.controlplane.security.breakglass.BreakGlassService;
 import com.tcgp.controlplane.security.oidc.AuthAuditLogger;
 import com.tcgp.controlplane.security.oidc.OidcAuthProperties;
 import com.tcgp.controlplane.security.oidc.OidcSession;
@@ -62,18 +63,21 @@ public class TenantContextFilter extends OncePerRequestFilter {
     private final OidcAuthProperties oidcProperties;
     private final OidcSessionService oidcSessionService;
     private final AuthAuditLogger authAuditLogger;
+    private final BreakGlassService breakGlassService;
 
     public TenantContextFilter(
             ObjectMapper objectMapper,
             @Value("${tcgp.security.trusted-headers-enabled:false}") boolean trustedHeadersEnabled,
             OidcAuthProperties oidcProperties,
             OidcSessionService oidcSessionService,
-            AuthAuditLogger authAuditLogger) {
+            AuthAuditLogger authAuditLogger,
+            BreakGlassService breakGlassService) {
         this.objectMapper = objectMapper;
         this.trustedHeadersEnabled = trustedHeadersEnabled;
         this.oidcProperties = oidcProperties;
         this.oidcSessionService = oidcSessionService;
         this.authAuditLogger = authAuditLogger;
+        this.breakGlassService = breakGlassService;
     }
 
     @Override
@@ -85,7 +89,9 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 || path.startsWith("/error")) {
             return true;
         }
-        return path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/callback");
+        return path.equals("/api/v1/auth/login")
+                || path.equals("/api/v1/auth/callback")
+                || path.equals("/api/v1/auth/break-glass/login");
     }
 
     @Override
@@ -189,6 +195,11 @@ public class TenantContextFilter extends OncePerRequestFilter {
         String userAgent = firstNonBlank(
                 request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT));
         UUID auditRegion = session.identity().regionIds().stream().sorted().findFirst().orElse(null);
+        if (session.identity().breakGlass() && !breakGlassService.isSessionActive(session.sessionId())) {
+            oidcSessionService.revoke(session.sessionId());
+            rejectAuthentication(response, requestId, "应急会话已失效或已吊销");
+            return;
+        }
 
         if (isMutating(request.getMethod())) {
             String csrfHeader = firstNonBlank(request.getHeader(oidcProperties.getCsrfHeaderName()));
@@ -199,6 +210,15 @@ public class TenantContextFilter extends OncePerRequestFilter {
                         session.identity().userId(),
                         session.identity().roles(),
                         "auth.csrf",
+                        "csrf_token_invalid",
+                        requestId,
+                        userAgent);
+                breakGlassService.recordDeniedOperation(
+                        session,
+                        session.identity().tenantId(),
+                        auditRegion,
+                        request.getMethod(),
+                        request.getRequestURI(),
                         "csrf_token_invalid",
                         requestId,
                         userAgent);
@@ -223,7 +243,11 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 session.identity().roles(),
                 requestId,
                 userAgent);
-        proceed(filterChain, request, response, context, requestId);
+        if (session.identity().breakGlass()) {
+            proceedBreakGlass(filterChain, request, response, context, requestId, session);
+        } else {
+            proceed(filterChain, request, response, context, requestId);
+        }
     }
 
     private UUID resolveOidcRegion(
@@ -261,6 +285,15 @@ public class TenantContextFilter extends OncePerRequestFilter {
                     "region_not_allowed",
                     requestId,
                     userAgent);
+            breakGlassService.recordDeniedOperation(
+                    session,
+                    session.identity().tenantId(),
+                    requested,
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    "region_not_allowed",
+                    requestId,
+                    userAgent);
             rejectForbidden(
                     response,
                     requestId,
@@ -286,6 +319,31 @@ public class TenantContextFilter extends OncePerRequestFilter {
         } finally {
             MDC.remove("traceId");
             request.removeAttribute(TenantContext.ATTRIBUTE);
+        }
+    }
+
+    private void proceedBreakGlass(
+            FilterChain filterChain,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            TenantContext context,
+            String requestId,
+            OidcSession session)
+            throws ServletException, IOException {
+        request.setAttribute(TenantContext.ATTRIBUTE, context);
+        MDC.put("traceId", requestId);
+        int status = 500;
+        try {
+            filterChain.doFilter(request, response);
+            status = response.getStatus();
+        } finally {
+            try {
+                breakGlassService.recordOperation(
+                        session, context, request.getMethod(), request.getRequestURI(), status);
+            } finally {
+                MDC.remove("traceId");
+                request.removeAttribute(TenantContext.ATTRIBUTE);
+            }
         }
     }
 

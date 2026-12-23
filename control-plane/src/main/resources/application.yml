@@ -72,6 +72,16 @@ tcgp:
       clock-skew: ${AUTH_OIDC_CLOCK_SKEW:60s}
       http-connect-timeout: ${AUTH_OIDC_HTTP_CONNECT_TIMEOUT:2s}
       http-read-timeout: ${AUTH_OIDC_HTTP_READ_TIMEOUT:5s}
+    break-glass:
+      # M2-02 本地 break-glass 代码路径：默认关闭；启用时要求 OIDC 已启用、测试请求头关闭，
+      # 凭证校验器只经外部 Secret/KMS/Vault 挂载文件读取（不写入配置、仓库或日志）。
+      enabled: ${BREAK_GLASS_ENABLED:false}
+      account-id: ${BREAK_GLASS_ACCOUNT_ID:break-glass}
+      tenant-id: ${BREAK_GLASS_TENANT_ID:}
+      region-ids: ${BREAK_GLASS_REGION_IDS:}
+      credential-file: ${BREAK_GLASS_CREDENTIAL_FILE:}
+      session-ttl: ${BREAK_GLASS_SESSION_TTL:24h}
+      approval-ttl: ${BREAK_GLASS_APPROVAL_TTL:1h}
   audit:
     store: ${AUDIT_STORE:postgres}
     retry:

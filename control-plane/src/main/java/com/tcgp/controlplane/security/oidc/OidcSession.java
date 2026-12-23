@@ -25,7 +25,9 @@ public record OidcSession(
 
     public OidcSession touch(Instant now, Duration idleTtl) {
         Instant candidateIdle = now.plus(idleTtl);
-        Instant nextIdle = candidateIdle.isAfter(absoluteExpiresAt) ? absoluteExpiresAt : candidateIdle;
+        Instant nextIdle = identity.breakGlass()
+                ? absoluteExpiresAt
+                : (candidateIdle.isAfter(absoluteExpiresAt) ? absoluteExpiresAt : candidateIdle);
         return new OidcSession(
                 sessionId,
                 identity,

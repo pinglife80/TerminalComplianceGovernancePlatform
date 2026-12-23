@@ -158,6 +158,21 @@ if [ -f "${CONTROL_ENV_FILE}" ]; then
       fi
     done
   fi
+  if grep -Eq '^BREAK_GLASS_ENABLED=true$' "${CONTROL_ENV_FILE}"; then
+    if ! grep -Eq '^AUTH_OIDC_ENABLED=true$' "${CONTROL_ENV_FILE}"; then
+      bad "BREAK_GLASS_ENABLED=true 必须同时启用 AUTH_OIDC_ENABLED=true"
+    fi
+    if [ ! -s "${SECRETS_DIR}/break_glass_credential" ]; then
+      bad "BREAK_GLASS_ENABLED=true 但 break_glass_credential 为空"
+    elif ! grep -q '"verifier"' "${SECRETS_DIR}/break_glass_credential"; then
+      bad "break_glass_credential 必须为 PBKDF2 校验器 JSON（含 verifier），禁止明文口令"
+    fi
+    for needed in BREAK_GLASS_ACCOUNT_ID BREAK_GLASS_TENANT_ID BREAK_GLASS_REGION_IDS BREAK_GLASS_CREDENTIAL_FILE; do
+      if ! grep -Eq "^${needed}=." "${CONTROL_ENV_FILE}"; then
+        bad "BREAK_GLASS_ENABLED=true 但缺少必要配置：${needed}"
+      fi
+    done
+  fi
 fi
 
 if [ -f "${DATA_ENV_FILE}" ]; then

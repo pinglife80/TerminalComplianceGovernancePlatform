@@ -12,10 +12,20 @@ public record AuthenticatedIdentity(
         UUID tenantId,
         Set<UUID> regionIds,
         Set<Role> roles,
-        boolean mfaVerified) {
+        boolean mfaVerified,
+        boolean breakGlass) {
 
     public AuthenticatedIdentity {
         regionIds = regionIds == null ? Set.of() : Set.copyOf(regionIds);
         roles = roles == null ? Set.of() : Set.copyOf(roles);
+    }
+
+    public AuthenticatedIdentity(
+            String userId,
+            UUID tenantId,
+            Set<UUID> regionIds,
+            Set<Role> roles,
+            boolean mfaVerified) {
+        this(userId, tenantId, regionIds, roles, mfaVerified, false);
     }
 }

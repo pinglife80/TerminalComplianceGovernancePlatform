@@ -164,6 +164,7 @@ services:
     secrets:
       - db_app_password
       - oidc_client_secret
+      - break_glass_credential
     volumes:
       - ./prod/control-plane-entrypoint.sh:/scripts/entrypoint.sh:ro
     entrypoint: ["/bin/sh", "/scripts/entrypoint.sh"]
@@ -281,6 +282,8 @@ secrets:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/db_app_password"
   oidc_client_secret:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/oidc_client_secret"
+  break_glass_credential:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/break_glass_credential"
   syslog_tls_cert:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/syslog_tls_cert"
   syslog_tls_key:
