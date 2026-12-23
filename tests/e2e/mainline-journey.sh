@@ -50,7 +50,7 @@ tenant = os.environ["TENANT_ID"]
 region = os.environ["REGION_ID"]
 identity_pepper = b"local-demo-pepper-0123456789abcdef"
 hmac_key = b"local-demo-hmac-key-0123456789abcdef"
-kdf = hmac.new(hmac_key, b"tcgp/identity/kdf/v1\0" + tenant.encode() + b"\0" + region.encode(), hashlib.sha256).digest()
+kdf = hmac.new(hmac_key, b"tcgp/hmac-salt/v1\0" + region.encode(), hashlib.sha256).digest()
 
 def mac_for(label):
     raw = bytearray(hashlib.sha256(f"{run_id}:{label}".encode()).digest()[:6])
