@@ -15,4 +15,9 @@ if [ -f /run/secrets/oidc_client_secret ]; then
   fi
 fi
 
+if [ -s /run/secrets/break_glass_credential ]; then
+  BREAK_GLASS_CREDENTIAL_FILE=/run/secrets/break_glass_credential
+  export BREAK_GLASS_CREDENTIAL_FILE
+fi
+
 exec "$@"

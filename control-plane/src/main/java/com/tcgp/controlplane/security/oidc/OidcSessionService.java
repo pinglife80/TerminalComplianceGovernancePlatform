@@ -76,6 +76,27 @@ public class OidcSessionService {
         return session;
     }
 
+    /**
+     * 创建 break-glass 应急会话：无刷新令牌，有效期严格受激活窗口绝对截止时间约束。
+     */
+    public OidcSession createBreakGlass(AuthenticatedIdentity identity, Instant expiresAt) {
+        Instant now = clock.instant();
+        OidcSession session = new OidcSession(
+                OidcTokens.randomToken(32),
+                identity,
+                OidcTokens.randomToken(32),
+                null,
+                null,
+                null,
+                null,
+                now,
+                now,
+                expiresAt,
+                expiresAt);
+        store.save(session, now);
+        return session;
+    }
+
     public Optional<OidcSession> resolve(String sessionId) {
         return store.resolve(sessionId, clock.instant(), properties.getSessionIdleTtl());
     }

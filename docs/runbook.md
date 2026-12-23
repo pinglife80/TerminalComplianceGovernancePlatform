@@ -91,6 +91,8 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 
 OIDC 认证（M2-02 本地技术准备 #207/#208）：控制面 BFF 已实现 OIDC Authorization Code + PKCE（`state`/`nonce`/`code_verifier` 一次性事务 Cookie 绑定）、发现文档与 JWKS 校验（`iss`/`aud`/`exp`/`nbf`/`nonce`，60 秒时钟偏差，未知 `kid` 强制刷新 JWKS 支持轮换窗口）、组映射与拒绝用例（未匹配组/缺组/缺 MFA 默认拒绝，ADMIN 组必须独占，多组取权限并集）、租户/区域声明校验、`HttpOnly + Secure + SameSite=Lax` 会话 Cookie（绝对 8h/空闲 30m）、写请求双提交 CSRF、RP-initiated 登出与单次刷新令牌轮换。接口：`GET /api/v1/auth/login`（302 跳转 IdP 并写短期 `TCGP_AUTH_TX`）、`GET /api/v1/auth/callback`（302 返回门户并下发 `TCGP_SESSION`/`TCGP_CSRF`）、`GET /api/v1/auth/session`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`（后两者需 `Idempotency-Key` 与 `X-CSRF-Token`）；未启用 OIDC 时返回 503。启用配置（`tcgp.auth.oidc.*` / `AUTH_OIDC_*`）：`AUTH_OIDC_ENABLED=true`、`AUTH_OIDC_ISSUER`、`AUTH_OIDC_CLIENT_ID`、`AUTH_OIDC_CLIENT_SECRET`（仅由 Secret 注入）、`AUTH_OIDC_AUDIENCE`、`AUTH_OIDC_REDIRECT_URI`、`AUTH_OIDC_POST_LOGIN_REDIRECT`/`AUTH_OIDC_POST_LOGOUT_REDIRECT`、`AUTH_OIDC_SCOPE`、`AUTH_GROUP_CLAIM`（默认 `groups`）、`AUTH_OIDC_TENANT_CLAIM`/`AUTH_OIDC_REGION_CLAIM`/`AUTH_OIDC_AMR_CLAIM`、`AUTH_OIDC_COOKIE_SECURE`（默认 `true`，仅本地 HTTP 调试显式 `AUTH_OIDC_ALLOW_INSECURE_COOKIES=true`）、`AUTH_OIDC_SESSION_ABSOLUTE_TTL`/`AUTH_OIDC_SESSION_IDLE_TTL`/`AUTH_OIDC_AUTH_REQUEST_TTL`/`AUTH_OIDC_CLOCK_SKEW`/`AUTH_OIDC_HTTP_CONNECT_TIMEOUT`/`AUTH_OIDC_HTTP_READ_TIMEOUT`；组映射默认按 ADR-0006（`tcgp-security-admin`→ADMIN 独占、`tcgp-operator`→OPERATOR、`tcgp-auditor`→AUDITOR、`tcgp-observer`→VIEWER），可用 `tcgp.auth.oidc.group-mapping.*` 覆盖；ADMIN/AUDITOR 需要 `amr` 含 `mfa`/`otp`/`webauthn`/`hwk`。启动断言：启用 OIDC 时禁止与 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true` 并存，且要求 issuer/redirect-uri 为 https（除非显式允许不安全本地调试），缺少必填项或 Cookie 非 Secure 拒绝启动。会话建立后租户、用户与角色只取自服务端会话并忽略伪造的 `X-Tenant-Id`/`X-Roles`/`X-User-Id`，`X-Region-Id` 仅可选择会话授权区域并校验归属（越域 403 并审计）。登录成功/失败、登出、角色变更、CSRF 与区域越权均写控制面审计；refresh_token 必须单次使用并轮换，IdP 返回 `invalid_grant` 或缺失新 refresh_token 时撤销会话并审计拒绝；刷新响应若返回 `id_token`，必须保持相同 `sub`/`tenant_id` 并携带组与 `amr` 声明，映射被拒绝或身份不一致时撤销会话并写审计拒绝（不返回 `id_token` 时保留原会话声明仅轮换令牌）。运维验证：`OidcLoginFlowIntegrationTest` 使用本地标准 OIDC 测试 IdP 覆盖上述正向与拒绝用例，真实企业 IdP/AD、break-glass 与外部 KMS/Vault 接入仍由 #182 外部阻塞。
 
+break-glass 应急账号（M2-02 本地代码路径）：控制面已实现单账号应急认证与管理端点：`POST /api/v1/auth/break-glass/activations`（ADMIN 发起）、`POST .../activations/{activationId}:approve`（两名不同 ADMIN 审批，请求人不可自批）、`POST .../activations/{activationId}:revoke`（紧急吊销并即时撤销全部应急会话）、`GET .../status`、`POST /api/v1/auth/break-glass/login`（仅在 ACTIVE 窗口内签发与 OIDC 同名的 `TCGP_SESSION`/`TCGP_CSRF` Cookie，不下发任何 IdP 令牌）。配置 `BREAK_GLASS_ENABLED`（默认关闭；启用必须同时启用 OIDC 且测试请求头关闭）、`BREAK_GLASS_ACCOUNT_ID`、`BREAK_GLASS_TENANT_ID`、`BREAK_GLASS_REGION_IDS`、`BREAK_GLASS_CREDENTIAL_FILE`、`BREAK_GLASS_SESSION_TTL`（默认且上限 24h）、`BREAK_GLASS_APPROVAL_TTL`（默认 1h）；凭证为外部 Secret/KMS/Vault 挂载的 PBKDF2-SHA256 校验器 JSON（不含明文口令，不写入仓库/配置/日志）。激活申请/审批/吊销/过期、登录成功与失败、应急会话的每次操作均写控制面审计链（`auth.break-glass.request/approve/revoke/expire/login`、`break-glass.access`）并以 `CRITICAL`（P1）触发 `AuditAlertSink`（`BREAK_GLASS_*`）；应急会话忽略伪造身份请求头并继承 ADMIN 权限。本地标准 OIDC 测试 IdP 端到端演练（双人审批、自批拒绝、24h TTL/过期、错误口令拒绝、强制审计告警、吊销即时失效、无令牌泄漏）已通过；多副本共享激活/会话状态与离线双人审批现场流程由 M4-08 承接。
+
 配置 `POSTGRES_DSN` 与 `KAFKA_BROKERS` 后，`tenant_id`/`region_id` 必须为 UUID。检测结果与完整 CloudEvent 在同一事务分别写入 `compliance_result`、`outbox`，relay 再投递 Kafka 并回填 `published_at`。数据库唯一约束保证进程重启后的幂等；Kafka 采用至少一次语义，消费方按 `result_id` 去重；设备事件使用稳定 `device_id_hash` 分区键，relay 通过数据库会话级设备锁保证多副本下同设备首投顺序。Kafka 失败保留 Outbox、累计 `attempts/last_error` 并持续重试，不在业务事务内远程发布。
 
 Compose 使用独立 `tcgp_migrate` 执行 Flyway，数据面仅以 `tcgp_app` 连接；两者均为非超级用户、非 `BYPASSRLS`，应用账号不是表 owner。`db-roles` 一次性服务通过 `data-plane/tests/init_roles.sql` 幂等初始化角色，已有数据卷也会在迁移前完成授权。Task 4 提供 `enforcement.PostgresCommandStore` 与 `ingest.PostgresDeadLetterStore`/`DeadLetterReplayer` 服务接口：命令恢复必须传租户/区域作用域，采集 DLQ 查询分页上限为 200，重放保留 `event_id` 并要求下游按该 ID 幂等；尚未接入 Task 5 的生产主链或公开 HTTP 重放端点。真实应用角色反例脚本为 `data-plane/tests/verify_rls.sql`。
@@ -746,7 +748,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
   1. **密钥域现场映射**：企业 Vault 命名空间、租户/区域到 keyID 与 `L3_HMAC_TENANT_KEY_ID` 的映射、权限策略与租户主密钥创建/轮换流程现场确认；HMAC 盐轮换双写窗口与 `rebuild-hmac` 索引重建代码路径已实现并经本地契约/集成测试验证（§7.3.2），企业 Vault 现场轮换演练与过渡列后续 contract 清理按 M4-08/后续发布执行。
   2. **远程认证方式**：当前支持短期令牌文件/环境变量；Vault K8s Auth/AppRole 自动换取短期令牌与轮换由目标环境接入时补充（M4-08）。
   3. **现场验收证据**：企业 Vault 测试环境完成连接、密钥创建/轮换、历史读取、懒重加密、依赖故障与回滚演练，并保留原始输出与 Secret 扫描结果；在此之前保持矩阵“本地适配器与 HMAC 盐 KDF 已验证、目标环境现场接入待 M4-08”口径。
-- break-glass 前置清单（与真实 IdP/KMS 配套，当前未实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault、双人审批后启用、TTL 24 小时、登录与全部操作强制审计并触发 P1 告警、支持紧急吊销；完成前本地测试账号不得进入生产 profile。
+- break-glass 应急账号（M2-02 本地代码路径已实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault/Secret 挂载的 PBKDF2 校验器、双人审批后启用（请求人不可自批）、TTL 上限 24 小时、登录与全部操作强制审计并触发 P1（CRITICAL）告警、支持紧急吊销并即时撤销全部应急会话；本地演练与操作步骤见 §7.3.3。企业 IdP 现场联调、多副本共享状态与离线审批流程归 M4-08；完成前本地测试账号不得进入生产 profile。
 
 #### 7.3.2 HMAC 盐轮换双写窗口与索引重建操作（M2-02）
 
@@ -763,6 +765,36 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
    命令按 `device` → `device_identity_history` → `event_record`/`compliance_result`/`action`/`action_dead_letter`/`action_alert`/`alert` 顺序分批处理，按主键游标可重入；遇到旧索引与上一代盐不匹配或密文无法解密立即 fail-closed 并回滚当前批次。`unmapped>0` 时命令非零退出，必须保留上一代配置排查无法映射的旧行（例如从未记录可重建密文的历史键），不得关闭窗口。
 4. **验收与关闭窗口**：再次执行 `rebuild-hmac` 确认 `updated=0`、`unmapped=0`；抽查设备/检测结果/处置/告警按新索引查询与 L3 授权明文查看正常，审计链校验 (`GET /api/v1/audit-records:verify`) 保持有效，`action.command_id` 与历史审计关联未被改写。随后从配置中移除 `L3_HMAC_PREVIOUS_*` 并滚动重启所有实例，确认无实例仍引用上一代盐。过渡列保留至后续 contract 发布再清理。
 5. **回滚**：关闭窗口前如发现异常，可恢复上一代配置并重启（新写主列已切到新盐，切勿在未重建完成时直接把旧 salt 当作当前盐；必要时以备份恢复并按变更单记录影响面）。旧盐不匹配错误不得通过跳过校验或手工改行掩盖。
+
+#### 7.3.3 break-glass 应急账号操作（M2-02 本地代码路径）
+
+> 仅用于企业 IdP 不可用或管理员被锁定的受控应急场景。每个环境只允许一个应急账号；凭证明文不落库、不写配置/仓库/日志，服务端只保存外部 Secret/KMS/Vault 挂载的 PBKDF2 校验器。启用时启动断言要求 OIDC 已启用且 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`。
+
+1. **准备凭证校验器**：在受控终端生成 PBKDF2-SHA256 校验器（示例命令仅写入运行期 Secret 目录，权限 `0600`，禁止提交仓库）：
+   ```bash
+   python3 - <<'PY'
+   import base64, getpass, hashlib, json, os
+   salt = os.urandom(16)
+   password = getpass.getpass("break-glass password: ").encode()
+   verifier = hashlib.pbkdf2_hmac("sha256", password, salt, 210000, dklen=32)
+   with open("/run/secrets/break_glass_credential", "w", encoding="utf-8") as handle:
+       json.dump({"accountId": "break-glass", "salt": base64.b64encode(salt).decode(),
+                  "verifier": base64.b64encode(verifier).decode(), "iterations": 210000}, handle)
+   PY
+   chmod 600 /run/secrets/break_glass_credential
+   ```
+   Compose 形态 D 将校验器放入 `TCGP_SECRETS_DIR/break_glass_credential`；Kubernetes 形态通过 Secret 只读挂载到 `/run/secrets/break_glass_credential`。
+2. **配置启用**：设置 `BREAK_GLASS_ENABLED=true`、`BREAK_GLASS_ACCOUNT_ID`、`BREAK_GLASS_TENANT_ID`、`BREAK_GLASS_REGION_IDS`（逗号分隔 UUID）、`BREAK_GLASS_CREDENTIAL_FILE=/run/secrets/break_glass_credential`；`BREAK_GLASS_SESSION_TTL` 默认/最大 `24h`、`BREAK_GLASS_APPROVAL_TTL` 默认 `1h`。同时保持 `AUTH_OIDC_ENABLED=true` 与 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`；任何不满足组合均启动 fail-closed。
+3. **双人审批激活**：由正常 OIDC ADMIN 会话调用（写接口需 `Idempotency-Key` 与 `X-CSRF-Token`）：
+   ```bash
+   POST /api/v1/auth/break-glass/activations
+   Body: {"reason":"IdP outage","changeTicket":"CHG-BG-001"}
+   ```
+   随后由**两名不同的 ADMIN 审批人**（请求人不可自批）分别调用 `POST /api/v1/auth/break-glass/activations/{activationId}:approve`，请求体可选 `{"note":"confirmed"}`；两名审批通过后状态转为 `ACTIVE`，生效窗口为批准时刻起 `BREAK_GLASS_SESSION_TTL`（≤24h）。待审批超过 `BREAK_GLASS_APPROVAL_TTL` 自动 `EXPIRED`；同一环境存在 `PENDING_APPROVAL`/`ACTIVE` 时再次申请返回 409。
+4. **应急登录与使用**：调用 `POST /api/v1/auth/break-glass/login`，请求体 `{"accountId":"break-glass","password":"<临时口令>","regionId":"<可选区域 UUID>"}`；仅在 `ACTIVE` 窗口且口令校验通过时返回 200 并下发 `TCGP_SESSION`（HttpOnly+Secure+SameSite=Lax）与 `TCGP_CSRF` Cookie，响应不包含口令与任何令牌。应急会话活动有效期不超过激活截止时间；登录失败返回通用 `AUTH_401`（审计记录具体原因，不泄露口令）。
+5. **强制审计与 P1 告警**：激活申请/审批/吊销/过期、登录成功与失败写 `auth.break-glass.*`；应急会话的每个请求由过滤器写 `break-glass.access`（含方法、路径、状态码与激活 ID，即便 CSRF/越域拒绝也写 `DENY`），并全部通过 `AuditAlertSink` 发出 `severity=CRITICAL`（P1）告警（`BREAK_GLASS_REQUESTED/APPROVED/ACTIVATED/REVOKED/EXPIRED/LOGIN/LOGIN_DENIED/ACCESS/ACCESS_DENIED/...`）；生产日志告警可接入外部通道（M4-08）。
+6. **紧急吊销与收尾**：调用 `POST /api/v1/auth/break-glass/activations/{activationId}:revoke`（ADMIN，请求体可选 `{"reason":"compromised"}`），状态变为 `REVOKED` 并立即撤销该激活窗口的全部应急会话；后续用旧 Cookie 或再次登录均返回 401。也可调用 `GET /api/v1/auth/break-glass/status` 查询当前/最近状态。事件结束后应更换外部 Secret 中的校验器并禁用 `BREAK_GLASS_ENABLED` 滚动重启。
+7. **本地演练与边界**：`BreakGlassIntegrationTest` 使用本地标准 OIDC 测试 IdP 验证双人审批、自批拒绝、24h TTL/过期、错误口令拒绝、伪造身份头防护、每次操作审计与 P1 告警、吊销即时失效及响应不含口令/令牌；`BreakGlassServiceTest` 覆盖 TTL 过期与吊销单元逻辑。当前激活/会话状态与 OIDC 会话同为进程内存储，多副本共享状态与离线双人审批流程归 M4-08，不在 M2 宣称现场生产就绪。
 
 ### 7.4 目标能力（非当前现状）
 

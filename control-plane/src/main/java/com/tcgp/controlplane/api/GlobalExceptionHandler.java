@@ -6,6 +6,8 @@ import com.tcgp.controlplane.bff.BffUpstreamException;
 import com.tcgp.controlplane.rule.RuleConflictException;
 import com.tcgp.controlplane.security.AccessDeniedException;
 import com.tcgp.controlplane.security.TenantContext;
+import com.tcgp.controlplane.security.TenantContextFilter;
+import com.tcgp.controlplane.security.breakglass.BreakGlassException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
@@ -69,6 +71,27 @@ public class GlobalExceptionHandler {
                 requestId,
                 false);
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
+
+    @ExceptionHandler(BreakGlassException.class)
+    public ResponseEntity<ApiError> handleBreakGlass(
+            BreakGlassException ex, HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null
+                ? context.requestId()
+                : headerOrNull(request, "X-Request-Id");
+        if (requestId == null) {
+            requestId = TenantContextFilter.resolveRequestId(request);
+        }
+        ApiError error = new ApiError(
+                ex.code(),
+                ex.getMessage(),
+                List.of(new ApiError.Detail(ex.field(), ex.reason())),
+                requestId,
+                ex.status().is5xxServerError());
+        return ResponseEntity.status(ex.status())
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(error);
     }
 
     @ExceptionHandler(RuleConflictException.class)

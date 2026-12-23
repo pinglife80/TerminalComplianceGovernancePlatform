@@ -10,6 +10,7 @@
 | `db_migrate_password` | `tcgp_migrate` 迁移角色 | 随机强口令，至少 16 字符，且不同于应用口令 |
 | `db_app_password` | `tcgp_app` 应用角色/控制面注入 | 随机强口令，至少 16 字符；与 `data-plane.env` 的 `POSTGRES_DSN` 口令一致 |
 | `oidc_client_secret` | OIDC client secret | 启用 OIDC 时填写真实 secret；未启用时创建空文件即可 |
+| `break_glass_credential` | break-glass 应急账号 PBKDF2 校验器 | 仅在 `BREAK_GLASS_ENABLED=true` 时必需；由 Vault/KMS/Secret 生成并挂载，JSON 含 `accountId/salt/verifier/iterations`，禁止明文口令、禁止写入仓库/日志；未启用时可创建空文件 |
 | `tls_cert` / `tls_key` | 网关 HTTPS 证书与私钥 | 真实证书或内部 CA 签发；禁止提交私钥 |
 | `syslog_tls_cert` / `syslog_tls_key` | 数据面 Syslog TLS 服务端证书与私钥 | 设备信任的证书或内部 CA 签发；禁止明文 Syslog |
 | `vault_token` | Vault Transit KMS 短期令牌（通过 `L3_VAULT_TOKEN_FILE` 挂载读取） | 由企业 Vault/Secret 系统按最小权限签发并定期轮换；禁止写入 env 模板、仓库或日志 |
@@ -25,7 +26,20 @@ openssl rand -hex 32 > /etc/tcgp/secrets/postgres_admin_password
 openssl rand -hex 32 > /etc/tcgp/secrets/db_migrate_password
 openssl rand -hex 32 > /etc/tcgp/secrets/db_app_password
 install -m 600 /dev/null /etc/tcgp/secrets/oidc_client_secret
+install -m 600 /dev/null /etc/tcgp/secrets/break_glass_credential
 install -m 600 /dev/null /etc/tcgp/secrets/vault_token
+
+# 启用 break-glass 时在受控终端生成 PBKDF2-SHA256 校验器（不保存明文口令；口令只在内存/输入过程）：
+# python3 - <<'PY'
+# import hashlib, os, base64, json, getpass
+# salt = os.urandom(16)
+# password = getpass.getpass("break-glass password: ").encode()
+# verifier = hashlib.pbkdf2_hmac("sha256", password, salt, 210000, dklen=32)
+# open("/etc/tcgp/secrets/break_glass_credential", "w").write(json.dumps({
+#   "accountId": "break-glass", "salt": base64.b64encode(salt).decode(),
+#   "verifier": base64.b64encode(verifier).decode(), "iterations": 210000}))
+# PY
+# chmod 600 /etc/tcgp/secrets/break_glass_credential
 
 # 证书：真实环境使用企业 CA/ACME；以下自签命令仅用于隔离本地测试，不得用于正式生产
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \

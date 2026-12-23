@@ -180,6 +180,179 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/auth/break-glass/login:
+    post:
+      operationId: loginBreakGlass
+      summary: 使用本地应急账号登录
+      description: |
+        仅在双人审批通过后的生效窗口内签发服务端会话；凭证只与外部 Secret/KMS/Vault 挂载的
+        PBKDF2 校验器比对。登录成功、失败与后续全部操作均写审计并触发 P1（CRITICAL）告警。
+      tags:
+        - auth
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BreakGlassLoginRequest"
+      responses:
+        "200":
+          description: 应急会话信息（不含口令与令牌）
+          headers:
+            Set-Cookie:
+              description: TCGP_SESSION（HttpOnly）与 TCGP_CSRF 双提交令牌
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/break-glass/activations:
+    post:
+      operationId: requestBreakGlassActivation
+      summary: 发起 break-glass 激活申请
+      description: 需 ADMIN 权限与 OIDC 会话；同一环境最多存在一个待审批或生效中的激活窗口。
+      tags:
+        - auth
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BreakGlassActivationRequest"
+      responses:
+        "200":
+          description: 激活申请已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BreakGlassActivation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/break-glass/activations/{activationId}:approve:
+    post:
+      operationId: approveBreakGlassActivation
+      summary: 审批 break-glass 激活申请
+      description: 需 ADMIN 权限；两名不同审批人分别批准后生效，请求人不可自批。
+      tags:
+        - auth
+      parameters:
+        - name: activationId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BreakGlassApprovalRequest"
+      responses:
+        "200":
+          description: 激活状态与审批人列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BreakGlassActivation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/break-glass/activations/{activationId}:revoke:
+    post:
+      operationId: revokeBreakGlassActivation
+      summary: 紧急吊销 break-glass 激活
+      description: 需 ADMIN 权限；吊销后立即撤销全部应急会话并触发 P1 告警。
+      tags:
+        - auth
+      parameters:
+        - name: activationId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BreakGlassRevokeRequest"
+      responses:
+        "200":
+          description: 激活已吊销
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BreakGlassActivation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/break-glass/status:
+    get:
+      operationId: getBreakGlassStatus
+      summary: 查询当前 break-glass 激活状态
+      description: 需 ADMIN 权限；返回当前待审批/生效激活与最近一次激活状态，不包含凭证。
+      tags:
+        - auth
+      responses:
+        "200":
+          description: 当前 break-glass 状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BreakGlassStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     cookieAuth:
@@ -224,8 +397,20 @@ components:
         application/json:
           schema:
             $ref: "components/error.yaml#/Error"
+    Conflict:
+      description: 状态冲突（例如已有激活窗口或申请非待审批状态）
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    NotFound:
+      description: 激活申请不存在
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
     ServiceUnavailable:
-      description: OIDC 未启用或 IdP 暂时不可用
+      description: OIDC/break-glass 未启用或 IdP/凭证依赖暂时不可用
       content:
         application/json:
           schema:
@@ -295,4 +480,135 @@ components:
           nullable: true
         postLogoutRedirect:
           type: string
+      additionalProperties: false
+    BreakGlassLoginRequest:
+      type: object
+      required:
+        - accountId
+        - password
+      properties:
+        accountId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: 仅用于当次 PBKDF2 校验，不落库、不写日志/审计
+        regionId:
+          type: string
+          format: uuid
+      additionalProperties: false
+    BreakGlassActivationRequest:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        changeTicket:
+          type: string
+          maxLength: 128
+      additionalProperties: false
+    BreakGlassApprovalRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    BreakGlassRevokeRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    BreakGlassActivation:
+      type: object
+      required:
+        - activationId
+        - status
+        - tenantId
+        - regionIds
+        - requestedBy
+        - requestedAt
+        - approvalExpiresAt
+        - requiredApprovers
+        - approvers
+      properties:
+        activationId:
+          type: string
+        status:
+          type: string
+          enum: [PENDING_APPROVAL, ACTIVE, REVOKED, EXPIRED]
+        tenantId:
+          type: string
+          format: uuid
+        regionIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        requestedBy:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        changeTicket:
+          type: string
+          nullable: true
+        requestedAt:
+          type: string
+          format: date-time
+        approvalExpiresAt:
+          type: string
+          format: date-time
+        requiredApprovers:
+          type: integer
+        approvers:
+          type: array
+          items:
+            type: string
+        activatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedBy:
+          type: string
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokeReason:
+          type: string
+          nullable: true
+      additionalProperties: false
+    BreakGlassStatus:
+      type: object
+      required:
+        - enabled
+        - serverTime
+      properties:
+        enabled:
+          type: boolean
+        current:
+          allOf:
+            - $ref: "#/components/schemas/BreakGlassActivation"
+          nullable: true
+        latest:
+          allOf:
+            - $ref: "#/components/schemas/BreakGlassActivation"
+          nullable: true
+        serverTime:
+          type: string
+          format: date-time
       additionalProperties: false
