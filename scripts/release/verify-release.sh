@@ -20,6 +20,8 @@ fi
 
 VERSION="${TAG#v}"
 REPO="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
+COSIGN_IDENTITY_REGEXP="${COSIGN_IDENTITY_REGEXP:-https://github.com/${REPO}/.github/workflows/release.yml@refs/(heads/main|tags/.*)}"
+COSIGN_OIDC_ISSUER="${COSIGN_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -168,15 +170,23 @@ if [[ "${CHECK_IMAGES:-0}" == "1" ]]; then
     while IFS='=' read -r key ref; do
       [[ -n "$key" ]] || continue
       if cosign verify "$ref" \
-        --certificate-identity-regexp "https://github.com/${REPO}/.github/workflows/release.yml@.*" \
-        --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1; then
+        --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
+        --certificate-oidc-issuer "${COSIGN_OIDC_ISSUER}" >/dev/null 2>&1; then
         pass "cosign 签名有效：$key"
       else
         bad "cosign 签名校验失败：$key"
       fi
+      if cosign verify-attestation "$ref" \
+        --type spdxjson \
+        --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
+        --certificate-oidc-issuer "${COSIGN_OIDC_ISSUER}" >/dev/null 2>&1; then
+        pass "cosign SBOM 证明有效：$key"
+      else
+        bad "cosign SBOM 证明校验失败：$key"
+      fi
     done < "$TMP/assets/release-digests.txt"
   else
-    skip "未安装 cosign，跳过签名校验"
+    skip "未安装 cosign，跳过签名与 SBOM 证明校验"
   fi
 
   if command -v docker >/dev/null 2>&1; then

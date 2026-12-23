@@ -191,18 +191,24 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    - Helm Chart：`tcgp-<version>.tgz`
    - 每个镜像的 SPDX JSON SBOM（4 份）
    - `release-digests.txt`（镜像 digest 清单，含 frontend）
-   Release Notes 固定按“变了什么 / 需要用户做什么 / 已知问题”生成，并列出 digest。
+   Release Notes 固定按“变了什么 / 需要用户做什么 / 已知问题”生成，并列出 digest。发布镜像在签名前强制执行 Trivy `CRITICAL,HIGH` 漏洞门禁（`ignore-unfixed=true`，失败即阻断发布）；`finalize-release` 在写入 Release Notes 与 digest 清单后调用 `scripts/release/verify-release.sh`（`CHECK_IMAGES=1`）自校验 7 个资产、4 份 SBOM、Chart/前端包、digest、镜像架构以及 cosign 签名与 SPDX SBOM 证明。
 5. 验证签名与产物（自检脚本 `scripts/release/verify-release.sh`，可用 `make release-check TAG=<tag>` 调用）：
    ```bash
    make release-check TAG=<tag>
-   # 需要同时校验镜像架构与 cosign 签名时：
+   # 需要同时校验镜像架构、cosign 签名与 SBOM attestation 时：
    CHECK_IMAGES=1 make release-check TAG=<tag>
    cosign verify ghcr.io/pinglife80/tcgp-control-plane:<tag> \
+     --certificate-identity-regexp 'https://github.com/pinglife80/TerminalComplianceGovernancePlatform/.github/workflows/release.yml@refs/(heads/main|tags/.*)' \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   cosign verify-attestation ghcr.io/pinglife80/tcgp-control-plane:<tag> \
+     --type spdxjson \
      --certificate-identity-regexp 'https://github.com/pinglife80/TerminalComplianceGovernancePlatform/.github/workflows/release.yml@refs/(heads/main|tags/.*)' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com
    gh release download <tag> --pattern 'sbom-*.spdx.json'
    gh release download <tag> --pattern 'release-digests.txt'
    ```
+   `COSIGN_IDENTITY_REGEXP` / `COSIGN_OIDC_ISSUER` 可覆盖默认校验身份（默认绑定本仓库 `release.yml` 的 main/tag 工作流身份与 GitHub OIDC issuer）；本地/CI 合成 fixture 回归使用伪 `gh`/`cosign`/`docker`，不访问真实仓库或触发发布。
+   历史 v0.4.0/v0.5.0 在 #196 修复前创建，缺少 Release 资产（`verify-release.sh` 会显式报缺失）；正式补齐由 release-please 0.6.0 PR 合并、`prod` 环境人工审批后由当前流水线生成，未完成前不得宣称正式 Release 资产齐全。
 > staging 部署已在代码基线 `1787fb2` 的本地单节点 K3s 上验证（见 [staging-k3s.md](staging-k3s.md)）；以下生产集群、域名证书、中间件与外部凭据步骤按选定的 A/B/C 部署形态（[ADR-0008](adr/0008-deployment-topologies.md)，默认推荐 C）作为目标操作约定，尚未在目标生产环境验证。任何实际执行后必须补充当前 SHA、环境与命令证据，不得用本地单节点或开发机结果替代目标环境验收。
 
 6. staging 部署（必须使用 Release 中的 digest）：

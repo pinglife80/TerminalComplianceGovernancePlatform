@@ -122,6 +122,16 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Scan image for high/critical vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/tcgp-${{ matrix.name }}@${{ steps.build.outputs.digest }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+          vuln-type: 'os,library'
+
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
         with:
@@ -235,6 +245,10 @@ jobs:
     env:
       TAG: ${{ needs.release-meta.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-meta.outputs.tag }}
+
       - uses: actions/download-artifact@v4
         with:
           pattern: digest-*
@@ -267,3 +281,20 @@ jobs:
           cat digests/*.txt > release-digests.txt
           gh release edit "${TAG}" --notes-file release-notes.md
           gh release upload "${TAG}" release-digests.txt --clobber
+
+      - uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: v2.4.1
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify release artifacts, signatures and SBOM attestations
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          CHECK_IMAGES: "1"
+        run: bash scripts/release/verify-release.sh "${TAG}"

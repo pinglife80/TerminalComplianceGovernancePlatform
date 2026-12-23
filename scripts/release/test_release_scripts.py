@@ -60,6 +60,41 @@ else:
     sys.exit(2)
 """
 
+MOCK_COSIGN = """\
+#!/usr/bin/env python3
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["MOCK_TOOL_LOG"], "a", encoding="utf-8") as handle:
+    handle.write("cosign " + " ".join(args) + "\\n")
+if args[:1] == ["verify"]:
+    sys.exit(1 if os.environ.get("MOCK_COSIGN_VERIFY_FAIL") == "1" else 0)
+if args[:1] == ["verify-attestation"]:
+    sys.exit(1 if os.environ.get("MOCK_COSIGN_ATTEST_FAIL") == "1" else 0)
+sys.stderr.write(f"unexpected cosign args: {args}")
+sys.exit(2)
+"""
+
+MOCK_DOCKER = """\
+#!/usr/bin/env python3
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["MOCK_TOOL_LOG"], "a", encoding="utf-8") as handle:
+    handle.write("docker " + " ".join(args) + "\\n")
+if args[:2] == ["buildx", "imagetools"]:
+    if os.environ.get("MOCK_DOCKER_ARCH_FAIL") == "1":
+        print("linux/amd64")
+    else:
+        print("linux/amd64")
+        print("linux/arm64")
+    sys.exit(0)
+sys.stderr.write(f"unexpected docker args: {args}")
+sys.exit(2)
+"""
+
 
 def create_tar(path: Path, files: dict[str, str]) -> None:
     with tarfile.open(path, "w:gz") as archive:
@@ -162,6 +197,11 @@ class VerifyReleaseScriptTest(unittest.TestCase):
         gh = self.bin_dir / "gh"
         gh.write_text(MOCK_GH, encoding="utf-8")
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
+        for name, script in (("cosign", MOCK_COSIGN), ("docker", MOCK_DOCKER)):
+            tool = self.bin_dir / name
+            tool.write_text(script, encoding="utf-8")
+            tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+        self.tool_log = self.root / "tool-calls.log"
         self.write_valid_fixture()
 
     def write_valid_fixture(self) -> None:
@@ -221,6 +261,7 @@ class VerifyReleaseScriptTest(unittest.TestCase):
             {
                 "GITHUB_REPOSITORY": REPO,
                 "RELEASE_FIXTURE_DIR": str(self.fixture_dir),
+                "MOCK_TOOL_LOG": str(self.tool_log),
                 "PATH": f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}",
             }
         )
@@ -320,6 +361,37 @@ class VerifyReleaseScriptTest(unittest.TestCase):
         result = self.run_verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Release Notes 未包含", result.stdout)
+
+    def test_image_signature_attestation_and_architecture_verification(self) -> None:
+        result = self.run_verify(CHECK_IMAGES="1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for key, _ in DIGESTS:
+            self.assertIn(f"cosign 签名有效：{key}", result.stdout)
+            self.assertIn(f"cosign SBOM 证明有效：{key}", result.stdout)
+            self.assertIn(f"多架构镜像：{key}", result.stdout)
+        calls = self.tool_log.read_text(encoding="utf-8")
+        self.assertEqual(calls.count("cosign verify "), 4)
+        self.assertEqual(calls.count("cosign verify-attestation "), 4)
+        self.assertIn("--type spdxjson", calls)
+        self.assertIn(
+            "--certificate-identity-regexp https://github.com/pinglife80/"
+            "TerminalComplianceGovernancePlatform/.github/workflows/release.yml@refs/(heads/main|tags/.*)",
+            calls,
+        )
+        self.assertEqual(calls.count("docker buildx imagetools inspect"), 8)
+
+        self.tool_log.write_text("", encoding="utf-8")
+        result = self.run_verify(CHECK_IMAGES="1", MOCK_COSIGN_VERIFY_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cosign 签名校验失败：control-plane", result.stdout)
+
+        result = self.run_verify(CHECK_IMAGES="1", MOCK_COSIGN_ATTEST_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cosign SBOM 证明校验失败：control-plane", result.stdout)
+
+        result = self.run_verify(CHECK_IMAGES="1", MOCK_DOCKER_ARCH_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("镜像架构校验失败或无法访问：control-plane", result.stdout)
 
 
 if __name__ == "__main__":
