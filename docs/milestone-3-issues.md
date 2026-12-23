@@ -3,14 +3,15 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M3-001 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 里程碑 | M3：多区域与自治、名单高级能力、审计归档、报表、准入联动（对应系统设计 R2） |
-| 当前状态 | 规划稿；依赖 M2 验收通过（M2 于 2026-12-23 重新基线为 R1 功能与本地可验证生产级代码路径），尚未启动；M3 验证环境为本地/专用测试或预发布环境，目标生产环境验证归 M4-08 |
-| 当前事实基线 | M1 代码验证基线 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171），main CI run 50961638892 全绿；M1 已完成并冻结，边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)；M2 尚未启动 |
+| 当前状态 | 规划稿；M2 已于 2026-12-23 验收通过并归档（代码验证基线 `main@a94ea85`，报告见 [m2-acceptance.md](m2-acceptance.md)），M3 尚未启动，进入 active 前按 [roadmap.md](roadmap.md) §6 确认入口条件与外部依赖；M3 验证环境为本地/专用测试或预发布环境，目标生产环境验证归 M4-08 |
+| 当前事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），验收证据见 [m2-acceptance.md](m2-acceptance.md)；M1 已冻结（代码验证基线 `main@1787fb2`，边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)）；M3 尚未启动 |
 | 目标 | 3 区域 / 1 万终端规模下，区域可断网自治 72 小时并完成对账，审计可归档追溯，关键能力具备准入联动与运营报表 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D4 新增设备档位按支持矩阵另行验收，D5 决定 WORM 归档口径，D7 联邦下推在 M3 落地，D8 按触发条件复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；系统设计 V1.4 §3.5、§6.5、§7.5、§8.6、§10.3、§14.1；playbook V2.0 |
 | 来源说明 | 本清单承接原 V0.3《里程碑 2 Issue 清单（多区域与合规运营）》中的 R2 内容；M2 已重新基线化为 R1 产品化与单区域试点，旧编号映射见 §9 |
+| 修订记录 | 2026-12-23 V1.0 建立 M3 规划稿；2026-12-23 V1.1 同步 M2 验收通过并归档（`main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)），M3 保持 planned 待入口条件满足后进入 active |
 
 ## 1. 里程碑验收标准
 
