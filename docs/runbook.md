@@ -39,7 +39,7 @@ make smoke
 
 > 本地开发/测试资源建议（默认本地自建，不需要托管云或生产级资源）：轻量编码/单服务建议至少 4 vCPU / 8 GiB RAM（工程建议，未作为项目验收基线）；完整 Compose 主链、E2E、恢复演练与本地 K3s staging 的最小推荐基线为 **8 vCPU / 30 GiB RAM / 100 GiB 可用 SSD**（磁盘为建议值；8 vCPU / 30 GiB 已在 M1 主链、恢复与 2,000 终端基线实测通过）；更高本地压测或并行环境建议 16 vCPU / 64 GiB 并独占主机。A/B/C 目标生产形态、最小约束、优劣与本地/目标性能测试推荐统一见 [deployment-topologies.md](deployment-topologies.md)。
 
-前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。如需 Vite 热更新开发，先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080）。容器内构建也可单独验证：
+前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。该容器为生产构建，不启用本地测试身份选择器；仅本地 DEV 调试时先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（默认使用本地测试身份选择器，可显式 `VITE_AUTH_MODE=dev-headers`；`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080），或为控制面启用 OIDC 后使用正式登录流程。容器内构建也可单独验证：
 ```bash
 docker build -f frontend/Dockerfile -t tcgp-frontend:local .
 docker run --rm -p 15173:8080 tcgp-frontend:local
@@ -47,7 +47,7 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
 数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
 
-门户 Web 联调（M1 已完成）：前端 6 个页面分别为设备资产、检测结果、处置状态、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**` 并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`，无敏感查看）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链。
+门户 Web 联调（M1 六页 + M3-11 门户运营页面）：前端 7 个页面分别为设备资产、检测结果、处置状态（含待审批列表/详情、通过/拒绝、双人复核/单人替代、生效窗口与幂等重放）、告警中心（列表/详情、ACK/ESCALATE/RESOLVE/CLOSE、409 非法迁移与通知失败告警）、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**`。本地 DEV（`cd frontend && pnpm dev`）或显式 `VITE_AUTH_MODE=dev-headers` 开发模式下保留测试身份选择器并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`；生产构建（`pnpm build`/镜像）不启用测试身份选择器，门户通过 `GET /api/v1/auth/session` 获取服务端会话派生租户/区域/角色，不发送或信任伪造身份头，登录/登出/刷新走 `/api/v1/auth/login|callback|refresh|logout`，写请求携带 `Idempotency-Key` 与双提交 `X-CSRF-Token`；OIDC 未启用或 401/503 时按登录页状态提示且不降级测试身份。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/actions` 审批调用 `POST /api/v1/actions/{actionId}:approve`；`/alerts` 调用 `GET /api/v1/alerts`、`GET /api/v1/alerts/{alertId}` 与 `POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close`；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入、告警写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`、`alert:write`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`、`alert:read`，无敏感查看/告警写入）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链；审批/告警操作前后端均写审计，前端提示审计结果并提供审计查询入口。
 如需源码方式单独启动，数据面示例：
 `DEMO_MODE=true DEMO_CONTROL_PLANE_URL=http://localhost:8080 DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111 REGION_ID=22222222-2222-4222-8222-222222222222 DETECTION_RULES_PATH=../tests/e2e/rules DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。
 采集接入默认关闭，按需设置以下环境变量：
@@ -365,7 +365,7 @@ bash scripts/release/smoke-staging.sh
 
 - 主链：`tests/e2e/staging-journey.sh`（已部署集群内真实 Syslog UDP + HTTP Pull、重复幂等、PostgreSQL/Outbox/Kafka、设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→删除数据面 Pod→RecoverPending 重试、审计与关联产物）；
 - 授权：`tests/e2e/staging-auth.sh`（租户/区域上下文、角色矩阵、规则写权限、L3 明文授权与审计、双链校验）；
-- Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程与六页五态/axe/安全回归）；
+- Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程与门户页面五态/axe/安全回归；生产构建不启用测试身份选择器，需按目标环境 OIDC 或测试注入方式配置）；
 - 恢复：`tests/e2e/staging-recovery.sh`（控制面/数据面 Pod 真实重启后规则状态、持久数据与审计链保持）。
 
 四类命令均可用 `STAGING_MAINLINE_SMOKE_CMD`、`AUTHORIZATION_SMOKE_CMD`、`WEB_SMOKE_CMD`、`RECOVERY_SMOKE_CMD` 覆盖为真实等价命令，经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。脚本名称或最终 PASS 文案本身不构成证据；执行后必须留存当前 SHA、集群版本、values、digest 与四类检查的原始输出（本地单节点 K3s 验证记录与边界见 [staging-k3s.md](staging-k3s.md) 与 [final-acceptance.md](final-acceptance.md)）。
@@ -409,7 +409,7 @@ bash scripts/release/perf-baseline.sh
    kubectl -n tcgp-staging port-forward svc/tcgp-data-plane 18081:8081
    ```
 
-3. 浏览器访问 `http://127.0.0.1:18082`：前端由 Nginx 托管静态资源并把 `/api` 代理到同命名空间控制面。当前 M1 无 OIDC 登录页，租户/区域与角色由门户上下文选择器控制，门户请求自动附带 `X-Tenant-Id`/`X-Region-Id`/`X-Roles` 开发桩请求头。
+3. 浏览器访问 `http://127.0.0.1:18082`：前端由 Nginx 托管静态资源并把 `/api` 代理到同命名空间控制面。M3-11 起门户优先调用 `/api/v1/auth/session`：启用 OIDC 时进入登录/会话流程（未登录显示 OIDC 登录页，401/503/依赖失败有明确提示，租户/区域/角色只取自服务端会话，不展示测试身份选择器）；生产构建即使未启用 OIDC 也不会降级为测试身份头，需配置 `AUTH_OIDC_*` 后使用。仅在本地 DEV（`pnpm dev`）开发构建中保留测试身份选择器与开发桩请求头。
 4. 命令行验证控制面、前端代理与 BFF：
 
    ```bash

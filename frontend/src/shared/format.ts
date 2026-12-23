@@ -9,8 +9,8 @@ export const RISK_LEVEL_LABELS: Record<RiskLevel, string> = {
 
 export const RISK_LEVEL_COLORS: Record<RiskLevel, string> = {
   LOW: "green",
-  MEDIUM: "gold",
-  HIGH: "orange",
+  MEDIUM: "blue",
+  HIGH: "red",
   CRITICAL: "red",
 };
 
@@ -37,7 +37,7 @@ export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = {
 export const DEVICE_STATUS_COLORS: Record<DeviceStatus, string> = {
   ONLINE: "green",
   OFFLINE: "default",
-  QUARANTINED: "orange",
+  QUARANTINED: "blue",
   BLOCKED: "red",
   UNKNOWN: "default",
 };
@@ -66,8 +66,8 @@ export const ACTION_STATE_COLORS: Record<ActionState, string> = {
   DISPATCHING: "geekblue",
   VERIFYING: "purple",
   EFFECTIVE: "green",
-  RETRYING: "orange",
-  COMPENSATING: "volcano",
+  RETRYING: "blue",
+  COMPENSATING: "red",
   ROLLED_BACK: "default",
   FAILED: "red",
 };
