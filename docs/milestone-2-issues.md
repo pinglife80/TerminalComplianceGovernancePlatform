@@ -3,10 +3,10 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-001 |
-| 版本 | V2.5 |
+| 版本 | V2.6 |
 | 里程碑 | M2：R1 功能完备与生产级代码路径就绪（对应系统设计 R1 能力收口；目标生产环境验证与单区域试点上线归 M4-08） |
-| 当前状态 | active（2026-12-22 启动；2026-12-23 重新基线：M2 聚焦本地/标准组件可验证的功能与生产级代码路径，M2-04 执行中，外部目标环境不再阻塞 M2） |
-| 当前事实基线 | M1 代码验证基线 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171），main CI run 50961638892 全绿；边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md) 与 [roadmap.md](roadmap.md) |
+| 当前状态 | **已完成**（2026-12-23 验收通过；代码验证基线 `main@a94ea85`，main CI run 51291509044 全绿；G-M2-01～G-M2-08 全部满足，验收报告见 [m2-acceptance.md](m2-acceptance.md)；#184 随验收报告 PR 合并关闭；M3 保持 planned，目标生产环境与单区域试点上线仍归 M4-08） |
+| 当前事实基线 | M2 代码验证基线 `main@a94ea85df1019685c664e0b233dc591d3296d66f`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），验收报告与证据矩阵见 [m2-acceptance.md](m2-acceptance.md)；M1 历史基线 `main@1787fb2` 见 [final-acceptance.md](final-acceptance.md)；边界见 [roadmap.md](roadmap.md) |
 | 目标 | 关闭 R1 试点支持矩阵内 P0 功能缺口，并补齐可在本地/标准组件环境验证的生产级代码与配置路径（真实 OIDC/AD 适配、外部 KMS/Vault 适配、生产 profile fail-closed、可观测与告警规则、备份恢复脚本、供应链门禁、本地容量回归基线），D/E 最小规模生产配置与脚本就绪；目标主机/集群、企业 IdP/KMS/APM 现场接入、HA/灾备演练、目标环境容量/SLO 与单区域试点上线 Go/No-Go 统一归 M4-08 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D1/D3 已由 ADR-0008 修订为支持 A/B/C，并由 ADR-0009/ADR-0010 明确 Compose D 与 K3s E 为最小规模生产形态、D/E 为单区域试点默认最小试点形态；D2/D5 按 ADR-0006 与合规基线落地；D8 在 M2 门禁复核触发条件 |
 | 参考基线 | [roadmap.md](roadmap.md)；[milestone-4-issues.md](milestone-4-issues.md) M4-08；系统设计 V1.4 §3、§11、§12、§14.1、§15；playbook V2.0；规范/ 11 份工程规范 |
@@ -18,22 +18,24 @@
 
 ## 1. 里程碑验收标准
 
-> 本清单为 M2 规划，尚未启动验收。所有条目在满足退出条件、附当前代码基线 SHA、可重复命令与原始证据前保持未勾选。本地/标准组件结果不得外推为目标环境生产就绪证据。
+> M2 已于 2026-12-23 完成验收（代码验证基线 `main@a94ea85`，报告见 [m2-acceptance.md](m2-acceptance.md)）。所有条目均附当前代码基线或工作包冻结 SHA、可重复命令、原始证据与环境边界；本地/标准组件结果不得外推为目标环境生产就绪证据。
 
 - [x] 部署形态配置与最小生产基线（本地可验证）：A/B/C Helm values、Argo CD 清单、NetworkPolicy、迁移 Job、生产预检具备；D/E 生产 Compose、最小生产 values、预检/安装/备份恢复脚本具备，并通过静态渲染、脚本回归与本地 Compose/本地 k3d 验证；生产 profile fail-closed，无 `latest` 或明文密钥（G-M2-01）。
   - 证据：`main@454b479` 本地 k3d staging 三角色升级/重复部署/迁移 2/11 幂等与四类 smoke PASS（[staging-k3s.md](staging-k3s.md) §11、`.artifacts/m2-01-staging/`）；`test_helm.py` 25、`test_compose_prod.py` 5、`test_k3s_single.py` 8、`test_release_scripts.py` 8 与 `preflight-production.sh` 静态检查 PASS；目标环境部署证据见 M4-08。
 - [x] 真实 OIDC/AD 联邦、break-glass 与外部 KMS/Vault 适配完成并经本地标准组件或兼容实现验证，生产 profile 禁用测试桩认证并有配置断言；密钥轮换、历史读取与依赖故障 fail-closed 代码路径与反例测试通过（G-M2-02）。
   - 证据：本地标准 IdP/Vault 或协议级契约测试、拒绝用例、生产配置断言；企业 IdP/KMS 现场联调见 M4-08。
-- [ ] 指标、结构化日志、全链路追踪、ServiceMonitor 模板、告警规则与通知降级代码路径落地并在本地验证，敏感字段仍脱敏，关键告警（对账、投递、处置、证书、容量）规则与本地演练留痕（G-M2-03）。
-  - 证据：本地 Prometheus/告警路由输出与测试；APM/商业通道与目标集群采集见 M4-08。
-- [ ] R1 试点支持矩阵冻结并关闭矩阵内 P0 功能缺口，矩阵外能力有明确边界或正式 ADR 豁免（G-M2-04）。
+- [x] 指标、结构化日志、全链路追踪、ServiceMonitor 模板、告警规则与通知降级代码路径落地并在本地验证，敏感字段仍脱敏，关键告警（对账、投递、处置、证书、容量）规则与本地演练留痕（G-M2-03）。
+  - 证据：本地 Compose 演练 `.artifacts/m2-03-obs/`（3 抓取 job UP、15 条规则含容量类、死信告警 firing/Alertmanager 静默、Webhook HMAC 签名与 3 次失败降级、维护窗口延迟通知与审计、全链 trace 与日志/指标脱敏）与本地 k3d ServiceMonitor 模板对象验证 `.artifacts/m2-03-k3d/`；当前基线 `a94ea85` 的 `test_observability.py`/`test_helm.py` 通过（`.artifacts/m2-08/static-tests.log`）；APM/商业通道与目标集群采集见 M4-08。
+- [x] R1 试点支持矩阵冻结并关闭矩阵内 P0 功能缺口，矩阵外能力有明确边界或正式 ADR 豁免（G-M2-04）。
+  - 证据：[m2-pilot-support-matrix.md](m2-pilot-support-matrix.md) V1.19 冻结支持矩阵与边界；GAP-M2-04-01～04 随 #188/#189/#190/#191 全部关闭；当前基线 `make smoke` 与 `verify-strict` 继续覆盖审批闭环、告警生命周期、隔离与审计回归（[m2-acceptance.md](m2-acceptance.md) §3）。
 - [x] 备份、恢复与重建脚本及操作手册覆盖 A/B/C 与 D/E，在本地 Compose/本地 k3d 完成备份-恢复演练并验证恢复后可继续处置与审计；关键单点风险有清单与补偿措施（G-M2-05）。
   - 证据：`main@454b479` 本地 k3d staging 备份-恢复演练 PASS（备份 68.698 s/恢复 69.144 s，恢复后计数与审计前缀一致并继续完成检测→审批→处置→审计，见 [recovery-drill.md](recovery-drill.md) §4、`.artifacts/m2-05-k3s/`）；runbook §5.4/§5.5 补齐操作与 F-06 单点风险清单；目标环境 HA 故障切换、RPO/RTO 与 D/E 逐环境风险接受见 M4-08。
 - [x] 镜像签名、SBOM、不可变 digest、漏洞与密钥门禁通过，无未处理高危漏洞，D8 外部评审触发条件已复核；发布脚本与产物校验有 CI/本地回归证据（G-M2-06）。
   - 证据：正式 Release [v0.6.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.6.1)（`main@6ec88e3`，workflow run 51287754623）7 个资产齐全（4 镜像 SPDX SBOM、前端包、Helm Chart 0.6.1、`release-digests.txt`），4 镜像均固定 sha256 digest、cosign 签名与 SPDX SBOM attestation 校验通过，`verify-release.sh v0.6.1` + `CHECK_IMAGES=1` 通过；发布流水线 Trivy HIGH/CRITICAL 阻断门禁、finalize 自校验、合成 fixture 与 actionlint 回归、GitHub 安全告警清零与 `prod` 审批环境证据见 `.artifacts/m2-06-release/`、`.artifacts/m2-06-supply-chain/` 与 `.artifacts/m2-06-release-061.log`；目标环境发布/回滚演练见 M4-08。
 - [x] 本地/测试环境形成试点规模性能、错误率、积压与容量回归基线（沿用 2,000 终端口径并明确环境和数据边界），不替代 M3 的 1 万终端或 M4-08 目标环境容量验收（G-M2-07）。
   - 证据：`main@1b78954` 本地 Compose 2,000 终端主链回归 PASS（Syslog/HTTP Pull 各 1,000），检测 P95 226.614 ms、处置 P95 1776.708 ms（含合成自动审批）、API 读 P95 ≤ 9.836 ms，成功率 100%、积压最终 0；见 [perf-baseline.md](perf-baseline.md) 与 `.artifacts/perf-m2-1b78954/`。
-- [ ] R1 主链、角色/权限、L3 脱敏、审计校验、回滚、告警规则与本地备份恢复演练通过，完成 M2 功能与代码基线 Go/No-Go 验收与复盘（G-M2-08）。
+- [x] R1 主链、角色/权限、L3 脱敏、审计校验、回滚、告警规则与本地备份恢复演练通过，完成 M2 功能与代码基线 Go/No-Go 验收与复盘（G-M2-08）。
+  - 证据：[m2-acceptance.md](m2-acceptance.md)（代码验证基线 `main@a94ea85`：`make verify-strict`、静态/发布/可观测/Helm 测试与 docs 检查、`make smoke` 真实主链与人工抽查 PASS；Go/No-Go 结论、残余风险、复盘与 M4-08 输入移交清单）；目标环境试点上线 Go/No-Go 归 M4-08。
 
 **M2 不做**：目标生产主机/集群实际部署、企业 IdP/AD 与生产 KMS/Vault 现场联调、商业 APM/外部告警通道接入、目标环境 HA/故障切换与 RPO/RTO 验收、目标环境容量/SLO 基线与单区域试点上线 Go/No-Go（以上归 M4-08）；多区域部署与联邦查询、3 区域/1 万终端/72 小时断网自治、WORM 冷热归档、运营报表与订阅、准入联动、高级名单、多厂商全矩阵、行为基线与模型、合规标准库、10 万终端与 50,000 EPS、门户品牌定制与成本优化、正式等保测评与外部渗透（D8 未触发时）。上述内容归 M3、M4（含 M4-08）或触发式决策。
 
@@ -112,14 +114,16 @@
 | 对应规范 | 系统设计 §3、§5、§15；接口、数据安全、设备适配、前端与测试规范 |
 | 不做范围 | 不承诺系统设计全部协议/厂商矩阵；不将矩阵外能力写成已支持；不引入 R2/R3 专属能力；新增试点设备/固件档位的现场验收归 M4-08 |
 
-当前执行基线见 [m2-pilot-support-matrix.md](m2-pilot-support-matrix.md)；矩阵内 P0 缺口由 #188～#191 承接，审批闭环细分由 #199/#201/#202 承接，告警生命周期细分由 #204/#205 承接。
+当前执行基线见 [m2-pilot-support-matrix.md](m2-pilot-support-matrix.md) V1.19（M2 冻结基线）；矩阵内 P0 缺口由 #188～#191 承接并全部关闭，审批闭环细分由 #199/#201/#202 承接，告警生命周期细分由 #204/#205 承接；#180 已完成关闭。
 
 **验收标准**
 
-- [ ] 基于系统设计 §15 与试点场景冻结 R1 试点支持矩阵，写明接入协议、身份能力、规则/策略、告警、审计、门户与设备厂商/固件档位。
-- [ ] 支持矩阵内 P0 缺口关闭并有测试、契约与文档证据；矩阵外能力在功能声明、文档与门户中明确标注或经 ADR 正式豁免。
-- [ ] 新增能力保持租户/区域隔离、L3 默认脱敏、审计留痕与契约兼容；不降低已验收的 M1 约束。
-- [ ] 更新系统设计 §15 当前实现列、README 与相关运行手册，确保“已支持/未支持/外部阻塞”口径一致。
+- [x] 基于系统设计 §15 与试点场景冻结 R1 试点支持矩阵，写明接入协议、身份能力、规则/策略、告警、审计、门户与设备厂商/固件档位。
+- [x] 支持矩阵内 P0 缺口关闭并有测试、契约与文档证据；矩阵外能力在功能声明、文档与门户中明确标注或经 ADR 正式豁免。
+- [x] 新增能力保持租户/区域隔离、L3 默认脱敏、审计留痕与契约兼容；不降低已验收的 M1 约束。
+- [x] 更新系统设计 §15 当前实现列、README 与相关运行手册，确保“已支持/未支持/外部阻塞”口径一致。
+
+当前进展（2026-12-23，`main@a94ea85`，M2-04 已完成）：支持矩阵冻结为 [m2-pilot-support-matrix.md](m2-pilot-support-matrix.md) V1.19，GAP-M2-04-01～04 已分别通过 #188（Syslog TLS 与 HTTP Pull TLS/mTLS）、#189（#199/#201/#202 高风险动作审批、双人复核/单人替代声明、生效窗口与自动到期）、#190（#204/#205 告警状态机、通知重试/降级/失败告警）与 #191（[m2-pilot-ingest-field-dictionary.md](m2-pilot-ingest-field-dictionary.md) 字段字典与合成样例回归）关闭；矩阵外能力保留明确边界，不写成已支持。当前基线 `make smoke` 与 `make verify-strict` 继续覆盖审批/拒绝/逾期/窗口回滚、告警生命周期、租户/区域隔离、L3 脱敏与双链审计回归（`.artifacts/m2-08/`）。新增试点设备/固件档位现场验收归 M4-08；R2/R3 能力归 M3/M4。
 
 ### M2-05 备份恢复与灾备脚本（本地演练）
 
@@ -184,10 +188,12 @@
 
 **验收标准**
 
-- [ ] R1 主链、角色/权限、L3 脱敏、审计校验、回滚、告警规则与本地备份恢复演练通过；人工抽查记录完整。
-- [ ] 运行手册、操作手册、回滚步骤、值班升级与残余风险清单齐备；所有验收证据绑定当前代码基线 SHA、命令、环境（本地/标准组件）与边界。
-- [ ] 按 G-M2-01 ~ G-M2-07 完成 M2 Go/No-Go 评审，输出验收报告与复盘；遗留项建 Issue 并标注归属 M2 缺陷、M3、M4（含 M4-08）或持续轨道；向 M4-08 移交生产就绪输入清单。
-- [ ] 更新 [roadmap.md](roadmap.md)、[milestone-2-issues.md](milestone-2-issues.md) 与 README 状态，确认 M2 退出条件无静默豁免。
+- [x] R1 主链、角色/权限、L3 脱敏、审计校验、回滚、告警规则与本地备份恢复演练通过；人工抽查记录完整。
+- [x] 运行手册、操作手册、回滚步骤、值班升级与残余风险清单齐备；所有验收证据绑定当前代码基线 SHA、命令、环境（本地/标准组件）与边界。
+- [x] 按 G-M2-01 ~ G-M2-07 完成 M2 Go/No-Go 评审，输出验收报告与复盘；遗留项建 Issue 并标注归属 M2 缺陷、M3、M4（含 M4-08）或持续轨道；向 M4-08 移交生产就绪输入清单。
+- [x] 更新 [roadmap.md](roadmap.md)、[milestone-2-issues.md](milestone-2-issues.md) 与 README 状态，确认 M2 退出条件无静默豁免。
+
+当前进展（2026-12-23，`main@a94ea85`，M2-08 已完成）：在代码验证基线 `main@a94ea85` 重跑 `make verify-strict`、docs/静态/发布/可观测/Helm/Compose/K3s 测试（11 + 58 项）、`make smoke` 真实 Syslog+HTTP Pull 主链，并在运行中栈完成人工抽查（health、双链审计校验、审计 trace 查询、VIEWER 敏感字段 403、OPERATOR L3 脱敏读取与审计、告警列表、敏感访问后双链仍 valid），全部 PASS；原始证据归档 `.artifacts/m2-08/`。验收报告 [m2-acceptance.md](m2-acceptance.md) 给出 G-M2-01～G-M2-08 结论、Go/No-Go（M2 功能与代码基线 Go；目标环境/试点上线仍 No-Go 未验证）、残余风险与 M4-08 输入移交清单；复盘改进项 R-M2-01～R-M2-04 与遗留项归属见 §7 与报告 §8/§9。M3 保持 planned，M4-08 按 [milestone-4-issues.md](milestone-4-issues.md) 承接目标环境验证。
 
 ## 4. 历史关闭事项与 M4-08 承接的外部项
 
@@ -239,11 +245,31 @@
 
 ## 6. 验收记录
 
-> 待 M2-08 执行时填写：M2 功能与生产级代码路径验证证据（部署配置本地校验、本地标准 IdP/KMS 与拒绝用例、可观测与告警规则、支持矩阵、本地备份恢复演练、本地容量/SLO 回归基线、M2 Go/No-Go 结论与残余风险）。目标环境部署、现场联调、HA/灾备与试点上线验收记录在 M4-08 填写。
+2026-12-23 完成 M2 功能与代码基线收口验收，代码验证基线 `main@a94ea85df1019685c664e0b233dc591d3296d66f`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），main CI run 51291509044 success。验收结论、命令矩阵、环境、人工抽查、M4-08 移交清单与边界见 [m2-acceptance.md](m2-acceptance.md)：
+
+| 门禁 | 结论 | 主要证据（本地 `.artifacts/` 不入 Git） |
+|---|---|---|
+| G-M2-01 部署配置与最小生产基线 | 通过 | `main@454b479` 本地 k3d staging 三角色 digest、迁移 2/11 幂等、四类 smoke（[staging-k3s.md](staging-k3s.md) §11）；当前基线 Helm/Compose/K3s 脚本静态测试 PASS |
+| G-M2-02 身份与密钥代码路径 | 通过 | 本地标准 OIDC 测试 IdP、break-glass、Vault Transit/KMS 契约与拒绝用例、HMAC 盐 KDF/双写/重建、生产 profile 禁桩断言；当前基线 `verify-strict` PASS |
+| G-M2-03 可观测与告警代码路径 | 通过 | 本地 Compose 可观测/告警演练 `.artifacts/m2-03-obs/`、本地 k3d ServiceMonitor `.artifacts/m2-03-k3d/`、`test_observability.py`/`test_helm.py` PASS |
+| G-M2-04 R1 缺口与支持矩阵 | 通过 | 支持矩阵 V1.19；GAP-M2-04-01～04（#188～#191）全部关闭；当前基线主链与隔离/审计回归 PASS |
+| G-M2-05 备份恢复与灾备脚本 | 通过 | `main@454b479` 本地 k3d 备份-恢复演练（68.698 s/69.144 s）并继续处置与审计（[recovery-drill.md](recovery-drill.md) §4、`.artifacts/m2-05-k3s/`）；runbook §5.2～§5.6 与 F-06 清单 |
+| G-M2-06 供应链与安全 | 通过 | 正式 Release [v0.6.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.6.1) 7 资产/4 镜像 digest/cosign/SBOM attestation、Trivy 高危门禁、GitHub 安全告警清零、D8 复核与 F-07 关闭（`.artifacts/m2-06-*`） |
+| G-M2-07 本地容量与 SLO 回归基线 | 通过 | `main@1b78954` 本地 Compose 2,000 终端回归（检测 P95 226.614 ms、处置 P95 1776.708 ms、API 读 P95 ≤ 9.836 ms、成功率 100%、积压 0）；[perf-baseline.md](perf-baseline.md) |
+| G-M2-08 M2 收口与输入移交 | 通过 | 当前基线 `make verify-strict`、11+58 项静态/发布/可观测/Helm 测试、`make smoke`、人工抽查（`.artifacts/m2-08/`）；本报告与 §7 复盘 |
+
+**Go/No-Go**：M2 功能与代码基线 **Go**；目标生产环境与单区域试点上线仍为 **No-Go（未验证）**，按 M4-08 执行现场验收与逐环境风险接受；M3 保持 planned，不提前宣称完成。目标环境部署、企业 IdP/KMS/APM 现场联调、HA/灾备、目标环境容量/SLO 与试点上线验收记录在 M4-08 填写。
 
 ## 7. 复盘与改进
 
-> 待 M2-08 执行时填写改进项与对应 Issue，并明确归属 M2 缺陷、M3、M4（含 M4-08）范围或持续轨道。
+| 编号 | 发现 | 改进项 | 归属与状态 |
+|---|---|---|---|
+| R-M2-01 | 本地 k3d 复验暴露审批中断恢复缺陷与 K3s 备份/恢复脚本 FORCE RLS 账号、`--dbname` 问题 | 修复 #232/PR #233 与 K3s 脚本，并纳入单测、PostgreSQL 集成测试与 `test_k3s_single.py` 回归 | 已修复并纳入当前基线；目标环境由 M4-08 复验 |
+| R-M2-02 | 发布演练暴露基础镜像高危漏洞、Tomcat CVE 与 Chart 打包缺 digest | Trivy `CRITICAL,HIGH` 阻断前置于签名前、`finalize-release` 自校验、`verify-release.sh CHECK_IMAGES=1` 与发布脚本 fixture/actionlint 纳入 CI | 已修复（PR #236/#237）；依赖/漏洞升级进入持续轨道 |
+| R-M2-03 | `make smoke` 产物目录固定挂载导致自定义 `E2E_ARTIFACT_DIR` 失败；人工抽查脚本误用 `items` 字段名 | 在 runbook §3.7 固化 `make smoke` 产物路径与清理命令；抽检脚本按响应 schema 校验 `records` 并输出响应 keys | 已记录于 [m2-acceptance.md](m2-acceptance.md) 与 runbook；持续轨道维护 |
+| R-M2-04 | M2 重新基线后各工作包证据位于不同冻结 SHA | 采用“当前基线回归 + 工作包冻结 SHA/边界”双轨证据矩阵（[m2-acceptance.md](m2-acceptance.md) §3），M3-10/M4-07 验收沿用 | 已在本报告落地；M3/M4 验收模板沿用 |
+
+遗留项归属：无未关闭 M2 缺陷；R2/M3 能力按 [milestone-3-issues.md](milestone-3-issues.md) M3-01～M3-10 在 M2 收口后创建 Issue；R3/M4 与 M4-08 目标环境项按 [milestone-4-issues.md](milestone-4-issues.md) 在 M4 启动前冻结 Issue；D8/F-05/F-06 与依赖/文档保鲜由持续轨道跟踪。
 
 ## 8. 决策落实
 
@@ -277,3 +303,4 @@
 | V2.3 | 2026-12-23 | M2-03 完成本地可观测/告警代码路径与演练证据：维护窗口延迟通知与 `alert.notification.deferred` 审计、Webhook HMAC 签名与失败降级、容量类 Prometheus 告警规则、Compose 演练（trace 全链、日志/指标脱敏、死信告警 firing、Alertmanager 静默）、本地 k3d ServiceMonitor 对象验证与可观测静态测试；目标 APM/外部通道/集群采集仍归 M4-08 |
 | V2.4 | 2026-12-23 | M2-06 补齐发布供应链门禁与静态/合成 fixture 验证：发布流水线新增 Trivy 高危阻断、SPDX SBOM attestation 校验、finalize 自校验；verify-release 支持 CHECK_IMAGES 的签名/attestation/架构校验与身份覆盖；新增发布工作流静态测试并接入 CI；完成 GitHub 高危漏洞/密钥扫描/分支保护/prod 审批环境与 D8 复核；正式 0.6.0 Release 资产与 prod 审批待发布 PR 合并后验证 |
 | V2.5 | 2026-12-23 | M2-06 完成：修复 v0.6.0 演练暴露的镜像基础包漏洞/Tomcat CVE 与 Chart 打包 digest 问题后，release v0.6.1 经 prod 审批正式发布，7 个资产、4 镜像不可变 digest、cosign 签名与 SPDX SBOM attestation、多架构与 `verify-release.sh` 校验全部通过；更新 G-M2-06 与 M2-06 勾选及边界（目标环境发布/回滚仍归 M4-08） |
+| V2.6 | 2026-12-23 | M2-08 收口完成：在 `main@a94ea85` 重跑 `make verify-strict`、静态/发布/可观测/Helm 测试、`make smoke` 真实主链与人工抽查 PASS；归档 [m2-acceptance.md](m2-acceptance.md)（G-M2-01～G-M2-08 结论、Go/No-Go、残余风险、M4-08 输入移交与复盘）；补齐 G-M2-03/G-M2-04/M2-04/M2-08 勾选与 §6/§7；M2 标记已完成，M3 保持 planned，目标环境与试点上线仍归 M4-08 |

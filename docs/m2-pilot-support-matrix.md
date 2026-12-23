@@ -3,12 +3,12 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.18 |
-| 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
-| 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
-| 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
-| 适用阶段 | M2：R1 功能完备与生产级代码路径就绪（2026-12-23 重新基线；目标生产环境验证归 M4-08） |
-| 参考基线 | [roadmap.md](roadmap.md) §5.2；[milestone-2-issues.md](milestone-2-issues.md) M2-04；系统设计 V1.4 §3、§5、§12、§15；[final-acceptance.md](final-acceptance.md) |
+| 版本 | V1.19 |
+| 状态 | M2 冻结/验收基线（2026-12-23 随 M2-08 收口归档；用于冻结 M2 试点范围与支持边界，最终验收结论见 [m2-acceptance.md](m2-acceptance.md)） |
+| 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#184](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/184)（M2-08）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
+| 事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`）；M1 历史证据基线 `main@1787fb2` |
+| 适用阶段 | M2：R1 功能完备与生产级代码路径就绪（2026-12-23 验收通过并归档；目标生产环境验证归 M4-08） |
+| 参考基线 | [roadmap.md](roadmap.md) §5.2；[milestone-2-issues.md](milestone-2-issues.md) M2-04/M2-08；[m2-acceptance.md](m2-acceptance.md)；系统设计 V1.4 §3、§5、§12、§15；[final-acceptance.md](final-acceptance.md) |
 
 ## 1. 目的与口径
 
@@ -73,9 +73,9 @@
 |---|---|---|---|
 | device_id 五级优先级派生与 HMAC-SHA-256 | 支持（M1 证据） | 全局 MAC > 证书指纹 > 设备证明账号 > IP+Hostname > sysName；跨租户/区域不同摘要 | 保持；新增场景回归不降低优先级 |
 | 租户/区域隔离与 RLS | 支持（M1 证据） | 应用角色非 owner/BYPASSRLS，跨区域 RLS 0 行，越权 403；M2-05 演练确认 `FORCE RLS` 下备份/恢复需独立管理账号临时 Pod | M4-08 目标环境复验（本地 M2-01/M2-05 已验证） |
-| L3 `*_cipher` / `*_hmac` 与明文查看审计 | 支持（M1 证据） | 落盘字段加密/HMAC，L3 默认脱敏，明文查看写审计；本地/测试使用 fake KMS，生产使用 Vault Transit 适配器（M2-02） | 生产密钥接入代码与本地契约测试由 [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 承接；企业 Vault 现场接入归 M4-08 |
-| 真实 OIDC/AD、MFA、break-glass | 外部阻塞（本地 OIDC 与 break-glass 代码路径完成） | ADR-0006 已确定；本地标准 OIDC 测试 IdP 已验证 Authorization Code + PKCE、发现文档/JWKS 签名与轮换、组映射/最小权限/ADMIN 独占/缺组与缺 MFA 拒绝、租户/区域声明、HttpOnly+Secure+SameSite=Lax 会话 Cookie（8h/30m）、双提交 CSRF、RP-initiated 登出与单次刷新令牌轮换；break-glass 已实现单账号 PBKDF2 校验器文件（外部 Secret/KMS/Vault 挂载、无明文口令）、OIDC ADMIN 双人审批且请求人不可自批、24h TTL/过期、应急会话全操作强制审计与 P1（CRITICAL）告警、紧急吊销即时失效，并经本地标准 OIDC 端到端与状态机单测验证；真实企业 IdP/AD、生产 MFA 策略与现场联调仍待接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02，本地 OIDC #207/#208 与 break-glass 已完成） |
-| 外部 KMS/Vault 与轮换/历史读取 | 部分支持（M2-02 本地契约） | ADR-0004 已确定；Vault Transit 适配器已实现（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、故障 fail-closed），HMAC 盐由 KMS 按 `KDF(租户主密钥, region_id)` 派生并仅内存缓存（不落库/不导出）；HMAC 盐轮换支持版本化派生、双写窗口（V11 过渡列双写双读）与 `rebuild-hmac` 分批校验重建/不可映射 fail-closed，本地契约与 PostgreSQL 集成测试覆盖；企业 Vault 现场配置与验收未完成 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02）本地适配、盐 KDF 与轮换重建已完成；目标环境现场接入与过渡列 contract 清理按 M4-08/后续 |
+| L3 `*_cipher` / `*_hmac` 与明文查看审计 | 支持（M1 证据 + M2-02 本地契约） | 落盘字段加密/HMAC，L3 默认脱敏，明文查看写审计；本地/测试使用 fake KMS，生产使用 Vault Transit 适配器并经本地契约测试验证（M2-02） | #182 已关闭；企业 Vault 现场接入归 M4-08 |
+| 真实 OIDC/AD、MFA、break-glass | 支持（M2-02 本地/标准组件证据）；企业现场接入归 M4-08 | ADR-0006 已确定；本地标准 OIDC 测试 IdP 已验证 Authorization Code + PKCE、发现文档/JWKS 签名与轮换、组映射/最小权限/ADMIN 独占/缺组与缺 MFA 拒绝、租户/区域声明、HttpOnly+Secure+SameSite=Lax 会话 Cookie（8h/30m）、双提交 CSRF、RP-initiated 登出与单次刷新令牌轮换；break-glass 已实现单账号 PBKDF2 校验器文件（外部 Secret/KMS/Vault 挂载、无明文口令）、OIDC ADMIN 双人审批且请求人不可自批、24h TTL/过期、应急会话全操作强制审计与 P1（CRITICAL）告警、紧急吊销即时失效，并经本地标准 OIDC 端到端与状态机单测验证；真实企业 IdP/AD、生产 MFA 策略与现场联调仍待接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 已关闭（M2-02）；企业 IdP/AD、生产 MFA 与现场联调归 M4-08 |
+| 外部 KMS/Vault 与轮换/历史读取 | 支持（M2-02 本地契约）；企业现场接入归 M4-08 | ADR-0004 已确定；Vault Transit 适配器已实现（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、故障 fail-closed），HMAC 盐由 KMS 按 `KDF(租户主密钥, region_id)` 派生并仅内存缓存（不落库/不导出）；HMAC 盐轮换支持版本化派生、双写窗口（V11 过渡列双写双读）与 `rebuild-hmac` 分批校验重建/不可映射 fail-closed，本地契约与 PostgreSQL 集成测试覆盖；企业 Vault 现场配置与验收未完成 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 已关闭（M2-02 本地适配、盐 KDF 与轮换重建）；目标环境现场接入与过渡列 contract 清理按 M4-08/后续 |
 | 来源可信度融合、被动指纹、在线状态与 IP 绑定历史 | 部分支持/未完整 | 具备稳定键优先级与冲突标记基础，完整融合与指纹库未验收 | 不在 M2 试点；后续 R1 收口/M3 |
 
 ### 3.3 检测、规则与策略
@@ -109,8 +109,8 @@
 | 基础告警与失败终态审计 | 支持（M1 证据） | 设备拒绝/回滚/重试耗尽等告警与审计通过；仅本地指标/告警路由 | M2-03 本地验证告警规则与降级；外部通道 M4-08 接入 |
 | 告警生命周期状态机与通知闭环 | 支持（M2-04 基线 + M2-03 本地验证） | V10 迁移新增区域 `alert/alert_event/alert_notification`（FORCE RLS）；状态机 `NEW→ACKNOWLEDGED→ESCALATED→RESOLVED→CLOSED` 与 `NEW→RESOLVED`，非法迁移 409；去重聚合、按级别自动升级阈值、处置/对账/投递/证书/容量告警源监控、查询与处理 API（RBAC/幂等/控制面与区域审计）、通知重试 3 次后降级并产生失败告警；M2-03 补齐维护窗口/静默延迟通知（`ALERT_MAINTENANCE_WINDOWS`、窗口内保留告警与事件、`alert.notification.deferred` 审计、窗口结束补发）、Webhook HMAC 签名（`ALERT_WEBHOOK_SECRET`）与本地 Compose 失败降级演练（`.artifacts/m2-03-obs/`）；主链 E2E 覆盖处置失败告警确认/升级/解决/关闭与对账告警同步 | 外部商业通知通道与升级对象现场接入由 M4-08（原 M2-03 目标环境部分）；Alertmanager/生命周期完整抑制策略后续运营扩展（#190 已关闭，见 #204/#205） |
 | 审计双链、篡改/删尾/整链删除检测、待补写恢复 | 支持（M1 证据） | 恢复演练与 staging 授权 smoke 通过，双链最终有效；M2-05 备份-恢复后审计前缀指纹与双链校验通过，并可继续追加终态审计 | M4-08 目标环境复验（本地 M2-01/05 已验证） |
-| L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计 | 角色映射本地准备已完成（#207/#208），真实角色由 M2-02 接入 |
-| 审计查询与链校验 | 支持（M1 证据） | 审计页、Trace/设备过滤与双链校验通过 | M2-02/08 复验 |
+| L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计；M2-08 当前基线抽查确认 VIEWER 403、OPERATOR 返回脱敏值并写审计 | 角色映射本地已完成（#207/#208，#182 关闭）；企业 IdP 现场接入归 M4-08 |
+| 审计查询与链校验 | 支持（M1 证据） | 审计页、Trace/设备过滤与双链校验通过；M2-08 当前基线抽查双链 `valid=true`（敏感访问后 control-plane length 13→16） | 已由 M2-08 当前基线复验（见 [m2-acceptance.md](m2-acceptance.md) §4） |
 | 审计导出水印/签名/审批 | 未支持 | UC-06 导出闭环未实现 | 不在 M2 试点；后续 R1/R2 |
 | 冷热分层、WORM 3 年、根哈希归档 | 未支持 | 属 R2/M3 | M3-07 |
 | 报表与订阅 | 未支持 | 属 R2/M3 | M3-08 |
@@ -134,7 +134,7 @@
 | 备份恢复、故障切换与重建 | 外部阻塞（M4-08） | M2-05 已在 `main@454b479` 本地 k3d staging 完成备份-恢复演练（备份 68.698 s/恢复 69.144 s，恢复后计数与审计前缀一致并继续处置与审计），修复 FORCE RLS 备份账号（`tcgp-db-backup` 临时 Pod）与 `pg_restore --dbname` 缺陷；runbook §5.2/§5.3/§5.4/§5.5 补齐 A/B/C 与 D/E 操作及 F-06 单点风险清单；Compose D 脚本回归通过；目标环境故障切换与 RPO/RTO 未验证 | M4-08（原 M2-05 #185 目标环境部分；证据见 recovery-drill.md §4） |
 | 镜像不可变 digest、SBOM、cosign、发布审批与回滚 | 支持（M2-06 本地/CI 与正式 Release v0.6.1 证据） | `.github/workflows/release.yml` 已实现四镜像不可变 tag/digest、SBOM、cosign 签名与 SPDX SBOM attestation、`prod` 审批、Trivy `CRITICAL,HIGH` 阻断门禁与 `finalize-release` 自校验；`verify-release.sh` 的 `CHECK_IMAGES=1` 校验签名/attestation/多架构并由 `test_release_scripts.py` 伪工具 fixture 覆盖，`test_release_workflow.py` 静态门禁接入 CI；正式 [v0.6.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.6.1)（`main@6ec88e3`）7 个资产、4 镜像 digest、cosign 签名/attestation 与多架构校验通过（`.artifacts/m2-06-release/`）；GitHub 开放高危/Code Scanning/Secret Scanning 告警 0（`.artifacts/m2-06-supply-chain/`）；F-07、Release 触发修复、回归测试、ADR-0001 与 D8 复核均完成 | 目标环境发布/回滚现场演练归 M4-08；v0.6.0 及更早历史发布不作为验收资产 |
 | 目标环境容量与 SLO 基线 | 外部阻塞（M4-08） | 本地 2,000 终端基线已形成（`main@1b78954`：检测 P95 226.614ms/P99 246.53ms，含审批处置 P95 1776.708ms），M2-07 已固化为回归基线、容量模型草稿与本地 SLO 说明（[perf-baseline.md](perf-baseline.md)）；目标环境未测 | M4-08（原 M2-07 #187 目标环境部分） |
-| 无高危漏洞、密钥/依赖门禁、D8 触发复核 | 部分支持 | M1 内部安全评审与 CI 扫描通过；F-07 配置断言、发布演练与 D8 复核待 M2-06 | M2-06 |
+| 无高危漏洞、密钥/依赖门禁、D8 触发复核 | 支持（M2-06 证据） | 正式 Release v0.6.1（`main@6ec88e3`）7 资产、4 镜像不可变 digest、cosign 签名与 SPDX SBOM attestation、多架构与 `verify-release.sh` 校验通过；发布流水线 Trivy `CRITICAL,HIGH` 阻断门禁与 finalize 自校验；GitHub Dependabot high/critical 0、Code Scanning 0、Secret Scanning 0；F-07 已关闭，D8 复核维持选项 A（[m2-acceptance.md](m2-acceptance.md) §3） | M2-06 已完成；目标环境发布/回滚现场演练归 M4-08 |
 
 ## 4. P0 缺口清单与承接 Issue
 
@@ -162,9 +162,9 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 
 ## 6. 验收与变更
 
-- 本矩阵作为 M2-04 的冻结基线，后续变更需同步更新 M2-04 Issue 与本文件修订记录；
+- 本矩阵作为 M2-04 的冻结基线，并随 M2-08 收口作为 M2 支持矩阵基线归档，后续变更需同步更新 M2-04 Issue 与本文件修订记录；
 - P0 缺口关闭后，需以当前代码基线 SHA、可重复命令、原始输出与环境边界更新 §3 状态；
-- M2 最终验收仍以 [milestone-2-issues.md](milestone-2-issues.md) 的 G-M2-01～G-M2-08 和 [roadmap.md](roadmap.md) §6 为准；
+- M2 最终验收以 [m2-acceptance.md](m2-acceptance.md)、[milestone-2-issues.md](milestone-2-issues.md) 的 G-M2-01～G-M2-08 和 [roadmap.md](roadmap.md) §6 为准；
 - 文档修改须通过 `python3 scripts/check_docs.py` 与 `make verify-strict`；禁止在文档或仓库中写入真实凭证与 L2–L4 数据。
 
 ## 7. 修订记录
@@ -190,3 +190,4 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 | V1.16 | 2026-12-23 | M2-03 完成本地可观测与告警代码路径验证：维护窗口延迟通知、Webhook HMAC 签名与失败降级、容量类 Prometheus 告警规则、Compose 演练（trace/日志/指标脱敏、死信告警 firing、Alertmanager 静默）、本地 k3d ServiceMonitor 模板对象验证；更新 §3.5/§3.6 证据与边界，外部 APM/通道/目标集群采集仍归 M4-08 |
 | V1.17 | 2026-12-23 | M2-06 补齐发布供应链门禁与验证：Trivy 高危阻断、SPDX SBOM attestation、finalize 自校验、verify-release 镜像签名/架构/attestation 正反例、release workflow 静态测试接入 CI；GitHub 高危漏洞/密钥/Code Scanning 清零与 prod 审批环境核对；更新 §3.7 供应链状态，正式 Release 资产待发布 PR 与人工审批 |
 | V1.18 | 2026-12-23 | M2-06 完成正式 v0.6.1 Release：修复 v0.6.0 演练暴露的镜像基础漏洞/Tomcat CVE 与 Chart 打包问题后，7 个资产、4 镜像不可变 digest、cosign 签名/SPDX SBOM attestation、多架构校验通过；更新 §3.7 供应链状态与边界（目标环境发布/回滚仍归 M4-08） |
+| V1.19 | 2026-12-23 | M2-08 收口：更新事实基线为 M2 代码验证基线 `main@a94ea85` 与 M2 冻结/验收状态；同步 M2-02 本地 OIDC/KMS 与 M2-06 供应链已完成口径（#182 关闭、D8/F-07 完成、目标环境/发布回滚仍归 M4-08）；引用 [m2-acceptance.md](m2-acceptance.md) 验收报告 |
