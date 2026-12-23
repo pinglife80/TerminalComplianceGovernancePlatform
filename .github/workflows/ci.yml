@@ -137,6 +137,9 @@ jobs:
       - if: steps.filter.outputs.deploy == 'true'
         uses: azure/setup-helm@v4
       - if: steps.filter.outputs.deploy == 'true'
+        name: Install deploy test dependencies
+        run: python3 -m pip install --quiet pyyaml
+      - if: steps.filter.outputs.deploy == 'true'
         run: |
           helm lint deploy/helm/tcgp
           digest="sha256:$(printf 'a%.0s' {1..64})"
