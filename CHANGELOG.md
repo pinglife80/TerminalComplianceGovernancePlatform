@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.6.0...v0.6.1) (2026-12-23)
+
+
+### 修复
+
+* **release:** 修复镜像高危门禁与 Chart 打包校验 ([#237](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/237)) ([31170fe](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/31170fef25e8eae0c8b4a4007e45004c4ceda609))
+
 ## [0.6.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
