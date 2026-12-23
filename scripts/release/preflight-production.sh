@@ -149,8 +149,21 @@ check_secret_keys "${NAMESPACE}" tcgp-control-plane-secrets \
 check_secret_keys "${NAMESPACE}" tcgp-control-plane-db-migrations \
   FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
 check_secret_keys "${NAMESPACE}" tcgp-data-plane-secrets \
-  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER DETECTION_HMAC_KEY \
-  L3_FAKE_KMS_KEY_ID L3_FAKE_KMS_KEK
+  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER DETECTION_HMAC_KEY
+data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
+  -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
+if grep -qxF L3_VAULT_TOKEN <<<"${data_secret_keys}" || grep -qxF L3_VAULT_TOKEN_FILE <<<"${data_secret_keys}"; then
+  pass "数据面 Secret 包含 Vault KMS 令牌键（L3_VAULT_TOKEN 或 L3_VAULT_TOKEN_FILE）"
+else
+  bad "数据面 Secret 缺少 L3_VAULT_TOKEN 或 L3_VAULT_TOKEN_FILE（生产 Vault Transit 适配必需）"
+fi
+if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
+  if [[ "${REQUIRE_EXTERNAL_KMS:-1}" == "1" ]]; then
+    bad "生产 profile 禁止 L3_FAKE_KMS_*；请配置 Vault Transit（L3_KMS_PROVIDER=vault）"
+  else
+    echo "WARN: 数据面包含 L3_FAKE_KMS_*；生产禁用 fake KMS，仅可用于隔离本地验证。" >&2
+  fi
+fi
 check_secret_keys "${NAMESPACE}" tcgp-region-db-migrations \
   FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
 
@@ -194,7 +207,7 @@ else
   skip "ServiceMonitor CRD 检查（启用 serviceMonitor 后设置 REQUIRE_SERVICEMONITOR=1）"
 fi
 
-echo "WARN: 数据面当前仍依赖 L3_FAKE_KMS_*（外部 KMS/Vault 适配待 M2-02 #182）；不得将本项通过视为生产密钥闭环。" >&2
+echo "NOTE: 数据面已支持 Vault Transit 适配器（M2-02）；请确认环境 values 已设置 L3_KMS_PROVIDER=vault、L3_KMS_KEY_ID 与 L3_VAULT_ADDR，并完成目标环境 Vault 连接/轮换/故障现场验证（M4-08）。" >&2
 echo "NOTE: 本脚本不检查数据库/Kafka 连通性、迁移幂等、Ingress TLS 实际签发或发布演练，须按 runbook §3.2/§3.4 在目标环境单独取证。"
 
 if [[ "${fail}" -ne 0 ]]; then

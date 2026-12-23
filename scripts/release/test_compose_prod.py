@@ -69,6 +69,7 @@ class ComposeProdTestBase(unittest.TestCase):
         (self.aux / "db_migrate_password").write_text(self.root_migrator, encoding="utf-8")
         (self.aux / "db_app_password").write_text(self.root_app, encoding="utf-8")
         (self.aux / "oidc_client_secret").write_text("", encoding="utf-8")
+        (self.aux / "vault_token").write_text(self.root_hmac, encoding="utf-8")
         placeholder_cert = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
         placeholder_key = "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n"
         for name in ("tls_cert", "syslog_tls_cert"):

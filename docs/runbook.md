@@ -2,7 +2,7 @@
 
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
-> 当前边界（2026-12-22）：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（命令矩阵见 [final-acceptance.md](final-acceptance.md)）。#148 已按用户授权以本地单节点 K3s `tcgp-staging` 完成部署、迁移、NetworkPolicy、四类真实 staging smoke 与重启恢复验证（记录与边界见 [staging-k3s.md](staging-k3s.md)）；本地单节点 K3s **不等同于托管云 staging/生产集群**。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的最终 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书、Ingress 控制器与外部服务内容仅描述已有配置、本地验证结果或目标约定，不代表已在托管云/生产环境验证（Ingress 控制器与 cert-manager TLS 未在本地集群验证）。区域 72 小时自治/恢复后 5 分钟对账属于 M3 目标；当前没有告警自动创建 Issue 能力，真实企业 IdP 接入与外部 KMS/Vault 适配也未完成（OIDC 协议、组映射与会话本地技术准备已完成并经本地标准 OIDC 测试 IdP 验证，见 §3；真实 IdP/KMS 与 break-glass 仍归 M2-02 外部阻塞）。
+> 当前边界（2026-12-22）：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（命令矩阵见 [final-acceptance.md](final-acceptance.md)）。#148 已按用户授权以本地单节点 K3s `tcgp-staging` 完成部署、迁移、NetworkPolicy、四类真实 staging smoke 与重启恢复验证（记录与边界见 [staging-k3s.md](staging-k3s.md)）；本地单节点 K3s **不等同于托管云 staging/生产集群**。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的最终 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书、Ingress 控制器与外部服务内容仅描述已有配置、本地验证结果或目标约定，不代表已在托管云/生产环境验证（Ingress 控制器与 cert-manager TLS 未在本地集群验证）。区域 72 小时自治/恢复后 5 分钟对账属于 M3 目标；当前没有告警自动创建 Issue 能力，真实企业 IdP 接入与生产 Vault 现场接入尚未完成（OIDC 协议、组映射与会话本地技术准备已完成并经本地标准 OIDC 测试 IdP 验证，见 §3；数据面 Vault Transit KMS 适配器已实现并经本地契约测试，见 §7.3.1；企业 IdP/KMS 现场联调与 break-glass 现场验证归 M4-08）。
 
 ## 1. 本地启动
 
@@ -44,9 +44,17 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `INGEST_OUTPUT_PATH` | 空 | 标准化事件 NDJSON 输出文件；为空时仅计数 |
 | `DETECTION_RULES_PATH` | 空 | 规则 JSON 文件或目录；为空时关闭检测 |
 | `DETECTION_TENANT_ID` | `tenant-local` | 检测作用域租户，规则 `scope.tenant` 需匹配或为 `*` |
-| `DETECTION_IDENTITY_PEPPER` | 空 | 仅用于 device_id 的身份派生 pepper，至少 32 字节；启用检测时必需；生产目标为经外部 KMS/Vault 适配注入，该适配尚未完成 |
+| `DETECTION_IDENTITY_PEPPER` | 空 | 仅用于 device_id 的身份派生 pepper，至少 32 字节；启用检测时必需；生产目标为由 KMS 派生 HMAC 盐（`KDF(租户主密钥, region_id)`，不落库），该改造尚未完成，当前仍经 Secret 注入 |
 | `DETECTION_HMAC_KEY` | 空 | 独立的字段/审计 HMAC 主密钥，至少 32 字节；不得复用 identity pepper |
-| `L3_FAKE_KMS_KEY_ID` / `L3_FAKE_KMS_KEK` | 空 | M1 本地/测试 L3 区域密钥域与 KEK；配置 PostgreSQL 时必需，生产外部 KMS 适配尚未完成 |
+| `L3_KMS_PROVIDER` | `fake` | L3 密钥 provider：`fake`（仅本地/测试）或 `vault`（Vault Transit，生产必需）；未配置为 `vault` 且缺少 fake 密钥时启动 fail-closed，禁止静默回落 |
+| `L3_KMS_KEY_ID` | 空 | 区域 L3 密钥域名称；`vault` provider 必需（映射为 `<L3_VAULT_KEY_PREFIX><L3_KMS_KEY_ID>`），`fake` 未设时可回退 `L3_FAKE_KMS_KEY_ID` |
+| `L3_FAKE_KMS_KEY_ID` / `L3_FAKE_KMS_KEK` | 空 | 仅本地/测试 fake KMS 的区域密钥域与 KEK；生产 profile 禁止使用 |
+| `L3_VAULT_ADDR` | 空 | Vault 地址；必须 `https://`，仅回环地址本地开发允许 `http://`；禁止包含凭证、query 或 fragment |
+| `L3_VAULT_TOKEN` / `L3_VAULT_TOKEN_FILE` | 空 | Vault 短期令牌；优先 `L3_VAULT_TOKEN`，否则从 `L3_VAULT_TOKEN_FILE` 读取（建议 Secret 文件挂载）；二者至少一个，禁止写入仓库/日志 |
+| `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | `transit` / 空 | Vault Transit 挂载点与 key 名称前缀；名称仅允许字母、数字、`-`、`_`、`.` |
+| `L3_VAULT_NAMESPACE` | 空 | 可选 Vault Namespace |
+| `L3_VAULT_TLS_CA_FILE` / `L3_VAULT_CLIENT_CERT_FILE` / `L3_VAULT_CLIENT_KEY_FILE` | 空 | 可选 Vault TLS CA 与 mTLS 客户端证书/私钥路径（证书与私钥需成对配置） |
+| `L3_VAULT_TIMEOUT` | `5s` | Vault HTTP 请求超时；超时、5xx、鉴权失败均 fail-closed 且不回落 fake KMS |
 | `L3_LEGACY_DECRYPTION_KEY` | 空 | 可选旧格式只读密钥，用于历史读取和懒重加密；不得回落到 identity pepper |
 | `POSTGRES_DSN` / `KAFKA_BROKERS` | 空 | 两者同时配置时启用区域 PostgreSQL + Outbox + Kafka 持久化模式 |
 | `DETECTION_OUTBOX_TOPIC` | `detected.results` | 检测结果 Kafka topic；CloudEvents type 为 `tcgp.compliance.result.v1` |
@@ -220,7 +228,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 - 本地单节点 K3s staging 的 Ingress 对象（`staging.tcgp.example.com`）仅为 Chart 渲染基线：集群禁用了 traefik 且未安装 ingress-nginx/cert-manager，没有可用 IngressClass、地址与证书，**不能通过域名访问**；当前人工访问统一使用 §3.7 的 `kubectl port-forward`。
 - 目标 TLS 在入口 Ingress 或云负载均衡终止，仅开放 HTTPS；HTTP 请求返回 301 跳转 HTTPS。
 - 目标采用 ACME（Let's Encrypt）与 cert-manager `ClusterIssuer` 自动签发；单域名走 HTTP-01，泛域名走 DNS-01。该链路尚未在真实集群部署验证。
-- 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；外部 KMS/Vault 适配尚未完成，不能仅凭 Secret 引用宣称落地。
+- 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；数据面 Vault Transit 适配器已实现（M2-02），企业 Vault 现场配置与联调归 M4-08，不能仅凭 Secret 引用宣称落地。
 - 目标证书有效期 90 天、到期前 30 天自动续期；续期失败的目标路径为 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。外部 IM 通道与演练由 M4-08 验收（原 M2-03 目标环境部分）。
 
 ### 3.2 选定部署形态（A/B/C 或 D/E）的生产部署目标与检查清单（Helm + Argo CD / Compose / K3s 单节点；本地 staging 已验证子集，目标环境验收归 M4-08）
@@ -278,7 +286,7 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    - [ ] Secret 键（仅引用，禁止入库）：
      - 控制面 `tcgp-control-plane-secrets`：`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`；启用 OIDC 时另含 `AUTH_OIDC_CLIENT_SECRET`
      - 控制面迁移 `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
-     - 数据面 `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`；外部 KMS 适配完成前运行时仍读取 `L3_FAKE_KMS_KEY_ID`/`L3_FAKE_KMS_KEK`（不得视为生产密钥闭环；外部 KMS 适配代码由 M2-02 在本地标准组件验证，企业生产服务现场接入由 M4-08 完成）
+     - 数据面 `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`、`L3_VAULT_TOKEN`（或挂载 `L3_VAULT_TOKEN_FILE`）；环境 values/config 需设置 `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID` 与 `L3_VAULT_ADDR` 等 Vault Transit 配置（M2-02 适配器已实现，企业现场 Vault 配置与联调归 M4-08；生产 profile 禁止 `L3_FAKE_KMS_*`）
      - 区域迁移 `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
    - [ ] 集群前置：目标 namespace、IngressClass、cert-manager ClusterIssuer/DNS、Argo CD `Application` CRD 与 `tcgp` Project 就绪；如需指标采集，安装 Prometheus Operator 后开启 `serviceMonitor.enabled=true` 并配置 `serviceMonitor.additionalLabels`（`frontend` 不得启用；control-plane 路径 `/actuator/prometheus`、data-plane 路径 `/metrics`）。ServiceMonitor 模板与静态渲染由 `test_helm.py` 验证；目标集群采集由 M4-08 验收（原 M2-03 #183）。
    - [ ] 网络与安全：NetworkPolicy egress/CIDR、设备网段、Kafka/数据库端口、Syslog TLS mTLS 端口与 Secret 文件挂载、镜像拉取 Secret；无明文密钥或测试桩进入生产 profile。
@@ -391,7 +399,7 @@ docker compose -p tcgp-mainline-e2e \
 
 ### 3.8 形态 D：Compose 单机受限生产部署（ADR-0009）
 
-> 适用边界：仅用于单台 Linux 主机、无 Kubernetes 集群的受限/小规模场景；属于最小规模生产形态 D，不承诺高可用、跨故障域、NetworkPolicy、PDB/HPA、Argo CD 或多区域能力，必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。数据面生产 profile 禁止 `L3_FAKE_KMS_*`，当前外部 KMS/Vault 适配仍待 #182，在适配完成前 `data-plane` 会按 fail-closed 失败而不是回落 fake KMS；不得用开发 Compose 或 fake KMS 冒充生产验收。Kafka 仅在 Compose 内部网络运行且不映射宿主机端口，当前数据面 Kafka 客户端尚未支持 SASL/TLS，若要求端到端 Kafka TLS/SASL 应选择 A/B/C 或后续适配。K3s 单节点最小生产形态 E 由 ADR-0010 定义，部署模板/脚本待后续实现。
+> 适用边界：仅用于单台 Linux 主机、无 Kubernetes 集群的受限/小规模场景；属于最小规模生产形态 D，不承诺高可用、跨故障域、NetworkPolicy、PDB/HPA、Argo CD 或多区域能力，必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。数据面生产 profile 禁止 `L3_FAKE_KMS_*`；已实现 Vault Transit 适配器（M2-02），目标主机需在 `data-plane.env` 配置 `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_ADDR` 与 `vault_token` Secret，未配置或 Vault 不可用时按 fail-closed 退出而不是回落 fake KMS；不得用开发 Compose 或 fake KMS 冒充生产验收。Kafka 仅在 Compose 内部网络运行且不映射宿主机端口，当前数据面 Kafka 客户端尚未支持 SASL/TLS，若要求端到端 Kafka TLS/SASL 应选择 A/B/C 或后续适配。K3s 单节点最小生产形态 E 由 ADR-0010 定义，部署模板/脚本待后续实现。
 
 **前置条件**
 
@@ -429,7 +437,7 @@ docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/dock
 
 ### 3.9 形态 E：K3s 单节点最小生产部署（ADR-0010）
 
-> 适用边界：单台 Linux 主机/VM 上的单节点 K3s（1.26+）最小规模生产形态，不提供高可用、跨故障域、自动故障切换、PDB/HPA 横向扩容；必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。当前最小生产 values 与 preflight/install/backup/restore 脚本已实现并做过本地静态/模拟测试，尚未完成目标 K3s 主机验收；#182 外部 KMS/Vault 与 Kafka SASL/TLS 适配仍未完成。
+> 适用边界：单台 Linux 主机/VM 上的单节点 K3s（1.26+）最小规模生产形态，不提供高可用、跨故障域、自动故障切换、PDB/HPA 横向扩容；必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。当前最小生产 values 与 preflight/install/backup/restore 脚本已实现并做过本地静态/模拟测试，尚未完成目标 K3s 主机验收；Vault Transit KMS 适配器已实现（M2-02），目标主机需配置 `L3_KMS_PROVIDER=vault` 与 Vault 连接/令牌并完成现场验证；Kafka SASL/TLS 适配仍未完成。
 
 **前置条件**
 
@@ -438,7 +446,7 @@ docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/dock
 - 外部 PostgreSQL 16、Kafka 3.7、可选 Redis 7 及 Secret 已按 K8s 生产约定创建：
   - `tcgp-control-plane-secrets`：`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`；
   - `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`；
-  - `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`；生产 profile 禁止 fake KMS，外部 KMS 适配待 #182；
+  - `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`DETECTION_HMAC_KEY`、`L3_VAULT_TOKEN`（或 `L3_VAULT_TOKEN_FILE`）；生产 profile 禁止 fake KMS，环境 values 需设置 `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_ADDR` 等 Vault Transit 配置；
   - `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`；
   - `tcgp-region-syslog-tls`：`syslog.crt`、`syslog.key`（Syslog TLS 服务端证书/私钥）；
   - ConfigMap `tcgp-region-rules`：至少包含一个已审批的 `*.json` 生产规则；禁止使用 staging/演示规则。
@@ -474,7 +482,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 ```
 
 - 使用的最小 values 覆盖层：`deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml`；覆盖单副本、关闭 HPA/PDB/拓扑打散、仅启用 Syslog TLS 6514、数据面挂载生产规则 ConfigMap 与 TLS Secret。
-- 安装脚本默认执行健康冒烟（port-forward 控制面/数据面/前端）；可设置 `SKIP_SMOKE=1` 跳过。生产 profile 未启用真实 OIDC 时控制面业务接口 fail-closed 401；当前数据面生产启动受 #182 外部 KMS 阻塞，不得用 fake KMS 替代。
+- 安装脚本默认执行健康冒烟（port-forward 控制面/数据面/前端）；可设置 `SKIP_SMOKE=1` 跳过。生产 profile 未启用真实 OIDC 时控制面业务接口 fail-closed 401；数据面已支持 Vault Transit 适配器（M2-02），目标环境需配置 Vault 连接与令牌后启动，未配置时 fail-closed，不得用 fake KMS 替代。
 - 目标验收仍需：TLS 实际签发/续期、主链/权限/RLS/审计/L3 反例、重复迁移幂等、重启恢复、备份恢复演练、目标硬件容量与 ADR-0010 风险接受；未完成前不得宣称形态 E 已验收。
 
 ## 4. 回滚
@@ -720,22 +728,26 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 - 按选定部署形态（默认 D/E 最小试点，或 A/B/C 高可用/中大规模）的目标生产环境、生产 APM、外部告警通道及 ServiceMonitor 集群验证仍待目标环境与人工条件就绪；按 2026-12-23 M2 重新基线，上述目标环境项已迁至 [M4-08](milestone-4-issues.md)，并保留在 [M2 清单 §4.2](milestone-2-issues.md#42-m4-08-承接的外部未就绪项不阻塞-m2) 说明，不阻塞 M2 功能与本地代码路径验证；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
 - 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；M2 使用本地标准组件/兼容实现验证适配代码路径，企业生产服务现场接入与目标环境验证归 M4-08。
 
-#### 7.3.1 外部 KMS/Vault 与 break-glass 接入清单（M2-02 技术准备，产品未定前不冒充完成）
+#### 7.3.1 外部 KMS/Vault 适配与 break-glass 接入清单（M2-02：Vault Transit 适配器已实现并经本地契约测试）
 
-- 现有 provider 接口（`data-plane/internal/l3.KMS`）：`WrapDEK(ctx, keyID, dek)` 返回版本化 `WrappedDEK{Version, Ciphertext}`、`UnwrapDEK(ctx, keyID, version, ciphertext)` 解封历史版本、`CurrentVersion(ctx, keyID)` 查询当前 KEK 版本；`EnvelopeService` 每次加密生成一次性 32 字节 DEK（AES-256-GCM），密文头自描述 `keyID + KEK version + wrapped DEK`，`DecryptAndRotate` 支持旧格式/旧 KEK 版本读取并返回当前版本密文用于读路径懒重加密；identity pepper 与字段/审计 HMAC 密钥独立于 DEK/KEK。
-- 外部产品选型后需补齐的接入清单（当前仅 `LocalFakeKMS`，禁止生产使用）：
-  1. **密钥域**：明确租户/区域到外部 KMS keyID 的映射规则与命名空间；KEK 仅由外部 KMS/Vault 生成、轮换与保存，应用只持有 keyID/version，不落盘 KEK 明文。
-  2. **配置与认证**：外部 endpoint、TLS CA/客户端证书、首选认证方式（KMS IAM 角色、Vault K8s/AppRole 等）全部通过 `existingSecret`/短期令牌注入；新增 `KMS_PROVIDER`/外部 endpoint/key 前缀/TLS CA 路径等配置项需同步 config、values 文档与启动断言（生产 profile 禁止 fake KMS 回落）。
-  3. **轮换与历史读取**：在外部 KMS 创建新 KEK 版本后，新写入使用 `CurrentVersion`，读取保留旧版本窗口；通过 `DecryptAndRotate` 完成懒重加密并记录迁移进度；验证轮换过程中无密文损坏、回滚可读。
-  4. **故障与降级**：KMS 不可用时不得回落 fake KMS；按设计选择 fail-closed（敏感字段读写返回 503/错误并告警）或经评审的本地只读缓存策略，恢复后补写/重试；故障行为须有审计与告警。
-  5. **验收证据**：外部 KMS/Vault 测试环境完成适配器实现与测试、DEK/KEK 轮换、历史读取、懒重加密、依赖故障与回滚演练，保留 run/原始输出与 Secret 扫描结果；在此之前仅允许本地隔离 fake KMS/本地标准组件，并保持矩阵“目标环境现场接入待 M4-08 验证”口径。
+- provider 接口（`data-plane/internal/l3.KMS`）：`WrapDEK(ctx, keyID, dek)` 返回版本化 `WrappedDEK{Version, Ciphertext}`、`UnwrapDEK(ctx, keyID, version, ciphertext)` 解封历史版本、`CurrentVersion(ctx, keyID)` 查询当前 KEK 版本；`EnvelopeService` 每次加密生成一次性 32 字节 DEK（AES-256-GCM），密文头自描述 `keyID + KEK version + wrapped DEK`，`DecryptAndRotate` 支持旧格式/旧 KEK 版本读取并返回当前版本密文用于读路径懒重加密；identity pepper 与字段/审计 HMAC 密钥独立于 DEK/KEK。
+- **已实现**：`data-plane/internal/l3.VaultKMS` 通过 Vault Transit HTTP API 实现上述接口：
+  - `L3_KMS_PROVIDER=vault` 选择外部 provider；`L3_KMS_KEY_ID` 为区域密钥域，可按 `L3_VAULT_KEY_PREFIX` 拼接 Vault key 名称，`L3_VAULT_TRANSIT_MOUNT` 默认 `transit`，可选 `L3_VAULT_NAMESPACE`。
+  - 认证令牌仅经 `L3_VAULT_TOKEN` 或 `L3_VAULT_TOKEN_FILE`（Secret 文件挂载）注入；`L3_VAULT_ADDR` 强制 HTTPS（仅回环地址本地开发允许 HTTP），支持 `L3_VAULT_TLS_CA_FILE` 与 mTLS 客户端证书/私钥，`L3_VAULT_TIMEOUT` 默认 `5s`。
+  - `WrapDEK` 调用 Transit encrypt 并按 `vault:vN:` 前缀记录版本；`UnwrapDEK` 校验信封版本与密文版本一致后调用 decrypt；`CurrentVersion` 读取 `latest_version`，支持 Vault 侧轮换后的历史读取与 `DecryptAndRotate` 懒重加密。
+  - 依赖故障、鉴权失败、5xx、超时与响应异常返回可识别的 `l3.ErrKMSUnavailable` 并 fail-closed，禁止回落 fake KMS；错误与日志不包含令牌、KEK 或明文。
+  - 本地契约测试（`data-plane/internal/l3/vault_test.go`）覆盖 HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、未知 key、503/403/取消超时 fail-closed、令牌文件与配置校验。
+- **仍待完成（归 M4-08 现场或后续 M2-02 切片）**：
+  1. **密钥域与 HMAC 盐**：企业 Vault 命名空间、租户/区域到 keyID 的映射与权限策略现场确认；HMAC 盐按 `KDF(租户主密钥, region_id)` 由 KMS 派生且不落库的改造尚未完成（当前仍通过 `DETECTION_IDENTITY_PEPPER`/`DETECTION_HMAC_KEY` 注入，禁止宣称已达成最终 KMS 盐口径）。
+  2. **远程认证方式**：当前支持短期令牌文件/环境变量；Vault K8s Auth/AppRole 自动换取短期令牌与轮换由目标环境接入时补充（M4-08）。
+  3. **现场验收证据**：企业 Vault 测试环境完成连接、密钥创建/轮换、历史读取、懒重加密、依赖故障与回滚演练，并保留原始输出与 Secret 扫描结果；在此之前保持矩阵“本地适配器已验证、目标环境现场接入待 M4-08”口径。
 - break-glass 前置清单（与真实 IdP/KMS 配套，当前未实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault、双人审批后启用、TTL 24 小时、登录与全部操作强制审计并触发 P1 告警、支持紧急吊销；完成前本地测试账号不得进入生产 profile。
 
 ### 7.4 目标能力（非当前现状）
 
 - 区域断网 72 小时自治、恢复后 5 分钟对账及连续失败升级属于 M3-02，当前不得作为故障处置的既有能力依赖。
 - 告警由值班人员人工创建/更新 Issue；自动建 Issue 不是当前能力。
-- 真实 OIDC 与外部 KMS/Vault **不是仅替换 values/Secret**：OIDC 需完成认证、组映射、令牌校验、break-glass 与桩头禁用验证；KMS/Vault 需完成密钥适配、版本/轮换、历史数据读取、故障与回滚验证。完成前只能使用明确隔离的本地开发桩/fake KMS，不得宣称生产接入完成。
+- 真实 OIDC 与外部 KMS/Vault **不是仅替换 values/Secret**：OIDC 需完成认证、组映射、令牌校验、break-glass 与桩头禁用验证；KMS/Vault 已实现 Vault Transit 适配器与本地契约测试（M2-02），目标环境仍需完成 Vault 连接/密钥/令牌配置、轮换、历史读取、故障与回滚现场验证（M4-08）。完成前只能使用明确隔离的本地开发桩/fake KMS，不得宣称生产接入完成。
 
 ## 8. 项目看板
 

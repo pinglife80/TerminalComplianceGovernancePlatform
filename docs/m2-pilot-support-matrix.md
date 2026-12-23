@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.9 |
+| 版本 | V1.10 |
 | 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
@@ -73,9 +73,9 @@
 |---|---|---|---|
 | device_id 五级优先级派生与 HMAC-SHA-256 | 支持（M1 证据） | 全局 MAC > 证书指纹 > 设备证明账号 > IP+Hostname > sysName；跨租户/区域不同摘要 | 保持；新增场景回归不降低优先级 |
 | 租户/区域隔离与 RLS | 支持（M1 证据） | 应用角色非 owner/BYPASSRLS，跨区域 RLS 0 行，越权 403 | M2-01/05 在目标环境复验 |
-| L3 `*_cipher` / `*_hmac` 与明文查看审计 | 支持（M1 证据） | 落盘字段加密/HMAC，L3 默认脱敏，明文查看写审计；当前使用 fake KMS | 生产密钥接入由 [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 关闭 |
+| L3 `*_cipher` / `*_hmac` 与明文查看审计 | 支持（M1 证据） | 落盘字段加密/HMAC，L3 默认脱敏，明文查看写审计；本地/测试使用 fake KMS，生产使用 Vault Transit 适配器（M2-02） | 生产密钥接入代码与本地契约测试由 [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 承接；企业 Vault 现场接入归 M4-08 |
 | 真实 OIDC/AD、MFA、break-glass | 外部阻塞（本地 OIDC 技术准备完成） | ADR-0006 已确定；本地标准 OIDC 测试 IdP 已验证 Authorization Code + PKCE、发现文档/JWKS 签名与轮换、组映射/最小权限/ADMIN 独占/缺组与缺 MFA 拒绝、租户/区域声明、HttpOnly+Secure+SameSite=Lax 会话 Cookie（8h/30m）、双提交 CSRF、RP-initiated 登出与单次刷新令牌轮换；真实 IdP/AD、break-glass 与生产 MFA 策略仍待接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02，本地准备 #207/#208） |
-| 外部 KMS/Vault 与轮换/历史读取 | 外部阻塞 | ADR-0004 已确定，当前仅 fake KMS 与接口抽象 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02） |
+| 外部 KMS/Vault 与轮换/历史读取 | 部分支持（M2-02 本地契约） | ADR-0004 已确定；Vault Transit 适配器已实现（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、故障 fail-closed），本地契约测试覆盖；企业 Vault 现场配置与验收未完成 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02）本地适配已完成；目标环境现场接入 M4-08 |
 | 来源可信度融合、被动指纹、在线状态与 IP 绑定历史 | 部分支持/未完整 | 具备稳定键优先级与冲突标记基础，完整融合与指纹库未验收 | 不在 M2 试点；后续 R1 收口/M3 |
 
 ### 3.3 检测、规则与策略
@@ -180,3 +180,5 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 | V1.6 | 2026-12-22 | #207/#208 完成 M2-02 本地 OIDC 技术准备（PKCE、JWKS 校验/轮换、组映射/最小权限/ADMIN 独占/MFA 声明拒绝、会话 Cookie/CSRF/登出/刷新轮换与租户区域校验）并经本地标准 OIDC 测试 IdP 验证；真实 IdP/AD、break-glass 与外部 KMS/Vault 仍外部阻塞 |
 | V1.7 | 2026-12-22 | #210 补齐外部 KMS/Vault 与 break-glass 接入清单（runbook §7.3.1）、ADR-0001 镜像流水线暂不拆分评估结论与 D8 M2 复核记录；未改变外部阻塞口径 |
 | V1.8 | 2026-12-22 | #212 补齐 Helm ServiceMonitor 模板与静态正反例；#213 补齐生产部署预检脚本与检查清单；#214 补齐 Release 解析/产物校验脚本回归测试并接入 CI；#215 补齐目标环境备份/恢复/故障切换 runbook 操作清单；目标环境接入、演练与发布验收仍外部阻塞 |
+| V1.9 | 2026-12-23 | M2 重新基线：M2 聚焦 R1 功能与本地/标准组件可验证代码路径，目标生产环境验证与单区域试点上线归 M4-08；D/E 明确为单区域试点默认最小规模生产形态 |
+| V1.10 | 2026-12-23 | M2-02 数据面 Vault Transit KMS 适配器实现并通过本地契约测试（配置/启动 fail-closed、轮换/历史读取/懒重加密、故障与鉴权反例）；企业 Vault 现场接入与 HMAC 盐 KDF 改造仍待后续 |

@@ -805,7 +805,7 @@ case "$1 $2" in
       tcgp-control-plane-db-migrations|tcgp-region-db-migrations)
         keys=$'FLYWAY_URL\\nFLYWAY_USER\\nFLYWAY_PASSWORD' ;;
       tcgp-data-plane-secrets)
-        keys=$'POSTGRES_DSN\\nKAFKA_BROKERS\\nDETECTION_IDENTITY_PEPPER\\nDETECTION_HMAC_KEY\\nL3_FAKE_KMS_KEY_ID\\nL3_FAKE_KMS_KEK' ;;
+        keys=$'POSTGRES_DSN\\nKAFKA_BROKERS\\nDETECTION_IDENTITY_PEPPER\\nDETECTION_HMAC_KEY\\nL3_VAULT_TOKEN' ;;
       *) exit 1 ;;
     esac
     if [[ -n "${MOCK_MISSING_SECRET_KEY:-}" ]]; then

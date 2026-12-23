@@ -5,6 +5,54 @@ import (
 	"time"
 )
 
+func TestLoadL3VaultConfig(t *testing.T) {
+	t.Setenv("L3_KMS_PROVIDER", "vault")
+	t.Setenv("L3_KMS_KEY_ID", "region-local-l3")
+	t.Setenv("L3_LEGACY_DECRYPTION_KEY", "legacy-secret")
+	t.Setenv("L3_VAULT_ADDR", "https://vault.example.test:8200")
+	t.Setenv("L3_VAULT_TOKEN", "vault-token")
+	t.Setenv("L3_VAULT_TOKEN_FILE", "/run/secrets/vault_token")
+	t.Setenv("L3_VAULT_NAMESPACE", "tenant-a")
+	t.Setenv("L3_VAULT_TRANSIT_MOUNT", "transit-custom")
+	t.Setenv("L3_VAULT_KEY_PREFIX", "tcgp-")
+	t.Setenv("L3_VAULT_TLS_CA_FILE", "/run/secrets/vault-ca.pem")
+	t.Setenv("L3_VAULT_CLIENT_CERT_FILE", "/run/secrets/vault-client.crt")
+	t.Setenv("L3_VAULT_CLIENT_KEY_FILE", "/run/secrets/vault-client.key")
+	t.Setenv("L3_VAULT_TIMEOUT", "8s")
+
+	cfg := Load()
+	if cfg.L3.Provider != "vault" || cfg.L3.KeyID != "region-local-l3" ||
+		cfg.L3.LegacyDecryptionKey != "legacy-secret" {
+		t.Fatalf("unexpected L3 provider config: %+v", cfg.L3)
+	}
+	vault := cfg.L3.Vault
+	if vault.Addr != "https://vault.example.test:8200" || vault.Token != "vault-token" ||
+		vault.TokenFile != "/run/secrets/vault_token" || vault.Namespace != "tenant-a" ||
+		vault.TransitMount != "transit-custom" || vault.KeyPrefix != "tcgp-" ||
+		vault.CAFile != "/run/secrets/vault-ca.pem" ||
+		vault.ClientCertFile != "/run/secrets/vault-client.crt" ||
+		vault.ClientKeyFile != "/run/secrets/vault-client.key" ||
+		vault.Timeout != 8*time.Second {
+		t.Fatalf("unexpected Vault KMS config: %+v", vault)
+	}
+}
+
+func TestLoadL3Defaults(t *testing.T) {
+	for _, key := range []string{
+		"L3_KMS_PROVIDER", "L3_KMS_KEY_ID", "L3_LEGACY_DECRYPTION_KEY",
+		"L3_VAULT_ADDR", "L3_VAULT_TOKEN", "L3_VAULT_TOKEN_FILE", "L3_VAULT_NAMESPACE",
+		"L3_VAULT_TRANSIT_MOUNT", "L3_VAULT_KEY_PREFIX", "L3_VAULT_TLS_CA_FILE",
+		"L3_VAULT_CLIENT_CERT_FILE", "L3_VAULT_CLIENT_KEY_FILE", "L3_VAULT_TIMEOUT",
+	} {
+		t.Setenv(key, "")
+	}
+	cfg := Load()
+	if cfg.L3.Provider != "fake" || cfg.L3.Vault.TransitMount != "transit" ||
+		cfg.L3.Vault.Timeout != 5*time.Second {
+		t.Fatalf("unexpected L3 defaults: %+v", cfg.L3)
+	}
+}
+
 func TestLoadIngestTLSConfig(t *testing.T) {
 	t.Setenv("INGEST_SYSLOG_TLS_ADDR", ":6514")
 	t.Setenv("INGEST_SYSLOG_TLS_CERT_FILE", "/var/run/secrets/tcgp/syslog.crt")

@@ -59,11 +59,7 @@ func main() {
 	var l3Cipher *l3.EnvelopeService
 	var err error
 	if pool != nil {
-		kms, kmsErr := l3.NewLocalFakeKMS(map[string][]byte{cfg.L3.FakeKMSKeyID: []byte(cfg.L3.FakeKMSKEK)})
-		if kmsErr != nil {
-			log.Fatalf("configure local fake KMS (external KMS adapter is not implemented): %v", kmsErr)
-		}
-		l3Cipher, err = l3.NewEnvelopeService(kms, cfg.L3.FakeKMSKeyID, []byte(cfg.L3.LegacyDecryptionKey))
+		l3Cipher, err = configureL3(cfg.L3)
 		if err != nil {
 			log.Fatalf("configure L3 envelope encryption: %v", err)
 		}
@@ -221,6 +217,55 @@ func main() {
 	}
 	wg.Wait()
 	log.Print("data-plane stopped")
+}
+
+// configureL3 按 L3_KMS_PROVIDER 构造区域信封加密服务；生产只允许 vault，
+// 任何配置缺失或 provider 不支持都必须 fail-closed，禁止静默回落到 fake KMS。
+func configureL3(cfg config.L3) (*l3.EnvelopeService, error) {
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if provider == "" {
+		provider = "fake"
+	}
+	keyID := strings.TrimSpace(cfg.KeyID)
+	var kms l3.KMS
+	switch provider {
+	case "fake":
+		if keyID == "" {
+			keyID = strings.TrimSpace(cfg.FakeKMSKeyID)
+		}
+		fake, err := l3.NewLocalFakeKMS(map[string][]byte{keyID: []byte(cfg.FakeKMSKEK)})
+		if err != nil {
+			return nil, fmt.Errorf("configure local fake KMS (local/test only): %w", err)
+		}
+		kms = fake
+	case "vault":
+		if keyID == "" {
+			return nil, errors.New("L3_KMS_KEY_ID is required when L3_KMS_PROVIDER=vault")
+		}
+		vault, err := l3.NewVaultKMS(l3.VaultOptions{
+			Addr:           cfg.Vault.Addr,
+			Token:          cfg.Vault.Token,
+			TokenFile:      cfg.Vault.TokenFile,
+			Namespace:      cfg.Vault.Namespace,
+			TransitMount:   cfg.Vault.TransitMount,
+			KeyPrefix:      cfg.Vault.KeyPrefix,
+			CAFile:         cfg.Vault.CAFile,
+			ClientCertFile: cfg.Vault.ClientCertFile,
+			ClientKeyFile:  cfg.Vault.ClientKeyFile,
+			Timeout:        cfg.Vault.Timeout,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("configure Vault KMS: %w", err)
+		}
+		kms = vault
+	default:
+		return nil, fmt.Errorf("unsupported L3_KMS_PROVIDER %q (supported: fake, vault)", cfg.Provider)
+	}
+	service, err := l3.NewEnvelopeService(kms, keyID, []byte(cfg.LegacyDecryptionKey))
+	if err != nil {
+		return nil, err
+	}
+	return service, nil
 }
 
 type starter func(name string, run func(context.Context) error)

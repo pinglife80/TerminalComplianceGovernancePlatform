@@ -85,11 +85,29 @@ type Detection struct {
 	P95Budget      time.Duration
 }
 
-// L3 配置本地 fake KMS；生产外部 KMS 适配器尚未接入，缺失配置必须显式失败。
+// L3 配置区域 L3 信封加密的 KMS provider；支持 fake（仅本地/测试）与 vault（Vault Transit）。
+// 生产必须显式选择 vault 并通过 Secret 注入短期令牌；缺失配置必须显式失败，禁止回落 fake KMS。
 type L3 struct {
+	Provider            string
+	KeyID               string
 	FakeKMSKeyID        string
 	FakeKMSKEK          string
 	LegacyDecryptionKey string
+	Vault               VaultKMS
+}
+
+// VaultKMS 是 Vault Transit KMS 适配器配置；非敏感项可放 ConfigMap，令牌仅由 Secret 注入。
+type VaultKMS struct {
+	Addr           string
+	Token          string
+	TokenFile      string
+	Namespace      string
+	TransitMount   string
+	KeyPrefix      string
+	CAFile         string
+	ClientCertFile string
+	ClientKeyFile  string
+	Timeout        time.Duration
 }
 
 // Ingest 是采集接入配置；地址为空的数据源不启动。
@@ -156,9 +174,23 @@ func Load() Config {
 			P95Budget:      durationEnv("DETECTION_P95_BUDGET", 100*time.Millisecond),
 		},
 		L3: L3{
+			Provider:            env("L3_KMS_PROVIDER", "fake"),
+			KeyID:               env("L3_KMS_KEY_ID", ""),
 			FakeKMSKeyID:        env("L3_FAKE_KMS_KEY_ID", ""),
 			FakeKMSKEK:          env("L3_FAKE_KMS_KEK", ""),
 			LegacyDecryptionKey: env("L3_LEGACY_DECRYPTION_KEY", ""),
+			Vault: VaultKMS{
+				Addr:           env("L3_VAULT_ADDR", ""),
+				Token:          env("L3_VAULT_TOKEN", ""),
+				TokenFile:      env("L3_VAULT_TOKEN_FILE", ""),
+				Namespace:      env("L3_VAULT_NAMESPACE", ""),
+				TransitMount:   env("L3_VAULT_TRANSIT_MOUNT", "transit"),
+				KeyPrefix:      env("L3_VAULT_KEY_PREFIX", ""),
+				CAFile:         env("L3_VAULT_TLS_CA_FILE", ""),
+				ClientCertFile: env("L3_VAULT_CLIENT_CERT_FILE", ""),
+				ClientKeyFile:  env("L3_VAULT_CLIENT_KEY_FILE", ""),
+				Timeout:        durationEnv("L3_VAULT_TIMEOUT", 5*time.Second),
+			},
 		},
 		Delivery: Delivery{
 			PostgresDSN:     os.Getenv("POSTGRES_DSN"),

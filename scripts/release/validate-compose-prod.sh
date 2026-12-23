@@ -78,13 +78,13 @@ else
   bad "规则目录不存在或没有 *.json：${RULES_DIR}"
 fi
 
-for secret in postgres_admin_password db_migrate_password db_app_password oidc_client_secret tls_cert tls_key syslog_tls_cert syslog_tls_key; do
+for secret in postgres_admin_password db_migrate_password db_app_password oidc_client_secret tls_cert tls_key syslog_tls_cert syslog_tls_key vault_token; do
   if [ ! -f "${SECRETS_DIR}/${secret}" ]; then
     bad "缺少 secret 文件：${SECRETS_DIR}/${secret}"
   fi
 done
 
-for secret in postgres_admin_password db_migrate_password db_app_password tls_cert tls_key syslog_tls_cert syslog_tls_key; do
+for secret in postgres_admin_password db_migrate_password db_app_password tls_cert tls_key syslog_tls_cert syslog_tls_key vault_token; do
   path="${SECRETS_DIR}/${secret}"
   if [ -f "${path}" ] && [ ! -s "${path}" ]; then
     bad "secret 文件为空：${path}"

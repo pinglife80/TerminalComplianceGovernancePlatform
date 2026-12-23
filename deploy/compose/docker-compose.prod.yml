@@ -177,8 +177,8 @@ services:
     networks:
       - tcgp
 
-  # 生产 profile 禁止 L3_FAKE_KMS_*；在 #182 外部 KMS/Vault 适配完成前，本服务按 fail-closed 退出，
-  # 不得回落 fake KMS 或开发 Compose。Kafka/数据库端口不映射宿主机，仅暴露设备 Syslog TLS。
+  # 生产 profile 禁止 L3_FAKE_KMS_*；数据面通过 Vault Transit 适配器（M2-02）接入外部 KMS，
+  # 未配置/不可用时按 fail-closed 退出，不得回落 fake KMS 或开发 Compose。Kafka/数据库端口不映射宿主机，仅暴露设备 Syslog TLS。
   data-plane:
     image: ${DATA_PLANE_IMAGE:?DATA_PLANE_IMAGE 必须为带 sha256 digest 的镜像引用}
     restart: unless-stopped
@@ -200,6 +200,7 @@ services:
     secrets:
       - syslog_tls_cert
       - syslog_tls_key
+      - vault_token
     volumes:
       - ${TCGP_RULES_DIR:?TCGP_RULES_DIR 必须指向已批准的规则目录}:/etc/tcgp/rules:ro
     ports:
@@ -284,6 +285,8 @@ secrets:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/syslog_tls_cert"
   syslog_tls_key:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/syslog_tls_key"
+  vault_token:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/vault_token"
   tls_cert:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/tls_cert"
   tls_key:

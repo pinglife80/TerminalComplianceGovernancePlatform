@@ -32,7 +32,7 @@
 - 代码与制品：同一仓库、同一 Helm Chart、同一 OpenAPI/Proto/事件契约；镜像使用不可变 `sha256:` digest，禁止 `latest` 与静默回退 tag。
 - 数据主权：L3 明细只落区域数据库；跨域只同步 HMAC 摘要、聚合指标与审计摘要；禁止跨域数据库直连与远程 Shell。
 - 中间件版本：PostgreSQL 16、Kafka 3.7、Redis 7（版本与参数见 ADR-0007）；迁移使用 Flyway，只允许向前迁移。
-- 身份与密钥：生产 profile 关闭测试身份请求头（`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`）；密钥由 Secret/外部 KMS/Vault 注入，禁止明文入库；真实 IdP 与外部 KMS 接入按 M2-02 #182 验收。
+- 身份与密钥：生产 profile 关闭测试身份请求头（`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`）；密钥由 Secret/外部 KMS/Vault 注入，禁止明文入库；真实 IdP 适配与 Vault Transit KMS 适配器及本地契约测试按 M2-02 #182，目标环境现场联调按 M4-08。
 - 网络与 TLS：入口仅 HTTPS 并提供有效证书；NetworkPolicy 默认拒绝、按端口与 CIDR 白名单开放；区域到中心只开放管理通道与 Kafka TLS。
 - GitOps 与门禁：Argo CD 管理生产集群，关闭自动 prune、保留 selfHeal；漏洞/密钥/依赖门禁与发布审批按 M2-06 #186 执行。
 - 备份与可观测：具备备份存储、恢复步骤与指标/日志/追踪接入路径；备份恢复脚本与本地演练按 M2-05，RPO/RTO 与故障切换按 M4-08；告警规则与 ServiceMonitor 模板按 M2-03，目标环境接入按 M4-08。
@@ -217,7 +217,7 @@ flowchart LR
 
 **架构**：单台 Linux 主机上以 Docker Engine + Compose v2 运行 `control-plane`、`data-plane`、`frontend` 与可选单机 PostgreSQL 16/Kafka 3.7/Redis 7，或连接外部托管/独立主机中间件；由 Nginx/Traefik/Caddy 等反向代理终止 TLS，使用持久化卷、Secret 文件/外部 Vault 注入、独立备份存储与可选本地 Prometheus/Grafana。
 
-**要求与最小约束**：生产使用独立的 [docker-compose.prod.yml](../deploy/compose/docker-compose.prod.yml) 与 [deploy/compose/prod](../deploy/compose/prod) 配置模板，关闭 `demo`/`DEMO_MODE`/测试身份请求头，禁止 `L3_FAKE_KMS_*`（依赖 #182 外部 KMS），镜像使用不可变 digest；使用 TLS、Secret 注入、健康检查、重启策略、资源限制、日志轮转、备份/恢复/升级/回滚操作手册与外部告警。已提供 `scripts/release/validate-compose-prod.sh`、`backup-compose.sh`、`restore-compose.sh`。中间件版本与数据主权遵循 ADR-0007；若中间件同机单副本，必须记录单点风险、备份和可接受 RPO/RTO。资源按目标负载实测确定，8 vCPU / 30 GiB 只是本地开发/2,000 终端基线，不构成生产容量承诺；Kafka 仅在 Compose 内部网络且客户端暂未支持 SASL/TLS，需要端到端 Kafka TLS/SASL 时选择 A/B/C 或后续适配。
+**要求与最小约束**：生产使用独立的 [docker-compose.prod.yml](../deploy/compose/docker-compose.prod.yml) 与 [deploy/compose/prod](../deploy/compose/prod) 配置模板，关闭 `demo`/`DEMO_MODE`/测试身份请求头，禁止 `L3_FAKE_KMS_*`（使用 Vault Transit 适配器 `L3_KMS_PROVIDER=vault`，M2-02 本地已实现，目标环境 Vault 配置与现场联调归 M4-08），镜像使用不可变 digest；使用 TLS、Secret 注入、健康检查、重启策略、资源限制、日志轮转、备份/恢复/升级/回滚操作手册与外部告警。已提供 `scripts/release/validate-compose-prod.sh`、`backup-compose.sh`、`restore-compose.sh`。中间件版本与数据主权遵循 ADR-0007；若中间件同机单副本，必须记录单点风险、备份和可接受 RPO/RTO。资源按目标负载实测确定，8 vCPU / 30 GiB 只是本地开发/2,000 终端基线，不构成生产容量承诺；Kafka 仅在 Compose 内部网络且客户端暂未支持 SASL/TLS，需要端到端 Kafka TLS/SASL 时选择 A/B/C 或后续适配。
 
 **推荐与边界**：仅用于单机受限最小规模生产场景；2026-12-23 M2 重新基线后，D 明确为单区域试点默认最小规模生产形态之一（与 K3s E 并列），在 M4-08 目标主机验收时按 ADR-0010 完成逐环境风险接受；需要高可用、多节点或中大规模时选择 A/B/C（K8s/K3s）。M2 仅完成 D 的生产配置、脚本与本地可验证测试。详见 [ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)。
 
@@ -288,6 +288,6 @@ flowchart LR
 
 - 本文不替代具体基础设施即代码实现；Terraform/云或机房资源按选定形态后续补充，仓库内不提交实际凭证或 `*.tfstate`。
 - 支持 A/B/C 与 D/E 不要求同时建设多套环境；同一时间选择一个目标形态完成 M4-08 单区域试点上线验收即可（默认 D/E 最小规模生产形态，需要高可用或中大规模时选择 A/B/C），其他形态作为已支持选型与后续交付选项。
-- 形态 D 已实现生产 Compose 配置、生产 profile、TLS/Secret 模板、静态校验与备份恢复脚本，并有 `scripts/release/test_compose_prod.py` 回归测试；M2 验证本地/静态/模拟可复现的配置与脚本；目标主机端到端启动、恢复演练、容量基线、逐环境风险接受、#182 外部 KMS 现场适配及 Kafka TLS/SASL 适配归 M4-08。在目标验收前，不得把开发 Compose 或本地 2,000 终端基线宣称为形态 D 生产可用。
-- 形态 E 已实现最小生产 values 覆盖层、预检/安装/备份恢复脚本与静态/模拟测试；M2 验证本地/静态/模拟可复现的配置与脚本；目标 K3s 主机端到端安装、TLS 实际签发、备份恢复演练、容量基线、逐环境风险接受及 #182 外部 KMS 现场适配与 Kafka SASL/TLS 适配归 M4-08。
+- 形态 D 已实现生产 Compose 配置、生产 profile、TLS/Secret 模板、静态校验与备份恢复脚本，并有 `scripts/release/test_compose_prod.py` 回归测试；M2 验证本地/静态/模拟可复现的配置与脚本；目标主机端到端启动、恢复演练、容量基线、逐环境风险接受、Vault Transit 目标环境配置与现场联调（M2-02 适配器已实现）及 Kafka TLS/SASL 适配归 M4-08。在目标验收前，不得把开发 Compose 或本地 2,000 终端基线宣称为形态 D 生产可用。
+- 形态 E 已实现最小生产 values 覆盖层、预检/安装/备份恢复脚本与静态/模拟测试；M2 验证本地/静态/模拟可复现的配置与脚本；目标 K3s 主机端到端安装、TLS 实际签发、备份恢复演练、容量基线、逐环境风险接受及 Vault Transit 目标环境配置与现场联调（M2-02 适配器已实现）与 Kafka SASL/TLS 适配归 M4-08。
 - 任何形态在对应的目标环境完成部署、迁移、TLS/GitOps/运维脚本、密钥、备份回滚、观测证据及（单机形态的）逐环境风险接受前，不得宣称已验收或生产可用。
