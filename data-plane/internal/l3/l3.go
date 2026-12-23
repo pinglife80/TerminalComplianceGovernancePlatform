@@ -40,8 +40,10 @@ var (
 	ErrWeakKey = errors.New("l3: key must be at least 32 bytes")
 	// ErrDecrypt 表示密文无法解密、密钥域不匹配或已损坏。
 	ErrDecrypt = errors.New("l3: decrypt ciphertext")
-	// ErrUnknownKey 表示 fake KMS 中不存在请求的密钥域。
+	// ErrUnknownKey 表示 KMS 中不存在请求的密钥域。
 	ErrUnknownKey = errors.New("l3: unknown KMS key")
+	// ErrKMSUnavailable 表示外部 KMS 不可用、认证失败或返回异常，调用方必须 fail-closed。
+	ErrKMSUnavailable = errors.New("l3: KMS unavailable")
 )
 
 // WrappedDEK 是 KMS 返回的版本化 DEK 密文，不包含 DEK 明文。
@@ -50,7 +52,8 @@ type WrappedDEK struct {
 	Ciphertext []byte
 }
 
-// KMS 抽象区域 KEK 的封装、解封和当前版本查询；生产外部 KMS 适配器仍待接入。
+// KMS 抽象区域 KEK 的封装、解封和当前版本查询；VaultKMS 为外部 Vault Transit 适配器，
+// LocalFakeKMS 仅用于本地与测试，禁止用于生产密钥闭环。
 type KMS interface {
 	WrapDEK(ctx context.Context, keyID string, dek []byte) (WrappedDEK, error)
 	UnwrapDEK(ctx context.Context, keyID, version string, ciphertext []byte) ([]byte, error)
@@ -275,6 +278,9 @@ func (s *EnvelopeService) decrypt(ctx context.Context, ciphertext []byte) (strin
 	}
 	dek, err := s.kms.UnwrapDEK(ctx, envelope.keyID, envelope.version, envelope.wrappedDEK)
 	if err != nil {
+		if errors.Is(err, ErrKMSUnavailable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return "", "", err
+		}
 		return "", "", ErrDecrypt
 	}
 	defer clear(dek)

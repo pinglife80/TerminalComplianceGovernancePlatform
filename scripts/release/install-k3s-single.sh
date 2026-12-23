@@ -146,5 +146,5 @@ else
 fi
 
 echo "WARN: 形态 E 为单节点最小生产，不提供高可用；仍须完成 TLS 实际签发、备份恢复演练、RLS/审计/L3、容量与 ADR-0010 风险接受，方可宣称生产验收。" >&2
-echo "WARN: 当前数据面外部 KMS 适配（#182）与 Kafka SASL/TLS 未完成；未满足前不得视为生产密钥/传输闭环。" >&2
+echo "WARN: 数据面已支持 Vault Transit 适配器（M2-02），目标主机仍需配置 L3_KMS_PROVIDER=vault 与 Vault 连接/令牌并完成现场验证；Kafka SASL/TLS 尚未完成，未满足前不得视为生产密钥/传输闭环。" >&2
 echo "PASS: K3s 单节点最小生产 Helm 部署完成（仅部署与部署冒烟，不等于目标环境最终验收）"

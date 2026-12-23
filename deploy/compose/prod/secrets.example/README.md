@@ -12,6 +12,7 @@
 | `oidc_client_secret` | OIDC client secret | 启用 OIDC 时填写真实 secret；未启用时创建空文件即可 |
 | `tls_cert` / `tls_key` | 网关 HTTPS 证书与私钥 | 真实证书或内部 CA 签发；禁止提交私钥 |
 | `syslog_tls_cert` / `syslog_tls_key` | 数据面 Syslog TLS 服务端证书与私钥 | 设备信任的证书或内部 CA 签发；禁止明文 Syslog |
+| `vault_token` | Vault Transit KMS 短期令牌（通过 `L3_VAULT_TOKEN_FILE` 挂载读取） | 由企业 Vault/Secret 系统按最小权限签发并定期轮换；禁止写入 env 模板、仓库或日志 |
 
 ## 初始化示例（仅在受控主机执行）
 
@@ -24,6 +25,7 @@ openssl rand -hex 32 > /etc/tcgp/secrets/postgres_admin_password
 openssl rand -hex 32 > /etc/tcgp/secrets/db_migrate_password
 openssl rand -hex 32 > /etc/tcgp/secrets/db_app_password
 install -m 600 /dev/null /etc/tcgp/secrets/oidc_client_secret
+install -m 600 /dev/null /etc/tcgp/secrets/vault_token
 
 # 证书：真实环境使用企业 CA/ACME；以下自签命令仅用于隔离本地测试，不得用于正式生产
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
@@ -40,4 +42,4 @@ chmod 600 /etc/tcgp/secrets/*
 
 - `POSTGRES_DSN`（在 `data-plane.env`）中的口令必须与 `db_app_password` 一致；当前数据面二进制不支持 `*_FILE` 环境变量，因此该文件必须以 `0600` 保护并由 Vault/密钥系统生成。
 - TLS 私钥与数据库口令不得写入 `compose.env.example`、helm values、Git 或镜像；备份 secret 时单独加密保存，不与数据库备份混放。
-- 生产 profile 禁止 `L3_FAKE_KMS_*`、`DEMO_MODE=true`、测试身份请求头；外部 KMS/Vault 适配完成后按 #182 接入。
+- 生产 profile 禁止 `L3_FAKE_KMS_*`、`DEMO_MODE=true`、测试身份请求头；数据面通过 Vault Transit 适配器（M2-02）接入外部 KMS，`vault_token` 为空或 Vault 不可用时 fail-closed 退出，目标环境 Vault 配置与联调归 M4-08。

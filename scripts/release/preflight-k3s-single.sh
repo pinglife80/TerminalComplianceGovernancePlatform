@@ -257,12 +257,14 @@ data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-se
   -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
 if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
   if [[ "${REQUIRE_EXTERNAL_KMS}" == "1" ]]; then
-    bad "生产形态 E 禁止 L3_FAKE_KMS_*；需先完成 #182 外部 KMS/Vault 适配"
+    bad "生产形态 E 禁止 L3_FAKE_KMS_*；请配置 Vault Transit（L3_KMS_PROVIDER=vault）"
   else
-    echo "WARN: 数据面仍包含 L3_FAKE_KMS_*（#182 外部 KMS 未完成）；不得将预检通过视为生产密钥闭环。" >&2
+    echo "WARN: 数据面仍包含 L3_FAKE_KMS_*；生产禁用 fake KMS，仅可用于隔离本地验证。" >&2
   fi
+elif grep -qxF L3_VAULT_TOKEN <<<"${data_secret_keys}" || grep -qxF L3_VAULT_TOKEN_FILE <<<"${data_secret_keys}"; then
+  pass "数据面 Secret 包含 Vault KMS 令牌键（Vault Transit 适配已实现，M2-02）"
 else
-  echo "WARN: 未检测到外部 KMS 配置（#182 外部 KMS/Vault 适配未完成）；数据面生产启动可能 fail-closed。" >&2
+  echo "WARN: 未检测到 Vault KMS 令牌键（L3_VAULT_TOKEN/L3_VAULT_TOKEN_FILE）；数据面生产启动会 fail-closed。" >&2
 fi
 
 rules_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get configmap tcgp-region-rules \
