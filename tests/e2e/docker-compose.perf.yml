@@ -1,10 +1,15 @@
 # 性能基线专用覆盖层：HTTP Pull fixture 按计划时间分批释放记录且每条只交付一次，
-# 记录写入 .artifacts/perf，避免默认演示路径或重复拉取污染基线数据。
+# 记录写入 PERF_ARTIFACT_DIR（默认 .artifacts/perf），避免默认演示路径或重复拉取污染基线数据。
 services:
+  data-plane:
+    environment:
+      # 合成负载由 perf-baseline.sh 通过控制面审批接口批量审批，留足窗口避免调度抖动导致逾期。
+      ENFORCEMENT_APPROVAL_TTL: "5m"
+
   pull-fixture:
     command: ["python", "/perf_pull_fixture.py"]
     environment:
       RECORDS_PATH: /artifacts/http-records.json
     volumes: !override
       - "${ROOT_DIR}/tests/e2e/perf_pull_fixture.py:/perf_pull_fixture.py:ro"
-      - "${ROOT_DIR}/.artifacts/perf:/artifacts"
+      - "${PERF_ARTIFACT_DIR:-${ROOT_DIR}/.artifacts/perf}:/artifacts"

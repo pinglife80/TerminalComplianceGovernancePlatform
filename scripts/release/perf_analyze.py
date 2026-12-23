@@ -140,6 +140,9 @@ def main() -> int:
     action_count = int(db_summary.get("actions", 0) or 0)
     effective_count = int(db_summary.get("actions_effective", 0) or 0)
     audit_count = int(db_summary.get("audit_records", 0) or 0)
+    terminal_audits = int(db_summary.get("terminal_audits", audit_count) or 0)
+    approval_audits = int(db_summary.get("approval_audits", 0) or 0)
+    action_approvals = int(db_summary.get("action_approvals", 0) or 0)
     outbox_total = int(db_summary.get("outbox_total", 0) or 0)
     outbox_published = int(db_summary.get("outbox_published", 0) or 0)
     outbox_unpublished = int(db_summary.get("outbox_unpublished", 0) or 0)
@@ -172,8 +175,8 @@ def main() -> int:
         failures.append(f"处置命令数 {action_count}/有效 {effective_count} != {args.devices}")
     if outbox_published != args.devices or outbox_unpublished != 0 or outbox_total < args.devices:
         failures.append(f"Outbox 未全部发布: total={outbox_total} published={outbox_published} pending={outbox_unpublished}")
-    if audit_count < args.devices:
-        failures.append(f"终态审计数 {audit_count} < {args.devices}")
+    if terminal_audits < args.devices:
+        failures.append(f"终态命令审计数 {terminal_audits} < {args.devices}")
     if dead_letters != 0 or action_alerts != 0:
         failures.append(f"死信或告警非零: dead_letters={dead_letters} alerts={action_alerts}")
     if not by_source.get("syslog-e2e") or not by_source.get("http-pull-e2e"):
@@ -201,6 +204,9 @@ def main() -> int:
         "actions": action_count,
         "actions_by_state": db_summary.get("actions_by_state", {}),
         "audit_records": audit_count,
+        "terminal_audits": terminal_audits,
+        "approval_audits": approval_audits,
+        "action_approvals": action_approvals,
         "outbox": {
             "total": outbox_total,
             "published": outbox_published,
@@ -248,9 +254,9 @@ def main() -> int:
     }
     (artifact / "perf-summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     report = [
-        "# M1 2,000 终端真实主链性能基线摘要",
+        "# 真实主链性能基线摘要（2,000 终端口径）",
         "",
-        f"- 设备数：{args.devices}；事件：{event_count}（{dict(by_source)}）；结果：{result_count}；处置命令：{action_count}（有效 {effective_count}）；终态审计：{audit_count}",
+        f"- 设备数：{args.devices}；事件：{event_count}（{dict(by_source)}）；结果：{result_count}；处置命令：{action_count}（有效 {effective_count}，审批记录 {action_approvals}）；终态命令审计：{terminal_audits}（审计记录总数 {audit_count}，审批审计 {approval_audits}）",
         f"- 检测时延（事件时间→结果）：P50={detection_stats['p50_ms']}ms P95={detection_stats['p95_ms']}ms P99={detection_stats['p99_ms']}ms Max={detection_stats['max_ms']}ms",
         f"- 检测管道时延（入库→结果）：P50={detection_pipeline_stats['p50_ms']}ms P95={detection_pipeline_stats['p95_ms']}ms P99={detection_pipeline_stats['p99_ms']}ms",
         f"- 处置回读时延（决策→生效）：P50={enforcement_stats['p50_ms']}ms P95={enforcement_stats['p95_ms']}ms P99={enforcement_stats['p99_ms']}ms Max={enforcement_stats['max_ms']}ms",
