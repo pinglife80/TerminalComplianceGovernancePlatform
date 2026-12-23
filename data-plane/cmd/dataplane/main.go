@@ -654,9 +654,30 @@ func buildAlerting(
 	}
 	store := alerting.NewPostgresStore(pool)
 	store.SetNotificationMaxAttempts(cfg.Alerting.NotifyMaxAttempts)
+	webhookSecret, err := readOptionalSecret(cfg.Alerting.WebhookSecret, cfg.Alerting.WebhookSecretFile, "ALERT_WEBHOOK_SECRET")
+	if err != nil {
+		return nil, err
+	}
 	var primary alerting.NotificationAdapter = alerting.NewLogAdapter(log.Default())
 	if strings.TrimSpace(cfg.Alerting.WebhookURL) != "" {
-		primary = alerting.NewWebhookAdapter(cfg.Alerting.WebhookURL, cfg.Alerting.WebhookTimeout)
+		webhook := alerting.NewWebhookAdapter(cfg.Alerting.WebhookURL, cfg.Alerting.WebhookTimeout)
+		webhook.Secret = webhookSecret
+		primary = webhook
+	}
+	windowsRaw := cfg.Alerting.MaintenanceWindows
+	if cfg.Alerting.MaintenanceWindowsFile != "" {
+		if strings.TrimSpace(windowsRaw) != "" {
+			return nil, errors.New("alerting: ALERT_MAINTENANCE_WINDOWS 与 ALERT_MAINTENANCE_WINDOWS_FILE 不能同时设置")
+		}
+		raw, err := os.ReadFile(cfg.Alerting.MaintenanceWindowsFile)
+		if err != nil {
+			return nil, fmt.Errorf("alerting: read maintenance windows file: %w", err)
+		}
+		windowsRaw = string(raw)
+	}
+	maintenanceWindows, err := alerting.ParseMaintenanceWindows(windowsRaw)
+	if err != nil {
+		return nil, err
 	}
 	fallback := alerting.NewLogAdapter(log.Default())
 	service := alerting.NewService(store, regionaudit.NewWriter(pool), alerting.ServiceOptions{
@@ -672,7 +693,8 @@ func buildAlerting(
 			BackpressureThreshold: cfg.Alerting.CapacityBackpressureThreshold,
 			DeadLetterThreshold:   cfg.Alerting.CapacityDeadLetterThreshold,
 		},
-		PrimaryAdapter: primary, FallbackAdapter: fallback,
+		MaintenanceWindows: maintenanceWindows,
+		PrimaryAdapter:     primary, FallbackAdapter: fallback,
 		WorkerID: cfg.RegionID + "-alert-worker",
 	})
 	targets := make([]alerting.CertificateTarget, 0, 2)
@@ -733,6 +755,27 @@ func buildAlerting(
 		}
 	}
 	return &alertingRuntime{service: service, worker: worker}, nil
+}
+
+func readOptionalSecret(inline, file, name string) ([]byte, error) {
+	if inline != "" && file != "" {
+		return nil, fmt.Errorf("%s 与对应 _FILE 不能同时设置", name)
+	}
+	if file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("read %s file: %w", name, err)
+		}
+		trimmed := strings.TrimSpace(string(raw))
+		if trimmed == "" {
+			return nil, fmt.Errorf("%s file is empty", name)
+		}
+		return []byte(trimmed), nil
+	}
+	if inline != "" {
+		return []byte(inline), nil
+	}
+	return nil, nil
 }
 
 func isUUID(value string) bool {

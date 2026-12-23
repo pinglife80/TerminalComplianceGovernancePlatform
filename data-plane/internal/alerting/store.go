@@ -661,7 +661,7 @@ func (s *PostgresStore) ClaimNotification(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var notification Notification
-	var parentAlertID, title, level, state, message string
+	var parentAlertID, title, level, state, message, source, kind string
 	var payload []byte
 	var alertUUID, regionID, tenantID, channel, eventType string
 	err = tx.QueryRow(ctx, `
@@ -682,14 +682,14 @@ func (s *PostgresStore) ClaimNotification(
 		SELECT claimed.id::text, claimed.tenant_id::text, claimed.region_id::text,
 		       claimed.alert_id::text, claimed.channel, claimed.attempts, claimed.max_attempts,
 		       claimed.payload, parent.alert_id, parent.title, parent.level, parent.state,
-		       parent.message, COALESCE(ev.event_type, '')
+		       parent.message, COALESCE(ev.event_type, ''), parent.source, parent.kind
 		FROM claimed
 		JOIN alert AS parent ON parent.id = claimed.alert_id
 		LEFT JOIN alert_event AS ev ON ev.id = claimed.alert_event_id`,
 		scope.TenantID, scope.RegionID, now, owner, now.Add(lease)).Scan(
 		&notification.ID, &tenantID, &regionID, &alertUUID, &channel,
 		&notification.Attempts, &notification.MaxAttempts, &payload,
-		&parentAlertID, &title, &level, &state, &message, &eventType)
+		&parentAlertID, &title, &level, &state, &message, &eventType, &source, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Notification{}, false, nil
 	}
@@ -704,6 +704,8 @@ func (s *PostgresStore) ClaimNotification(
 	notification.AlertLevel = Level(level)
 	notification.AlertState = State(state)
 	notification.AlertMessage = message
+	notification.AlertSource = Source(source)
+	notification.AlertKind = kind
 	notification.EventType = EventType(eventType)
 	notification.Channel = channel
 	notification.Payload = payload
@@ -711,6 +713,54 @@ func (s *PostgresStore) ClaimNotification(
 		return Notification{}, false, fmt.Errorf("alerting: commit claim notification: %w", err)
 	}
 	return notification, true, nil
+}
+
+// DeferNotification 在维护窗口内释放已领取的通知并延后到窗口结束；不消耗重试次数。
+func (s *PostgresStore) DeferNotification(
+	ctx context.Context,
+	scope Scope,
+	notificationID string,
+	until time.Time,
+	window string,
+	now time.Time,
+) (bool, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	until = until.UTC()
+	if until.Before(now) {
+		until = now
+	}
+	window = strings.TrimSpace(window)
+	if window == "" {
+		window = "maintenance"
+	}
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `
+		UPDATE alert_notification SET state = 'PENDING',
+			attempts = GREATEST(attempts - 1, 0),
+			next_attempt_at = $3::timestamptz,
+			lease_owner = NULL, lease_until = NULL,
+			payload = CASE WHEN payload IS NULL THEN NULL
+				ELSE jsonb_set(payload, '{maintenance_window}', to_jsonb($4::text), true) END,
+			updated_at = $5::timestamptz
+		WHERE tenant_id = $1 AND region_id = $2 AND id = $6 AND state = 'PENDING'`,
+		scope.TenantID, scope.RegionID, until, window, now, notificationID)
+	if err != nil {
+		return false, fmt.Errorf("alerting: defer notification: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, ErrNotificationLease
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("alerting: commit deferred notification: %w", err)
+	}
+	return true, nil
 }
 
 func (s *PostgresStore) MarkNotificationSent(

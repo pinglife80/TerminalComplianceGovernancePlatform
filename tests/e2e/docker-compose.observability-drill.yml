@@ -1,0 +1,23 @@
+services:
+  data-plane:
+    environment:
+      ALERT_WEBHOOK_URL: http://alert-webhook:9090/notify
+      ALERT_WEBHOOK_SECRET: local-m2-03-webhook-secret
+      ALERT_WEBHOOK_TIMEOUT: 2s
+      ALERT_NOTIFY_MAX_ATTEMPTS: "3"
+      ALERT_NOTIFY_BACKOFF: 100ms
+      ALERT_MAINTENANCE_WINDOWS: "${DRILL_ALERT_MAINTENANCE_WINDOWS:-}"
+      ALERT_CAPACITY_DLQ_THRESHOLD: "1"
+      ALERT_CAPACITY_BACKPRESSURE_THRESHOLD: "1000"
+
+  alert-webhook:
+    image: python:3.12-alpine
+    command: ["python", "/webhook.py"]
+    environment:
+      WEBHOOK_SECRET: local-m2-03-webhook-secret
+      ARTIFACT_DIR: /artifacts
+    volumes:
+      - "${ROOT_DIR}/tests/e2e/alert_webhook_fixture.py:/webhook.py:ro"
+      - "${OBS_ARTIFACT_DIR}:/artifacts"
+    depends_on:
+      - data-plane

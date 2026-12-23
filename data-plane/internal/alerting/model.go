@@ -4,7 +4,10 @@ package alerting
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -320,6 +323,125 @@ type AlertPage struct {
 	Total    int     `json:"total"`
 }
 
+// MaintenanceWindow 定义告警通知静默/维护窗口；窗口内仍保留告警与事件，仅延迟通知并在窗口结束后补发。
+type MaintenanceWindow struct {
+	Name     string    `json:"name"`
+	StartsAt time.Time `json:"startsAt"`
+	EndsAt   time.Time `json:"endsAt"`
+	Sources  []Source  `json:"sources,omitempty"`
+	Levels   []Level   `json:"levels,omitempty"`
+	Kinds    []string  `json:"kinds,omitempty"`
+	Note     string    `json:"note,omitempty"`
+}
+
+// NormalizeAndValidate 规范化维护窗口并校验时间与过滤条件。
+func (w *MaintenanceWindow) NormalizeAndValidate() error {
+	if w == nil {
+		return invalidInput("maintenance window 不能为空")
+	}
+	w.Name = strings.TrimSpace(w.Name)
+	w.Note = strings.TrimSpace(w.Note)
+	if w.Name == "" || utf8.RuneCountInString(w.Name) > 128 {
+		return invalidInput("maintenance window name 长度必须在 1 到 128 之间")
+	}
+	if utf8.RuneCountInString(w.Note) > 500 {
+		return invalidInput("maintenance window note 不能超过 500 字符")
+	}
+	if w.StartsAt.IsZero() || w.EndsAt.IsZero() || !w.EndsAt.After(w.StartsAt) {
+		return invalidInput("maintenance window 必须包含合法时间且 endsAt 晚于 startsAt")
+	}
+	w.StartsAt = w.StartsAt.UTC()
+	w.EndsAt = w.EndsAt.UTC()
+	for index := range w.Sources {
+		w.Sources[index] = Source(strings.ToUpper(strings.TrimSpace(string(w.Sources[index]))))
+		if !w.Sources[index].Valid() {
+			return invalidInput("maintenance window source 非法")
+		}
+	}
+	for index := range w.Levels {
+		w.Levels[index] = Level(strings.ToUpper(strings.TrimSpace(string(w.Levels[index]))))
+		if !w.Levels[index].Valid() {
+			return invalidInput("maintenance window level 非法")
+		}
+	}
+	for index := range w.Kinds {
+		w.Kinds[index] = strings.ToUpper(strings.TrimSpace(w.Kinds[index]))
+		if w.Kinds[index] == "" || len(w.Kinds[index]) > 64 {
+			return invalidInput("maintenance window kind 长度必须在 1 到 64 之间")
+		}
+	}
+	return nil
+}
+
+// ActiveAt 返回给定时刻是否处于维护窗口内（左闭右开）。
+func (w MaintenanceWindow) ActiveAt(now time.Time) bool {
+	return !now.Before(w.StartsAt) && now.Before(w.EndsAt)
+}
+
+// Matches 判断告警是否命中维护窗口过滤条件；未配置过滤条件表示全部匹配。
+func (w MaintenanceWindow) Matches(source Source, kind string, level Level) bool {
+	if len(w.Sources) > 0 {
+		matched := false
+		for _, candidate := range w.Sources {
+			if strings.EqualFold(string(candidate), string(source)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if len(w.Levels) > 0 {
+		matched := false
+		for _, candidate := range w.Levels {
+			if strings.EqualFold(string(candidate), string(level)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if len(w.Kinds) > 0 {
+		matched := false
+		for _, candidate := range w.Kinds {
+			if strings.EqualFold(candidate, kind) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+// ParseMaintenanceWindows 解析环境变量/文件中的维护窗口 JSON 数组；空字符串表示无窗口。
+func ParseMaintenanceWindows(raw string) ([]MaintenanceWindow, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var windows []MaintenanceWindow
+	if err := decoder.Decode(&windows); err != nil {
+		return nil, fmt.Errorf("alerting: decode maintenance windows: %w", err)
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return nil, errors.New("alerting: maintenance windows must be a single JSON array")
+	}
+	for index := range windows {
+		if err := windows[index].NormalizeAndValidate(); err != nil {
+			return nil, fmt.Errorf("alerting: maintenance window[%d]: %w", index, err)
+		}
+	}
+	return windows, nil
+}
+
 // Notification 是持久化通知重试任务的最小视图。
 type Notification struct {
 	ID           string
@@ -331,6 +453,8 @@ type Notification struct {
 	AlertLevel   Level
 	AlertState   State
 	AlertMessage string
+	AlertSource  Source
+	AlertKind    string
 	EventType    EventType
 	Channel      string
 	Attempts     int

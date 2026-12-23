@@ -3,10 +3,14 @@ package alerting
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -42,9 +46,11 @@ func (a *LogAdapter) Send(_ context.Context, notification Notification) error {
 }
 
 // WebhookAdapter 通过 HTTP POST 发送告警通知；仅返回状态摘要，不记录响应正文。
+// Secret 非空时按规范附加 X-TCGP-Timestamp 与 X-TCGP-Signature（HMAC-SHA256(timestamp + "." + payload)）。
 type WebhookAdapter struct {
 	URL    string
 	Client *http.Client
+	Secret []byte
 }
 
 func NewWebhookAdapter(url string, timeout time.Duration) *WebhookAdapter {
@@ -81,6 +87,15 @@ func (a *WebhookAdapter) Send(ctx context.Context, notification Notification) er
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", notification.ID)
+	if len(a.Secret) > 0 {
+		timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+		mac := hmac.New(sha256.New, a.Secret)
+		_, _ = mac.Write([]byte(timestamp))
+		_, _ = mac.Write([]byte("."))
+		_, _ = mac.Write(payload)
+		request.Header.Set("X-TCGP-Timestamp", timestamp)
+		request.Header.Set("X-TCGP-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	}
 	client := a.Client
 	if client == nil {
 		client = &http.Client{Timeout: 3 * time.Second}

@@ -509,6 +509,74 @@ func TestPostgresAlertRLSMixedSourcesAndHandler_STD_DATA_001(t *testing.T) {
 	verifyAlertAuditChain(t, pool, scopeA, 0)
 }
 
+func TestPostgresAlertMaintenanceWindowDefersThenSends_STD_ALT_04(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	audit := regionaudit.NewWriter(pool)
+	current := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	windowStart := current.Add(-time.Minute)
+	windowEnd := current.Add(2 * time.Minute)
+	adapter := &countingSuccessAdapter{}
+	service := NewService(store, audit, ServiceOptions{
+		MaintenanceWindows: []MaintenanceWindow{{
+			Name: "CHG-M2-03 维护窗口", StartsAt: windowStart, EndsAt: windowEnd,
+			Sources: []Source{SourceCapacity}, Levels: []Level{LevelHigh},
+		}},
+		CapacityPolicy: CapacityPolicy{DeadLetterThreshold: 1},
+		PrimaryAdapter: adapter,
+		Now:            func() time.Time { return current },
+	})
+	if _, err := service.EvaluateCapacity(ctx, scope, CapacitySnapshot{DeadLettered: 1}); err != nil {
+		t.Fatalf("record capacity alert: %v", err)
+	}
+	if processed, err := service.ProcessNotifications(ctx, scope); err != nil || processed != 1 {
+		t.Fatalf("deferred processing processed=%d err=%v", processed, err)
+	}
+	if calls := adapter.calls.Load(); calls != 0 {
+		t.Fatalf("notification sent during maintenance window: calls=%d", calls)
+	}
+	capacity, err := service.List(ctx, scope, AlertFilter{Source: SourceCapacity}, Paging{Page: 1, PageSize: 20})
+	if err != nil || capacity.Total != 1 || capacity.Items[0].Kind != "INGEST_DEAD_LETTER" {
+		t.Fatalf("alert must still be recorded during window: %+v err=%v", capacity, err)
+	}
+	var state string
+	var attempts int
+	var nextAttempt time.Time
+	var windowName string
+	if err := scopedAlertQueryRow(t, pool, scope, `
+		SELECT state, attempts, next_attempt_at, payload->>'maintenance_window'
+		FROM alert_notification`,
+		&state, &attempts, &nextAttempt, &windowName); err != nil {
+		t.Fatalf("query deferred notification: %v", err)
+	}
+	if state != "PENDING" || attempts != 0 || !nextAttempt.Equal(windowEnd) || windowName != "CHG-M2-03 维护窗口" {
+		t.Fatalf("deferred notification state=%s attempts=%d next=%v window=%q",
+			state, attempts, nextAttempt, windowName)
+	}
+	if processed, err := service.ProcessNotifications(ctx, scope); err != nil || processed != 0 {
+		t.Fatalf("window pending notification must not be claimed again processed=%d err=%v", processed, err)
+	}
+	current = windowEnd
+	if processed, err := service.ProcessNotifications(ctx, scope); err != nil || processed != 1 {
+		t.Fatalf("post-window processing processed=%d err=%v", processed, err)
+	}
+	if calls := adapter.calls.Load(); calls != 1 {
+		t.Fatalf("notification after window calls=%d want 1", calls)
+	}
+	if err := scopedAlertQueryRow(t, pool, scope, `SELECT state FROM alert_notification`, &state); err != nil || state != "SENT" {
+		t.Fatalf("post-window notification state=%s err=%v", state, err)
+	}
+	verifyAlertAuditChain(t, pool, scope, 2)
+	var deferredAudit int
+	if err := scopedAlertQueryRow(t, pool, scope,
+		`SELECT count(*) FROM audit_record WHERE action = 'alert.notification.deferred'`,
+		&deferredAudit); err != nil || deferredAudit != 1 {
+		t.Fatalf("deferred audit count=%d err=%v", deferredAudit, err)
+	}
+}
+
 func TestPostgresAlertRegionIsolationAndConcurrentAck_STD_DATA_001(t *testing.T) {
 	pool := alertIntegrationPool(t)
 	ctx := context.Background()

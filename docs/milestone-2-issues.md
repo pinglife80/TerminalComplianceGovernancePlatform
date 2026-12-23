@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-001 |
-| 版本 | V2.0 |
+| 版本 | V2.3 |
 | 里程碑 | M2：R1 功能完备与生产级代码路径就绪（对应系统设计 R1 能力收口；目标生产环境验证与单区域试点上线归 M4-08） |
 | 当前状态 | active（2026-12-22 启动；2026-12-23 重新基线：M2 聚焦本地/标准组件可验证的功能与生产级代码路径，M2-04 执行中，外部目标环境不再阻塞 M2） |
 | 当前事实基线 | M1 代码验证基线 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171），main CI run 50961638892 全绿；边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md) 与 [roadmap.md](roadmap.md) |
@@ -97,11 +97,11 @@
 
 **验收标准**
 
-- [ ] 指标、结构化日志、全链路追踪与 Helm ServiceMonitor 模板在本地 Compose/本地 k3d 验证，采集、检测、处置三段链路可追踪且敏感字段仍脱敏。
-- [ ] 告警规则、分级、静默/维护窗口、Webhook 通知与失败降级代码路径完成，关键告警（对账失败、投递失败、处置失败、证书/容量）有规则、单测或本地演练记录；外部告警接收渠道与升级对象在 M4-08 现场接入。
-- [ ] 运行手册覆盖告警分级、处置入口、静默/维护窗口与回滚联系路径；真实凭证不写入仓库。
+- [x] 指标、结构化日志、全链路追踪与 Helm ServiceMonitor 模板在本地 Compose/本地 k3d 验证，采集、检测、处置三段链路可追踪且敏感字段仍脱敏。
+- [x] 告警规则、分级、静默/维护窗口、Webhook 通知与失败降级代码路径完成，关键告警（对账失败、投递失败、处置失败、证书/容量）有规则、单测或本地演练记录；外部告警接收渠道与升级对象在 M4-08 现场接入。
+- [x] 运行手册覆盖告警分级、处置入口、静默/维护窗口与回滚联系路径；真实凭证不写入仓库。
 
-当前已完成准备（本地可验证口径）：Helm 可选 Prometheus Operator ServiceMonitor 模板（control-plane `/actuator/prometheus`、data-plane `/metrics`，默认关闭、frontend 禁止启用）与静态正反例测试（#212）；本地 Prometheus 与告警路由演示。APM/日志产品选型、外部告警通道接入、目标集群 ServiceMonitor 采集与现场演练归 M4-08。
+当前进展（2026-12-23，基于 `main@2b19f1e` + M2-03 本地验证改动）：本地 Compose 演练 `bash scripts/release/observability-drill.sh` 全部 PASS（产物 `.artifacts/m2-03-obs/`）：Prometheus 三个抓取 job UP、15 条规则加载，死信容量告警 `IngestDeadLetterHigh` firing 并经 Alertmanager 路由与静默；签名 Webhook（`ALERT_WEBHOOK_SECRET`）对处置失败告警连续 3 次 500 后状态 `FAILED`、降级日志渠道写摘要、生成 `NOTIFICATION_FAILED` 告警与 `alert.notification.failed` 审计；`ALERT_MAINTENANCE_WINDOWS` 命中容量告警时保留告警/事件、写 `alert.notification.deferred` 审计并延迟到窗口结束补发成功；采集→检测→Outbox→处置→终态审计 `trace_id` 一致，数据面 JSON 日志携带 trace_id 且 `remote_addr`/MAC/IP/hostname 脱敏，指标不含 L3 明文。本地 k3d `tcgp-staging` 临时安装 ServiceMonitor CRD 后验证 control-plane `/actuator/prometheus` 与 data-plane `/metrics` ServiceMonitor server-side dry-run/apply，frontend 启动被拒；`test_helm.py` 25 项与新增 `test_observability.py` 静态校验通过；Go 单元与 PostgreSQL 集成测试覆盖维护窗口、Webhook 签名、对账/投递/处置/证书/容量告警。外部商业 APM/日志平台、真实外部告警通道可达性、目标集群 ServiceMonitor 采集与多副本告警演练仍归 M4-08 现场接入验收。
 
 ### M2-04 R1 缺口关闭与支持矩阵
 
@@ -274,3 +274,4 @@
 | V2.0 | 2026-12-23 | 按项目决策重新基线：M2 聚焦 R1 功能完备与本地可验证生产级代码路径；目标环境部署、现场身份/KMS/APM 接入、HA/灾备、容量/SLO 与试点上线 Go/No-Go 迁移至 M4-08；D/E 明确为单区域试点默认最小试点形态；安全与数据主权底线不下移 |
 | V2.1 | 2026-12-23 | M2-02 本地代码路径验收收口（#182 关闭）；M2-07 在 `main@1b78954` 完成 2,000 终端本地回归、容量模型草稿与 SLO 基线说明 |
 | V2.2 | 2026-12-23 | M2-01 在 `main@454b479` 完成本地 k3d staging 当前基线复验与迁移 2/11 幂等，关闭复验缺陷 #232；M2-05 完成本地 k3d 备份-恢复演练、修复 K3s 备份/恢复脚本 RLS 与 `--dbname` 缺陷并补齐 runbook §5.4/§5.5 F-06 风险清单 |
+| V2.3 | 2026-12-23 | M2-03 完成本地可观测/告警代码路径与演练证据：维护窗口延迟通知与 `alert.notification.deferred` 审计、Webhook HMAC 签名与失败降级、容量类 Prometheus 告警规则、Compose 演练（trace 全链、日志/指标脱敏、死信告警 firing、Alertmanager 静默）、本地 k3d ServiceMonitor 对象验证与可观测静态测试；目标 APM/外部通道/集群采集仍归 M4-08 |

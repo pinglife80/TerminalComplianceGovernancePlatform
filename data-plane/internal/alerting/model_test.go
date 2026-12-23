@@ -2,6 +2,9 @@ package alerting
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -136,6 +139,76 @@ func TestWebhookAdapter_STD_ENF_001_12(t *testing.T) {
 	}
 	if err := (&WebhookAdapter{}).Send(context.Background(), notification); err == nil {
 		t.Fatal("empty webhook url accepted")
+	}
+}
+
+func TestMaintenanceWindowParseAndMatch_STD_SEC_001(t *testing.T) {
+	raw := `[{"name":"CHG-2026-001 区域维护","startsAt":"2026-12-23T00:00:00Z",` +
+		`"endsAt":"2026-12-23T02:00:00Z","sources":["capacity"],"levels":["high"],` +
+		`"kinds":["ingest_dead_letter"],"note":"变更窗口"}]`
+	windows, err := ParseMaintenanceWindows(raw)
+	if err != nil || len(windows) != 1 {
+		t.Fatalf("parse maintenance windows=%+v err=%v", windows, err)
+	}
+	window := windows[0]
+	now := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	if !window.ActiveAt(now) {
+		t.Fatal("expected active maintenance window")
+	}
+	if window.ActiveAt(window.EndsAt) || window.ActiveAt(window.StartsAt.Add(-time.Second)) {
+		t.Fatal("maintenance window must be half-open [startsAt, endsAt)")
+	}
+	if !window.Matches(SourceCapacity, "INGEST_DEAD_LETTER", LevelHigh) {
+		t.Fatal("expected maintenance window match")
+	}
+	if window.Matches(SourceEnforcement, "INGEST_DEAD_LETTER", LevelHigh) ||
+		window.Matches(SourceCapacity, "INGEST_DEAD_LETTER", LevelCritical) ||
+		window.Matches(SourceCapacity, "INGEST_BACKPRESSURE", LevelHigh) {
+		t.Fatal("maintenance window filter did not narrow match")
+	}
+	if windows, err := ParseMaintenanceWindows("  "); err != nil || len(windows) != 0 {
+		t.Fatalf("empty maintenance windows=%+v err=%v", windows, err)
+	}
+	for _, invalid := range []string{
+		`not-json`,
+		`[{"name":"x","startsAt":"2026-12-23T02:00:00Z","endsAt":"2026-12-23T01:00:00Z"}]`,
+		`[{"name":"","startsAt":"2026-12-23T01:00:00Z","endsAt":"2026-12-23T02:00:00Z"}]`,
+		`[{"name":"x","startsAt":"2026-12-23T01:00:00Z","endsAt":"2026-12-23T02:00:00Z","sources":["BAD"]}]`,
+		`[{"name":"x","startsAt":"2026-12-23T01:00:00Z","endsAt":"2026-12-23T02:00:00Z","unknown":true}]`,
+		`[{"name":"x","startsAt":"2026-12-23T01:00:00Z","endsAt":"2026-12-23T02:00:00Z"}] trailing`,
+	} {
+		if _, err := ParseMaintenanceWindows(invalid); err == nil {
+			t.Fatalf("invalid maintenance windows accepted: %s", invalid)
+		}
+	}
+}
+
+func TestWebhookAdapterSignsWhenSecretConfigured_STD_SEC_001(t *testing.T) {
+	var gotTimestamp, gotSignature string
+	var gotBody []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotTimestamp = r.Header.Get("X-TCGP-Timestamp")
+		gotSignature = r.Header.Get("X-TCGP-Signature")
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	adapter := NewWebhookAdapter(server.URL, time.Second)
+	adapter.Secret = []byte("local-test-webhook-secret")
+	payload := []byte(`{"alert_id":"alt-sign"}`)
+	if err := adapter.Send(context.Background(), Notification{ID: "notification-sign", Payload: payload}); err != nil {
+		t.Fatalf("signed webhook send: %v", err)
+	}
+	if gotTimestamp == "" || !strings.HasPrefix(gotSignature, "sha256=") {
+		t.Fatalf("missing webhook signature headers timestamp=%q signature=%q", gotTimestamp, gotSignature)
+	}
+	mac := hmac.New(sha256.New, []byte("local-test-webhook-secret"))
+	_, _ = mac.Write([]byte(gotTimestamp))
+	_, _ = mac.Write([]byte("."))
+	_, _ = mac.Write(gotBody)
+	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	if gotSignature != want {
+		t.Fatalf("webhook signature=%q want %q", gotSignature, want)
 	}
 }
 

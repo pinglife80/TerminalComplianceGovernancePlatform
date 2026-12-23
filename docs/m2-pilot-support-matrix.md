@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.13 |
+| 版本 | V1.16 |
 | 状态 | M2-04 执行基线；用于冻结 M2 试点范围与支持边界，M2 最终验收以退出证据为准 |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | 文档基线 `main@056ee35`；代码与 M1 证据基线 `main@1787fb2` |
@@ -107,7 +107,7 @@
 | 能力项 | 结论 | 当前证据/边界 | 归属（M2 本地/代码路径；目标环境归 M4-08） |
 |---|---|---|---|
 | 基础告警与失败终态审计 | 支持（M1 证据） | 设备拒绝/回滚/重试耗尽等告警与审计通过；仅本地指标/告警路由 | M2-03 本地验证告警规则与降级；外部通道 M4-08 接入 |
-| 告警生命周期状态机与通知闭环 | 支持（M2-04 基线） | V10 迁移新增区域 `alert/alert_event/alert_notification`（FORCE RLS）；状态机 `NEW→ACKNOWLEDGED→ESCALATED→RESOLVED→CLOSED` 与 `NEW→RESOLVED`，非法迁移 409；去重聚合、按级别自动升级阈值、处置/对账/投递/证书/容量告警源监控、查询与处理 API（RBAC/幂等/控制面与区域审计）、通知重试 3 次后降级并产生失败告警；主链 E2E 覆盖处置失败告警确认/升级/解决/关闭与对账告警同步 | 外部商业通知通道验证由 M4-08（原 M2-03 目标环境部分）；抑制/静默完整策略后续运营（#190 已关闭，见 #204/#205） |
+| 告警生命周期状态机与通知闭环 | 支持（M2-04 基线 + M2-03 本地验证） | V10 迁移新增区域 `alert/alert_event/alert_notification`（FORCE RLS）；状态机 `NEW→ACKNOWLEDGED→ESCALATED→RESOLVED→CLOSED` 与 `NEW→RESOLVED`，非法迁移 409；去重聚合、按级别自动升级阈值、处置/对账/投递/证书/容量告警源监控、查询与处理 API（RBAC/幂等/控制面与区域审计）、通知重试 3 次后降级并产生失败告警；M2-03 补齐维护窗口/静默延迟通知（`ALERT_MAINTENANCE_WINDOWS`、窗口内保留告警与事件、`alert.notification.deferred` 审计、窗口结束补发）、Webhook HMAC 签名（`ALERT_WEBHOOK_SECRET`）与本地 Compose 失败降级演练（`.artifacts/m2-03-obs/`）；主链 E2E 覆盖处置失败告警确认/升级/解决/关闭与对账告警同步 | 外部商业通知通道与升级对象现场接入由 M4-08（原 M2-03 目标环境部分）；Alertmanager/生命周期完整抑制策略后续运营扩展（#190 已关闭，见 #204/#205） |
 | 审计双链、篡改/删尾/整链删除检测、待补写恢复 | 支持（M1 证据） | 恢复演练与 staging 授权 smoke 通过，双链最终有效；M2-05 备份-恢复后审计前缀指纹与双链校验通过，并可继续追加终态审计 | M4-08 目标环境复验（本地 M2-01/05 已验证） |
 | L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计 | 角色映射本地准备已完成（#207/#208），真实角色由 M2-02 接入 |
 | 审计查询与链校验 | 支持（M1 证据） | 审计页、Trace/设备过滤与双链校验通过 | M2-02/08 复验 |
@@ -121,8 +121,8 @@
 |---|---|---|---|
 | RBAC 四角色与权限边界 | 支持（M1 证据，本地） | ADMIN/operator/auditor/observer 权限矩阵与 axe/越权用例通过；OIDC 组映射与拒绝用例本地准备已完成（#207/#208），真实 IdP 由 M2-02 接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) |
 | 门户六页与五态 | 支持（M1 证据） | `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 真实数据渲染与状态验证；M2-01 staging Web Playwright 回归通过 | M4-08 目标环境复验（本地 M2-01 已验证） |
-| 指标、结构化日志、trace 与脱敏 | 支持（M1 证据） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过；Helm 可选 Prometheus Operator ServiceMonitor（control-plane `/actuator/prometheus`、data-plane `/metrics`，默认关闭，frontend 禁止启用）与静态正反例已验证（#212） | M2-03 本地验证；目标 APM/ServiceMonitor 接入与演练由 M4-08（原 M2-03 #183 目标环境部分） |
-| APM、外部告警通道、ServiceMonitor | 外部阻塞（M4-08） | 产品选型与集群未就绪 | M4-08（原 M2-03） |
+| 指标、结构化日志、trace 与脱敏 | 支持（M1 证据 + M2-03 本地验证） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过；Helm 可选 Prometheus Operator ServiceMonitor（control-plane `/actuator/prometheus`、data-plane `/metrics`，默认关闭，frontend 禁止启用）与静态正反例已验证（#212）；M2-03 本地 Compose 演练验证三抓取 job UP、15 条告警规则（含容量类）、死信告警 firing 与 Alertmanager 静默、采集→检测→Outbox→处置→审计 trace_id 一致、JSON 日志与指标脱敏（`.artifacts/m2-03-obs/`）；本地 k3d 临时安装 CRD 后验证 ServiceMonitor server-side dry-run/apply 与 frontend 拒绝（`.artifacts/m2-03-k3d/`） | 目标 APM/日志产品、真实外部告警通道、目标集群 ServiceMonitor/Prometheus Operator 采集与多副本告警演练由 M4-08（原 M2-03 #183 目标环境部分） |
+| APM、外部告警通道、ServiceMonitor | 外部阻塞（M4-08） | 本地 Prometheus/Alertmanager、签名 Webhook 夹具与 ServiceMonitor 模板已通过本地 Compose/k3d 验证；商业产品选型、外部接收渠道与目标集群权限未就绪 | M4-08（原 M2-03） |
 | 实时推送、断线重连、品牌定制、中英双语 | 未支持 | 属 R3/M4 | 不在 M2 试点 |
 
 ### 3.7 部署、灾备与供应链
@@ -187,3 +187,4 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 | V1.13 | 2026-12-23 | M2-02 break-glass 应急账号完成本地代码路径：PBKDF2 校验器 Secret 文件、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、登录与全操作强制审计和 P1（CRITICAL）告警、紧急吊销即时失效；启动断言要求 OIDC 启用且测试请求头关闭；本地标准 OIDC 端到端与状态机单测通过；多副本共享状态与离线审批现场流程归 M4-08 |
 | V1.14 | 2026-12-23 | M2-07 在 `main@1b78954` 完成 2,000 终端本地主链回归（含 M2-04 审批链路合成审批）、容量模型草稿与本地 SLO 基线说明；更新来源限流/背压与目标环境容量/SLO 状态口径，目标环境验收仍归 M4-08 |
 | V1.15 | 2026-12-23 | M2-01 在 `main@454b479` 完成本地 k3d staging 复验（镜像 digest、迁移 8→11、重复部署幂等、四类 smoke）并修复审批中断恢复缺陷 #232；M2-05 完成本地 k3d 备份-恢复演练并修复 K3s 备份/恢复脚本 FORCE RLS 账号与 `--dbname` 缺陷；更新相关支持矩阵状态与 runbook §5.4/§5.5 F-06 风险清单，目标环境验收仍归 M4-08 |
+| V1.16 | 2026-12-23 | M2-03 完成本地可观测与告警代码路径验证：维护窗口延迟通知、Webhook HMAC 签名与失败降级、容量类 Prometheus 告警规则、Compose 演练（trace/日志/指标脱敏、死信告警 firing、Alertmanager 静默）、本地 k3d ServiceMonitor 模板对象验证；更新 §3.5/§3.6 证据与边界，外部 APM/通道/目标集群采集仍归 M4-08 |
