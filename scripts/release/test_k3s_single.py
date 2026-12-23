@@ -72,6 +72,7 @@ if args[:2] == ["get", "secret"]:
         "tcgp-control-plane-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
         "tcgp-data-plane-secrets": ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER"],
         "tcgp-region-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
+        "tcgp-db-backup": ["BACKUP_PGUSER", "BACKUP_PGPASSWORD"],
         "tcgp-region-syslog-tls": ["syslog.crt", "syslog.key"],
     }.get(name)
     if keys is None:
@@ -79,6 +80,9 @@ if args[:2] == ["get", "secret"]:
     missing = os.environ.get("FAKE_MISSING_SECRET_KEY")
     if name == "tcgp-region-syslog-tls" and missing:
         keys = [key for key in keys if key != missing]
+    missing_backup = os.environ.get("FAKE_MISSING_BACKUP_KEY")
+    if name == "tcgp-db-backup" and missing_backup:
+        keys = [key for key in keys if key != missing_backup]
     if os.environ.get("FAKE_DATA_PLANE_FAKE_KMS") == "1" and name == "tcgp-data-plane-secrets":
         keys = keys + ["L3_FAKE_KMS_KEY_ID", "L3_FAKE_KMS_KEK"]
     print("\\n".join(keys))
@@ -236,6 +240,7 @@ class K3sSingleClusterPreflightTest(K3sSingleTestBase):
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("PASS: K3s 单节点集群：恰好 1 个节点", result.stdout)
+        self.assertIn("PASS: Secret tcgp-db-backup 键齐全", result.stdout)
         self.assertIn("PASS: Secret tcgp-region-syslog-tls 键齐全", result.stdout)
         self.assertIn("PASS: 生产规则 ConfigMap tcgp-region-rules 包含 *.json", result.stdout)
 
@@ -336,6 +341,12 @@ class K3sSingleBackupRestoreTest(K3sSingleTestBase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("CONFIRM_RESTORE=1", result.stderr)
 
+        missing_env = dict(base_env)
+        missing_env["FAKE_MISSING_BACKUP_KEY"] = "BACKUP_PGPASSWORD"
+        result = self.run_script(["bash", str(BACKUP)], **missing_env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("缺少键：BACKUP_PGPASSWORD", result.stderr)
+
         klog.write_text("", encoding="utf-8")
         restore_env["CONFIRM_RESTORE"] = "1"
         restore_env["RESTORE_START_APPS"] = "0"
@@ -344,6 +355,7 @@ class K3sSingleBackupRestoreTest(K3sSingleTestBase):
         logged = klog.read_text(encoding="utf-8")
         self.assertIn("scale deployment tcgp-control-plane --replicas=0", logged)
         self.assertEqual(logged.count("pg_restore"), 2)
+        self.assertIn("--dbname", logged)
 
         (run_dir / "tcgp_control.dump").write_text("corrupt", encoding="utf-8")
         result = self.run_script(["bash", str(RESTORE), str(run_dir)], **restore_env)

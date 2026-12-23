@@ -11,6 +11,8 @@ BACKUP_DIR="${BACKUP_DIR:-${ROOT_DIR}/.artifacts/k3s-backups}"
 BACKUP_KEEP="${BACKUP_KEEP:-14}"
 BACKUP_DATABASES="${BACKUP_DATABASES:-tcgp_control tcgp_data}"
 BACKUP_PG_IMAGE="${BACKUP_PG_IMAGE:?BACKUP_PG_IMAGE 必填，例如 postgres:16-alpine@sha256:<64 位小写十六进制>}"
+# 备份/恢复需要绕过 FORCE RLS 的管理账号（独立 Secret，仅挂载到临时备份/恢复 Pod；不得挂载到应用）。
+BACKUP_DB_SECRET="${BACKUP_DB_SECRET:-tcgp-db-backup}"
 
 fail() {
   echo "FAIL $*" >&2
@@ -32,6 +34,17 @@ secret_for_database() {
     *) fail "不支持的数据库名：$1" ;;
   esac
 }
+
+check_backup_secret() {
+  local keys
+  keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret "${BACKUP_DB_SECRET}" \
+    -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null)" \
+    || fail "缺少备份/恢复管理账号 Secret：${BACKUP_DB_SECRET}"
+  grep -qxF "BACKUP_PGUSER" <<<"${keys}" || fail "Secret ${BACKUP_DB_SECRET} 缺少键：BACKUP_PGUSER"
+  grep -qxF "BACKUP_PGPASSWORD" <<<"${keys}" || fail "Secret ${BACKUP_DB_SECRET} 缺少键：BACKUP_PGPASSWORD"
+}
+
+check_backup_secret
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 PODS=()
@@ -78,9 +91,21 @@ spec:
       env:
         - name: HOME
           value: /tmp
-      envFrom:
-        - secretRef:
-            name: ${secret}
+        - name: FLYWAY_URL
+          valueFrom:
+            secretKeyRef:
+              name: ${secret}
+              key: FLYWAY_URL
+        - name: BACKUP_PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: ${BACKUP_DB_SECRET}
+              key: BACKUP_PGUSER
+        - name: BACKUP_PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: ${BACKUP_DB_SECRET}
+              key: BACKUP_PGPASSWORD
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -125,7 +150,8 @@ dump_database() {
       *sslmode=require*) export PGSSLMODE=require ;;
       *sslmode=disable*) export PGSSLMODE=disable ;;
     esac
-    export PGHOST="$host" PGPORT="$port" PGDATABASE="$db" PGUSER="${FLYWAY_USER:?}" PGPASSWORD="${FLYWAY_PASSWORD:?}"
+    export PGHOST="$host" PGPORT="$port" PGDATABASE="$db"
+    export PGUSER="${BACKUP_PGUSER:?}" PGPASSWORD="${BACKUP_PGPASSWORD:?}"
     exec pg_dump --format=custom
   ' >"${target}"; then
     fail "${database} 备份失败"
