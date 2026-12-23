@@ -13,6 +13,30 @@ make verify
 make smoke
 ```
 
+> **本机端口冲突时**：开发 Compose 默认映射 `postgres 5432`、`redis 6379`、`kafka 9092`、`control-plane 8080`、`data-plane 8081`、`frontend 5173`。若这些端口已被其他服务占用（例如本机 `8080/8081` 被 akvorado-traefik、`6379` 被其他 redis 占用），`docker compose up` 会在创建容器阶段因 `Bind for ... failed: port is already allocated` 中断，表现为部分容器处于 `Created` 状态。使用本地 override 改绑应用端口并关闭基础设施宿主机端口暴露即可（容器内部服务名与端口不变）：
+>
+> ```bash
+> cat > /tmp/tcgp-ports.override.yml <<'YAML'
+> services:
+>   postgres:
+>     ports: !override []
+>   redis:
+>     ports: !override []
+>   kafka:
+>     ports: !override []
+>   control-plane:
+>     ports: !override ["127.0.0.1:18080:8080"]
+>   data-plane:
+>     ports: !override ["127.0.0.1:18081:8081"]
+>   frontend:
+>     ports: !override ["127.0.0.1:15173:8080"]
+> YAML
+> docker compose -f deploy/compose/docker-compose.dev.yml \
+>   -f /tmp/tcgp-ports.override.yml up -d --build
+> ```
+>
+> 此时访问入口为：Web `http://127.0.0.1:15173`、控制面 `http://127.0.0.1:18080`、数据面 `http://127.0.0.1:18081`；`control-plane`/`data-plane` 的容器内通信仍使用 `control-plane:8080`、`data-plane:8081`、`postgres:5432`、`kafka:9092`。停止栈使用同一组 `-f` 参数执行 `down -v --remove-orphans`。
+
 > 本地开发/测试资源建议（默认本地自建，不需要托管云或生产级资源）：轻量编码/单服务建议至少 4 vCPU / 8 GiB RAM（工程建议，未作为项目验收基线）；完整 Compose 主链、E2E、恢复演练与本地 K3s staging 的最小推荐基线为 **8 vCPU / 30 GiB RAM / 100 GiB 可用 SSD**（磁盘为建议值；8 vCPU / 30 GiB 已在 M1 主链、恢复与 2,000 终端基线实测通过）；更高本地压测或并行环境建议 16 vCPU / 64 GiB 并独占主机。A/B/C 目标生产形态、最小约束、优劣与本地/目标性能测试推荐统一见 [deployment-topologies.md](deployment-topologies.md)。
 
 前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。如需 Vite 热更新开发，先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080）。容器内构建也可单独验证：
