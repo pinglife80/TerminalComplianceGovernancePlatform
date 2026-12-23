@@ -154,10 +154,9 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 		return err
 	}
 	deviceType := truncateText(stringifyField(event.Fields["device.type"]), 32)
-	hashes := collectHashes(deviceHash, previousHash,
-		macIndex.Active, macIndex.Previous, ipIndex.Active, ipIndex.Previous,
-		hostnameIndex.Active, hostnameIndex.Previous)
-	existingID, found, err := s.findDevice(ctx, tx, hashes)
+	macHashes := collectHashes(macIndex.Active, macIndex.Previous)
+	deviceHashes := collectHashes(deviceHash, previousHash)
+	existingID, found, err := s.findDevice(ctx, tx, macHashes, deviceHashes)
 	if err != nil {
 		return err
 	}
@@ -214,7 +213,7 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 		hostnameCipher, hostnameIndex.Active, nullableBytes(hostnameIndex.Previous),
 		deviceType, event.Quality.Score, seen).Scan(&deviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_, found, findErr := s.findDevice(ctx, tx, hashes)
+		_, found, findErr := s.findDevice(ctx, tx, macHashes, deviceHashes)
 		if findErr == nil && found {
 			return nil
 		}
@@ -228,23 +227,34 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 	return nil
 }
 
-func (s *PostgresEventSink) findDevice(ctx context.Context, tx pgx.Tx, hashes [][]byte) (string, bool, error) {
-	if len(hashes) == 0 {
+func (s *PostgresEventSink) findDevice(ctx context.Context, tx pgx.Tx,
+	macHashes, deviceHashes [][]byte) (string, bool, error) {
+	if len(macHashes) == 0 && len(deviceHashes) == 0 {
 		return "", false, nil
 	}
-	placeholders := make([]string, len(hashes))
 	args := []any{s.tenantID, s.regionID}
-	for index, hash := range hashes {
-		args = append(args, hash)
-		placeholders[index] = fmt.Sprintf("$%d", len(args))
+	placeholderList := func(hashes [][]byte) string {
+		placeholders := make([]string, len(hashes))
+		for index, hash := range hashes {
+			args = append(args, hash)
+			placeholders[index] = fmt.Sprintf("$%d", len(args))
+		}
+		return strings.Join(placeholders, ",")
 	}
-	list := strings.Join(placeholders, ",")
-	query := fmt.Sprintf(`SELECT id FROM device
+	conditions := make([]string, 0, 4)
+	if list := placeholderList(macHashes); list != "" {
+		conditions = append(conditions,
+			"mac_hmac IN ("+list+")", "mac_hmac_previous IN ("+list+")")
+	}
+	if list := placeholderList(deviceHashes); list != "" {
+		conditions = append(conditions,
+			"COALESCE(mac_hmac, hostname_hmac, ip_hmac) IN ("+list+")",
+			"COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) IN ("+list+")")
+	}
+	query := `SELECT id FROM device
 		WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
-		  AND (mac_hmac IN (%[1]s) OR mac_hmac_previous IN (%[1]s)
-		    OR hostname_hmac IN (%[1]s) OR hostname_hmac_previous IN (%[1]s)
-		    OR ip_hmac IN (%[1]s) OR ip_hmac_previous IN (%[1]s))
-		ORDER BY last_seen DESC NULLS LAST, id LIMIT 1`, list)
+		  AND (` + strings.Join(conditions, " OR ") + `)
+		ORDER BY last_seen DESC NULLS LAST, id LIMIT 1`
 	var id string
 	err := tx.QueryRow(ctx, query, args...).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -315,6 +315,65 @@ func TestPostgresEventSinkDualWritesDuringHMACSaltRotation(t *testing.T) {
 	}
 }
 
+func TestPostgresEventSinkKeepsDevicesSharingIPAndHostSuffixSeparate(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect postgres: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	tenantID := randomUUID(t)
+	regionID := randomUUID(t)
+	t.Cleanup(func() { cleanupScope(t, pool, tenantID, regionID) })
+	deriver := testIdentityDeriver(t, tenantID)
+	kms, _ := l3.NewLocalFakeKMS(map[string][]byte{"pipeline-test": []byte("pipeline-test-kek-0123456789abcdef")})
+	cipher, err := l3.NewEnvelopeService(kms, "pipeline-test", nil)
+	if err != nil {
+		t.Fatalf("new cipher: %v", err)
+	}
+	sink, err := pipeline.NewPostgresEventSink(pool, deriver, cipher, tenantID, regionID, nil)
+	if err != nil {
+		t.Fatalf("new sink: %v", err)
+	}
+	now := time.Date(2026, 12, 23, 12, 30, 0, 0, time.UTC)
+	for index, mac := range []string{"00:00:5E:00:53:31", "00:00:5E:00:53:32"} {
+		event := ingest.NormalizedEvent{
+			EventID: "evt-shared-ip-" + string(rune('a'+index)), SourceID: "syslog-shared",
+			SourceType: "syslog", Time: now, IngestTime: now,
+			DeviceKeys: []ingest.DeviceKey{
+				{Type: "mac", Value: mac, Priority: 1},
+				{Type: "ip_hostname", Value: "192.0.2.41|host-" + string(rune('a'+index)), Priority: 3},
+			},
+			Fields:  map[string]any{"event": map[string]any{"type": "usb.insert"}},
+			Quality: ingest.Quality{Score: 0.9},
+		}
+		if err := sink.Emit(ctx, event); err != nil {
+			t.Fatalf("emit device %d: %v", index, err)
+		}
+	}
+	var count int
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin verify: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
+		set_config('tcgp.region_id', $2, true)`, tenantID, regionID); err != nil {
+		t.Fatalf("set verify scope: %v", err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM device WHERE tenant_id = $1 AND region_id = $2`,
+		tenantID, regionID).Scan(&count); err != nil {
+		t.Fatalf("count devices: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("distinct MAC devices sharing IP must not merge: count=%d, want 2", count)
+	}
+}
+
 func TestNewPostgresEventSinkValidatesDependencies(t *testing.T) {
 	if _, err := pipeline.NewPostgresEventSink(nil, nil, nil, "", "", nil); err == nil {
 		t.Fatal("nil dependencies must fail")

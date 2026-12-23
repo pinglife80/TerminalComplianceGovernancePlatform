@@ -116,9 +116,9 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 	if seen.IsZero() {
 		seen = time.Now().UTC()
 	}
-	hashes := journeyHashes(deviceIDHash, macPrevious,
-		hostnamePair.Active, hostnamePair.Previous, ipPair.Active, ipPair.Previous, macPair.Active, macPair.Previous)
-	existingID, found, err := p.findDevice(ctx, tx, record.TenantID, record.RegionID, hashes)
+	macHashes := journeyHashes(macHMAC, macPrevious)
+	deviceHashes := journeyHashes(deviceIDHash, macPrevious)
+	existingID, found, err := p.findDevice(ctx, tx, record.TenantID, record.RegionID, macHashes, deviceHashes)
 	if err != nil {
 		return err
 	}
@@ -224,23 +224,33 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 }
 
 func (p *PostgresPersister) findDevice(ctx context.Context, tx pgx.Tx,
-	tenantID, regionID string, hashes [][]byte) (string, bool, error) {
-	if len(hashes) == 0 {
+	tenantID, regionID string, macHashes, deviceHashes [][]byte) (string, bool, error) {
+	if len(macHashes) == 0 && len(deviceHashes) == 0 {
 		return "", false, nil
 	}
-	placeholders := make([]string, len(hashes))
 	args := []any{tenantID, regionID}
-	for index, hash := range hashes {
-		args = append(args, hash)
-		placeholders[index] = fmt.Sprintf("$%d", len(args))
+	placeholderList := func(hashes [][]byte) string {
+		placeholders := make([]string, len(hashes))
+		for index, hash := range hashes {
+			args = append(args, hash)
+			placeholders[index] = fmt.Sprintf("$%d", len(args))
+		}
+		return strings.Join(placeholders, ",")
 	}
-	list := strings.Join(placeholders, ",")
-	query := fmt.Sprintf(`SELECT id FROM device
+	conditions := make([]string, 0, 4)
+	if list := placeholderList(macHashes); list != "" {
+		conditions = append(conditions,
+			"mac_hmac IN ("+list+")", "mac_hmac_previous IN ("+list+")")
+	}
+	if list := placeholderList(deviceHashes); list != "" {
+		conditions = append(conditions,
+			"COALESCE(mac_hmac, hostname_hmac, ip_hmac) IN ("+list+")",
+			"COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) IN ("+list+")")
+	}
+	query := `SELECT id FROM device
 		WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
-		  AND (mac_hmac IN (%[1]s) OR mac_hmac_previous IN (%[1]s)
-		    OR hostname_hmac IN (%[1]s) OR hostname_hmac_previous IN (%[1]s)
-		    OR ip_hmac IN (%[1]s) OR ip_hmac_previous IN (%[1]s))
-		ORDER BY last_seen DESC NULLS LAST, id LIMIT 1`, list)
+		  AND (` + strings.Join(conditions, " OR ") + `)
+		ORDER BY last_seen DESC NULLS LAST, id LIMIT 1`
 	var id string
 	err := tx.QueryRow(ctx, query, args...).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
