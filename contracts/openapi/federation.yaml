@@ -1,0 +1,217 @@
+openapi: 3.0.3
+info:
+  title: TCGP Federated Query BFF API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    控制面联邦查询契约（FR-GOV-07、D7，系统设计 §4.4、§6、§7）。
+    查询下推到目标区域数据面执行，仅返回聚合结果；明细不出域，响应禁止包含
+    deviceId、deviceIdHash、IP、MAC、主机名等任何明细字段。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+security:
+  - bearerAuth: []
+tags:
+  - name: federation
+    description: 区域联邦聚合查询
+paths:
+  /api/v1/regions/{regionId}/query:
+    post:
+      operationId: queryRegionFederation
+      summary: 区域联邦聚合查询（下推，仅返回聚合结果）
+      tags:
+        - federation
+      parameters:
+        - name: regionId
+          in: path
+          required: true
+          description: 目标区域标识，必须与租户上下文区域一致
+          schema:
+            type: string
+            format: uuid
+        - name: tenantId
+          in: query
+          required: false
+          description: 目标租户标识；省略时取租户上下文，跨租户请求返回 403
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: POST 请求必填，同键同请求 24 小时内返回首次查询结果
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FederationQuery"
+      responses:
+        "200":
+          description: 联邦聚合结果（仅聚合指标）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FederationAggregate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Forbidden:
+      description: 无权限或越域
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InvalidArgument:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    DependencyError:
+      description: 下游依赖不可用或超时
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+  schemas:
+    Verdict:
+      type: string
+      description: 检测结论
+      enum:
+        - PASS
+        - FAIL
+        - UNKNOWN
+    RiskLevel:
+      type: string
+      description: 风险级别
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - CRITICAL
+    FederationQuery:
+      type: object
+      description: 联邦聚合查询条件，仅允许聚合维度过滤，禁止按设备明细检索
+      properties:
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        riskLevel:
+          $ref: "#/components/schemas/RiskLevel"
+        ruleId:
+          type: string
+          maxLength: 128
+        startTime:
+          type: string
+          format: date-time
+          description: 起始时间（含），RFC3339 UTC
+        endTime:
+          type: string
+          format: date-time
+          description: 结束时间（含），RFC3339 UTC
+      additionalProperties: false
+    RiskLevelCount:
+      type: object
+      required:
+        - riskLevel
+        - count
+      properties:
+        riskLevel:
+          $ref: "#/components/schemas/RiskLevel"
+        count:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    RuleAggregate:
+      type: object
+      required:
+        - ruleId
+        - ruleVersion
+        - count
+        - failCount
+      properties:
+        ruleId:
+          type: string
+        ruleVersion:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        failCount:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    FederationAggregate:
+      type: object
+      description: 区域联邦查询聚合结果；不含任何设备与 L3 明细
+      required:
+        - tenantId
+        - regionId
+        - total
+        - pass
+        - fail
+        - unknown
+        - byRiskLevel
+        - byRule
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        regionId:
+          type: string
+          format: uuid
+        total:
+          type: integer
+          minimum: 0
+        pass:
+          type: integer
+          minimum: 0
+        fail:
+          type: integer
+          minimum: 0
+        unknown:
+          type: integer
+          minimum: 0
+        byRiskLevel:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskLevelCount"
+        byRule:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuleAggregate"
+      additionalProperties: false

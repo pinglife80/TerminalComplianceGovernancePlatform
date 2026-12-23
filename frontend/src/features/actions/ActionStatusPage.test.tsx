@@ -304,6 +304,36 @@ describe("处置状态页审批交互", () => {
     expect(screen.getByRole("button", { name: "确认通过" })).toBeInTheDocument();
   });
 
+  it("无需审批的动作不展示双人复核/单人替代审批进度", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/actions" && (init?.method ?? "GET") === "GET") {
+        return json(
+          actionPage([
+            {
+              ...singleOperatorAction(),
+              actionId: `${REGION_ID}-act-not-required`,
+              state: "EFFECTIVE",
+              requireApproval: false,
+              approvalState: "NOT_REQUIRED",
+              requiredApprovals: 1,
+            },
+          ]),
+        );
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/actions"], "operator");
+    expect(await screen.findByText("无需审批")).toBeInTheDocument();
+    expect(screen.queryByText(/已通过 \d+\/\d+（单人替代）/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/已通过 0\/1/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
+    expect(await screen.findByText("审批模式")).toBeInTheDocument();
+    expect(screen.queryByText(/已通过 0\/1/)).not.toBeInTheDocument();
+  });
+
   it("只读角色可查看审批详情但禁用通过/拒绝", async () => {
     renderPortal(["/actions"], "observer");
     expect(await screen.findByText(`${REGION_ID}-act-001`)).toBeInTheDocument();

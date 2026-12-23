@@ -177,6 +177,37 @@ class ControllerOpenApiContractTest {
     }
 
     @Test
+    void federationQueryAggregateMatchesTheOpenApiSchema() {
+        when(dataPlaneClient.queryFederation(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.FederationAggregate(
+                        TENANT_ID.toString(),
+                        REGION_ID.toString(),
+                        3,
+                        1,
+                        2,
+                        0,
+                        List.of(
+                                new DataPlaneClient.RiskLevelCount("LOW", 1),
+                                new DataPlaneClient.RiskLevelCount("MEDIUM", 0),
+                                new DataPlaneClient.RiskLevelCount("HIGH", 1),
+                                new DataPlaneClient.RiskLevelCount("CRITICAL", 1)),
+                        List.of(new DataPlaneClient.RuleAggregate("R-CONTRACT-001", "v1", 2, 1))));
+        ObjectNode query = JSON.createObjectNode();
+        query.put("verdict", "FAIL");
+        query.put("riskLevel", "HIGH");
+
+        ResponseEntity<String> response =
+                post("/api/v1/regions/" + REGION_ID + "/query", query, "contract-federation-1");
+
+        assertResponseSchema(
+                "federation.yaml",
+                "/api/v1/regions/{regionId}/query",
+                "post",
+                "200",
+                response);
+    }
+
+    @Test
     void deviceAndActionPagesMatchTheOpenApiSchemas() {
         when(dataPlaneClient.listDevices(any(), any(), any(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(new DataPlaneClient.DataPlanePage<>(

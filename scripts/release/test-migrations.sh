@@ -88,21 +88,21 @@ assert_migration_count() {
 migrate_twice control-plane tcgp_control
 migrate_twice data-plane tcgp_data
 
-assert_migration_count tcgp_control 2
-assert_migration_count tcgp_data 11
+assert_migration_count tcgp_control 3
+assert_migration_count tcgp_data 12
 
 for table in rule_version rule_release audit_record audit_chain_anchor audit_pending_event; do
   assert_table tcgp_control "${table}" t
 done
-for table in device outbox compliance_result action_dead_letter ingest_dead_letter; do
+for table in device outbox compliance_result action_dead_letter ingest_dead_letter list list_entry list_version_key list_import_report; do
   assert_table tcgp_control "${table}" f
 done
 
-for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_record; do
+for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_record list list_entry list_version_key list_import_report; do
   assert_table tcgp_data "${table}" t
 done
 for table in rule_version rule_release audit_chain_anchor audit_pending_event; do
   assert_table tcgp_data "${table}" f
 done
 
-echo "PASS control-plane/data-plane 空库迁移各执行两次，角色表隔离且迁移数保持 2/11"
+echo "PASS control-plane/data-plane 空库迁移各执行两次，角色表隔离且迁移数保持 3/12"

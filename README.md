@@ -1,6 +1,6 @@
 # 终端合规治理平台（TCGP）
 
-中心治理、区域自治、闭环处置的终端合规治理基础设施。当前 **M2 已完成**（2026-12-23 验收通过，代码验证基线 `main@a94ea85`；M1 已完成并冻结），**M3 已进入 active**（W0 前置与 M3-11 门户运营页面本地实现/验证先行；目标环境验证归 M4-08），设计基线为《终端合规治理平台系统设计方案》V1.4；历史验收与 demo 输出不作为当前完成证明。
+中心治理、区域自治、闭环处置的终端合规治理基础设施。当前 **M2 已完成**（2026-12-23 验收通过，代码验证基线 `main@a94ea85`；M1 已完成并冻结），**M3 已进入 active**（开发态先行：功能/契约/本地测试成果推进，M3-11 门户运营页面已完成，M3-01～M3-05 多区域/自治对账/灰度定时/名单高级/联邦查询下推开发态实现与本地验证已落地；外部环境不阻塞功能开发，安全/数据主权/性能等生产级专项验收在 M3 收尾与 M4-08 完成），设计基线为《终端合规治理平台系统设计方案》V1.4；历史验收与 demo 输出不作为当前完成证明。
 
 ## 1. 状态与要求
 
@@ -8,9 +8,9 @@
 - 当前实现审查基线：`main` / `origin/main` @ `a94ea85df1019685c664e0b233dc591d3296d66f`（2026-12-23 M2 验收基线；可执行代码等价正式 Release v0.6.1 `main@6ec88e3`，仅含文档/证据记录）
 - 当前代码验证基线：`main@a94ea85df1019685c664e0b233dc591d3296d66f`（M2 收口验收，G-M2-01～G-M2-08 全部满足）；main CI run [51291509044](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51291509044) 全绿，`main` 分支保护 8 项必需检查继续生效
 - 当前有效证据：M2 收口验收报告（命令矩阵、人工抽查、Go/No-Go、残余风险与 M4-08 输入移交）见 [docs/m2-acceptance.md](docs/m2-acceptance.md)，M2 试点范围与支持矩阵见 [docs/m2-pilot-support-matrix.md](docs/m2-pilot-support-matrix.md)；M1 最终验收见 [docs/final-acceptance.md](docs/final-acceptance.md)，真实主链与恢复演练见 [docs/recovery-drill.md](docs/recovery-drill.md)，2,000 终端性能基线见 [docs/perf-baseline.md](docs/perf-baseline.md)，本地单节点 K3s staging 部署与四类 smoke 见 [docs/staging-k3s.md](docs/staging-k3s.md)；历史 demo 输出不作为验收证据
-- 交付路线图：[docs/roadmap.md](docs/roadmap.md)；M1 已完成并冻结，M2 已完成验收并归档 done，**M3 已进入 active**（W0 前置与 M3-11 先行；外部阻塞项跟踪中，M3 验证限定本地/专用测试或预发布环境）；目标生产环境验证与单区域试点上线仍归 M4-08（未验证，不提前宣称生产就绪）
+- 交付路线图：[docs/roadmap.md](docs/roadmap.md)；M1 已完成并冻结，M2 已完成验收并归档 done，**M3 已进入 active**（开发态功能与契约先行，M3-11 已完成，M3-01～M3-05 开发态基线已落地（本地多区域渲染与路由、区域自治对账与 72h 确定性演练、灰度/定时下发、名单高级能力、联邦聚合下推），其余工作包按本地/专用测试环境与测试替身推进；生产级部署、安全、数据主权与性能专项验收在 M3 收尾和 M4-08 执行，不降低标准也不阻塞开发）；目标生产环境验证与单区域试点上线仍归 M4-08（未验证，不提前宣称生产就绪）
 - 部署形态：支持 A/B/C 三种 K8s/K3s 真实部署形态（A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s，推荐 C 用于高可用/中大规模）；最小规模生产形态为 Compose 单机 D（[ADR-0009](docs/adr/0009-compose-single-host.md)）与 K3s 单节点 E（[ADR-0010](docs/adr/0010-minimal-production-modes.md)，最小 values 与预检/安装/备份恢复脚本已实现），二者为 M4-08 单区域试点默认最小规模生产形态；开发/测试默认本地自建，资源与性能推荐见 [docs/deployment-topologies.md](docs/deployment-topologies.md) 与 [ADR-0008](docs/adr/0008-deployment-topologies.md)；D 生产配置、TLS/Secret 与备份恢复脚本已实现（`deploy/compose/docker-compose.prod.yml`、`deploy/compose/prod/`），M2 已完成本地/静态/模拟配置与脚本验证，目标主机验收、逐环境风险接受与外部 KMS/Vault 现场适配归 M4-08
-- 前端：React 19 + TypeScript + Ant Design 6，pnpm；M3-11 已补齐门户运营页面（`/actions` 审批交互、`/alerts` 告警中心、OIDC 登录/会话/刷新/登出）：OIDC 模式按服务端会话派生租户/区域/角色并携带 CSRF，生产构建不启用本地测试身份选择器；本地 DEV（`pnpm dev`）保留测试身份选择器。验证范围限本地/测试，边界见 [docs/m2-pilot-support-matrix.md](docs/m2-pilot-support-matrix.md) §3.6
+- 前端：React 19 + TypeScript + Ant Design 6，pnpm；M3-11 已补齐门户运营页面（`/actions` 审批交互、`/alerts` 告警中心、OIDC 登录/会话/刷新/登出）：OIDC 模式按服务端会话派生租户/区域/角色并携带 CSRF，生产构建默认不启用本地测试身份选择器；本地 DEV（`pnpm dev`）或本地 Compose 显式 dev 构建参数（`VITE_AUTH_MODE=dev-headers`）保留测试身份选择器。验证范围限本地/测试，边界见 [docs/m2-pilot-support-matrix.md](docs/m2-pilot-support-matrix.md) §3.6
 - 控制面：Java 17 + Spring Boot 4.2，Maven
 - 数据面：Go 1.26
 - 算法：Python 3.11，uv

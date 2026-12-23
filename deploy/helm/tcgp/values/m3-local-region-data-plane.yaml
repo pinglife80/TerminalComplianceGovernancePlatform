@@ -1,0 +1,79 @@
+# M3-01 本地多区域开发态区域数据面叠加层：叠加 region-data-plane.yaml 使用，仅用于本地/专用测试环境。
+deploymentProfile: development
+replicaCount: 1
+
+image:
+  tag: m3-local
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+topologySpreadConstraints: []
+serviceMonitor:
+  enabled: false
+
+migrations:
+  enabled: false
+
+env:
+  REGION_ID: "22222222-2222-4222-8222-222222222222"
+  DEMO_MODE: "true"
+  DEMO_CONTROL_PLANE_URL: http://tcgp-control-plane.tcgp-center.svc.cluster.local:8080
+
+config:
+  DETECTION_TENANT_ID: "11111111-1111-4111-8111-111111111111"
+  DETECTION_RULES_PATH: /etc/tcgp/rules
+  DETECTION_OUTBOX_TOPIC: detected.results
+  # 仅本地测试使用的固定密钥，禁止用于共享或生产环境。
+  DETECTION_IDENTITY_PEPPER: local-m3-pepper-0123456789abcdef
+  DETECTION_HMAC_KEY: local-m3-hmac-key-0123456789abcdef
+  L3_KMS_PROVIDER: fake
+  L3_FAKE_KMS_KEY_ID: m3-local-l3
+  L3_FAKE_KMS_KEK: local-m3-l3-kek-0123456789abcdef
+  INGEST_SYSLOG_TCP_ADDR: ":5514"
+  INGEST_SYSLOG_UDP_ADDR: ":5514"
+
+detectionRules:
+  enabled: true
+  mountPath: /etc/tcgp/rules
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: true
+  ingressControllerNamespaces: []
+  additionalFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tcgp-center
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tcgp-center
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 9092

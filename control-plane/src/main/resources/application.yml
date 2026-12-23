@@ -41,6 +41,8 @@ app:
   version: 0.1.0
   data-plane:
     url: ${DATA_PLANE_URL:http://localhost:8081}
+    # M3-01 多区域路由：regionId=http://host:port;regionId=http://host:port，未匹配回退 url。
+    routes: ${REGION_DATA_PLANE_ROUTES:}
     connect-timeout-ms: ${DATA_PLANE_CONNECT_TIMEOUT_MS:1000}
     read-timeout-ms: ${DATA_PLANE_READ_TIMEOUT_MS:3000}
 

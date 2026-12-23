@@ -195,7 +195,11 @@ public class InMemoryRuleReleaseRepository implements RuleReleaseRepository {
                 release.approvedBy(),
                 release.createdAt(),
                 release.updatedAt(),
-                release.dsl().deepCopy());
+                release.dsl().deepCopy(),
+                release.rolloutMode(),
+                release.canaryPercent(),
+                release.effectiveFrom(),
+                release.effectiveUntil());
     }
 
     private static String key(UUID tenantId, UUID regionId, String ruleId) {

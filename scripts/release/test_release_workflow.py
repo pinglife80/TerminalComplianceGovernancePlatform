@@ -70,6 +70,24 @@ class ReleaseWorkflowSupplyChainTest(unittest.TestCase):
         self.assertTrue(build["with"]["push"])
         self.assertEqual(build["with"]["platforms"], "linux/amd64,linux/arm64")
 
+    def test_production_builds_do_not_enable_dev_identity(self) -> None:
+        dockerfile = (ROOT / "frontend/Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("ARG VITE_AUTH_MODE=", dockerfile)
+        self.assertIn("ENV VITE_AUTH_MODE=${VITE_AUTH_MODE}", dockerfile)
+
+        images_build = self.find_step("publish-images", uses_prefix="docker/build-push-action")
+        self.assertNotIn("VITE_AUTH_MODE", str(images_build.get("with", {})))
+        frontend_build = self.find_step("publish-frontend", name="Build frontend")
+        self.assertNotIn("VITE_AUTH_MODE=dev-headers", frontend_build["run"])
+
+        dev_compose = yaml.safe_load(
+            (ROOT / "deploy/compose/docker-compose.dev.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            dev_compose["services"]["frontend"]["build"]["args"]["VITE_AUTH_MODE"],
+            "dev-headers",
+        )
+
     def test_vulnerability_gate_runs_before_bom_and_signing(self) -> None:
         steps = self.steps("publish-images")
         names = [step.get("name") for step in steps]

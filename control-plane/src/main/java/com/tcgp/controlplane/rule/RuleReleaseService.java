@@ -12,10 +12,13 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -75,10 +78,13 @@ public class RuleReleaseService {
             return replay;
         }
         repository.lockRule(context.tenantId(), context.regionId(), ruleId);
+        RolloutConfig rollout = resolveRollout(request);
 
         String fingerprint = compiler.contentChecksum(rule);
         RuleRelease latest = repository.latest(context.tenantId(), context.regionId(), ruleId).orElse(null);
-        if (latest != null && latest.contentFingerprint().equals(fingerprint)) {
+        if (latest != null
+                && latest.contentFingerprint().equals(fingerprint)
+                && sameRollout(latest, rollout)) {
             RuleRelease result = latest;
             if (latest.status() == RuleReleaseStatus.VALIDATED && hasApproval(request)) {
                 result = update(latest, RuleReleaseStatus.DISTRIBUTING, context.userId());
@@ -119,7 +125,11 @@ public class RuleReleaseService {
                 approved ? context.userId() : null,
                 now,
                 now,
-                published.dsl());
+                published.dsl(),
+                rollout.mode(),
+                rollout.canaryPercent(),
+                rollout.effectiveFrom(),
+                rollout.effectiveUntil());
         repository.insert(release);
         if (approved) {
             repository.setDesired(release);
@@ -129,7 +139,11 @@ public class RuleReleaseService {
                 approved ? "PUBLISH" : "PENDING_APPROVAL",
                 "ruleVersion=" + published.version() + ",desiredVersion=" + desiredVersion
                         + ",requiresApproval=" + requiresApproval
-                        + ",regressionPassed=" + regression.passed());
+                        + ",regressionPassed=" + regression.passed()
+                        + ",rolloutMode=" + rollout.mode()
+                        + ",canaryPercent=" + rollout.canaryPercent()
+                        + ",effectiveFrom=" + rollout.effectiveFrom()
+                        + ",effectiveUntil=" + rollout.effectiveUntil());
         saveReplay(context, "PUBLISH", key, request, release);
         return release;
     }
@@ -197,18 +211,36 @@ public class RuleReleaseService {
 
         RuleRelease result;
         String decision;
+        boolean autoPaused = false;
         if (!checksumMatches) {
             result = deactivate(current);
             decision = "CHECKSUM_MISMATCH";
         } else if ("FAILED".equalsIgnoreCase(request.outcome())) {
-            result = isDesired(current.status())
-                    ? update(current, RuleReleaseStatus.FAILED, current.approvedBy())
-                    : current;
-            decision = "FAIL";
+            if (isCanaryRelease(current)) {
+                autoPaused = current.status() != RuleReleaseStatus.PAUSED;
+                if (current.status() == RuleReleaseStatus.PAUSED) {
+                    result = current;
+                } else {
+                    result = isDesired(current.status())
+                            ? update(current, RuleReleaseStatus.PAUSED, current.approvedBy())
+                            : current;
+                }
+                decision = "PAUSE";
+            } else {
+                result = isDesired(current.status())
+                        ? update(current, RuleReleaseStatus.FAILED, current.approvedBy())
+                        : current;
+                decision = "FAIL";
+            }
         } else {
             boolean desiredMatches = request.desiredVersion() == null
                     || request.desiredVersion() == current.desiredVersion();
-            if (desiredMatches && request.actualVersion() == current.ruleVersion() && isDesired(current.status())) {
+            if (current.status() == RuleReleaseStatus.PAUSED) {
+                result = current;
+                decision = "PAUSED";
+            } else if (desiredMatches
+                    && request.actualVersion() == current.ruleVersion()
+                    && isDesired(current.status())) {
                 result = current.status() == RuleReleaseStatus.ACTIVE
                         ? current
                         : update(current, RuleReleaseStatus.ACTIVE, current.approvedBy());
@@ -222,6 +254,14 @@ public class RuleReleaseService {
                 releaseState(current), releaseState(result), decision,
                 "ruleVersion=" + request.actualVersion() + ",desiredVersion=" + current.desiredVersion()
                         + ",checksumMatched=" + checksumMatches);
+        if (autoPaused) {
+            audit(context, "rule.release.paused", "rule:" + request.ruleId(),
+                    releaseState(current), releaseState(result), "PAUSE",
+                    "autoPaused=true,rolloutMode=" + rolloutModeOf(current)
+                            + ",canaryPercent=" + current.canaryPercent()
+                            + ",ruleVersion=" + current.ruleVersion()
+                            + ",desiredVersion=" + current.desiredVersion());
+        }
         saveReplay(context, "ACK", key, request, result);
         return result;
     }
@@ -277,7 +317,11 @@ public class RuleReleaseService {
                 context.userId(),
                 now,
                 now,
-                target.dsl());
+                target.dsl(),
+                RolloutMode.FULL,
+                null,
+                null,
+                null);
         repository.insert(release);
         repository.setDesired(release);
         audit(context, "rule.release.rollback", "rule:" + request.ruleId(),
@@ -298,7 +342,11 @@ public class RuleReleaseService {
                         release.desiredVersion(),
                         release.checksum(),
                         release.status(),
-                        release.dsl()))
+                        release.dsl(),
+                        rolloutModeOf(release),
+                        release.canaryPercent(),
+                        release.effectiveFrom(),
+                        release.effectiveUntil()))
                 .toList();
         return new DesiredState(context.tenantId(), context.regionId(), releases);
     }
@@ -325,7 +373,11 @@ public class RuleReleaseService {
                             actualVersion,
                             actual == null ? null : actual.desiredVersion(),
                             inSync,
-                            release.status());
+                            release.status(),
+                            rolloutModeOf(release),
+                            release.canaryPercent(),
+                            release.effectiveFrom(),
+                            release.effectiveUntil());
                 })
                 .sorted(Comparator.comparing(ReleaseDiff::ruleId))
                 .toList();
@@ -333,7 +385,9 @@ public class RuleReleaseService {
 
     public List<RuleRelease> latestReleases(TenantContext context) {
         repository.scope(context.tenantId(), context.regionId());
-        return repository.latestReleases(context.tenantId(), context.regionId());
+        return repository.latestReleases(context.tenantId(), context.regionId()).stream()
+                .map(RuleReleaseService::normalizeRollout)
+                .toList();
     }
 
     public List<RuleRelease> history(UUID tenantId, UUID regionId, String ruleId) {
@@ -356,7 +410,11 @@ public class RuleReleaseService {
                 approvedBy,
                 original.createdAt(),
                 now(),
-                original.dsl());
+                original.dsl(),
+                original.rolloutMode(),
+                original.canaryPercent(),
+                original.effectiveFrom(),
+                original.effectiveUntil());
         repository.update(original, updated);
         return updated;
     }
@@ -381,7 +439,7 @@ public class RuleReleaseService {
         if (!record.get().requestHash().equals(requestHash(request))) {
             throw new RuleConflictException("Idempotency-Key 已用于不同请求");
         }
-        return objectMapper.readValue(record.get().responseJson(), RuleRelease.class);
+        return normalizeRollout(objectMapper.readValue(record.get().responseJson(), RuleRelease.class));
     }
 
     private void saveReplay(
@@ -404,11 +462,35 @@ public class RuleReleaseService {
     private String requestHash(Object request) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] canonical = objectMapper.writeValueAsString(request).getBytes(StandardCharsets.UTF_8);
+            Object canonicalRequest = request instanceof PublishRequest publish
+                    ? canonicalPublishRequest(publish)
+                    : request;
+            byte[] canonical = objectMapper.writeValueAsString(canonicalRequest)
+                    .getBytes(StandardCharsets.UTF_8);
             return HexFormat.of().formatHex(digest.digest(canonical));
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("JVM 不支持 SHA-256", ex);
         }
+    }
+
+    private static Map<String, Object> canonicalPublishRequest(PublishRequest request) {
+        Map<String, Object> canonical = new LinkedHashMap<>();
+        canonical.put("rule", request.rule());
+        canonical.put("approvalId", request.approvalId());
+        canonical.put("samples", request.samples());
+        if (request.rolloutMode() != null) {
+            canonical.put("rolloutMode", request.rolloutMode());
+        }
+        if (request.canaryPercent() != null) {
+            canonical.put("canaryPercent", request.canaryPercent());
+        }
+        if (request.effectiveFrom() != null) {
+            canonical.put("effectiveFrom", request.effectiveFrom());
+        }
+        if (request.effectiveUntil() != null) {
+            canonical.put("effectiveUntil", request.effectiveUntil());
+        }
+        return canonical;
     }
 
     private static String normalizeKey(String key) {
@@ -456,10 +538,94 @@ public class RuleReleaseService {
         return request != null && request.approvalId() != null && !request.approvalId().isBlank();
     }
 
+    private static RolloutConfig resolveRollout(PublishRequest request) {
+        RolloutMode mode = request == null || request.rolloutMode() == null
+                ? RolloutMode.FULL
+                : request.rolloutMode();
+        Integer canaryPercent = request == null ? null : request.canaryPercent();
+        Instant effectiveFrom = request == null ? null : request.effectiveFrom();
+        Instant effectiveUntil = request == null ? null : request.effectiveUntil();
+        List<RuleValidationError> errors = new ArrayList<>();
+        boolean canaryMode = mode == RolloutMode.CANARY || mode == RolloutMode.INCREMENTAL;
+        if (canaryMode) {
+            if (canaryPercent == null) {
+                errors.add(new RuleValidationError(
+                        "$.canaryPercent", "CANARY_PERCENT_REQUIRED",
+                        "灰度或增量下发必须提供 1-100 的 canaryPercent"));
+            } else if (canaryPercent < 1 || canaryPercent > 100) {
+                errors.add(new RuleValidationError(
+                        "$.canaryPercent", "CANARY_PERCENT_OUT_OF_RANGE",
+                        "canaryPercent 必须在 1-100 之间"));
+            }
+        } else if (canaryPercent != null) {
+            errors.add(new RuleValidationError(
+                    "$.canaryPercent", "CANARY_PERCENT_NOT_APPLICABLE",
+                    "canaryPercent 仅适用于 CANARY 或 INCREMENTAL 下发模式"));
+        }
+        if (mode == RolloutMode.SCHEDULED && effectiveFrom == null) {
+            errors.add(new RuleValidationError(
+                    "$.effectiveFrom", "EFFECTIVE_FROM_REQUIRED",
+                    "定时下发必须提供 effectiveFrom"));
+        }
+        if (effectiveFrom != null && effectiveUntil != null && !effectiveFrom.isBefore(effectiveUntil)) {
+            errors.add(new RuleValidationError(
+                    "$.effectiveUntil", "EFFECTIVE_WINDOW_INVALID",
+                    "生效窗口开始时间必须早于结束时间"));
+        }
+        if (!errors.isEmpty()) {
+            throw new RuleValidationException(List.copyOf(errors));
+        }
+        return new RolloutConfig(mode, canaryPercent, effectiveFrom, effectiveUntil);
+    }
+
+    private static boolean sameRollout(RuleRelease release, RolloutConfig config) {
+        return rolloutModeOf(release) == config.mode()
+                && Objects.equals(release.canaryPercent(), config.canaryPercent())
+                && Objects.equals(release.effectiveFrom(), config.effectiveFrom())
+                && Objects.equals(release.effectiveUntil(), config.effectiveUntil());
+    }
+
+    private static boolean isCanaryRelease(RuleRelease release) {
+        RolloutMode mode = rolloutModeOf(release);
+        return mode == RolloutMode.CANARY
+                || mode == RolloutMode.INCREMENTAL
+                || release.canaryPercent() != null;
+    }
+
+    private static RolloutMode rolloutModeOf(RuleRelease release) {
+        return release.rolloutMode() == null ? RolloutMode.FULL : release.rolloutMode();
+    }
+
+    private static RuleRelease normalizeRollout(RuleRelease release) {
+        if (release.rolloutMode() != null) {
+            return release;
+        }
+        return new RuleRelease(
+                release.releaseId(),
+                release.tenantId(),
+                release.regionId(),
+                release.ruleId(),
+                release.ruleVersion(),
+                release.desiredVersion(),
+                release.checksum(),
+                release.contentFingerprint(),
+                release.status(),
+                release.requiresApproval(),
+                release.approvedBy(),
+                release.createdAt(),
+                release.updatedAt(),
+                release.dsl(),
+                RolloutMode.FULL,
+                release.canaryPercent(),
+                release.effectiveFrom(),
+                release.effectiveUntil());
+    }
+
     private static boolean isDesired(RuleReleaseStatus status) {
         return status == RuleReleaseStatus.DISTRIBUTING
                 || status == RuleReleaseStatus.ACKED
                 || status == RuleReleaseStatus.ACTIVE
+                || status == RuleReleaseStatus.PAUSED
                 || status == RuleReleaseStatus.FAILED;
     }
 
@@ -471,7 +637,34 @@ public class RuleReleaseService {
         return new RuleValidationException(List.of(new RuleValidationError(path, code, message)));
     }
 
-    public record PublishRequest(JsonNode rule, String approvalId, List<RegressionSample> samples) {
+    private record RolloutConfig(
+            RolloutMode mode,
+            Integer canaryPercent,
+            Instant effectiveFrom,
+            Instant effectiveUntil) {
+    }
+
+    public record PublishRequest(
+            JsonNode rule,
+            String approvalId,
+            List<RegressionSample> samples,
+            RolloutMode rolloutMode,
+            Integer canaryPercent,
+            Instant effectiveFrom,
+            Instant effectiveUntil) {
+
+        public PublishRequest(JsonNode rule, String approvalId, List<RegressionSample> samples) {
+            this(rule, approvalId, samples, null, null, null, null);
+        }
+
+        public PublishRequest(
+                JsonNode rule,
+                String approvalId,
+                List<RegressionSample> samples,
+                RolloutMode rolloutMode,
+                Integer canaryPercent) {
+            this(rule, approvalId, samples, rolloutMode, canaryPercent, null, null);
+        }
     }
 
     public record ApproveRequest(UUID releaseId) {
@@ -498,7 +691,11 @@ public class RuleReleaseService {
             String approvedBy,
             Instant createdAt,
             Instant updatedAt,
-            JsonNode dsl) {
+            JsonNode dsl,
+            RolloutMode rolloutMode,
+            Integer canaryPercent,
+            Instant effectiveFrom,
+            Instant effectiveUntil) {
     }
 
     public record DesiredState(UUID tenantId, UUID regionId, List<DesiredRelease> releases) {
@@ -510,7 +707,11 @@ public class RuleReleaseService {
             long desiredVersion,
             String checksum,
             RuleReleaseStatus status,
-            JsonNode rule) {
+            JsonNode rule,
+            RolloutMode rolloutMode,
+            Integer canaryPercent,
+            Instant effectiveFrom,
+            Instant effectiveUntil) {
     }
 
     public record ReleaseDiff(
@@ -521,7 +722,11 @@ public class RuleReleaseService {
             Integer actualVersion,
             Long actualDesiredVersion,
             boolean inSync,
-            RuleReleaseStatus status) {
+            RuleReleaseStatus status,
+            RolloutMode rolloutMode,
+            Integer canaryPercent,
+            Instant effectiveFrom,
+            Instant effectiveUntil) {
     }
 
     public record RegionActualState(

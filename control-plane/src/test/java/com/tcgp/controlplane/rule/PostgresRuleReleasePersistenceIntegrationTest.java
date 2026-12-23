@@ -15,6 +15,7 @@ import com.tcgp.controlplane.rule.RuleReleaseService.RollbackRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.RuleRelease;
 import com.tcgp.controlplane.security.Role;
 import com.tcgp.controlplane.security.TenantContext;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -213,6 +214,74 @@ class PostgresRuleReleasePersistenceIntegrationTest {
                 });
     }
 
+    @Test
+    void rolloutControlsAndPausedStatusPersistAcrossRestart() {
+        ConfigurableApplicationContext application = newContext();
+        RuleReleaseService service = application.getBean(RuleReleaseService.class);
+        InMemoryAuditSink auditSink = (InMemoryAuditSink) application.getBean(AuditSink.class);
+        TenantContext context = context(TENANT_A, REGION_A);
+        String canaryRule = "R-ROL-101";
+        String scheduledRule = "R-ROL-102";
+        Instant from = Instant.parse("2026-12-24T00:00:00Z");
+        Instant until = Instant.parse("2026-12-31T00:00:00Z");
+
+        RuleRelease canary = service.publish(
+                context,
+                new PublishRequest(
+                        rule(canaryRule, "灰度持久化"),
+                        "AP-ROLLOUT-1",
+                        passingSamples(),
+                        RolloutMode.CANARY,
+                        35,
+                        from,
+                        until),
+                null);
+        assertThat(canary.rolloutMode()).isEqualTo(RolloutMode.CANARY);
+        assertThat(canary.canaryPercent()).isEqualTo(35);
+        RuleRelease paused = service.ack(context, ack(canary, canary.checksum(), "FAILED"), null);
+        assertThat(paused.status()).isEqualTo(RuleReleaseStatus.PAUSED);
+
+        RuleRelease scheduled = service.publish(
+                context,
+                new PublishRequest(
+                        rule(scheduledRule, "定时持久化"),
+                        "AP-ROLLOUT-2",
+                        passingSamples(),
+                        RolloutMode.SCHEDULED,
+                        null,
+                        from,
+                        until),
+                null);
+        assertThat(scheduled.effectiveFrom()).isEqualTo(from);
+        assertThat(scheduled.effectiveUntil()).isEqualTo(until);
+
+        application.close();
+        ConfigurableApplicationContext restartedContext = newContext();
+        RuleReleaseService restarted = restartedContext.getBean(RuleReleaseService.class);
+        DesiredState desiredState = restarted.desiredState(context);
+
+        assertThat(desired(desiredState, canaryRule).status()).isEqualTo(RuleReleaseStatus.PAUSED);
+        assertThat(desired(desiredState, canaryRule).rolloutMode()).isEqualTo(RolloutMode.CANARY);
+        assertThat(desired(desiredState, canaryRule).canaryPercent()).isEqualTo(35);
+        assertThat(desired(desiredState, canaryRule).effectiveFrom()).isEqualTo(from);
+        assertThat(desired(desiredState, canaryRule).effectiveUntil()).isEqualTo(until);
+        assertThat(diff(restarted.diff(context), canaryRule).status())
+                .isEqualTo(RuleReleaseStatus.PAUSED);
+        assertThat(diff(restarted.diff(context), canaryRule).rolloutMode())
+                .isEqualTo(RolloutMode.CANARY);
+
+        assertThat(desired(desiredState, scheduledRule).rolloutMode())
+                .isEqualTo(RolloutMode.SCHEDULED);
+        assertThat(desired(desiredState, scheduledRule).canaryPercent()).isNull();
+        assertThat(desired(desiredState, scheduledRule).effectiveFrom()).isEqualTo(from);
+        assertThat(desired(desiredState, scheduledRule).effectiveUntil()).isEqualTo(until);
+        assertThat(restarted.history(TENANT_A, REGION_A, canaryRule))
+                .singleElement()
+                .satisfies(release -> assertThat(release.status())
+                        .isEqualTo(RuleReleaseStatus.PAUSED));
+        assertThat(auditSink.events()).anyMatch(event -> "rule.release.paused".equals(event.action()));
+    }
+
     @SpringBootConfiguration
     @EnableAutoConfiguration
     @ComponentScan(basePackages = "com.tcgp.controlplane.rule")
@@ -286,8 +355,12 @@ class PostgresRuleReleasePersistenceIntegrationTest {
     }
 
     private static AckRequest ack(RuleRelease release, String checksum) {
+        return ack(release, checksum, null);
+    }
+
+    private static AckRequest ack(RuleRelease release, String checksum, String outcome) {
         return new AckRequest(
-                release.ruleId(), release.desiredVersion(), release.ruleVersion(), null, checksum);
+                release.ruleId(), release.desiredVersion(), release.ruleVersion(), outcome, checksum);
     }
 
     private static TenantContext context(UUID tenantId, UUID regionId) {

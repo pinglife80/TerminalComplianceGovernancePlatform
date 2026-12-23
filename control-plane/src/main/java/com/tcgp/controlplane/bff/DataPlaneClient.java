@@ -2,6 +2,7 @@ package com.tcgp.controlplane.bff;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.tcgp.controlplane.security.TenantContext;
+import java.net.URI;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,21 +36,85 @@ public class DataPlaneClient {
     private static final int MAX_PAGE_SIZE = 200;
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    private final RestClient client;
+    private final RestClient defaultClient;
+    private final Map<String, RestClient> regionClients;
 
     public DataPlaneClient(String baseUrl) {
-        this(baseUrl, 1_000, 3_000);
+        this(baseUrl, "", 1_000, 3_000);
     }
 
     @Autowired
     DataPlaneClient(
             @Value("${app.data-plane.url:http://localhost:8081}") String baseUrl,
+            @Value("${app.data-plane.routes:}") String routes,
             @Value("${app.data-plane.connect-timeout-ms:1000}") int connectTimeoutMillis,
             @Value("${app.data-plane.read-timeout-ms:3000}") int readTimeoutMillis) {
-        this(RestClient.builder()
+        this(
+                buildClient(baseUrl, connectTimeoutMillis, readTimeoutMillis),
+                buildRegionClients(routes, connectTimeoutMillis, readTimeoutMillis));
+    }
+
+    private static RestClient buildClient(
+            String baseUrl, int connectTimeoutMillis, int readTimeoutMillis) {
+        return RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory(connectTimeoutMillis, readTimeoutMillis))
-                .build());
+                .build();
+    }
+
+    /**
+     * 解析中心到区域数据面的路由表，格式为 {@code regionId=http://...;regionId=http://...}。
+     * 未匹配区域回退默认 {@code DATA_PLANE_URL}；配置格式非法时启动失败。
+     */
+    private static Map<String, RestClient> buildRegionClients(
+            String routes, int connectTimeoutMillis, int readTimeoutMillis) {
+        Map<String, RestClient> clients = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : parseRegionRoutes(routes).entrySet()) {
+            clients.put(
+                    entry.getKey(),
+                    buildClient(entry.getValue(), connectTimeoutMillis, readTimeoutMillis));
+        }
+        return clients;
+    }
+
+    static Map<String, String> parseRegionRoutes(String routes) {
+        Map<String, String> parsed = new LinkedHashMap<>();
+        if (!StringUtils.hasText(routes)) {
+            return parsed;
+        }
+        for (String entry : routes.split(";")) {
+            String trimmed = entry.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            int separator = trimmed.indexOf('=');
+            if (separator <= 0 || separator == trimmed.length() - 1) {
+                throw new IllegalStateException(
+                        "REGION_DATA_PLANE_ROUTES 条目格式应为 regionId=http://host，实际为非法条目");
+            }
+            String regionKey = trimmed.substring(0, separator).trim();
+            String url = trimmed.substring(separator + 1).trim();
+            UUID regionId;
+            try {
+                regionId = UUID.fromString(regionKey);
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalStateException(
+                        "REGION_DATA_PLANE_ROUTES 区域 ID 必须为 UUID: " + regionKey, ex);
+            }
+            String scheme;
+            try {
+                scheme = URI.create(url).getScheme();
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalStateException(
+                        "REGION_DATA_PLANE_ROUTES 地址非法: " + regionKey, ex);
+            }
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+                throw new IllegalStateException(
+                        "REGION_DATA_PLANE_ROUTES 必须为 http/https 地址: " + regionKey);
+            }
+            parsed.put(regionId.toString(), url);
+        }
+        return parsed;
     }
 
     private static SimpleClientHttpRequestFactory requestFactory(
@@ -61,7 +126,19 @@ public class DataPlaneClient {
     }
 
     DataPlaneClient(RestClient client) {
-        this.client = client;
+        this(client, Map.of());
+    }
+
+    DataPlaneClient(RestClient defaultClient, Map<String, RestClient> regionClients) {
+        this.defaultClient = defaultClient;
+        this.regionClients = Map.copyOf(regionClients);
+    }
+
+    RestClient clientFor(UUID regionId) {
+        if (regionId == null) {
+            return defaultClient;
+        }
+        return regionClients.getOrDefault(regionId.toString(), defaultClient);
     }
 
     public DataPlanePage<DeviceSummary> listDevices(
@@ -72,7 +149,7 @@ public class DataPlaneClient {
             int pageSize,
             String status,
             String keyword) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/devices")
                             .queryParam("page", normalizePage(page))
@@ -114,7 +191,7 @@ public class DataPlaneClient {
             String ruleId,
             Instant startTime,
             Instant endTime) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/compliance-results")
                             .queryParam("page", page)
@@ -138,11 +215,50 @@ public class DataPlaneClient {
 
     public ComplianceResult getComplianceResult(
             TenantContext context, UUID tenantId, UUID regionId, String resultId) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri("/api/v1/compliance-results/{resultId}", resultId)
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
                 .body(ComplianceResult.class));
+    }
+
+    /**
+     * 区域联邦聚合查询：只传聚合过滤条件，仅接收聚合结果，明细不出域（FR-GOV-07）。
+     */
+    public FederationAggregate queryFederation(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String verdict,
+            String riskLevel,
+            String ruleId,
+            Instant startTime,
+            Instant endTime) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("tenantId", tenantId.toString());
+        body.put("regionId", regionId.toString());
+        if (StringUtils.hasText(verdict)) {
+            body.put("verdict", verdict.trim());
+        }
+        if (StringUtils.hasText(riskLevel)) {
+            body.put("riskLevel", riskLevel.trim());
+        }
+        if (StringUtils.hasText(ruleId)) {
+            body.put("ruleId", ruleId.trim());
+        }
+        if (startTime != null) {
+            body.put("startTime", startTime.toString());
+        }
+        if (endTime != null) {
+            body.put("endTime", endTime.toString());
+        }
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/federation/query")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(FederationAggregate.class));
     }
 
     private static void queryParam(
@@ -159,7 +275,7 @@ public class DataPlaneClient {
             int page,
             int pageSize,
             String state) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/actions")
                             .queryParam("page", normalizePage(page))
@@ -192,7 +308,7 @@ public class DataPlaneClient {
         if (StringUtils.hasText(changeTicket)) {
             body.put("changeTicket", changeTicket.trim());
         }
-        return execute(() -> client.post()
+        return execute(() -> clientFor(regionId).post()
                 .uri(builder -> builder
                         .path("/api/v1/actions/{actionId}:approve")
                         .build(actionId))
@@ -212,7 +328,7 @@ public class DataPlaneClient {
             String state,
             String level,
             String source) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/alerts")
                             .queryParam("page", normalizePage(page))
@@ -232,7 +348,7 @@ public class DataPlaneClient {
             UUID tenantId,
             UUID regionId,
             String alertId) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(builder -> builder.path("/api/v1/alerts/{alertId}").build(alertId))
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
@@ -248,7 +364,7 @@ public class DataPlaneClient {
             String note) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("note", note);
-        return execute(() -> client.post()
+        return execute(() -> clientFor(regionId).post()
                 .uri(builder -> builder
                         .path("/api/v1/alerts/{alertId}:" + action)
                         .build(alertId))
@@ -272,7 +388,7 @@ public class DataPlaneClient {
             String deviceIdHash,
             Instant from,
             Instant to) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/audit-records")
                             .queryParam("page", normalizePage(page))
@@ -297,7 +413,7 @@ public class DataPlaneClient {
 
     public RegionAuditChainVerification verifyAuditChain(
             TenantContext context, UUID tenantId, UUID regionId) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri("/api/v1/audit-records:verify")
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
@@ -314,7 +430,7 @@ public class DataPlaneClient {
             String deviceIdHash,
             String field) {
         String normalizedField = field == null ? "" : field.trim().toLowerCase();
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(builder -> builder
                         .path("/api/v1/devices/{deviceIdHash}/sensitive")
                         .queryParam("field", normalizedField)
@@ -347,7 +463,7 @@ public class DataPlaneClient {
     }
 
     private Map<String, Object> getMap(String path, TenantContext context, UUID tenantId, UUID regionId) {
-        return execute(() -> client.get()
+        return execute(() -> clientFor(regionId).get()
                 .uri(path)
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
@@ -360,7 +476,7 @@ public class DataPlaneClient {
     public Map<String, Object> runDemoJourney(
             TenantContext context, UUID tenantId, UUID regionId, String failure) {
         try {
-            Map<String, Object> body = client.post()
+            Map<String, Object> body = clientFor(regionId).post()
                     .uri(builder -> {
                         builder.path("/api/v1/demo/journey");
                         if (StringUtils.hasText(failure)) {
@@ -487,6 +603,20 @@ public class DataPlaneClient {
             Instant evaluatedAt) {}
 
     public record SensitiveValue(String deviceIdHash, String field, String value) {}
+
+    public record RiskLevelCount(String riskLevel, long count) {}
+
+    public record RuleAggregate(String ruleId, String ruleVersion, long count, long failCount) {}
+
+    public record FederationAggregate(
+            String tenantId,
+            String regionId,
+            long total,
+            long pass,
+            long fail,
+            long unknown,
+            List<RiskLevelCount> byRiskLevel,
+            List<RuleAggregate> byRule) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AlertItem(

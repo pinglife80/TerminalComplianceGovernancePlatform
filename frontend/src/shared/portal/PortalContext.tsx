@@ -20,6 +20,7 @@ import {
   PortalValidationError,
   hasApiDetail,
 } from "../api/errors";
+import { currentAuthModeEnv, devIdentityAllowed, devIdentityDirect } from "./authMode";
 import {
   REGIONS,
   ROLES,
@@ -45,18 +46,6 @@ export type PortalAuthStatus =
   | "disabled"
   | "unavailable"
   | "error";
-
-/**
- * 本地开发可回退到测试身份请求头；生产构建（import.meta.env.DEV=false）
- * 无论配置如何都不得启用测试身份选择器。
- */
-function devIdentityAllowed(): boolean {
-  return Boolean(import.meta.env.DEV) && import.meta.env.VITE_AUTH_MODE !== "oidc";
-}
-
-function devIdentityDirect(): boolean {
-  return devIdentityAllowed() && import.meta.env.VITE_AUTH_MODE === "dev-headers";
-}
 
 interface PortalContextValue {
   authStatus: PortalAuthStatus;
@@ -95,7 +84,7 @@ export function PortalProvider({
   initialRole = "operator",
 }: PortalProviderProps) {
   const [authStatus, setAuthStatus] = useState<PortalAuthStatus>(() =>
-    devIdentityDirect() ? "dev-headers" : "checking",
+    devIdentityDirect(currentAuthModeEnv()) ? "dev-headers" : "checking",
   );
   const [authMessage, setAuthMessage] = useState<string | undefined>();
   const [authError, setAuthError] = useState<unknown>();
@@ -112,7 +101,7 @@ export function PortalProvider({
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
 
   const resolveAuth = useCallback(async () => {
-    if (devIdentityDirect()) {
+    if (devIdentityDirect(currentAuthModeEnv())) {
       setAuthStatus("dev-headers");
       return;
     }
@@ -134,7 +123,7 @@ export function PortalProvider({
       }
       if (error instanceof PortalUnavailableError) {
         if (
-          devIdentityAllowed() &&
+          devIdentityAllowed(currentAuthModeEnv()) &&
           (hasApiDetail(error, "oidc_disabled") || error.code === "DEP_503")
         ) {
           setAuthStatus("dev-headers");
@@ -144,7 +133,10 @@ export function PortalProvider({
         setAuthMessage(error.message);
         return;
       }
-      if (devIdentityAllowed() && error instanceof PortalValidationError) {
+      if (
+        devIdentityAllowed(currentAuthModeEnv()) &&
+        error instanceof PortalValidationError
+      ) {
         // 本地 dev 后端启用 trusted-headers 时，无测试身份头的会话查询返回 422，
         // 此时回退到本地测试身份选择器；生产构建不会进入该分支。
         setAuthStatus("dev-headers");
