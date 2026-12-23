@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,6 +13,86 @@ import (
 	"github.com/tcgp/data-plane/internal/enforcement"
 	"github.com/tcgp/data-plane/internal/query"
 )
+
+type interruptibleApplyAdapter struct {
+	*enforcement.Simulator
+	block   atomic.Bool
+	started chan struct{}
+	once    sync.Once
+	applies atomic.Int32
+}
+
+func (a *interruptibleApplyAdapter) Apply(ctx context.Context, action enforcement.Action) (enforcement.ExecutionResult, error) {
+	if a.block.Load() {
+		a.once.Do(func() { close(a.started) })
+		<-ctx.Done()
+		return enforcement.ExecutionResult{}, ctx.Err()
+	}
+	a.applies.Add(1)
+	return a.Simulator.Apply(ctx, action)
+}
+
+// STD-ENF-001 §7/9：已审批动作执行中被进程取消暂停后，重启必须能通过 ClaimPending 恢复执行而非滞留在 CREATED。
+func TestPostgresApprovedPausedActionRecoveredAfterRestart_STD_ENF_001_9(t *testing.T) {
+	pool := enforcementIntegrationPool(t)
+	scope := randomCommandScope(t)
+	ctx := context.Background()
+	adapter := &interruptibleApplyAdapter{Simulator: enforcement.NewSimulator(), started: make(chan struct{})}
+	adapter.block.Store(true)
+	store := enforcement.NewPostgresCommandStore(pool)
+	policy := enforcement.ApprovalPolicy{
+		ApprovalTTL: time.Hour, EffectiveWindow: time.Hour, RequiredApprovers: 1, SingleOperatorMode: true,
+	}
+	audit := enforcement.NewPostgresAuditWriter(pool)
+	first := enforcement.NewOrchestrator(adapter,
+		enforcement.WithPersistentCommandStore(store),
+		enforcement.WithWorkerID("approval-restart-a"),
+		enforcement.WithCommandLease(2*time.Second))
+	approvals := enforcement.NewApprovalService(store, first, audit, policy, nil)
+	action := persistentAction(scope)
+	action.DeviceIDHash = strings.Repeat("ab", 32)
+	action.CommandID = enforcement.CommandID(action.DeviceIDHash, action.ActionType, action.Target, action.RuleVersion)
+	if _, err := first.SubmitApproval(action, enforcement.ApprovalMetadata(true, policy, time.Now().UTC())); err != nil {
+		t.Fatalf("submit approval: %v", err)
+	}
+	approved, err := approvals.Approve(ctx, scope, action.CommandID, "operator-a",
+		enforcement.ApprovalRequest{Approved: true, Note: "single operator", ChangeTicket: "CHG-RESTART"})
+	if err != nil || approved.State != enforcement.StateApproved || approved.Approval.State != enforcement.ApprovalApproved {
+		t.Fatalf("approve command=%+v err=%v", approved, err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := first.RecoverPendingInScope(runCtx, scope)
+		done <- runErr
+	}()
+	select {
+	case <-adapter.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("apply did not start")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("recover error=%v want context.Canceled", err)
+	}
+	paused, found, err := store.Get(ctx, scope, action.CommandID)
+	if err != nil || !found || paused.State != enforcement.StateApproved ||
+		paused.Approval.State != enforcement.ApprovalApproved || paused.Attempts != 1 {
+		t.Fatalf("paused command=%+v found=%v err=%v, want APPROVED attempts=1", paused, found, err)
+	}
+	adapter.block.Store(false)
+	restarted := enforcement.NewOrchestrator(adapter,
+		enforcement.WithPersistentCommandStore(store),
+		enforcement.WithWorkerID("approval-restart-b"),
+		enforcement.WithCommandLease(2*time.Second))
+	recovered, err := restarted.RecoverPendingInScope(ctx, scope)
+	if err != nil || len(recovered) != 1 || recovered[0].State != enforcement.StateSucceeded ||
+		recovered[0].Attempts != 2 || adapter.applies.Load() != 1 {
+		t.Fatalf("recovered=%+v err=%v applies=%d, want SUCCEEDED attempts=2 applies=1",
+			recovered, err, adapter.applies.Load())
+	}
+}
 
 func TestPostgresApprovalWorkflow_STD_ENF_001_9(t *testing.T) {
 	pool := enforcementIntegrationPool(t)
