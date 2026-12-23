@@ -20,15 +20,15 @@
 
 > 本清单为 M2 规划，尚未启动验收。所有条目在满足退出条件、附当前代码基线 SHA、可重复命令与原始证据前保持未勾选。本地/标准组件结果不得外推为目标环境生产就绪证据。
 
-- [ ] 部署形态配置与最小生产基线（本地可验证）：A/B/C Helm values、Argo CD 清单、NetworkPolicy、迁移 Job、生产预检具备；D/E 生产 Compose、最小生产 values、预检/安装/备份恢复脚本具备，并通过静态渲染、脚本回归与本地 Compose/本地 k3d 验证；生产 profile fail-closed，无 `latest` 或明文密钥（G-M2-01）。
-  - 证据：本地渲染/静态检查输出、脚本回归测试与本地 k3d staging 部署/迁移证据；目标环境部署证据见 M4-08。
+- [x] 部署形态配置与最小生产基线（本地可验证）：A/B/C Helm values、Argo CD 清单、NetworkPolicy、迁移 Job、生产预检具备；D/E 生产 Compose、最小生产 values、预检/安装/备份恢复脚本具备，并通过静态渲染、脚本回归与本地 Compose/本地 k3d 验证；生产 profile fail-closed，无 `latest` 或明文密钥（G-M2-01）。
+  - 证据：`main@454b479` 本地 k3d staging 三角色升级/重复部署/迁移 2/11 幂等与四类 smoke PASS（[staging-k3s.md](staging-k3s.md) §11、`.artifacts/m2-01-staging/`）；`test_helm.py` 25、`test_compose_prod.py` 5、`test_k3s_single.py` 8、`test_release_scripts.py` 8 与 `preflight-production.sh` 静态检查 PASS；目标环境部署证据见 M4-08。
 - [x] 真实 OIDC/AD 联邦、break-glass 与外部 KMS/Vault 适配完成并经本地标准组件或兼容实现验证，生产 profile 禁用测试桩认证并有配置断言；密钥轮换、历史读取与依赖故障 fail-closed 代码路径与反例测试通过（G-M2-02）。
   - 证据：本地标准 IdP/Vault 或协议级契约测试、拒绝用例、生产配置断言；企业 IdP/KMS 现场联调见 M4-08。
 - [ ] 指标、结构化日志、全链路追踪、ServiceMonitor 模板、告警规则与通知降级代码路径落地并在本地验证，敏感字段仍脱敏，关键告警（对账、投递、处置、证书、容量）规则与本地演练留痕（G-M2-03）。
   - 证据：本地 Prometheus/告警路由输出与测试；APM/商业通道与目标集群采集见 M4-08。
 - [ ] R1 试点支持矩阵冻结并关闭矩阵内 P0 功能缺口，矩阵外能力有明确边界或正式 ADR 豁免（G-M2-04）。
-- [ ] 备份、恢复与重建脚本及操作手册覆盖 A/B/C 与 D/E，在本地 Compose/本地 k3d 完成备份-恢复演练并验证恢复后可继续处置与审计；关键单点风险有清单与补偿措施（G-M2-05）。
-  - 证据：本地恢复演练原始输出与耗时；目标环境 HA 故障切换、RPO/RTO 与 D/E 逐环境风险接受见 M4-08。
+- [x] 备份、恢复与重建脚本及操作手册覆盖 A/B/C 与 D/E，在本地 Compose/本地 k3d 完成备份-恢复演练并验证恢复后可继续处置与审计；关键单点风险有清单与补偿措施（G-M2-05）。
+  - 证据：`main@454b479` 本地 k3d staging 备份-恢复演练 PASS（备份 68.698 s/恢复 69.144 s，恢复后计数与审计前缀一致并继续完成检测→审批→处置→审计，见 [recovery-drill.md](recovery-drill.md) §4、`.artifacts/m2-05-k3s/`）；runbook §5.4/§5.5 补齐操作与 F-06 单点风险清单；目标环境 HA 故障切换、RPO/RTO 与 D/E 逐环境风险接受见 M4-08。
 - [ ] 镜像签名、SBOM、不可变 digest、漏洞与密钥门禁通过，无未处理高危漏洞，D8 外部评审触发条件已复核；发布脚本与产物校验有 CI/本地回归证据（G-M2-06）。
   - 证据：CI 与本地脚本回归；目标环境发布/回滚演练见 M4-08。
 - [x] 本地/测试环境形成试点规模性能、错误率、积压与容量回归基线（沿用 2,000 终端口径并明确环境和数据边界），不替代 M3 的 1 万终端或 M4-08 目标环境容量验收（G-M2-07）。
@@ -62,11 +62,11 @@
 
 **验收标准**
 
-- [ ] A/B/C 的 Helm values、Argo CD Application 清单、NetworkPolicy、迁移 Job 与生产预检脚本具备，并通过本地渲染/静态测试；D/E 的生产 Compose、最小生产 values、预检/安装/备份恢复脚本具备，并通过静态校验、脚本回归与本地 Compose/本地 k3d 验证。
-- [ ] 本地单节点 k3d staging 重复部署与迁移幂等复验通过；生产 profile 关闭测试身份请求头与测试桩，无 `latest` 标签、明文密钥或测试环境桩配置进入生产 profile。
-- [ ] 目标集群/目标主机实际部署、TLS 实际签发、目标环境 Ingress/GitOps/ServiceMonitor 接入与部署证据按要求整理并移交 M4-08，不提前勾选 M2 验收。
+- [x] A/B/C 的 Helm values、Argo CD Application 清单、NetworkPolicy、迁移 Job 与生产预检脚本具备，并通过本地渲染/静态测试；D/E 的生产 Compose、最小生产 values、预检/安装/备份恢复脚本具备，并通过静态校验、脚本回归与本地 Compose/本地 k3d 验证。
+- [x] 本地单节点 k3d staging 重复部署与迁移幂等复验通过；生产 profile 关闭测试身份请求头与测试桩，无 `latest` 标签、明文密钥或测试环境桩配置进入生产 profile。
+- [x] 目标集群/目标主机实际部署、TLS 实际签发、目标环境 Ingress/GitOps/ServiceMonitor 接入与部署证据按要求整理并移交 M4-08，不提前勾选 M2 验收。
 
-当前已完成准备（本地可验证口径）：生产形态 values/Secret 引用、Argo CD Application 清单、`scripts/release/preflight-production.sh` 静态/只读集群预检与 runbook §3.2 部署检查清单（#213）；本地开发资源基线与 A/B/C 部署形态文档（#217）；Compose D 生产配置/TLS/Secret/备份恢复脚本；K3s E 最小生产 values 与 `preflight-k3s-single.sh`/`install-k3s-single.sh`/`backup-k3s-single.sh`/`restore-k3s-single.sh`（#219/#220）。目标主机/集群实际部署与现场证据归 M4-08。
+当前进展（2026-12-23）：在 `main@454b479` 上完成本地单节点 k3d staging 当前基线复验：control-plane/data-plane/frontend 镜像按不可变 digest 升级，数据面迁移由 8 前向升级至 11（V9 审批/V10 告警生命周期/V11 HMAC 盐轮换）；重复 Helm 升级验证 `Schema "public" is up to date. No migration necessary.`，迁移计数保持 `2/11`；主链/授权/Web/恢复四类真实 smoke 全部 PASS；复验发现审批中断恢复缺陷 #232 并已修复（PR #233，单测+真实 PostgreSQL 集成测试）。`preflight-production.sh` 静态渲染、`test_helm.py`、`test_compose_prod.py`、`test_k3s_single.py`、`test_release_scripts.py` 均通过。证据见 [staging-k3s.md](staging-k3s.md) §11 与 `.artifacts/m2-01-staging/`；目标主机/集群实际部署与现场证据仍归 M4-08。
 
 ### M2-02 真实身份与密钥适配（本地/标准组件可验证）
 
@@ -132,11 +132,11 @@
 
 **验收标准**
 
-- [ ] 备份、恢复、重建与故障切换脚本及操作手册覆盖 A/B/C 与 D/E，并在本地 Compose/本地 k3d 完成至少一次备份-恢复演练；恢复后可继续处置与审计。
-- [ ] 关键区域/中心单点风险（内部评审 F-06）有风险清单、补偿措施与升级边界；目标环境数据库故障切换、Kafka/Redis 故障降级、RPO ≤ 5min / RTO ≤ 30min 或 ADR-0007/ADR-0010 对应目标由 M4-08 现场验证。
-- [ ] 恢复操作写入 runbook，含前置检查、命令、验证点与回滚；本地演练原始输出归档并绑定 SHA 与边界。
+- [x] 备份、恢复、重建与故障切换脚本及操作手册覆盖 A/B/C 与 D/E，并在本地 Compose/本地 k3d 完成至少一次备份-恢复演练；恢复后可继续处置与审计。
+- [x] 关键区域/中心单点风险（内部评审 F-06）有风险清单、补偿措施与升级边界；目标环境数据库故障切换、Kafka/Redis 故障降级、RPO ≤ 5min / RTO ≤ 30min 或 ADR-0007/ADR-0010 对应目标由 M4-08 现场验证。
+- [x] 恢复操作写入 runbook，含前置检查、命令、验证点与回滚；本地演练原始输出归档并绑定 SHA 与边界。
 
-当前已完成准备（本地可验证口径）：runbook §5.2 补齐目标环境备份/恢复/重建/故障切换操作清单（#215，含前置检查、命令骨架、验证点、回滚与证据归档）；Compose D/K3s E 备份/恢复脚本已实现（`backup-compose.sh`/`restore-compose.sh`/`backup-k3s-single.sh`/`restore-k3s-single.sh`）。目标主机/集群故障切换、备份恢复现场演练与逐环境风险接受归 M4-08。
+当前进展（2026-12-23）：在 `main@454b479` 的本地单节点 k3d staging 完成 K3s 备份-恢复演练：备份产物校验与 `manifest.txt`（`secrets_included=false`）、篡改备份拒绝、恢复前缩容/恢复后重启、恢复后控制面/区域核心表计数与备份时点一致、备份后事件回退、区域审计前缀指纹一致、双链 `valid=true`，并继续完成新事件检测→审批→处置 `EFFECTIVE`→终态审计与 Outbox 排空；备份 68.698 s、恢复 69.144 s（含临时 Pod 生命周期，不代表目标环境 RTO）。演练暴露并修复 K3s 脚本两项缺陷：`FORCE ROW LEVEL SECURITY` 下改用独立管理账号 Secret `tcgp-db-backup`（仅临时 Pod 挂载）以及 `pg_restore --dbname`，同步 `preflight-k3s-single.sh` 与 `test_k3s_single.py`。runbook §5.4 补齐前置检查/命令/验证点/回滚，§5.5 固化 F-06 单点风险清单与补偿措施；Compose D 脚本由 `test_compose_prod.py` 回归覆盖；证据见 [recovery-drill.md](recovery-drill.md) §4、`.artifacts/m2-05-k3s/` 与 `.artifacts/m2-05-k3s-drill.log`。目标环境 HA 故障切换、RPO/RTO 与 D/E 逐环境风险接受仍归 M4-08。
 
 ### M2-06 供应链与安全就绪
 
@@ -273,3 +273,4 @@
 | V1.0 | 2026-12-22 | 首次建立 M2 清单（R1 产品化与单区域生产试点） |
 | V2.0 | 2026-12-23 | 按项目决策重新基线：M2 聚焦 R1 功能完备与本地可验证生产级代码路径；目标环境部署、现场身份/KMS/APM 接入、HA/灾备、容量/SLO 与试点上线 Go/No-Go 迁移至 M4-08；D/E 明确为单区域试点默认最小试点形态；安全与数据主权底线不下移 |
 | V2.1 | 2026-12-23 | M2-02 本地代码路径验收收口（#182 关闭）；M2-07 在 `main@1b78954` 完成 2,000 终端本地回归、容量模型草稿与 SLO 基线说明 |
+| V2.2 | 2026-12-23 | M2-01 在 `main@454b479` 完成本地 k3d staging 当前基线复验与迁移 2/11 幂等，关闭复验缺陷 #232；M2-05 完成本地 k3d 备份-恢复演练、修复 K3s 备份/恢复脚本 RLS 与 `--dbname` 缺陷并补齐 runbook §5.4/§5.5 F-06 风险清单 |

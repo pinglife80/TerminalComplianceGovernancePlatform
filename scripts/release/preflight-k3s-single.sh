@@ -250,6 +250,8 @@ check_secret_keys tcgp-data-plane-secrets \
   POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER
 check_secret_keys tcgp-region-db-migrations \
   FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+check_secret_keys tcgp-db-backup \
+  BACKUP_PGUSER BACKUP_PGPASSWORD
 check_secret_keys tcgp-region-syslog-tls \
   syslog.crt syslog.key
 

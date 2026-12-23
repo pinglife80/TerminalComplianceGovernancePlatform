@@ -9,7 +9,7 @@
 | 适用范围 | 生产/试点部署形态选型、环境搭建、资源规划与验收边界；M2 仅覆盖本地可验证配置与脚本，目标环境部署、HA/灾备与容量 SLO 证据统一归 M4-08 |
 | 相关文档 | [ADR-0005](adr/0005-deployment-topology.md)、[ADR-0007](adr/0007-middleware-selection.md)、[runbook.md](runbook.md)、[milestone-2-issues.md](milestone-2-issues.md)、[roadmap.md](roadmap.md) |
 
-> 口径说明：本文中的“支持 A/B/C”指同一套代码、契约与 Helm Chart `deploy/helm/tcgp` 可按三种真实部署形态部署，并给出了各形态的架构、前置要求、优劣、最小约束与推荐场景。**支持不等于已在目标环境验证**；当前仅本地单节点 K3s staging、本地 Compose 主链/恢复/2,000 终端基线有实测证据，目标生产环境均待选定并在 M4-08 验证。[ADR-0009](adr/0009-compose-single-host.md) 定义 Compose 单机受限形态 D，其生产 Compose 清单、TLS/Secret 模板、校验与备份恢复脚本已实现；[ADR-0010](adr/0010-minimal-production-modes.md) 进一步明确 **Compose D 与 K3s 单节点 E 是最小规模生产形态**，并作为单区域试点默认最小规模生产形态，允许接受单机架构冗余不足，但必须完成逐环境风险接受与目标主机验收。D 已提供生产 Compose、TLS/Secret 与备份恢复脚本；E 已提供 `k3s-single-node-*` 最小生产 values 及 `preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh`。
+> 口径说明：本文中的“支持 A/B/C”指同一套代码、契约与 Helm Chart `deploy/helm/tcgp` 可按三种真实部署形态部署，并给出了各形态的架构、前置要求、优劣、最小约束与推荐场景。**支持不等于已在目标环境验证**；当前仅本地单节点 K3s staging、本地 Compose 主链/恢复/2,000 终端基线有实测证据（M2-01 已在 `main@454b479` 复验 staging，M2-05 已在本地 k3d 完成备份-恢复演练），目标生产环境均待选定并在 M4-08 验证。[ADR-0009](adr/0009-compose-single-host.md) 定义 Compose 单机受限形态 D，其生产 Compose 清单、TLS/Secret 模板、校验与备份恢复脚本已实现；[ADR-0010](adr/0010-minimal-production-modes.md) 进一步明确 **Compose D 与 K3s 单节点 E 是最小规模生产形态**，并作为单区域试点默认最小规模生产形态，允许接受单机架构冗余不足，但必须完成逐环境风险接受与目标主机验收。D 已提供生产 Compose、TLS/Secret 与备份恢复脚本；E 已提供 `k3s-single-node-*` 最小生产 values 及 `preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh`。
 >
 > 2026-12-23 M2 重新基线：M2 不再要求目标生产环境部署、企业 IdP/KMS/APM 现场接入、HA/灾备与容量 SLO 证据；原 M2-01/03/05/07/08 的目标环境验证统一迁移至 [M4-08](milestone-4-issues.md) 生产就绪与单区域试点上线验证。M2 只验证本地/标准组件可复现的部署配置、脚本与生产 profile 断言；D/E 作为 M4-08 单区域试点默认最小规模生产形态，A/B/C 用于需要高可用或中大规模的场景。
 
@@ -227,7 +227,7 @@ flowchart LR
 
 **架构**：单节点 K3s 复用 `deploy/helm/tcgp` 三角色部署；PostgreSQL 16、Kafka 3.7、可选 Redis 7 可使用单副本本地持久卷或外部/独立主机中间件；提供 TLS 入口、Secret 注入、不可变 digest、显式迁移、备份恢复与监控告警。最小生产 values 覆盖层：`deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml`（单副本、关闭 HPA/PDB/拓扑打散、仅 Syslog TLS 6514、规则 ConfigMap 与 TLS Secret 挂载）。
 
-**脚本与要求**：已提供 `scripts/release/preflight-k3s-single.sh`（静态渲染与单节点只读预检）、`install-k3s-single.sh`（先预检再 Helm 部署并做健康冒烟）、`backup-k3s-single.sh`/`restore-k3s-single.sh`（临时 Pod + Flyway Secret 备份恢复）。M2 验证本地/静态/模拟可复现的配置与脚本；外部 KMS/IdP 适配代码按 M2-02 在本地标准组件验证，现场接入与生产 profile 复核、TLS/Secret/不可变 digest、目标主机恢复演练、监控告警与目标硬件容量验证归 M4-08；Kafka 当前客户端不支持 SASL/TLS，只能依赖隔离网络。目标主机安装、恢复演练、容量与风险接受尚未完成，不得宣称 E 已验收。
+**脚本与要求**：已提供 `scripts/release/preflight-k3s-single.sh`（静态渲染与单节点只读预检）、`install-k3s-single.sh`（先预检再 Helm 部署并做健康冒烟）、`backup-k3s-single.sh`/`restore-k3s-single.sh`（临时 Pod + 迁移 Secret `FLYWAY_URL` + 独立 `tcgp-db-backup` 管理账号 Secret 备份恢复；该管理账号仅挂载临时 Pod，用于绕过 `FORCE RLS`）。M2 已在本地单节点 k3d staging 复验部署/迁移幂等/重启恢复，并完成备份-恢复演练（[staging-k3s.md](staging-k3s.md) §11、[recovery-drill.md](recovery-drill.md) §4）；外部 KMS/IdP 适配代码按 M2-02 在本地标准组件验证，现场接入与生产 profile 复核、TLS/Secret/不可变 digest、目标主机恢复演练、监控告警与目标硬件容量验证归 M4-08；Kafka 当前客户端不支持 SASL/TLS，只能依赖隔离网络。目标主机安装、目标环境恢复演练、容量与风险接受尚未完成，不得宣称 E 已验收。
 
 **推荐**：E 为单区域试点默认最小规模生产形态之一（与 Compose D 并列），仅在单机/最小规模且接受单点后果时选择，并在 M4-08 完成逐环境风险接受；需要高可用或中大规模时必须迁移到 A/B/C。详见 [ADR-0010](adr/0010-minimal-production-modes.md) 与 [runbook §3.9 / §5.4](runbook.md)。
 
@@ -289,5 +289,5 @@ flowchart LR
 - 本文不替代具体基础设施即代码实现；Terraform/云或机房资源按选定形态后续补充，仓库内不提交实际凭证或 `*.tfstate`。
 - 支持 A/B/C 与 D/E 不要求同时建设多套环境；同一时间选择一个目标形态完成 M4-08 单区域试点上线验收即可（默认 D/E 最小规模生产形态，需要高可用或中大规模时选择 A/B/C），其他形态作为已支持选型与后续交付选项。
 - 形态 D 已实现生产 Compose 配置、生产 profile、TLS/Secret 模板、静态校验与备份恢复脚本，并有 `scripts/release/test_compose_prod.py` 回归测试；M2 验证本地/静态/模拟可复现的配置与脚本；目标主机端到端启动、恢复演练、容量基线、逐环境风险接受、Vault Transit 目标环境配置与现场联调（M2-02 适配器已实现）及 Kafka TLS/SASL 适配归 M4-08。在目标验收前，不得把开发 Compose 或本地 2,000 终端基线宣称为形态 D 生产可用。
-- 形态 E 已实现最小生产 values 覆盖层、预检/安装/备份恢复脚本与静态/模拟测试；M2 验证本地/静态/模拟可复现的配置与脚本；目标 K3s 主机端到端安装、TLS 实际签发、备份恢复演练、容量基线、逐环境风险接受及 Vault Transit 目标环境配置与现场联调（M2-02 适配器已实现）与 Kafka SASL/TLS 适配归 M4-08。
+- 形态 E 已实现最小生产 values 覆盖层、预检/安装/备份恢复脚本与静态/模拟测试；M2 已在本地单节点 k3d 完成当前基线部署/迁移幂等复验与备份-恢复演练（[staging-k3s.md](staging-k3s.md) §11、[recovery-drill.md](recovery-drill.md) §4）；目标 K3s 主机端到端安装、TLS 实际签发、目标主机备份恢复演练、容量基线、逐环境风险接受及 Vault Transit 目标环境配置与现场联调（M2-02 适配器已实现）与 Kafka SASL/TLS 适配归 M4-08。
 - 任何形态在对应的目标环境完成部署、迁移、TLS/GitOps/运维脚本、密钥、备份回滚、观测证据及（单机形态的）逐环境风险接受前，不得宣称已验收或生产可用。

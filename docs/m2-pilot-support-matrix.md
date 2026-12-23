@@ -58,9 +58,9 @@
 
 | 能力项 | 结论 | 当前证据/边界 | 归属（M2 本地/代码路径；目标环境归 M4-08） |
 |---|---|---|---|
-| Syslog RFC5424 UDP/TCP | 支持（M1 证据） | `make smoke`、K3s staging 真实主链已验证；`data-plane/internal/ingest/syslog` 目前为 UDP/TCP 监听 | M2-07 在目标环境复验 |
-| Syslog RFC5424 TLS | 支持（M2-04 基线） | `TLSServer` + 最低 TLS 1.2 + 可选客户端 CA mTLS；证书文件注入、无跳过校验开关；测试见 `TestTLSServer*` | 目标环境证书/端口与 Secret 挂载由 M2-01 验证（#188 关闭） |
-| HTTP Pull | 支持（M1 证据）；传输加密支持（M2-04 基线） | 主链、重复幂等、重放与 staging 已验证；TLS/mTLS/自定义 CA/HTTPS 强制测试通过 | 目标环境由 M2-01/07 验证（#188 关闭） |
+| Syslog RFC5424 UDP/TCP | 支持（M1 证据） | `make smoke`、K3s staging 真实主链已验证；`data-plane/internal/ingest/syslog` 目前为 UDP/TCP 监听 | M4-08 目标环境复验（M2-01 本地 k3d 复验见 staging-k3s §11） |
+| Syslog RFC5424 TLS | 支持（M2-04 基线） | `TLSServer` + 最低 TLS 1.2 + 可选客户端 CA mTLS；证书文件注入、无跳过校验开关；测试见 `TestTLSServer*` | 目标环境证书/端口与 Secret 挂载由 M4-08 验证（#188 关闭；本地配置由 M2-01 静态/渲染验证） |
+| HTTP Pull | 支持（M1 证据）；传输加密支持（M2-04 基线） | 主链、重复幂等、重放与 staging 已验证；TLS/mTLS/自定义 CA/HTTPS 强制测试通过 | 目标环境由 M4-08 验证（#188 关闭；本地 staging/M2-01 已复验） |
 | Syslog/HTTP Pull 字段字典与脱敏样例 | 支持（M2-04 基线） | 字段字典、类型转换、降级口径与合成 golden 样例见 [m2-pilot-ingest-field-dictionary.md](m2-pilot-ingest-field-dictionary.md)；normalize/pipeline 回归测试通过 | 新字段/协议按变更流程更新字典与样例（原缺口 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) 关闭） |
 | 基础标准化与死信重放 | 支持（M1 证据） | 字段映射、时间校验、L3 脱敏与幂等 DLQ 重放通过 M1 验证 | 按 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) 补齐试点字段 |
 | 来源限流/背压 | 部分支持 | 数据面具备按来源限流与 DLQ 计数/告警代码与单测；M2-07 本地 2,000 终端回归无死信/告警，但未在目标环境负载下验证 | M4-08 目标环境容量基线验证 |
@@ -72,7 +72,7 @@
 | 能力项 | 结论 | 当前证据/边界 | 归属（M2 本地/代码路径；目标环境归 M4-08） |
 |---|---|---|---|
 | device_id 五级优先级派生与 HMAC-SHA-256 | 支持（M1 证据） | 全局 MAC > 证书指纹 > 设备证明账号 > IP+Hostname > sysName；跨租户/区域不同摘要 | 保持；新增场景回归不降低优先级 |
-| 租户/区域隔离与 RLS | 支持（M1 证据） | 应用角色非 owner/BYPASSRLS，跨区域 RLS 0 行，越权 403 | M2-01/05 在目标环境复验 |
+| 租户/区域隔离与 RLS | 支持（M1 证据） | 应用角色非 owner/BYPASSRLS，跨区域 RLS 0 行，越权 403；M2-05 演练确认 `FORCE RLS` 下备份/恢复需独立管理账号临时 Pod | M4-08 目标环境复验（本地 M2-01/M2-05 已验证） |
 | L3 `*_cipher` / `*_hmac` 与明文查看审计 | 支持（M1 证据） | 落盘字段加密/HMAC，L3 默认脱敏，明文查看写审计；本地/测试使用 fake KMS，生产使用 Vault Transit 适配器（M2-02） | 生产密钥接入代码与本地契约测试由 [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) 承接；企业 Vault 现场接入归 M4-08 |
 | 真实 OIDC/AD、MFA、break-glass | 外部阻塞（本地 OIDC 与 break-glass 代码路径完成） | ADR-0006 已确定；本地标准 OIDC 测试 IdP 已验证 Authorization Code + PKCE、发现文档/JWKS 签名与轮换、组映射/最小权限/ADMIN 独占/缺组与缺 MFA 拒绝、租户/区域声明、HttpOnly+Secure+SameSite=Lax 会话 Cookie（8h/30m）、双提交 CSRF、RP-initiated 登出与单次刷新令牌轮换；break-glass 已实现单账号 PBKDF2 校验器文件（外部 Secret/KMS/Vault 挂载、无明文口令）、OIDC ADMIN 双人审批且请求人不可自批、24h TTL/过期、应急会话全操作强制审计与 P1（CRITICAL）告警、紧急吊销即时失效，并经本地标准 OIDC 端到端与状态机单测验证；真实企业 IdP/AD、生产 MFA 策略与现场联调仍待接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02，本地 OIDC #207/#208 与 break-glass 已完成） |
 | 外部 KMS/Vault 与轮换/历史读取 | 部分支持（M2-02 本地契约） | ADR-0004 已确定；Vault Transit 适配器已实现（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、故障 fail-closed），HMAC 盐由 KMS 按 `KDF(租户主密钥, region_id)` 派生并仅内存缓存（不落库/不导出）；HMAC 盐轮换支持版本化派生、双写窗口（V11 过渡列双写双读）与 `rebuild-hmac` 分批校验重建/不可映射 fail-closed，本地契约与 PostgreSQL 集成测试覆盖；企业 Vault 现场配置与验收未完成 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182)（M2-02）本地适配、盐 KDF 与轮换重建已完成；目标环境现场接入与过渡列 contract 清理按 M4-08/后续 |
@@ -83,8 +83,8 @@
 | 能力项 | 结论 | 当前证据/边界 | 归属（M2 本地/代码路径；目标环境归 M4-08） |
 |---|---|---|---|
 | 规则 DSL 编译、校验、样例回归 | 支持（M1 证据） | 条件组合、字段算子、`in_list`、`time_window`、合同 Schema 与回归门禁通过 M1 验收 | M2-04/07 复验；时间窗上限 24h |
-| 规则审批、发布、ACK、回滚与失败回归阻断 | 支持（M1 证据） | 控制面真实持久化、重启保持、ACK checksum 与回滚已验证 | 目标环境由 M2-01/07 复验 |
-| 检测结果、证据、规则版本与 Outbox/Kafka 幂等 | 支持（M1 证据） | 真实主链 2,000 终端基线与重复幂等通过 | M2-07 复验 |
+| 规则审批、发布、ACK、回滚与失败回归阻断 | 支持（M1 证据） | 控制面真实持久化、重启保持、ACK checksum 与回滚已验证 | M4-08 目标环境复验（本地 M2-01/M2-07 已验证） |
+| 检测结果、证据、规则版本与 Outbox/Kafka 幂等 | 支持（M1 证据） | 真实主链 2,000 终端基线与重复幂等通过；M2-01 staging 复验与 M2-07 基线通过 | M4-08 目标环境复验（本地 M2-07 已固化） |
 | 策略与规则解耦、区域/设备组作用域、优先级、完整策略管理 | 部分支持/未完整 | DSL 含租户/区域/设备组作用域与生效窗口校验；完整策略管理与独立策略生命周期未验收 | 不在 M2 试点；后续 R1 收口/M3 |
 | 名单基础能力/高级名单 | 部分支持 | 静态 `in_list` 与名单引用校验存在；批量导入、10 万布隆过滤、自动拉黑/解封属 M3 | 高级能力归 M3-04；M2 不承诺 |
 | 灰度/定时下发 | 未支持 | 仅全量发布/回滚已验收；灰度与定时属 R2 | M3-03 |
@@ -94,10 +94,10 @@
 
 | 能力项 | 结论 | 当前证据/边界 | 归属（M2 本地/代码路径；目标环境归 M4-08） |
 |---|---|---|---|
-| command_id 幂等、重试、DLQ、回读、补偿与终态审计 | 支持（M1 证据） | 设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→重启持久化恢复通过 | M2-01/05/07 复验 |
+| command_id 幂等、重试、DLQ、回读、补偿与终态审计 | 支持（M1 证据） | 设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→重启持久化恢复通过；M2-01 staging Pod 删除恢复与 M2-05 恢复后继续处置通过 | M4-08 目标环境复验（本地 M2-01/05/07 已验证） |
 | 模拟适配器 | 支持（M1 证据） | 支持 BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE 与故障注入，用于回归与恢复演练 | 保持 |
 | 华为 VRP 真实设备 | 支持（范围限定） | 仅 S5720S-28P-PWR-LI-AC / VRP 5.170 / V200R011C10SPC600 的 `PORT_ISOLATE`（`shutdown`）已按 D4 验证 | 仅按 [device-lab.md](device-lab.md) 档位支持；其他型号不承诺 |
-| 高风险动作审批、双人复核、生效窗口与自动到期 | 支持（M2-04 基线） | 规则 action_type/action_target/require_approval 传入 FAIL 检测结果与 compliance.result.v1（#199）；V9 迁移新增 action 审批状态/窗口/有效期与 action_approval 复核表（含租户/区域 RLS）；数据面审批门禁、2 人复核、单人替代声明、拒绝/逾期不可执行、生效窗口到期自动回滚与审批审计链；控制面 `POST /api/v1/actions/{actionId}:approve` 提供 RBAC、幂等、校验与审计；真实主链 E2E 覆盖待审批→审批/拒绝/逾期/窗口到期与故障场景 | 目标环境由 M2-01/07 复验（#189 关闭，见 #201/#202） |
+| 高风险动作审批、双人复核、生效窗口与自动到期 | 支持（M2-04 基线） | 规则 action_type/action_target/require_approval 传入 FAIL 检测结果与 compliance.result.v1（#199）；V9 迁移新增 action 审批状态/窗口/有效期与 action_approval 复核表（含租户/区域 RLS）；数据面审批门禁、2 人复核、单人替代声明、拒绝/逾期不可执行、生效窗口到期自动回滚与审批审计链；控制面 `POST /api/v1/actions/{actionId}:approve` 提供 RBAC、幂等、校验与审计；真实主链 E2E 覆盖待审批→审批/拒绝/逾期/窗口到期与故障场景；M2-01 staging 复验发现并修复已审批动作中断暂停恢复缺陷（#232/PR #233），M2-07 基线覆盖自动审批链路 | M4-08 目标环境复验（#189 关闭，见 #201/#202；本地 staging 复验见 staging-k3s §11） |
 | RATE_LIMIT / ALLOW 设备执行 | 未支持 | 规则语义可表达，但 `action.command.v1` 与适配器执行枚举不包含这两个设备动作 | 不在 M2 试点设备动作；后续按设计评审 |
 | 配置快照、差异与一键恢复（FR-ENF-07） | 未支持 | 无完整实现与验收 | 不在 M2 试点；后续 R1/P1 |
 | 准入联动（802.1X/MAB/Portal/RADIUS CoA/DHCP） | 未支持 | 属 R2/M3 | M3-06 |
@@ -108,7 +108,7 @@
 |---|---|---|---|
 | 基础告警与失败终态审计 | 支持（M1 证据） | 设备拒绝/回滚/重试耗尽等告警与审计通过；仅本地指标/告警路由 | M2-03 本地验证告警规则与降级；外部通道 M4-08 接入 |
 | 告警生命周期状态机与通知闭环 | 支持（M2-04 基线） | V10 迁移新增区域 `alert/alert_event/alert_notification`（FORCE RLS）；状态机 `NEW→ACKNOWLEDGED→ESCALATED→RESOLVED→CLOSED` 与 `NEW→RESOLVED`，非法迁移 409；去重聚合、按级别自动升级阈值、处置/对账/投递/证书/容量告警源监控、查询与处理 API（RBAC/幂等/控制面与区域审计）、通知重试 3 次后降级并产生失败告警；主链 E2E 覆盖处置失败告警确认/升级/解决/关闭与对账告警同步 | 外部商业通知通道验证由 M4-08（原 M2-03 目标环境部分）；抑制/静默完整策略后续运营（#190 已关闭，见 #204/#205） |
-| 审计双链、篡改/删尾/整链删除检测、待补写恢复 | 支持（M1 证据） | 恢复演练与 staging 授权 smoke 通过，双链最终有效 | 目标环境由 M2-01/08 复验 |
+| 审计双链、篡改/删尾/整链删除检测、待补写恢复 | 支持（M1 证据） | 恢复演练与 staging 授权 smoke 通过，双链最终有效；M2-05 备份-恢复后审计前缀指纹与双链校验通过，并可继续追加终态审计 | M4-08 目标环境复验（本地 M2-01/05 已验证） |
 | L3 明文查看审计与权限 | 支持（M1 证据） | VIEWER/AUDITOR L3 403、operator 明文查看写审计 | 角色映射本地准备已完成（#207/#208），真实角色由 M2-02 接入 |
 | 审计查询与链校验 | 支持（M1 证据） | 审计页、Trace/设备过滤与双链校验通过 | M2-02/08 复验 |
 | 审计导出水印/签名/审批 | 未支持 | UC-06 导出闭环未实现 | 不在 M2 试点；后续 R1/R2 |
@@ -120,7 +120,7 @@
 | 能力项 | 结论 | 当前证据/边界 | 归属（M2 本地/代码路径；目标环境归 M4-08） |
 |---|---|---|---|
 | RBAC 四角色与权限边界 | 支持（M1 证据，本地） | ADMIN/operator/auditor/observer 权限矩阵与 axe/越权用例通过；OIDC 组映射与拒绝用例本地准备已完成（#207/#208），真实 IdP 由 M2-02 接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) |
-| 门户六页与五态 | 支持（M1 证据） | `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 真实数据渲染与状态验证 | M2-01/08 目标环境复验 |
+| 门户六页与五态 | 支持（M1 证据） | `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 真实数据渲染与状态验证；M2-01 staging Web Playwright 回归通过 | M4-08 目标环境复验（本地 M2-01 已验证） |
 | 指标、结构化日志、trace 与脱敏 | 支持（M1 证据） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过；Helm 可选 Prometheus Operator ServiceMonitor（control-plane `/actuator/prometheus`、data-plane `/metrics`，默认关闭，frontend 禁止启用）与静态正反例已验证（#212） | M2-03 本地验证；目标 APM/ServiceMonitor 接入与演练由 M4-08（原 M2-03 #183 目标环境部分） |
 | APM、外部告警通道、ServiceMonitor | 外部阻塞（M4-08） | 产品选型与集群未就绪 | M4-08（原 M2-03） |
 | 实时推送、断线重连、品牌定制、中英双语 | 未支持 | 属 R3/M4 | 不在 M2 试点 |
@@ -131,7 +131,7 @@
 |---|---|---|---|
 | 本地单节点 K3s staging | 支持（M1 证据） | 迁移、RLS、NetworkPolicy、四类 smoke 与重启恢复；不等同生产高可用 | 不作为 M2 目标环境验收替代 |
 | 目标生产形态环境、多节点/托管中间件、Ingress/TLS、GitOps | 外部阻塞（M4-08） | 当前只有本地单节点；目标主机/集群、配额/网络未就绪；生产 values/Secret 引用、Argo CD 清单、预检脚本与 D/E 配置/脚本已准备（#213/#217/#219，静态与本地验证通过） | M4-08（原 M2-01 #181 目标环境部分） |
-| 备份恢复、故障切换与重建 | 外部阻塞（M4-08） | 本地恢复演练与单点 K3s 经验存在；目标环境备份/恢复/重建/故障切换 runbook 操作清单已补齐（#215，待目标环境执行）；M2-05 验证本地备份恢复脚本与演练；目标环境 RPO/RTO 未验证 | M4-08（原 M2-05 #185 目标环境部分） |
+| 备份恢复、故障切换与重建 | 外部阻塞（M4-08） | M2-05 已在 `main@454b479` 本地 k3d staging 完成备份-恢复演练（备份 68.698 s/恢复 69.144 s，恢复后计数与审计前缀一致并继续处置与审计），修复 FORCE RLS 备份账号（`tcgp-db-backup` 临时 Pod）与 `pg_restore --dbname` 缺陷；runbook §5.2/§5.3/§5.4/§5.5 补齐 A/B/C 与 D/E 操作及 F-06 单点风险清单；Compose D 脚本回归通过；目标环境故障切换与 RPO/RTO 未验证 | M4-08（原 M2-05 #185 目标环境部分；证据见 recovery-drill.md §4） |
 | 镜像不可变 digest、SBOM、cosign、发布审批与回滚 | 部分支持 | `.github/workflows/release.yml` 已实现 SBOM/cosign 与发布上传，F-07 禁桩与 Release 触发链路已修复（#193/#195）；ADR-0001 M2 评估结论为暂不拆分镜像流水线，D8 触发条件 M2 复核维持内部评审；M2-06 验收发布脚本/产物回归；目标环境发布/回滚现场演练归 M4-08 | M2-06（本地/CI）/ M4-08（目标环境演练） |
 | 目标环境容量与 SLO 基线 | 外部阻塞（M4-08） | 本地 2,000 终端基线已形成（`main@1b78954`：检测 P95 226.614ms/P99 246.53ms，含审批处置 P95 1776.708ms），M2-07 已固化为回归基线、容量模型草稿与本地 SLO 说明（[perf-baseline.md](perf-baseline.md)）；目标环境未测 | M4-08（原 M2-07 #187 目标环境部分） |
 | 无高危漏洞、密钥/依赖门禁、D8 触发复核 | 部分支持 | M1 内部安全评审与 CI 扫描通过；F-07 配置断言、发布演练与 D8 复核待 M2-06 | M2-06 |
@@ -186,3 +186,4 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 | V1.12 | 2026-12-23 | M2-02 HMAC 盐轮换双写窗口与索引重建完成：KMS 盐派生产出支持版本（fake `RotateHMACKey` / Vault Transit `key_version`），`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启双写窗口，V11 新增过渡列并双写双读，`dataplane rebuild-hmac` 分批校验重建且不可映射 fail-closed；本地契约与 PostgreSQL 集成测试通过；企业 Vault 现场接入与过渡列 contract 清理仍待后续 |
 | V1.13 | 2026-12-23 | M2-02 break-glass 应急账号完成本地代码路径：PBKDF2 校验器 Secret 文件、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、登录与全操作强制审计和 P1（CRITICAL）告警、紧急吊销即时失效；启动断言要求 OIDC 启用且测试请求头关闭；本地标准 OIDC 端到端与状态机单测通过；多副本共享状态与离线审批现场流程归 M4-08 |
 | V1.14 | 2026-12-23 | M2-07 在 `main@1b78954` 完成 2,000 终端本地主链回归（含 M2-04 审批链路合成审批）、容量模型草稿与本地 SLO 基线说明；更新来源限流/背压与目标环境容量/SLO 状态口径，目标环境验收仍归 M4-08 |
+| V1.15 | 2026-12-23 | M2-01 在 `main@454b479` 完成本地 k3d staging 复验（镜像 digest、迁移 8→11、重复部署幂等、四类 smoke）并修复审批中断恢复缺陷 #232；M2-05 完成本地 k3d 备份-恢复演练并修复 K3s 备份/恢复脚本 FORCE RLS 账号与 `--dbname` 缺陷；更新相关支持矩阵状态与 runbook §5.4/§5.5 F-06 风险清单，目标环境验收仍归 M4-08 |

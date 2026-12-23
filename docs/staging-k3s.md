@@ -3,9 +3,9 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-STG-K3S-001 |
-| 验证日期 | 2026-12-22（Asia/Shanghai） |
-| 代码验证基线 | `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171，含 K3s staging 实测缺陷修复与集群 smoke） |
-| 代码基线 CI | main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（`verify`、`secret-scan`、`docs`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage`） |
+| 验证日期 | M1：2026-12-22；M2-01 当前基线复验：2026-12-23（Asia/Shanghai） |
+| 代码验证基线 | M1：`main@1787fb2691169465b870bbc0251f6bc267f24f6d`；M2-01 复验：`main@454b479e97a4627e8601df194c6de761319dcac5`（PR #233，含 staging 发现缺陷 #232 修复）；详见 §11 |
+| 代码基线 CI | M1：main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892)；M2-01：#233 CI run [51258567384](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51258567384) 全绿 |
 | 环境与授权 | 用户明确授权使用 k3d 容器化 K3s 作为 #148 实际部署验收环境；**本地单节点 K3s，不等同于托管云 staging** |
 | 集群 | k3d v5.9.0 创建 `tcgp-staging` 集群；K3s `v1.35.5+k3s1`，1 个 server 节点、0 个 agent；kubectl v1.38.0；Helm v3.16.4；宿主机 Linux 6.8.0 x86_64、8 vCPU、30 GiB |
 | 部署入口 | `scripts/release/deploy-staging.sh`（三角色 Helm release、不可变 digest、迁移 hook、四类真实 staging smoke） |
@@ -153,4 +153,51 @@ bash scripts/release/deploy-staging.sh
 - **单节点限制**：只有一个 K3s 节点；跨 zone 实际打散、节点故障迁移、多副本调度与单节点中间件（PostgreSQL/Kafka 单副本 local-path PVC）高可用未验证。
 - **HPA/PDB**：已验证生产 profile 前端 Deployment、HPA CPU resource metric 与 PDB 对象/状态；未安装外部自定义 metrics adapter，未做负载驱动扩缩容验证；Ingress 控制器与 cert-manager 未在本地集群安装，TLS 终止未验证。
 - **外部能力仍未实现**：真实 OIDC/AD、外部 KMS/Vault、WORM/冷热归档、多区域自治、真实厂商全覆盖、外部 APM/告警通道均未实现或未接入，属于 M2/R3 目标，不算作本次 M1 staging 验证内容。
-- **验证基线**：本记录绑定代码基线 `main@1787fb2`；后续任何可执行代码变更均须重新执行对应验证，不能沿用本记录结论。
+- **验证基线**：§1–§9 记录绑定 M1 代码基线 `main@1787fb2`；M2-01 当前基线复验（`main@454b479`）与迁移升级/重复部署证据见 §11；后续任何可执行代码变更均须重新执行对应验证，不能沿用既有结论。
+
+## 11. M2-01 当前基线复验（2026-12-23，`main@454b479`）
+
+> 本节仅覆盖本地单节点 k3d/K3s staging 的配置/迁移/主链/Web/恢复回归；目标主机/集群、真实 TLS/Ingress、企业 IdP/KMS 与容量/SLO 验收仍归 M4-08。
+
+| 项 | 内容 |
+|---|---|
+| 代码基线 | `main@454b479e97a4627e8601df194c6de761319dcac5`（含 #232 已审批动作中断恢复修复，PR #233） |
+| 运行环境 | 复用既有本地单节点 k3d 集群 `tcgp-staging`（K3s v1.35.5+k3s1，1 server + 0 agent）；kubectl context `k3d-tcgp-staging`；镜像经本地 registry 按 digest 拉取 |
+| 部署命令 | `source .artifacts/staging/staging.env && bash scripts/release/deploy-staging.sh`（三角色 Helm upgrade + 迁移 hook + 四类真实 smoke）；日志 `.artifacts/m2-01-staging/deploy-staging-454b479.log` |
+| 结论 | 当前基线三角色部署、控制面 2/区域 11 迁移升级、重复部署迁移幂等、四类真实 smoke 全部 PASS；本次复验发现并关闭缺陷 #232 |
+
+### 11.1 镜像 digest 与部署修订
+
+| 组件 | 镜像 digest |
+|---|---|
+| control-plane | `ghcr.io/pinglife80/tcgp-control-plane@sha256:4364bcea63e5649e3245b41a8f5c006380f1d14ad303005d5f81e535477f73b6` |
+| data-plane | `ghcr.io/pinglife80/tcgp-data-plane@sha256:cab597448cb2dd11ce7e2b359f3b558823551f8cb7a1d12c8c8b32c26ce13471` |
+| frontend | `ghcr.io/pinglife80/tcgp-frontend@sha256:1d70f26882c06ca43b7e40eb240fcf58ba6c646971b036589639bf820345b5c1` |
+| flyway（迁移 Job） | `flyway/flyway@sha256:90b1598d165bb4b77e33c449f4a940ab5334b2e5df3788d04e60ec54281f2a62` |
+| postgres / kafka / pull-fixture | 沿用既有 digest：`postgres@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae`、`apache/kafka@sha256:3e324d2bd331570676436b24f625e5dcf1facdfbd62efcffabc6b69b1abc13cc`、`python@sha256:8c37df459620ab644e3142a181e01740087b8ad1b0fe52b82529949098fb8e10` |
+
+- 最终 Helm 修订：control-plane `7`、data-plane `6`、frontend `4`（含一次重复部署升级）；三个 release 均 `deployed`，Pod Ready。
+- 首次以当前基线升级（原 M1 基线 `1787fb2` 的镜像/迁移）时，数据面 Flyway 从 8 个迁移前向升级到 11 个（V9 审批、V10 告警生命周期、V11 HMAC 盐轮换过渡列，installed_on `2026-12-23 04:29 UTC`）；控制面保持 2 个迁移。原始证据：`.artifacts/m2-01-staging/` 与集群 `flyway_schema_history`。
+
+### 11.2 迁移升级与重复部署幂等
+
+- 控制面迁移历史 2 条（version 1–2）、区域迁移历史 11 条（version 1–11，V9–V11 为本次升级应用），全部 `success=t`。
+- 重复部署复验（`helm upgrade --install` 对 control-plane/data-plane 使用相同 values/digest）：修订升至 7/6，迁移 Job 日志均输出 `Successfully validated 2/11 migrations` 与 `Schema "public" is up to date. No migration necessary.`，迁移计数保持 `2/11`，业务数据未回退。证据：`.artifacts/m2-01-staging/repeat-upgrade.log`、`.artifacts/m2-01-staging/repeat-migration-logs.txt`。
+- 一次性本地迁移脚本 `bash scripts/release/test-migrations.sh` 在当前基线重跑 PASS（空库/重复迁移 2/11、角色表隔离），日志 `.artifacts/m2-01-staging/test-migrations.log`。
+- 生产 profile 约束回归：`preflight-production.sh` 静态渲染（`CHECK_CLUSTER=0`）PASS（无 latest、生产 profile 禁桩/禁 fake KMS 渲染），`test_helm.py` 25 tests、`test_compose_prod.py` 5 tests、`test_k3s_single.py` 8 tests、`test_release_scripts.py` 8 tests 全部通过；证据 `.artifacts/m2-01-staging/preflight-production-static.log`、`test-*.log`。
+
+### 11.3 四类真实 staging smoke 与缺陷关闭
+
+`deploy-staging.sh` 在当前基线（`454b479`）执行四类真实 smoke 全部 PASS，输出见 `.artifacts/m2-01-staging/deploy-staging-454b479.log`：
+
+- **主链** `tests/e2e/staging-journey.sh`：真实 Syslog UDP + HTTP Pull 双入口、重复幂等、Outbox/Kafka 3 条已发布、Syslog/HTTP FAIL 生成待审批动作并经控制面审批（单人替代 `CHG-STAGING-*`）后 `EFFECTIVE`、加密身份与审批审计、设备拒绝 `FAILED`+告警、回读不一致 `ROLLED_BACK`+告警、超时命令删除数据面 Pod 后新 Pod `RecoverPending` 完成重试 `FAILED`（attempts=2）与终态审计。
+- **授权** `staging-auth.sh`：上下文/角色/最小权限/越权、L3 授权查看与审计提示、双链校验、控制面审计记录。通过。
+- **Web** `staging-web.sh`：真实主链旅程与六页五态/角色/L3/BLOCKED/axe/安全回归全部通过（输出 40 passed）。
+- **恢复** `staging-recovery.sh`：重启前双链 `valid=true`（控制面 53 / 区域 64）与数据库计数 `events/results/actions/audits/outbox_pending=24|24|27|78|0`；控制面/数据面 Pod 重启后规则发布、双链与持久计数保持并通过。
+
+本次复验发现并修复缺陷：#232——已审批动作首次执行途中因 Pod 删除/context cancel 暂停时，`Orchestrator.pause` 将其写回 `CREATED` 而 `approval_state=APPROVED`，导致新 Pod 的 `ClaimPending` 无法领取、超时恢复场景失败。已在 PR #233 修复为保留 `APPROVED` 并增加单元/真实 PostgreSQL 集成回归测试；修复后四类 smoke 全部通过。
+
+### 11.4 边界
+
+- 本地单节点 k3d 复验仅证明当前代码基线的 Helm 配置、迁移幂等、真实入口主链与重启恢复可在本地标准组件复现；不等同于托管云/生产集群、真实 TLS/Ingress、企业 IdP/Vault、HA 或容量/SLO 验收。
+- 当前基线备份-恢复演练另见 [recovery-drill.md](recovery-drill.md) §4；目标环境部署、TLS、现场接入与 HA 归 M4-08，不提前宣称生产验收。
