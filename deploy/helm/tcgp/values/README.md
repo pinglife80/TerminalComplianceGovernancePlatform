@@ -40,7 +40,7 @@
 
 Prometheus Operator ServiceMonitor（M2-03 #212）：values 提供 `serviceMonitor.enabled`（默认 `false`）、`interval`、`scrapeTimeout`、`additionalLabels`、`path`、`relabelings`、`metricRelabelings`。启用后 control-plane 采集 `/actuator/prometheus`、data-plane 采集 `/metrics`，`scheme=http` 通过同命名空间 `http` Service 端口抓取；frontend 不提供指标端点，启用会被 Helm 校验拒绝。生产基线默认关闭以避免目标集群未安装 `monitoring.coreos.com` CRD 时阻断 Argo CD 同步；安装 Prometheus Operator 后按集群 Prometheus 选择器配置 `additionalLabels`（如 `release: kube-prometheus-stack`）再开启。目标环境采集验证归 M4-08（原 M2-03 #183 目标环境部分），不以模板存在冒充已接入。
 
-告警生命周期默认由区域数据面消费 `action_alert`、未发布 outbox、接入背压/死信阈值与配置证书到期产生告警；`ALERT_WORKER_INTERVAL`、`ALERT_ESCALATE_HIGH`、`ALERT_ESCALATE_CRITICAL`、`ALERT_NOTIFY_MAX_ATTEMPTS`、`ALERT_NOTIFY_BACKOFF`、`ALERT_CERT_WARNING` 可通过非敏感 `config` 覆盖。`ALERT_WEBHOOK_URL` 仅在 M4-08 外部通道现场接入后配置可信内网地址（M2-03 本地验证告警规则与降级）；默认使用日志通知渠道，失败重试耗尽后降级并产生失败告警。
+告警生命周期默认由区域数据面消费 `action_alert`、未发布 outbox、接入背压/死信阈值与配置证书到期产生告警；`ALERT_WORKER_INTERVAL`、`ALERT_ESCALATE_HIGH`、`ALERT_ESCALATE_CRITICAL`、`ALERT_NOTIFY_MAX_ATTEMPTS`、`ALERT_NOTIFY_BACKOFF`、`ALERT_CERT_WARNING`、`ALERT_MAINTENANCE_WINDOWS` 可通过非敏感 `config` 覆盖；`ALERT_WEBHOOK_URL` 与 `ALERT_WEBHOOK_SECRET`（或 `*_FILE`）仅由 Secret 注入，M2-03 已在本地 Compose 验证签名 Webhook 失败重试降级与维护窗口延迟补发（`scripts/release/observability-drill.sh`），外部通道地址与升级对象在 M4-08 现场接入后配置可信内网通道；默认使用日志通知渠道，失败重试耗尽后降级并产生失败告警。
 
 高风险动作审批默认要求双人复核（`ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS=2`、`ENFORCEMENT_SINGLE_OPERATOR_MODE=false`）；生产区域 values 必须显式配置审批阈值与窗口，不得静默启用单人替代。`staging-data-plane.yaml` 为单节点合成验证显式开启 `ENFORCEMENT_SINGLE_OPERATOR_MODE=true`，要求审批携带 `changeTicket` 并在 `action_approval` 与审计中声明；该取值不得直接复制到生产区域。
 

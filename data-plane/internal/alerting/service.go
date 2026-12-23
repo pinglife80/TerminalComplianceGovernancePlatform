@@ -26,6 +26,7 @@ type Store interface {
 	GetAlert(context.Context, Scope, string) (Alert, error)
 	ListDeliveryFailures(context.Context, Scope, int) ([]DeliveryFailure, error)
 	ClaimNotification(context.Context, Scope, string, time.Duration, time.Time) (Notification, bool, error)
+	DeferNotification(context.Context, Scope, string, time.Time, string, time.Time) (bool, error)
 	MarkNotificationSent(context.Context, Scope, string, time.Time) error
 	MarkNotificationFailed(context.Context, Scope, string, string, time.Duration, time.Time) (bool, error)
 }
@@ -44,6 +45,7 @@ type ServiceOptions struct {
 	EscalationPolicy   EscalationPolicy
 	NotificationPolicy NotificationPolicy
 	CapacityPolicy     CapacityPolicy
+	MaintenanceWindows []MaintenanceWindow
 	PrimaryAdapter     NotificationAdapter
 	FallbackAdapter    NotificationAdapter
 	WorkerID           string
@@ -56,6 +58,7 @@ type Service struct {
 	escalationPolicy   EscalationPolicy
 	notificationPolicy NotificationPolicy
 	capacityPolicy     CapacityPolicy
+	maintenanceWindows []MaintenanceWindow
 	primary            NotificationAdapter
 	fallback           NotificationAdapter
 	workerID           string
@@ -76,6 +79,7 @@ func NewService(store Store, audit AuditAppender, options ServiceOptions) *Servi
 		escalationPolicy:   options.EscalationPolicy.Normalize(),
 		notificationPolicy: options.NotificationPolicy.Normalize(),
 		capacityPolicy:     options.CapacityPolicy,
+		maintenanceWindows: append([]MaintenanceWindow(nil), options.MaintenanceWindows...),
 		primary:            options.PrimaryAdapter,
 		fallback:           options.FallbackAdapter,
 		workerID:           workerID,
@@ -411,6 +415,28 @@ func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, e
 			break
 		}
 		processed++
+		if window, matched := s.activeMaintenanceWindow(notification, now); matched {
+			if _, err := s.store.DeferNotification(
+				ctx, scope, notification.ID, window.EndsAt, window.Name, now); err != nil {
+				failures = append(failures, err)
+				continue
+			}
+			if s.audit != nil {
+				after, err := json.Marshal(map[string]any{
+					"notification_id": notification.ID, "alert_id": notification.AlertID,
+					"window": window.Name, "deferred_until": window.EndsAt.UTC().Format(time.RFC3339),
+					"note": window.Note,
+				})
+				if err != nil {
+					failures = append(failures, err)
+				} else if err := s.appendAudit(ctx, scope, "system", "alert.notification.deferred",
+					notification.AlertID, nil, after, "SUCCESS", "", now,
+					"notification_id", notification.ID); err != nil {
+					failures = append(failures, err)
+				}
+			}
+			continue
+		}
 		adapter := s.primary
 		if adapter == nil {
 			adapter = s.fallback
@@ -471,6 +497,27 @@ func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, e
 		}
 	}
 	return processed, errors.Join(failures...)
+}
+
+func (s *Service) activeMaintenanceWindow(
+	notification Notification, now time.Time,
+) (MaintenanceWindow, bool) {
+	var selected MaintenanceWindow
+	found := false
+	for _, window := range s.maintenanceWindows {
+		if window.Name == "" || !window.EndsAt.After(window.StartsAt) {
+			continue
+		}
+		if !window.ActiveAt(now) ||
+			!window.Matches(notification.AlertSource, notification.AlertKind, notification.AlertLevel) {
+			continue
+		}
+		if !found || window.EndsAt.Before(selected.EndsAt) {
+			selected = window
+			found = true
+		}
+	}
+	return selected, found
 }
 
 func sanitizeNotificationError(err error) string {

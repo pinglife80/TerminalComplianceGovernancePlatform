@@ -175,6 +175,7 @@ jobs:
           python3 -m unittest scripts/release/test_release_scripts.py
           python3 -m unittest scripts/release/test_compose_prod.py
           python3 -m unittest scripts/release/test_k3s_single.py
+          python3 -m unittest scripts/release/test_observability.py
 
   isolation-redaction:
     runs-on: ubuntu-latest

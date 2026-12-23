@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,5 +86,22 @@ func TestLoadIngestTLSConfig(t *testing.T) {
 		cfg.Ingest.PullClientKeyFile != "/var/run/secrets/tcgp/pull-client.key" ||
 		!cfg.Ingest.PullRequireTLS || cfg.Ingest.HTTPTimeout != 5*time.Second {
 		t.Fatalf("unexpected pull tls config: %+v", cfg.Ingest)
+	}
+}
+
+func TestLoadAlertingMaintenanceAndWebhookConfig(t *testing.T) {
+	t.Setenv("ALERT_WEBHOOK_URL", "http://alert-webhook:9090/notify")
+	t.Setenv("ALERT_WEBHOOK_SECRET", "local-test-secret")
+	t.Setenv("ALERT_WEBHOOK_SECRET_FILE", "/run/secrets/webhook_secret")
+	t.Setenv("ALERT_MAINTENANCE_WINDOWS", `[{"name":"window","startsAt":"2026-12-23T00:00:00Z","endsAt":"2026-12-23T01:00:00Z"}]`)
+	t.Setenv("ALERT_MAINTENANCE_WINDOWS_FILE", "/run/config/maintenance.json")
+
+	cfg := Load()
+	if cfg.Alerting.WebhookURL != "http://alert-webhook:9090/notify" ||
+		cfg.Alerting.WebhookSecret != "local-test-secret" ||
+		cfg.Alerting.WebhookSecretFile != "/run/secrets/webhook_secret" ||
+		cfg.Alerting.MaintenanceWindowsFile != "/run/config/maintenance.json" ||
+		!strings.Contains(cfg.Alerting.MaintenanceWindows, `"name":"window"`) {
+		t.Fatalf("unexpected alerting config: %+v", cfg.Alerting)
 	}
 }

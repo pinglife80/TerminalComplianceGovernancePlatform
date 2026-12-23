@@ -61,6 +61,10 @@ type Alerting struct {
 	NotifyBackoff                 time.Duration
 	WebhookURL                    string
 	WebhookTimeout                time.Duration
+	WebhookSecret                 string
+	WebhookSecretFile             string
+	MaintenanceWindows            string
+	MaintenanceWindowsFile        string
 	CapacityBackpressureThreshold uint64
 	CapacityDeadLetterThreshold   uint64
 	CertWarning                   time.Duration
@@ -236,6 +240,10 @@ func Load() Config {
 			NotifyBackoff:                 durationEnv("ALERT_NOTIFY_BACKOFF", time.Second),
 			WebhookURL:                    env("ALERT_WEBHOOK_URL", ""),
 			WebhookTimeout:                durationEnv("ALERT_WEBHOOK_TIMEOUT", 3*time.Second),
+			WebhookSecret:                 env("ALERT_WEBHOOK_SECRET", ""),
+			WebhookSecretFile:             env("ALERT_WEBHOOK_SECRET_FILE", ""),
+			MaintenanceWindows:            env("ALERT_MAINTENANCE_WINDOWS", ""),
+			MaintenanceWindowsFile:        env("ALERT_MAINTENANCE_WINDOWS_FILE", ""),
 			CapacityBackpressureThreshold: uint64(intEnv("ALERT_CAPACITY_BACKPRESSURE_THRESHOLD", 1000)),
 			CapacityDeadLetterThreshold:   uint64(intEnv("ALERT_CAPACITY_DLQ_THRESHOLD", 100)),
 			CertWarning:                   durationEnv("ALERT_CERT_WARNING", 720*time.Hour),

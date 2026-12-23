@@ -115,3 +115,33 @@ groups:
         annotations:
           summary: 区域同步滞后超过 30 分钟
           description: 对账差异持续 30 分钟未收敛，区域可能离线或拒绝下发，按 runbook 升级。
+
+  - name: tcgp-capacity
+    rules:
+      - alert: IngestDeadLetterHigh
+        expr: sum(increase(ingest_events_total{stage="dead_lettered"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          category: capacity
+        annotations:
+          summary: 接入链路产生死信
+          description: 近 5 分钟出现死信事件，检查原始报文格式、字段映射与死信队列；区域告警 worker 同步产生 CAPACITY/INGEST_DEAD_LETTER 告警。
+      - alert: IngestBackpressureHigh
+        expr: sum(increase(ingest_events_total{stage=~"backpressured|rate_limited|sink_errors"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          category: capacity
+        annotations:
+          summary: 接入出现背压、限流或落盘错误
+          description: 近 5 分钟出现背压/限流/落盘错误计数，检查采集源速率、下游数据库与消费能力；区域告警 worker 同步产生 CAPACITY/INGEST_BACKPRESSURE 告警。
+      - alert: IngestBackpressureCritical
+        expr: sum(increase(ingest_events_total{stage=~"backpressured|rate_limited|sink_errors"}[5m])) > 100
+        for: 1m
+        labels:
+          severity: critical
+          category: capacity
+        annotations:
+          summary: 接入背压或丢弃持续放大
+          description: 5 分钟内背压/限流/落盘错误超过 100 条，按 runbook 限流上游并检查区域数据面与 PostgreSQL。
