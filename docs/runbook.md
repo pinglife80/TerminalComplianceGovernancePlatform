@@ -208,7 +208,7 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
    gh release download <tag> --pattern 'release-digests.txt'
    ```
    `COSIGN_IDENTITY_REGEXP` / `COSIGN_OIDC_ISSUER` 可覆盖默认校验身份（默认绑定本仓库 `release.yml` 的 main/tag 工作流身份与 GitHub OIDC issuer）；本地/CI 合成 fixture 回归使用伪 `gh`/`cosign`/`docker`，不访问真实仓库或触发发布。
-   历史 v0.4.0/v0.5.0 在 #196 修复前创建，缺少 Release 资产（`verify-release.sh` 会显式报缺失）；正式补齐由 release-please 0.6.0 PR 合并、`prod` 环境人工审批后由当前流水线生成，未完成前不得宣称正式 Release 资产齐全。
+   历史 v0.4.0/v0.5.0 在 #196 修复前创建、v0.6.0 在镜像安全门禁与 Chart 打包修复前创建，均缺少完整 Release 资产，不作为验收证据（`verify-release.sh` 会显式报缺失）。正式 [v0.6.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.6.1) 已在 `main@6ec88e3` 经 release-please 与 `prod` 环境人工审批后发布：7 个资产齐全、4 镜像固定 sha256 digest、cosign 签名与 SPDX SBOM attestation、多架构与 `verify-release.sh v0.6.1`（含 `CHECK_IMAGES=1`）自校验全部通过；发布镜像前强制 Trivy `CRITICAL,HIGH` 门禁并已修复基础镜像与 Tomcat CVE-2026-118028。目标环境的发布/回滚现场演练仍归 M4-08。
 > staging 部署已在代码基线 `1787fb2` 的本地单节点 K3s 上验证（见 [staging-k3s.md](staging-k3s.md)）；以下生产集群、域名证书、中间件与外部凭据步骤按选定的 A/B/C 部署形态（[ADR-0008](adr/0008-deployment-topologies.md)，默认推荐 C）作为目标操作约定，尚未在目标生产环境验证。任何实际执行后必须补充当前 SHA、环境与命令证据，不得用本地单节点或开发机结果替代目标环境验收。
 
 6. staging 部署（必须使用 Release 中的 digest）：
