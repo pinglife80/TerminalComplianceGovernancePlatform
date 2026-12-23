@@ -7,6 +7,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARTIFACT_DIR="${PERF_ARTIFACT_DIR:-${ROOT_DIR}/.artifacts/perf}"
 COMPOSE_PROJECT_NAME="${PERF_COMPOSE_PROJECT_NAME:-tcgp-perf-baseline}"
 export ROOT_DIR COMPOSE_PROJECT_NAME
+export PERF_ARTIFACT_DIR="${ARTIFACT_DIR}"
 export E2E_CONTROL_PORT="${PERF_CONTROL_PORT:-28280}"
 export E2E_DATA_PLANE_PORT="${PERF_DATA_PLANE_PORT:-28281}"
 export E2E_SYSLOG_PORT="${PERF_SYSLOG_PORT:-11534}"
@@ -48,6 +49,7 @@ cleanup() {
   local status=$?
   [[ -n "${RESOURCE_PID:-}" ]] && kill "${RESOURCE_PID}" 2>/dev/null || true
   [[ -n "${SENDER_PID:-}" ]] && kill "${SENDER_PID}" 2>/dev/null || true
+  [[ -n "${APPROVER_PID:-}" ]] && kill "${APPROVER_PID}" 2>/dev/null || true
   if [[ "${PERF_KEEP_STACK:-0}" != "1" ]]; then
     "${compose[@]}" logs --no-color > "${ARTIFACT_DIR}/compose-${RUN_ID}.log" 2>&1 || true
     "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -175,6 +177,104 @@ done
 [[ "${CONSUMER_READY}" == "1" ]] || { echo "FAIL Kafka 消费组未在 60s 内就绪" >&2; exit 1; }
 echo "PASS Kafka 消费组就绪（含冷启动 __consumer_offsets 初始化）"
 
+APPROVER_STOP="${ARTIFACT_DIR}/.approver-stop"
+APPROVER_LOG="${ARTIFACT_DIR}/approver.log"
+start_approver() {
+  rm -f "${APPROVER_STOP}"
+  python3 - "${CONTROL_BASE}" "${TENANT_ID}" "${REGION_ID}" "${RUN_ID}" "${APPROVER_STOP}" <<'PY' > "${APPROVER_LOG}" 2>&1 &
+import concurrent.futures
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+base, tenant, region, run_id, stop_file = sys.argv[1:6]
+stop = Path(stop_file)
+headers = {
+    "X-Tenant-Id": tenant,
+    "X-Region-Id": region,
+    "X-Roles": "ADMIN",
+    "X-User-Id": "perf-approver",
+}
+
+
+def fetch_pending():
+    url = base + "/api/v1/actions?" + urllib.parse.urlencode(
+        {"state": "CREATED", "page": 1, "pageSize": 200})
+    request = urllib.request.Request(url, headers=dict(headers))
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    return [
+        item["actionId"]
+        for item in body.get("items", [])
+        if item.get("approvalState") == "PENDING"
+    ]
+
+
+def approve(action_id):
+    payload = {
+        "approved": True,
+        "note": "性能基线合成负载审批",
+        "changeTicket": "CHG-PERF-" + run_id,
+    }
+    request = urllib.request.Request(
+        base + "/api/v1/actions/" + action_id + ":approve",
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            **headers,
+            "Content-Type": "application/json",
+            "X-Request-Id": "perf-approve-" + action_id,
+            "Idempotency-Key": ("perf-approve-" + run_id + "-" + action_id)[:128],
+        },
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        response.read()
+        if response.status != 200:
+            raise RuntimeError(f"HTTP {response.status}")
+
+
+pool = concurrent.futures.ThreadPoolExecutor(max_workers=24)
+inflight = {}
+failures = {}
+fetch_errors = 0
+try:
+    while not stop.exists():
+        try:
+            pending = fetch_pending()
+            fetch_errors = 0
+        except Exception as error:  # noqa: BLE001
+            fetch_errors += 1
+            print(f"审批待办轮询失败 count={fetch_errors} error={error}",
+                  file=sys.stderr, flush=True)
+            if fetch_errors >= 20:
+                raise SystemExit(f"FAIL 性能基线审批轮询连续失败: {error}")
+            time.sleep(0.2)
+            continue
+        for action_id in pending:
+            if action_id in inflight:
+                continue
+            inflight[action_id] = pool.submit(approve, action_id)
+        for action_id in [key for key, future in inflight.items() if future.done()]:
+            future = inflight.pop(action_id)
+            try:
+                future.result()
+            except Exception as error:  # noqa: BLE001
+                failures[action_id] = failures.get(action_id, 0) + 1
+                print(f"审批失败 action={action_id} attempt={failures[action_id]} error={error}",
+                      file=sys.stderr, flush=True)
+                if failures[action_id] >= 3:
+                    raise SystemExit(f"FAIL 性能基线审批连续失败 action={action_id}: {error}")
+        time.sleep(0.05)
+finally:
+    pool.shutdown(wait=True, cancel_futures=True)
+PY
+  APPROVER_PID=$!
+}
+
 START_MS=$(( $(date +%s%3N) + 1000 ))
 python3 tests/e2e/perf_load.py write-http \
   --run-id "${RUN_ID}" --tenant "${TENANT_ID}" --region "${REGION_ID}" \
@@ -193,6 +293,7 @@ rm -f "${SENDER_RC_FILE}"
   echo $? > "${SENDER_RC_FILE}"
 ) &
 SENDER_PID=$!
+start_approver
 
 echo "==> 3. 持续采样 Outbox 积压、资源与完成状态（截止 ${TIMEOUT_SECONDS}s）"
 printf 'timestamp_ms,events,results,actions_effective,audit,outbox_pending,outbox_max_age_ms\n' > "${ARTIFACT_DIR}/timeseries.csv"
@@ -221,6 +322,11 @@ while true; do
     wait "${SENDER_PID}" || true
     SENDER_DONE=1
   fi
+  if [[ -n "${APPROVER_PID:-}" ]] && ! kill -0 "${APPROVER_PID}" 2>/dev/null; then
+    echo "FAIL 性能基线审批工作进程提前退出" >&2
+    cat "${APPROVER_LOG}" >&2 || true
+    exit 1
+  fi
   ROW="$(psql_region "SELECT (SELECT count(*) FROM event_record WHERE event_id LIKE 'perf-%-${RUN_ID}-%'), (SELECT count(*) FROM compliance_result r JOIN event_record e ON e.tenant_id=r.tenant_id AND e.region_id=r.region_id AND e.event_id=r.event_id WHERE e.event_id LIKE 'perf-%-${RUN_ID}-%'), (SELECT count(DISTINCT a.id) FROM action a JOIN event_record e ON e.tenant_id=a.tenant_id AND e.region_id=a.region_id AND e.device_id_hash=a.device_id_hash WHERE e.event_id LIKE 'perf-%-${RUN_ID}-%' AND a.state='EFFECTIVE'), (SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}'), (SELECT count(*) FROM outbox WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND published_at IS NULL), (SELECT COALESCE(ROUND(EXTRACT(EPOCH FROM (now()-min(created_at)))*1000,3),0) FROM outbox WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND published_at IS NULL);")"
   IFS='|' read -r EVENTS RESULTS EFFECTIVE AUDIT OUTBOX_PENDING OUTBOX_AGE <<< "${ROW}"
   NOW_MS="$(date +%s%3N)"
@@ -242,6 +348,11 @@ while true; do
 done
 touch "${RESOURCE_STOP}"
 wait "${RESOURCE_PID}" || true
+touch "${APPROVER_STOP}"
+wait "${APPROVER_PID}" || true
+if [[ -s "${APPROVER_LOG}" ]]; then
+  cat "${APPROVER_LOG}" >&2
+fi
 cat "${ARTIFACT_DIR}/syslog-sender.log"
 echo "PASS 负载与处置完成: events=${EVENTS} results=${RESULTS} effective=${EFFECTIVE} audit=${AUDIT} outbox_pending=${OUTBOX_PENDING} elapsed_ms=$(( $(date +%s%3N) - START_MS ))"
 
@@ -314,6 +425,9 @@ psql_region "SELECT json_build_object(
   'actions_effective', (SELECT count(*) FROM action a JOIN event_record e ON e.tenant_id=a.tenant_id AND e.region_id=a.region_id AND e.device_id_hash=a.device_id_hash WHERE e.tenant_id='${TENANT_ID}' AND e.region_id='${REGION_ID}' AND e.event_id LIKE 'perf-%-${RUN_ID}-%' AND a.state='EFFECTIVE'),
   'actions_by_state', COALESCE((SELECT json_object_agg(state, c) FROM (SELECT a.state, count(*) AS c FROM action a JOIN event_record e ON e.tenant_id=a.tenant_id AND e.region_id=a.region_id AND e.device_id_hash=a.device_id_hash WHERE e.tenant_id='${TENANT_ID}' AND e.region_id='${REGION_ID}' AND e.event_id LIKE 'perf-%-${RUN_ID}-%' GROUP BY a.state) s), '{}'::json),
   'audit_records', (SELECT count(*) FROM audit_record WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}'),
+  'terminal_audits', (SELECT count(*) FROM audit_record au JOIN action a ON a.tenant_id=au.tenant_id AND a.region_id=au.region_id AND a.command_id=au.resource WHERE au.tenant_id='${TENANT_ID}' AND au.region_id='${REGION_ID}' AND au.action='command.completed'),
+  'approval_audits', (SELECT count(*) FROM audit_record au WHERE au.tenant_id='${TENANT_ID}' AND au.region_id='${REGION_ID}' AND au.action IN ('action.approval.requested','action.approval.approved','action.approval.rejected','action.approval.expired')),
+  'action_approvals', (SELECT count(*) FROM action_approval WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}'),
   'outbox_total', (SELECT count(*) FROM outbox WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}'),
   'outbox_published', (SELECT count(*) FROM outbox WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND published_at IS NOT NULL),
   'outbox_unpublished', (SELECT count(*) FROM outbox WHERE tenant_id='${TENANT_ID}' AND region_id='${REGION_ID}' AND published_at IS NULL),

@@ -63,7 +63,7 @@
 | HTTP Pull | 支持（M1 证据）；传输加密支持（M2-04 基线） | 主链、重复幂等、重放与 staging 已验证；TLS/mTLS/自定义 CA/HTTPS 强制测试通过 | 目标环境由 M2-01/07 验证（#188 关闭） |
 | Syslog/HTTP Pull 字段字典与脱敏样例 | 支持（M2-04 基线） | 字段字典、类型转换、降级口径与合成 golden 样例见 [m2-pilot-ingest-field-dictionary.md](m2-pilot-ingest-field-dictionary.md)；normalize/pipeline 回归测试通过 | 新字段/协议按变更流程更新字典与样例（原缺口 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) 关闭） |
 | 基础标准化与死信重放 | 支持（M1 证据） | 字段映射、时间校验、L3 脱敏与幂等 DLQ 重放通过 M1 验证 | 按 [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191) 补齐试点字段 |
-| 来源限流/背压 | 部分支持 | 数据面具备按来源限流与 DLQ 计数/告警代码与单测；未在目标环境负载下验证 | M2-07 目标环境容量基线验证 |
+| 来源限流/背压 | 部分支持 | 数据面具备按来源限流与 DLQ 计数/告警代码与单测；M2-07 本地 2,000 终端回归无死信/告警，但未在目标环境负载下验证 | M4-08 目标环境容量基线验证 |
 | 质量分（FR-NRM-03） | 未支持 | 无完整质量分输出 | 不在 M2 试点；后续 R1 收口 |
 | SNMP/DHCP/DNS/RADIUS/TACACS+/AD/LDAP/NetFlow/OpenTelemetry/Telegraf/Prometheus/CEF/LEEF 等 | 未支持 | 仅有设计覆盖，当前无对应生产采集适配 | 不在 M2 试点；M3/后续按支持矩阵扩展 |
 
@@ -133,7 +133,7 @@
 | 目标生产形态环境、多节点/托管中间件、Ingress/TLS、GitOps | 外部阻塞（M4-08） | 当前只有本地单节点；目标主机/集群、配额/网络未就绪；生产 values/Secret 引用、Argo CD 清单、预检脚本与 D/E 配置/脚本已准备（#213/#217/#219，静态与本地验证通过） | M4-08（原 M2-01 #181 目标环境部分） |
 | 备份恢复、故障切换与重建 | 外部阻塞（M4-08） | 本地恢复演练与单点 K3s 经验存在；目标环境备份/恢复/重建/故障切换 runbook 操作清单已补齐（#215，待目标环境执行）；M2-05 验证本地备份恢复脚本与演练；目标环境 RPO/RTO 未验证 | M4-08（原 M2-05 #185 目标环境部分） |
 | 镜像不可变 digest、SBOM、cosign、发布审批与回滚 | 部分支持 | `.github/workflows/release.yml` 已实现 SBOM/cosign 与发布上传，F-07 禁桩与 Release 触发链路已修复（#193/#195）；ADR-0001 M2 评估结论为暂不拆分镜像流水线，D8 触发条件 M2 复核维持内部评审；M2-06 验收发布脚本/产物回归；目标环境发布/回滚现场演练归 M4-08 | M2-06（本地/CI）/ M4-08（目标环境演练） |
-| 目标环境容量与 SLO 基线 | 外部阻塞（M4-08） | 本地 2,000 终端基线已形成（P95 224.383ms/P99 242.109ms），M2-07 固化为回归基线；目标环境未测 | M4-08（原 M2-07 #187 目标环境部分） |
+| 目标环境容量与 SLO 基线 | 外部阻塞（M4-08） | 本地 2,000 终端基线已形成（`main@1b78954`：检测 P95 226.614ms/P99 246.53ms，含审批处置 P95 1776.708ms），M2-07 已固化为回归基线、容量模型草稿与本地 SLO 说明（[perf-baseline.md](perf-baseline.md)）；目标环境未测 | M4-08（原 M2-07 #187 目标环境部分） |
 | 无高危漏洞、密钥/依赖门禁、D8 触发复核 | 部分支持 | M1 内部安全评审与 CI 扫描通过；F-07 配置断言、发布演练与 D8 复核待 M2-06 | M2-06 |
 
 ## 4. P0 缺口清单与承接 Issue
@@ -185,3 +185,4 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 | V1.11 | 2026-12-23 | M2-02 HMAC 盐 KDF 改造完成：KMS `DeriveHMACSalt` 按 `KDF(租户主密钥, region_id)` 派生（fake 与 Vault Transit hmac 语义一致），身份派生器内存缓存并在启动时 fail-closed，不落库/不导出；盐轮换双写/索引重建与企业 Vault 现场接入仍待后续 |
 | V1.12 | 2026-12-23 | M2-02 HMAC 盐轮换双写窗口与索引重建完成：KMS 盐派生产出支持版本（fake `RotateHMACKey` / Vault Transit `key_version`），`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启双写窗口，V11 新增过渡列并双写双读，`dataplane rebuild-hmac` 分批校验重建且不可映射 fail-closed；本地契约与 PostgreSQL 集成测试通过；企业 Vault 现场接入与过渡列 contract 清理仍待后续 |
 | V1.13 | 2026-12-23 | M2-02 break-glass 应急账号完成本地代码路径：PBKDF2 校验器 Secret 文件、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、登录与全操作强制审计和 P1（CRITICAL）告警、紧急吊销即时失效；启动断言要求 OIDC 启用且测试请求头关闭；本地标准 OIDC 端到端与状态机单测通过；多副本共享状态与离线审批现场流程归 M4-08 |
+| V1.14 | 2026-12-23 | M2-07 在 `main@1b78954` 完成 2,000 终端本地主链回归（含 M2-04 审批链路合成审批）、容量模型草稿与本地 SLO 基线说明；更新来源限流/背压与目标环境容量/SLO 状态口径，目标环境验收仍归 M4-08 |

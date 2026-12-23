@@ -22,7 +22,7 @@
 
 - [ ] 部署形态配置与最小生产基线（本地可验证）：A/B/C Helm values、Argo CD 清单、NetworkPolicy、迁移 Job、生产预检具备；D/E 生产 Compose、最小生产 values、预检/安装/备份恢复脚本具备，并通过静态渲染、脚本回归与本地 Compose/本地 k3d 验证；生产 profile fail-closed，无 `latest` 或明文密钥（G-M2-01）。
   - 证据：本地渲染/静态检查输出、脚本回归测试与本地 k3d staging 部署/迁移证据；目标环境部署证据见 M4-08。
-- [ ] 真实 OIDC/AD 联邦、break-glass 与外部 KMS/Vault 适配完成并经本地标准组件或兼容实现验证，生产 profile 禁用测试桩认证并有配置断言；密钥轮换、历史读取与依赖故障 fail-closed 代码路径与反例测试通过（G-M2-02）。
+- [x] 真实 OIDC/AD 联邦、break-glass 与外部 KMS/Vault 适配完成并经本地标准组件或兼容实现验证，生产 profile 禁用测试桩认证并有配置断言；密钥轮换、历史读取与依赖故障 fail-closed 代码路径与反例测试通过（G-M2-02）。
   - 证据：本地标准 IdP/Vault 或协议级契约测试、拒绝用例、生产配置断言；企业 IdP/KMS 现场联调见 M4-08。
 - [ ] 指标、结构化日志、全链路追踪、ServiceMonitor 模板、告警规则与通知降级代码路径落地并在本地验证，敏感字段仍脱敏，关键告警（对账、投递、处置、证书、容量）规则与本地演练留痕（G-M2-03）。
   - 证据：本地 Prometheus/告警路由输出与测试；APM/商业通道与目标集群采集见 M4-08。
@@ -31,7 +31,8 @@
   - 证据：本地恢复演练原始输出与耗时；目标环境 HA 故障切换、RPO/RTO 与 D/E 逐环境风险接受见 M4-08。
 - [ ] 镜像签名、SBOM、不可变 digest、漏洞与密钥门禁通过，无未处理高危漏洞，D8 外部评审触发条件已复核；发布脚本与产物校验有 CI/本地回归证据（G-M2-06）。
   - 证据：CI 与本地脚本回归；目标环境发布/回滚演练见 M4-08。
-- [ ] 本地/测试环境形成试点规模性能、错误率、积压与容量回归基线（沿用 2,000 终端口径并明确环境和数据边界），不替代 M3 的 1 万终端或 M4-08 目标环境容量验收（G-M2-07）。
+- [x] 本地/测试环境形成试点规模性能、错误率、积压与容量回归基线（沿用 2,000 终端口径并明确环境和数据边界），不替代 M3 的 1 万终端或 M4-08 目标环境容量验收（G-M2-07）。
+  - 证据：`main@1b78954` 本地 Compose 2,000 终端主链回归 PASS（Syslog/HTTP Pull 各 1,000），检测 P95 226.614 ms、处置 P95 1776.708 ms（含合成自动审批）、API 读 P95 ≤ 9.836 ms，成功率 100%、积压最终 0；见 [perf-baseline.md](perf-baseline.md) 与 `.artifacts/perf-m2-1b78954/`。
 - [ ] R1 主链、角色/权限、L3 脱敏、审计校验、回滚、告警规则与本地备份恢复演练通过，完成 M2 功能与代码基线 Go/No-Go 验收与复盘（G-M2-08）。
 
 **M2 不做**：目标生产主机/集群实际部署、企业 IdP/AD 与生产 KMS/Vault 现场联调、商业 APM/外部告警通道接入、目标环境 HA/故障切换与 RPO/RTO 验收、目标环境容量/SLO 基线与单区域试点上线 Go/No-Go（以上归 M4-08）；多区域部署与联邦查询、3 区域/1 万终端/72 小时断网自治、WORM 冷热归档、运营报表与订阅、准入联动、高级名单、多厂商全矩阵、行为基线与模型、合规标准库、10 万终端与 50,000 EPS、门户品牌定制与成本优化、正式等保测评与外部渗透（D8 未触发时）。上述内容归 M3、M4（含 M4-08）或触发式决策。
@@ -76,14 +77,14 @@
 | 对应规范 | FR-GOV-03、NFR-SEC-01；ADR-0004、ADR-0006；D2、D5；[compliance-baseline.md](compliance-baseline.md) |
 | 不做范围 | 不在 M2 完成企业生产 IdP/AD 与生产 KMS/Vault 的现场接入、凭证联调与场址验收（归 M4-08）；不建设企业 IdP 或密钥产品本身；不保留生产可用的 `X-Roles` 直通；不将 fake KMS 结果作为生产密钥闭环 |
 
-当前进展（2026-12-23）：数据面已实现 Vault Transit KMS 适配器（`L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_*` 配置，令牌支持环境变量或 Secret 文件），并补充本地契约测试（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、503/403/取消超时 fail-closed、配置校验）；HMAC 盐已改为由 KMS 按 `KDF(租户主密钥, region_id)` 派生（`L3_HMAC_TENANT_KEY_ID`，本地 fake 与 Vault Transit `hmac` 语义一致，仅进程内存缓存、不落库/不导出），身份派生器在启动时预取盐并 fail-closed；HMAC 盐轮换双写窗口与索引重建已完成（`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`、KMS 盐版本化、V11 过渡列双写双读、`dataplane rebuild-hmac` 分批校验重建与 fail-closed，见 runbook §7.3.2），本地契约与 PostgreSQL 集成测试通过；break-glass 应急账号已实现单账号 PBKDF2 校验器文件（外部 Secret/KMS/Vault 挂载）、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、应急会话全操作强制审计与 P1（CRITICAL）告警、紧急吊销即时失效，并经本地标准 OIDC 测试 IdP 端到端与状态机单元测试验证（runbook §7.3.3）；本地/测试仍使用 fake KMS。企业 Vault 现场联调、多副本共享状态与离线审批流程尚未完成（现场部分归 M4-08）。
+当前进展（2026-12-23）：数据面已实现 Vault Transit KMS 适配器（`L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_*` 配置，令牌支持环境变量或 Secret 文件），并补充本地契约测试（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、503/403/取消超时 fail-closed、配置校验）；HMAC 盐已改为由 KMS 按 `KDF(租户主密钥, region_id)` 派生（`L3_HMAC_TENANT_KEY_ID`，本地 fake 与 Vault Transit `hmac` 语义一致，仅进程内存缓存、不落库/不导出），身份派生器在启动时预取盐并 fail-closed；HMAC 盐轮换双写窗口与索引重建已完成（`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`、KMS 盐版本化、V11 过渡列双写双读、`dataplane rebuild-hmac` 分批校验重建与 fail-closed，见 runbook §7.3.2），本地契约与 PostgreSQL 集成测试通过；break-glass 应急账号已实现单账号 PBKDF2 校验器文件（外部 Secret/KMS/Vault 挂载）、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、应急会话全操作强制审计与 P1（CRITICAL）告警、紧急吊销即时失效，并经本地标准 OIDC 测试 IdP 端到端与状态机单元测试验证（runbook §7.3.3）；控制面 OIDC 本地技术准备、生产 profile 禁桩与外部 KMS/Vault 本地适配均已完成并经本地标准组件/契约与反例测试验证；本地/测试仍使用 fake KMS。企业 Vault 现场联调、多副本共享状态与离线审批流程尚未完成（现场部分归 M4-08）。
 
 **验收标准**
 
-- [ ] OIDC Authorization Code + PKCE、AD/LDAP 组映射、角色最小权限、MFA、会话与登出、租户/区域上下文校验按 ADR-0006 完成代码路径与拒绝用例，并使用本地标准 IdP（如 Keycloak）或等价兼容实现验证；未匹配组默认拒绝。
+- [x] OIDC Authorization Code + PKCE、AD/LDAP 组映射、角色最小权限、MFA、会话与登出、租户/区域上下文校验按 ADR-0006 完成代码路径与拒绝用例，并使用本地标准 IdP（如 Keycloak）或等价兼容实现验证；未匹配组默认拒绝。
 - [x] break-glass 账号按 ADR-0006 完成双人审批、短 TTL、全量审计与告警的代码路径与本地演练，凭证不落仓库。
-- [ ] 外部 KMS/Vault 适配器完成信封加密与 HMAC 盐派生（KDF(租户主密钥, region_id)）、DEK/KEK 轮换、懒重加密、历史读取与依赖故障 fail-closed；使用本地 Vault/dev 或协议级契约测试验证，生产 profile 禁止 `L3_FAKE_KMS_*`。
-- [ ] 生产 profile 关闭测试桩请求头与 fake KMS，配置断言与越权、跨租户/跨区域反例测试完成；企业 IdP/KMS 现场联调、真实组/租户声明验证与证据归档归 M4-08。
+- [x] 外部 KMS/Vault 适配器完成信封加密与 HMAC 盐派生（KDF(租户主密钥, region_id)）、DEK/KEK 轮换、懒重加密、历史读取与依赖故障 fail-closed；使用本地 Vault/dev 或协议级契约测试验证，生产 profile 禁止 `L3_FAKE_KMS_*`。
+- [x] 生产 profile 关闭测试桩请求头与 fake KMS，配置断言与越权、跨租户/跨区域反例测试完成；企业 IdP/KMS 现场联调、真实组/租户声明验证与证据归档归 M4-08。
 
 ### M2-03 可观测性与告警代码路径（本地可验证）
 
@@ -164,11 +165,13 @@
 | 对应规范 | NFR-PERF-01/02/04；系统设计 §10.3、§11.3；[metrics.md](metrics.md) |
 | 不做范围 | 不在 M2 执行目标环境容量与 SLO 验收（归 M4-08）；不执行 M3 的 1 万终端压测与 M4 的 10 万终端/50,000 EPS 验证；不将本地 Compose/k3d 基线外推为目标环境结论 |
 
+当前进展（2026-12-23）：已在本地 Compose 以当前代码基线 `main@1b78954` 完成 2,000 终端真实主链回归（Syslog UDP + HTTP Pull 各 1,000，90 s 窗口、约 22.2 事件/秒），并适配 M2-04 高风险动作审批闭环：`perf-baseline.sh` 通过控制面审批接口合成自动审批（`ENFORCEMENT_SINGLE_OPERATOR_MODE=true`，`CHG-PERF-<runId>`），`perf_analyze.py` 区分终态命令审计与审批审计；实测事件/结果/处置/生效/终态审计 2000/2000/2000/2000/2000，检测 P95 226.614 ms、处置回读 P95 1776.708 ms、API 读 P95 ≤ 9.836 ms、成功率 100%、Outbox 最终未发布 0、错误率与死信/告警 0；容量模型草稿与本地 SLO 回归基线已写入 [perf-baseline.md](perf-baseline.md)，原始产物归档 `.artifacts/perf-m2-1b78954/`。目标环境试点容量与 SLO 基线仍归 M4-08。
+
 **验收标准**
 
-- [ ] 在本地/测试环境按 2,000 终端试点规模执行可重复主链负载，记录检测 P50/P95/P99、处置回读时延、API 读时延、错误率、Outbox/Kafka 积压、处置成功率与资源峰值，并固化为回归脚本/基线。
-- [ ] 检测达到 NFR-PERF-01（P95 ≤ 10s、P99 ≤ 30s）、处置达到 NFR-PERF-02（P95 ≤ 5s）、API 达到 NFR-PERF-04（P95 ≤ 300ms），未达标项有定位与整改或本地回归豁免记录。
-- [ ] 形成容量模型草稿（CPU/内存/存储/分区/连接池余量）与 SLO 基线说明，明确本地/测试环境、数据规模、合成数据口径和不能外推的边界；目标环境试点容量与 SLO 基线归 M4-08。
+- [x] 在本地/测试环境按 2,000 终端试点规模执行可重复主链负载，记录检测 P50/P95/P99、处置回读时延、API 读时延、错误率、Outbox/Kafka 积压、处置成功率与资源峰值，并固化为回归脚本/基线。
+- [x] 检测达到 NFR-PERF-01（P95 ≤ 10s、P99 ≤ 30s）、处置达到 NFR-PERF-02（P95 ≤ 5s）、API 达到 NFR-PERF-04（P95 ≤ 300ms），未达标项有定位与整改或本地回归豁免记录。
+- [x] 形成容量模型草稿（CPU/内存/存储/分区/连接池余量）与 SLO 基线说明，明确本地/测试环境、数据规模、合成数据口径和不能外推的边界；目标环境试点容量与 SLO 基线归 M4-08。
 
 ### M2-08 M2 功能与代码基线收口验收
 
@@ -269,3 +272,4 @@
 |---|---|---|
 | V1.0 | 2026-12-22 | 首次建立 M2 清单（R1 产品化与单区域生产试点） |
 | V2.0 | 2026-12-23 | 按项目决策重新基线：M2 聚焦 R1 功能完备与本地可验证生产级代码路径；目标环境部署、现场身份/KMS/APM 接入、HA/灾备、容量/SLO 与试点上线 Go/No-Go 迁移至 M4-08；D/E 明确为单区域试点默认最小试点形态；安全与数据主权底线不下移 |
+| V2.1 | 2026-12-23 | M2-02 本地代码路径验收收口（#182 关闭）；M2-07 在 `main@1b78954` 完成 2,000 终端本地回归、容量模型草稿与 SLO 基线说明 |
