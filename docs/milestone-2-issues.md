@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-001 |
-| 版本 | V2.3 |
+| 版本 | V2.4 |
 | 里程碑 | M2：R1 功能完备与生产级代码路径就绪（对应系统设计 R1 能力收口；目标生产环境验证与单区域试点上线归 M4-08） |
 | 当前状态 | active（2026-12-22 启动；2026-12-23 重新基线：M2 聚焦本地/标准组件可验证的功能与生产级代码路径，M2-04 执行中，外部目标环境不再阻塞 M2） |
 | 当前事实基线 | M1 代码验证基线 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171），main CI run 50961638892 全绿；边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md) 与 [roadmap.md](roadmap.md) |
@@ -150,11 +150,11 @@
 **验收标准**
 
 - [ ] 镜像构建、SBOM、cosign 签名与验证流程落地，发布可追溯到提交；正式 Release 产物与镜像 digest 清单完整，部署使用不可变 digest。
-- [ ] 漏洞、密钥扫描、依赖审查与发布审批门禁通过；无未处理高危漏洞；必要人工补产物按流程记录并补自动化。
-- [ ] Release 解析与产物校验脚本有合成 fixture 回归并接入 CI；发布流水线与发布脚本静态验证通过；目标环境发布/回滚现场演练归 M4-08。
-- [ ] 按内部安全评审 2026-12 与 D8 触发条件复核外部安全评估需求；F-07 桩请求头配置断言与本地演练完成。
+- [x] 漏洞、密钥扫描、依赖审查与发布审批门禁通过；无未处理高危漏洞；必要人工补产物按流程记录并补自动化。
+- [x] Release 解析与产物校验脚本有合成 fixture 回归并接入 CI；发布流水线与发布脚本静态验证通过；目标环境发布/回滚现场演练归 M4-08。
+- [x] 按内部安全评审 2026-12 与 D8 触发条件复核外部安全评估需求；F-07 桩请求头配置断言与本地演练完成。
 
-当前已完成且按本地/CI 口径关闭：F-07 生产禁桩与配置断言（#193，PR #194）、Release 制品发布触发链路修复（#195，PR #196）、Release 解析与产物校验脚本合成 fixture 回归测试并接入 CI（#214）、ADR-0001 M2 镜像流水线暂不拆分评估结论（[ADR-0001](adr/0001-monorepo.md)）与 D8 M2 门禁复核维持内部评审（[internal-review-2026-12.md](security/internal-review-2026-12.md) §5）；正式 Release 资产补齐、`prod` Environment 人工审批与目标环境发布/回滚现场演练按计划在 M4-08 目标环境进行，高危漏洞复核保持持续轨道。
+当前进展（2026-12-23，基于 `main@7fcc096` + M2-06 本地/CI 验证改动）：发布流水线 `.github/workflows/release.yml` 在既有 SBOM/cosign/不可变 digest 基础上补齐 Trivy `CRITICAL,HIGH` 阻断门禁（签名前执行、`ignore-unfixed=true`）、`finalize-release` 写入产物后调用 `verify-release.sh`（`CHECK_IMAGES=1`）自校验，以及 `verify-release.sh` 对 cosign 签名、SPDX SBOM attestation、多架构镜像的校验与 `COSIGN_IDENTITY_REGEXP`/`COSIGN_OIDC_ISSUER` 可覆盖身份绑定；`test_release_scripts.py` 新增伪 `cosign`/`docker` 的签名/attestation/架构正反例，`test_release_workflow.py` 校验审批门禁、四镜像不可变 tag、SBOM/签名、漏洞门禁与 finalize 自校验并接入 CI，actionlint 通过（`.artifacts/m2-06-release-tests.log`、`.artifacts/m2-06-actionlint.log`）。GitHub 安全核查（`.artifacts/m2-06-supply-chain/`）：Dependabot 开放告警 0（high/critical 0）、Code Scanning 0、Secret Scanning 0，secret scanning/push protection 与 Dependabot security updates 启用；`main` 分支保护 8 项必需检查、`enforce_admins=true`；`prod` Environment 配置 required reviewer；D8 复核维持选项 A，F-07 生产禁桩与断言已验证并关闭。实测 `verify-release.sh v0.5.0` 作为历史缺口反例失败（0 资产）；v0.6.0 发布 PR #169 已更新至当前 main 并等待 CI/合并与 `prod` 人工审批，正式 Release 资产与 digest 清单在发布后由流水线生成并由 `verify-release.sh` 校验，未完成前不勾选第一项；目标环境发布/回滚现场演练归 M4-08。
 
 ### M2-07 本地/测试环境试点规模容量与 SLO 回归基线
 
@@ -275,3 +275,4 @@
 | V2.1 | 2026-12-23 | M2-02 本地代码路径验收收口（#182 关闭）；M2-07 在 `main@1b78954` 完成 2,000 终端本地回归、容量模型草稿与 SLO 基线说明 |
 | V2.2 | 2026-12-23 | M2-01 在 `main@454b479` 完成本地 k3d staging 当前基线复验与迁移 2/11 幂等，关闭复验缺陷 #232；M2-05 完成本地 k3d 备份-恢复演练、修复 K3s 备份/恢复脚本 RLS 与 `--dbname` 缺陷并补齐 runbook §5.4/§5.5 F-06 风险清单 |
 | V2.3 | 2026-12-23 | M2-03 完成本地可观测/告警代码路径与演练证据：维护窗口延迟通知与 `alert.notification.deferred` 审计、Webhook HMAC 签名与失败降级、容量类 Prometheus 告警规则、Compose 演练（trace 全链、日志/指标脱敏、死信告警 firing、Alertmanager 静默）、本地 k3d ServiceMonitor 对象验证与可观测静态测试；目标 APM/外部通道/集群采集仍归 M4-08 |
+| V2.4 | 2026-12-23 | M2-06 补齐发布供应链门禁与静态/合成 fixture 验证：发布流水线新增 Trivy 高危阻断、SPDX SBOM attestation 校验、finalize 自校验；verify-release 支持 CHECK_IMAGES 的签名/attestation/架构校验与身份覆盖；新增发布工作流静态测试并接入 CI；完成 GitHub 高危漏洞/密钥扫描/分支保护/prod 审批环境与 D8 复核；正式 0.6.0 Release 资产与 prod 审批待发布 PR 合并后验证 |

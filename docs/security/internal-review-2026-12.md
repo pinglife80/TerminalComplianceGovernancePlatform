@@ -39,7 +39,7 @@
 | F-04 | 真机适配器未验证，当前仅有模拟适配器 | 中 | #86 已完成首个华为 VRP 档位 TC-D4-01~08，证据见 `docs/device-lab.md`；其他型号与固件不在该结论内 | 已关闭（单档位） |
 | F-05 | 未开展外部渗透测试（D8 选项 A） | 中 | 记录为残余风险，上线前或重大架构变更时重新评估 | 已接受 |
 | F-06 | 区域单节点中间件存在单点故障 | 中 | ADR-0007/ADR-0010 明确备份、RPO/RTO 与关键区域升级到 3 节点的目标；M2-05 已在 `main@454b479` 本地 k3d staging 完成备份-恢复演练（修复 FORCE RLS 备份账号与 `pg_restore --dbname` 缺陷）并在 runbook §5.5 固化单点风险清单/补偿措施；目标环境 3 节点升级、备份恢复与故障切换由 M4-08 验收（D/E 须逐环境风险接受），多区域自治由 M3-02 验收 | 部分缓解（M2-05 本地演练完成，M4-08/M3-02 跟踪） |
-| F-07 | 测试 profile 保留 `X-Roles` 桩请求头 | 中 | 生产 profile 禁用桩认证；配置断言与演练由 M2-02/M2-06 验收，真实 OIDC 接入不得视为已完成 | 部分缓解（M2-02/M2-06 跟踪） |
+| F-07 | 测试 profile 保留 `X-Roles` 桩请求头 | 中 | 生产 profile 禁用桩认证；配置断言与本地演练由 M2-02/M2-06 完成（#193/PR #194），真实 OIDC 接入不得视为已完成 | 已修复（生产禁桩与断言已验证；真实 OIDC 现场接入归 M4-08） |
 
 历史评审中未发现未处置的高危或严重漏洞；该结论不自动延伸至当前 SHA。
 
@@ -54,12 +54,13 @@
 
 - 2026-12-19 确认按选项 A 执行：M1 内部评审归档，不开展外部渗透询价与排期。
 - 2026-12-22 M2 门禁复核：当前触发条件均未出现（未正式生产上线、无重大架构或跨域策略变化、无新增厂商适配器、无安全事件、无监管或客户合同要求），维持选项 A，不启动外部渗透询价与等保测评；正式上线前或任一触发条件出现时重新评估，结论同步至 M2-06。
+- 2026-12-23 M2-06 门禁复核（证据归档 `.artifacts/m2-06-supply-chain/`）：未正式生产上线、无重大架构/跨域策略变化、无新增厂商适配器、无安全事件、无监管或客户合同要求，继续维持选项 A；同时核对 GitHub 安全状态：Dependabot 开放告警 0（含 high/critical 0）、Code Scanning 开放告警 0、Secret Scanning 开放告警 0，仓库 secret scanning 与 push protection、Dependabot security updates 已启用；`main` 分支保护保留 8 项必需检查且 `enforce_admins=true`；`prod` Environment 仍配置 required reviewer（`pinglife80`，`prevent_self_review=false`）。发布流水线已补 Trivy 高危门禁、SBOM attestation 校验与 `finalize-release` 自校验，`test_release_scripts.py`/`test_release_workflow.py` 合成 fixture 与 actionlint 通过；正式 0.6.0 Release 资产需在 release-please PR 合并与 `prod` 人工审批后生成并验证，未完成前不作为已关闭证据。
 - 重新评估触发条件：正式上线、跨域/跨境策略变化、新增厂商适配器、发生安全事件、监管或客户合同要求。
 - 触发后按选项 B 启动外部渗透与等保测评，新增预算与排期 Issue。
 
 ## 6. 结论
 
-2026-12-19 的历史内部安全评审已归档，当时未发现未处置的高危或严重漏洞。2026-12-22 已在最终代码基线 `1787fb2` 上完成当前复核：`make verify-strict`（176 控制面测试、Go `-race` 全包、前端 26 tests + build、算法 15 tests）、`make contract-check STRICT=1`、`isolation-redaction`/`db-migration`/`e2e-mainline`/`coverage` CI、恢复演练、2,000 终端性能基线、本地单节点 K3s staging（四类 smoke、NetworkPolicy 正反例、数据库 RLS 跨区域 0 行）均通过，证据见 [final-acceptance.md](../final-acceptance.md) 与 [staging-k3s.md](../staging-k3s.md)；M1 已完成。D4 首个真机档位及 #85 值班约定均已关闭，不作为当前阻塞；外部评估继续按 D8 触发条件管理。真实 OIDC/AD、外部 KMS/Vault、WORM/冷热归档与托管云生产环境仍未实现或未验证，继续作为残余风险保留。
+2026-12-19 的历史内部安全评审已归档，当时未发现未处置的高危或严重漏洞。2026-12-22 已在最终代码基线 `1787fb2` 上完成当前复核：`make verify-strict`（176 控制面测试、Go `-race` 全包、前端 26 tests + build、算法 15 tests）、`make contract-check STRICT=1`、`isolation-redaction`/`db-migration`/`e2e-mainline`/`coverage` CI、恢复演练、2,000 终端性能基线、本地单节点 K3s staging（四类 smoke、NetworkPolicy 正反例、数据库 RLS 跨区域 0 行）均通过，证据见 [final-acceptance.md](../final-acceptance.md) 与 [staging-k3s.md](../staging-k3s.md)；M1 已完成。D4 首个真机档位及 #85 值班约定均已关闭，不作为当前阻塞；外部评估继续按 D8 触发条件管理。M2-06 复核补充：开放 Dependabot high/critical 为 0、Code Scanning/Secret Scanning 开放告警为 0；发布流水线补齐 Trivy `CRITICAL,HIGH` 阻断门禁、cosign 签名与 SPDX SBOM attestation、`finalize-release` 自校验与 `verify-release.sh` 的 `CHECK_IMAGES=1` 回归；`test_release_scripts.py`、`test_release_workflow.py` 与 actionlint 通过（`.artifacts/m2-06-supply-chain/`）。真实 OIDC/AD、外部 KMS/Vault、WORM/冷热归档与托管云生产环境仍未实现或未验证，继续作为残余风险保留。
 
 ## 7. 参考
 
