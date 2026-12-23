@@ -44,8 +44,7 @@ type Options struct {
 	TenantID        string
 	RegionID        string
 	RulesPath       string
-	IdentityPepper  string
-	HMACKey         string
+	Deriver         *identity.Deriver
 	ControlPlaneURL string
 	HTTPClient      *http.Client
 	Now             func() time.Time
@@ -138,10 +137,10 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 	if err != nil {
 		return Report{}, fmt.Errorf("journey: load rules: %w", err)
 	}
-	deriver, err := identity.NewDeriver([]byte(options.IdentityPepper), []byte(options.HMACKey))
-	if err != nil {
-		return Report{}, fmt.Errorf("journey: identity pepper: %w", err)
+	if options.Deriver == nil {
+		return Report{}, errors.New("journey: identity deriver is required")
 	}
+	deriver := options.Deriver
 	now := options.Now()
 	event := ingest.NormalizedEvent{
 		EventID:    fmt.Sprintf("evt-e2e-%d", now.UnixNano()),

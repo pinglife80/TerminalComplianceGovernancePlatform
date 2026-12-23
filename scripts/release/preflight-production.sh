@@ -149,7 +149,7 @@ check_secret_keys "${NAMESPACE}" tcgp-control-plane-secrets \
 check_secret_keys "${NAMESPACE}" tcgp-control-plane-db-migrations \
   FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
 check_secret_keys "${NAMESPACE}" tcgp-data-plane-secrets \
-  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER DETECTION_HMAC_KEY
+  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER
 data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
   -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
 if grep -qxF L3_VAULT_TOKEN <<<"${data_secret_keys}" || grep -qxF L3_VAULT_TOKEN_FILE <<<"${data_secret_keys}"; then

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/tcgp/data-plane/internal/enforcement"
+	"github.com/tcgp/data-plane/internal/identity"
+	"github.com/tcgp/data-plane/internal/l3"
 )
 
 type fakeAudit struct {
@@ -49,12 +51,27 @@ func TestRunCoversHappyAndFailureCases(t *testing.T) {
 	server := httptest.NewServer(audit.handler())
 	t.Cleanup(server.Close)
 
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{
+		"tenant-master": []byte("test-hmac-key-00000000000000000000"),
+	})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	source, err := l3.NewKMSHMACSaltSource(kms, map[string]string{
+		"11111111-1111-4111-8111-111111111111": "tenant-master",
+	})
+	if err != nil {
+		t.Fatalf("new salt source: %v", err)
+	}
+	deriver, err := identity.NewDeriver([]byte("0123456789abcdef0123456789abcdef"), source)
+	if err != nil {
+		t.Fatalf("new deriver: %v", err)
+	}
 	options := Options{
 		TenantID:        "11111111-1111-4111-8111-111111111111",
 		RegionID:        "22222222-2222-4222-8222-222222222222",
 		RulesPath:       "../../../tests/e2e/rules",
-		IdentityPepper:  "0123456789abcdef0123456789abcdef",
-		HMACKey:         "test-hmac-key-00000000000000000000",
+		Deriver:         deriver,
 		ControlPlaneURL: server.URL,
 		Now:             func() time.Time { return time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC) },
 		MaxAttempts:     2,

@@ -56,15 +56,28 @@ func main() {
 		defer pool.Close()
 	}
 
+	var kms l3.KMS
 	var l3Cipher *l3.EnvelopeService
-	var err error
-	if pool != nil {
-		l3Cipher, err = configureL3(cfg.L3)
+	var deriver *identity.Deriver
+	needDetection := cfg.Detection.RulesPath != "" || cfg.Demo.Enabled
+	if pool != nil || needDetection {
+		var err error
+		if pool != nil {
+			kms, l3Cipher, err = configureL3(cfg)
+		} else {
+			kms, _, err = buildL3KMS(cfg, false)
+		}
 		if err != nil {
 			log.Fatalf("configure L3 envelope encryption: %v", err)
 		}
+		if needDetection {
+			deriver, err = buildIdentityDeriver(cfg, kms)
+			if err != nil {
+				log.Fatalf("configure identity deriver: %v", err)
+			}
+		}
 	}
-	processor, detectionStats, detectionRuntime, outboxRelay, closeSink, err := buildProcessor(cfg, pool, l3Cipher)
+	processor, detectionStats, detectionRuntime, outboxRelay, closeSink, err := buildProcessor(cfg, pool, l3Cipher, deriver)
 	if err != nil {
 		log.Fatalf("build ingest pipeline: %v", err)
 	}
@@ -156,15 +169,14 @@ func main() {
 		mux.Handle("POST /api/v1/alerts/", alerting.NewTransitionHandler(alertRuntime.service))
 	}
 	if cfg.Demo.Enabled {
-		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" || cfg.Detection.HMACKey == "" {
-			log.Fatal("demo mode requires DETECTION_RULES_PATH, DETECTION_IDENTITY_PEPPER and DETECTION_HMAC_KEY")
+		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" {
+			log.Fatal("demo mode requires DETECTION_RULES_PATH and DETECTION_IDENTITY_PEPPER")
 		}
 		journeyOptions := journey.Options{
 			TenantID:        cfg.Detection.TenantID,
 			RegionID:        cfg.RegionID,
 			RulesPath:       cfg.Detection.RulesPath,
-			IdentityPepper:  cfg.Detection.IdentityPepper,
-			HMACKey:         cfg.Detection.HMACKey,
+			Deriver:         deriver,
 			ControlPlaneURL: cfg.Demo.ControlPlaneURL,
 			MaxAttempts:     3,
 			BaseBackoff:     time.Millisecond,
@@ -172,8 +184,7 @@ func main() {
 			Runtime:         detectionRuntime,
 		}
 		if pool != nil {
-			persister, err := journey.NewPostgresPersister(pool,
-				[]byte(cfg.Detection.IdentityPepper), []byte(cfg.Detection.HMACKey), l3Cipher)
+			persister, err := journey.NewPostgresPersister(pool, deriver, l3Cipher)
 			if err != nil {
 				log.Fatalf("demo journey persister: %v", err)
 			}
@@ -219,53 +230,108 @@ func main() {
 	log.Print("data-plane stopped")
 }
 
-// configureL3 按 L3_KMS_PROVIDER 构造区域信封加密服务；生产只允许 vault，
+// buildL3KMS 按 L3_KMS_PROVIDER 构造 KMS；生产只允许 vault，
 // 任何配置缺失或 provider 不支持都必须 fail-closed，禁止静默回落到 fake KMS。
-func configureL3(cfg config.L3) (*l3.EnvelopeService, error) {
-	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+func buildL3KMS(cfg config.Config, requireEnvelope bool) (l3.KMS, string, error) {
+	l3Config := cfg.L3
+	provider := strings.ToLower(strings.TrimSpace(l3Config.Provider))
 	if provider == "" {
 		provider = "fake"
 	}
-	keyID := strings.TrimSpace(cfg.KeyID)
-	var kms l3.KMS
 	switch provider {
 	case "fake":
+		keyID := strings.TrimSpace(l3Config.KeyID)
 		if keyID == "" {
-			keyID = strings.TrimSpace(cfg.FakeKMSKeyID)
+			keyID = strings.TrimSpace(l3Config.FakeKMSKeyID)
 		}
-		fake, err := l3.NewLocalFakeKMS(map[string][]byte{keyID: []byte(cfg.FakeKMSKEK)})
+		keys := map[string][]byte{}
+		if keyID != "" || l3Config.FakeKMSKEK != "" {
+			if keyID == "" {
+				return nil, "", errors.New("L3_FAKE_KMS_KEY_ID is required when L3_KMS_PROVIDER=fake")
+			}
+			keys[keyID] = []byte(l3Config.FakeKMSKEK)
+		} else if requireEnvelope {
+			return nil, "", errors.New("L3_FAKE_KMS_KEY_ID is required when L3_KMS_PROVIDER=fake")
+		}
+		tenantKeyID := strings.TrimSpace(l3Config.HMACTenantKeyID)
+		if tenantKeyID == "" {
+			tenantKeyID = "tenant-hmac"
+		}
+		hmacKeys := map[string][]byte{}
+		if cfg.Detection.HMACKey != "" {
+			hmacKeys[tenantKeyID] = []byte(cfg.Detection.HMACKey)
+		} else if cfg.Detection.RulesPath != "" || cfg.Demo.Enabled {
+			return nil, "", errors.New("DETECTION_HMAC_KEY is required as local fake tenant master key (local/test only)")
+		}
+		fake, err := l3.NewLocalFakeKMSWithHMACKeys(keys, hmacKeys)
 		if err != nil {
-			return nil, fmt.Errorf("configure local fake KMS (local/test only): %w", err)
+			return nil, "", fmt.Errorf("configure local fake KMS (local/test only): %w", err)
 		}
-		kms = fake
+		return fake, keyID, nil
 	case "vault":
+		keyID := strings.TrimSpace(l3Config.KeyID)
 		if keyID == "" {
-			return nil, errors.New("L3_KMS_KEY_ID is required when L3_KMS_PROVIDER=vault")
+			return nil, "", errors.New("L3_KMS_KEY_ID is required when L3_KMS_PROVIDER=vault")
 		}
 		vault, err := l3.NewVaultKMS(l3.VaultOptions{
-			Addr:           cfg.Vault.Addr,
-			Token:          cfg.Vault.Token,
-			TokenFile:      cfg.Vault.TokenFile,
-			Namespace:      cfg.Vault.Namespace,
-			TransitMount:   cfg.Vault.TransitMount,
-			KeyPrefix:      cfg.Vault.KeyPrefix,
-			CAFile:         cfg.Vault.CAFile,
-			ClientCertFile: cfg.Vault.ClientCertFile,
-			ClientKeyFile:  cfg.Vault.ClientKeyFile,
-			Timeout:        cfg.Vault.Timeout,
+			Addr:           l3Config.Vault.Addr,
+			Token:          l3Config.Vault.Token,
+			TokenFile:      l3Config.Vault.TokenFile,
+			Namespace:      l3Config.Vault.Namespace,
+			TransitMount:   l3Config.Vault.TransitMount,
+			KeyPrefix:      l3Config.Vault.KeyPrefix,
+			CAFile:         l3Config.Vault.CAFile,
+			ClientCertFile: l3Config.Vault.ClientCertFile,
+			ClientKeyFile:  l3Config.Vault.ClientKeyFile,
+			Timeout:        l3Config.Vault.Timeout,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("configure Vault KMS: %w", err)
+			return nil, "", fmt.Errorf("configure Vault KMS: %w", err)
 		}
-		kms = vault
+		return vault, keyID, nil
 	default:
-		return nil, fmt.Errorf("unsupported L3_KMS_PROVIDER %q (supported: fake, vault)", cfg.Provider)
+		return nil, "", fmt.Errorf("unsupported L3_KMS_PROVIDER %q (supported: fake, vault)", l3Config.Provider)
 	}
-	service, err := l3.NewEnvelopeService(kms, keyID, []byte(cfg.LegacyDecryptionKey))
+}
+
+// configureL3 构造 KMS 与区域信封加密服务；信封 key 与 HMAC 盐使用同一 KMS provider。
+func configureL3(cfg config.Config) (l3.KMS, *l3.EnvelopeService, error) {
+	kms, keyID, err := buildL3KMS(cfg, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	service, err := l3.NewEnvelopeService(kms, keyID, []byte(cfg.L3.LegacyDecryptionKey))
+	if err != nil {
+		return nil, nil, err
+	}
+	return kms, service, nil
+}
+
+// buildIdentityDeriver 构造基于 KMS 派生 HMAC 盐的身份派生器，并在启动时预取盐做 fail-closed 校验。
+func buildIdentityDeriver(cfg config.Config, kms l3.KMS) (*identity.Deriver, error) {
+	if kms == nil {
+		return nil, errors.New("KMS is required to derive HMAC salt")
+	}
+	tenantKeyID := strings.TrimSpace(cfg.L3.HMACTenantKeyID)
+	if tenantKeyID == "" {
+		tenantKeyID = "tenant-hmac"
+	}
+	saltSource, err := l3.NewKMSHMACSaltSource(kms, map[string]string{
+		cfg.Detection.TenantID: tenantKeyID,
+	})
 	if err != nil {
 		return nil, err
 	}
-	return service, nil
+	deriver, err := identity.NewDeriver([]byte(cfg.Detection.IdentityPepper), saltSource)
+	if err != nil {
+		return nil, fmt.Errorf("identity pepper: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := deriver.Prepare(ctx, cfg.Detection.TenantID, cfg.RegionID); err != nil {
+		return nil, fmt.Errorf("prepare HMAC salt: %w", err)
+	}
+	return deriver, nil
 }
 
 type starter func(name string, run func(context.Context) error)
@@ -610,7 +676,7 @@ func isUUID(value string) bool {
 	return true
 }
 
-func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.EnvelopeService) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
+func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.EnvelopeService, deriver *identity.Deriver) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.PostgresOutboxRelay, func() error, error) {
 	stats := ingest.NewStats()
 	deadLetters := ingest.NewMemoryDeadLetterQueue(cfg.Ingest.DeadLetterSize, cfg.Ingest.MaxSampleBytes)
 
@@ -646,10 +712,8 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 	var detectionRuntime *detection.Runtime
 	var outboxRelay *detection.PostgresOutboxRelay
 	if cfg.Detection.RulesPath != "" {
-		deriver, err := identity.NewDeriver(
-			[]byte(cfg.Detection.IdentityPepper), []byte(cfg.Detection.HMACKey))
-		if err != nil {
-			return fail(fmt.Errorf("detection identity pepper: %w", err))
+		if deriver == nil {
+			return fail(errors.New("detection identity deriver is required"))
 		}
 		rules, err := detection.LoadAndCompile(cfg.Detection.RulesPath)
 		if err != nil {

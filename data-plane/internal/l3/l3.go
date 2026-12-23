@@ -24,6 +24,8 @@ import (
 
 const (
 	encKeyLabel      = "tcgp/l3/enc/v1"
+	hmacSaltLabel    = "tcgp/hmac-salt/v1"
+	hmacSaltBytes    = 32
 	minKeyBytes      = 32
 	envelopeMagic    = "L3E1"
 	envelopePrefix   = 12
@@ -58,6 +60,9 @@ type KMS interface {
 	WrapDEK(ctx context.Context, keyID string, dek []byte) (WrappedDEK, error)
 	UnwrapDEK(ctx context.Context, keyID, version string, ciphertext []byte) ([]byte, error)
 	CurrentVersion(ctx context.Context, keyID string) (string, error)
+	// DeriveHMACSalt 在 KMS 侧按 KDF(租户主密钥, region_id) 派生区域 HMAC 盐。
+	// 返回的盐仅允许驻留进程内存用于字段/审计索引派生，禁止落库、日志或导出。
+	DeriveHMACSalt(ctx context.Context, tenantMasterKeyID, regionID string) ([]byte, error)
 }
 
 type fakeKeyVersion struct {
@@ -65,15 +70,25 @@ type fakeKeyVersion struct {
 	kek     []byte
 }
 
-// LocalFakeKMS 是仅供本地与测试使用的并发安全版本化 KMS；KEK 仅保存在进程内存。
+// LocalFakeKMS 是仅供本地与测试使用的并发安全版本化 KMS；KEK 与租户主密钥仅保存在进程内存。
 type LocalFakeKMS struct {
-	mu   sync.RWMutex
-	keys map[string][]fakeKeyVersion
+	mu             sync.RWMutex
+	keys           map[string][]fakeKeyVersion
+	hmacMasterKeys map[string][]byte
 }
 
 // NewLocalFakeKMS 创建 fake KMS，每个 keyID 表示独立区域密钥域。
 func NewLocalFakeKMS(keys map[string][]byte) (*LocalFakeKMS, error) {
-	kms := &LocalFakeKMS{keys: make(map[string][]fakeKeyVersion, len(keys))}
+	return NewLocalFakeKMSWithHMACKeys(keys, nil)
+}
+
+// NewLocalFakeKMSWithHMACKeys 创建 fake KMS，并登记仅用于 KDF 派生区域 HMAC 盐的租户主密钥。
+// hmacMasterKeys 与 KEK 密钥域职责分离；盐只在派生时驻留进程内存，不落盘、不落库。
+func NewLocalFakeKMSWithHMACKeys(keys, hmacMasterKeys map[string][]byte) (*LocalFakeKMS, error) {
+	kms := &LocalFakeKMS{
+		keys:           make(map[string][]fakeKeyVersion, len(keys)),
+		hmacMasterKeys: make(map[string][]byte, len(hmacMasterKeys)),
+	}
 	for keyID, kek := range keys {
 		if strings.TrimSpace(keyID) == "" {
 			return nil, errors.New("l3: KMS key id is required")
@@ -83,7 +98,40 @@ func NewLocalFakeKMS(keys map[string][]byte) (*LocalFakeKMS, error) {
 		}
 		kms.keys[keyID] = []fakeKeyVersion{{version: "1", kek: append([]byte(nil), kek...)}}
 	}
+	for keyID, masterKey := range hmacMasterKeys {
+		if strings.TrimSpace(keyID) == "" {
+			return nil, errors.New("l3: KMS tenant master key id is required")
+		}
+		if len(masterKey) < minKeyBytes {
+			return nil, ErrWeakKey
+		}
+		kms.hmacMasterKeys[keyID] = append([]byte(nil), masterKey...)
+	}
 	return kms, nil
+}
+
+// DeriveHMACSalt 使用租户主密钥与 region_id 计算 KDF 盐（HMAC-SHA256）。
+func (k *LocalFakeKMS) DeriveHMACSalt(_ context.Context, tenantMasterKeyID, regionID string) ([]byte, error) {
+	keyID := strings.TrimSpace(tenantMasterKeyID)
+	region := strings.TrimSpace(regionID)
+	if keyID == "" || region == "" {
+		return nil, errors.New("l3: tenant master key id and region id are required")
+	}
+	k.mu.RLock()
+	masterKey, ok := k.hmacMasterKeys[keyID]
+	k.mu.RUnlock()
+	if !ok {
+		return nil, ErrUnknownKey
+	}
+	return deriveHMACSalt(masterKey, region), nil
+}
+
+func deriveHMACSalt(masterKey []byte, regionID string) []byte {
+	mac := hmac.New(sha256.New, masterKey)
+	mac.Write([]byte(hmacSaltLabel))
+	mac.Write([]byte{0})
+	mac.Write([]byte(regionID))
+	return mac.Sum(nil)
 }
 
 // Rotate 为既有密钥域追加 KEK 版本，历史版本保留用于读取与懒重加密。

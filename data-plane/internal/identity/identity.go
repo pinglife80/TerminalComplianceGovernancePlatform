@@ -11,6 +11,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base32"
@@ -21,6 +22,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/tcgp/data-plane/internal/ingest"
 )
@@ -40,6 +42,7 @@ const (
 
 const (
 	minPepperBytes = 32
+	hmacSaltBytes  = 32
 	deviceIDLength = 26
 	kdfLabel       = "tcgp/identity/kdf/v1"
 	deviceIDLabel  = "tcgp/identity/device-id/v1"
@@ -53,8 +56,12 @@ var (
 	ErrEmptyRegion = errors.New("identity: region id is required")
 	// ErrWeakPepper 表示 identity pepper 长度不足 32 字节，无法满足长期密钥要求。
 	ErrWeakPepper = errors.New("identity: pepper must be at least 32 bytes")
-	// ErrWeakHMACKey 表示字段/审计 HMAC 主密钥长度不足 32 字节。
+	// ErrWeakHMACKey 保留兼容错误定义；HMAC 主密钥现由 KMS 管理，不再经应用配置传入。
 	ErrWeakHMACKey = errors.New("identity: HMAC master key must be at least 32 bytes")
+	// ErrWeakHMACSalt 表示 KMS 返回的 HMAC 盐长度不是 32 字节。
+	ErrWeakHMACSalt = errors.New("identity: HMAC salt must be 32 bytes")
+	// ErrMissingSaltSource 表示未提供 KMS HMAC 盐派生源。
+	ErrMissingSaltSource = errors.New("identity: HMAC salt source is required")
 	// ErrNoStableKey 表示事件中不存在可用的稳定候选键。
 	ErrNoStableKey = errors.New("identity: no eligible stable key")
 	// ErrEmptyIndexField 表示索引字段名为空。
@@ -84,29 +91,48 @@ type Result struct {
 	KeyHash   []byte
 }
 
-// Deriver 分别持有身份派生 pepper 与字段/审计 HMAC 主密钥，禁止复用密钥职责。
-type Deriver struct {
-	identityPepper []byte
-	hmacMasterKey  []byte
+// HMACSaltSource 在 KMS 侧按 KDF(租户主密钥, region_id) 派生区域 HMAC 盐。
+// 盐只允许缓存在进程内存，禁止落库、写入日志或随数据导出。
+type HMACSaltSource interface {
+	HMACSalt(ctx context.Context, tenantID, regionID string) ([]byte, error)
 }
 
-// NewDeriver 使用相互独立的长期 identity pepper 与 HMAC 主密钥构造派生器。
-func NewDeriver(identityPepper, hmacMasterKey []byte) (*Deriver, error) {
+// Deriver 持有身份派生 pepper 与 KMS HMAC 盐派生源，禁止复用密钥职责。
+// device_id 只依赖 identity pepper；字段/审计索引只依赖 KMS 派生的区域 HMAC 盐。
+type Deriver struct {
+	identityPepper []byte
+	salts          HMACSaltSource
+	saltCache      sync.Map // tenantID + "\x00" + regionID -> []byte（仅进程内存）
+}
+
+// NewDeriver 使用长期 identity pepper 与 KMS HMAC 盐派生源构造派生器。
+func NewDeriver(identityPepper []byte, salts HMACSaltSource) (*Deriver, error) {
 	if len(identityPepper) < minPepperBytes {
 		return nil, ErrWeakPepper
 	}
-	if len(hmacMasterKey) < minPepperBytes {
-		return nil, ErrWeakHMACKey
+	if salts == nil {
+		return nil, ErrMissingSaltSource
 	}
 	return &Deriver{
 		identityPepper: append([]byte(nil), identityPepper...),
-		hmacMasterKey:  append([]byte(nil), hmacMasterKey...),
+		salts:          salts,
 	}, nil
+}
+
+// Prepare 预取并缓存指定租户/区域的 HMAC 盐，用于启动时 fail-closed 校验 KMS 可用性。
+func (d *Deriver) Prepare(ctx context.Context, tenantID, regionID string) error {
+	_, err := d.hmacSalt(ctx, tenantID, regionID)
+	return err
 }
 
 // Derive 按“MAC > 证书指纹 > 设备证明账号 > ip:hostname > sysName”选择稳定键。
 // 本地管理位 MAC、IPv6 隐私地址与 NAT 后地址会被排除；无可用键时返回 ErrNoStableKey。
 func (d *Deriver) Derive(in Input) (Result, error) {
+	return d.DeriveContext(context.Background(), in)
+}
+
+// DeriveContext 是带上下文与 KMS 盐派生的 Derive。
+func (d *Deriver) DeriveContext(ctx context.Context, in Input) (Result, error) {
 	tenant := strings.TrimSpace(in.TenantID)
 	region := strings.TrimSpace(in.RegionID)
 	if tenant == "" {
@@ -120,18 +146,27 @@ func (d *Deriver) Derive(in Input) (Result, error) {
 	if !ok {
 		return Result{}, ErrNoStableKey
 	}
+	salt, err := d.hmacSalt(ctx, tenant, region)
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{
 		DeviceID:  d.deviceID(tenant, region, key.keyType, key.value),
 		KeyType:   key.keyType,
 		UserBound: key.userBound,
 		Conflict:  conflict,
-		KeyHash:   d.index(tenant, region, key.keyType, key.value),
+		KeyHash:   d.indexWithSalt(salt, region, key.keyType, key.value),
 	}, nil
 }
 
 // Index 返回字段值的 32 字节确定性 HMAC 索引，用于 *_hmac 等值查询与唯一约束。
-// 索引密钥按租户 + 区域派生，因此跨租户、跨区域不可关联。
+// 索引密钥由 KMS 按 KDF(租户主密钥, region_id) 派生，因此跨租户、跨区域不可关联。
 func (d *Deriver) Index(tenantID, regionID, field, value string) ([]byte, error) {
+	return d.IndexContext(context.Background(), tenantID, regionID, field, value)
+}
+
+// IndexContext 是带上下文与 KMS 盐派生的 Index。
+func (d *Deriver) IndexContext(ctx context.Context, tenantID, regionID, field, value string) ([]byte, error) {
 	tenant := strings.TrimSpace(tenantID)
 	region := strings.TrimSpace(regionID)
 	if tenant == "" {
@@ -148,7 +183,34 @@ func (d *Deriver) Index(tenantID, regionID, field, value string) ([]byte, error)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidIndexValue, normalizedField)
 	}
-	return d.index(tenant, region, normalizedField, normalized), nil
+	salt, err := d.hmacSalt(ctx, tenant, region)
+	if err != nil {
+		return nil, err
+	}
+	return d.indexWithSalt(salt, region, normalizedField, normalized), nil
+}
+
+func (d *Deriver) hmacSalt(ctx context.Context, tenant, region string) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cacheKey := tenant + "\x00" + region
+	if cached, ok := d.saltCache.Load(cacheKey); ok {
+		return cached.([]byte), nil
+	}
+	salt, err := d.salts.HMACSalt(ctx, tenant, region)
+	if err != nil {
+		return nil, fmt.Errorf("identity: derive HMAC salt: %w", err)
+	}
+	if len(salt) != hmacSaltBytes {
+		return nil, ErrWeakHMACSalt
+	}
+	copied := append([]byte(nil), salt...)
+	actual, _ := d.saltCache.LoadOrStore(cacheKey, copied)
+	return actual.([]byte), nil
 }
 
 type candidate struct {
@@ -249,8 +311,8 @@ func (d *Deriver) deviceID(tenant, region, keyType, key string) string {
 	return strings.ToLower(encoded)[:deviceIDLength]
 }
 
-func (d *Deriver) index(tenant, region, field, value string) []byte {
-	return hashParts(d.tenantRegionKey(d.hmacMasterKey, tenant, region), indexLabel, region, field, value)
+func (d *Deriver) indexWithSalt(salt []byte, region, field, value string) []byte {
+	return hashParts(salt, indexLabel, region, field, value)
 }
 
 func hashParts(key []byte, label string, parts ...string) []byte {

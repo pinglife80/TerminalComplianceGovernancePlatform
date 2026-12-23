@@ -48,13 +48,7 @@ func TestPostgresEventSinkPersistsDeviceAndEventBeforeDownstream(t *testing.T) {
 	regionID := randomUUID(t)
 	t.Cleanup(func() { cleanupScope(t, pool, tenantID, regionID) })
 
-	deriver, err := identity.NewDeriver(
-		[]byte("pipeline-test-pepper-0123456789abcdef"),
-		[]byte("pipeline-test-hmac-key-0123456789abcd"),
-	)
-	if err != nil {
-		t.Fatalf("new deriver: %v", err)
-	}
+	deriver := testIdentityDeriver(t, tenantID)
 	kms, err := l3.NewLocalFakeKMS(map[string][]byte{
 		"pipeline-test": []byte("pipeline-test-kek-0123456789abcdef"),
 	})
@@ -201,13 +195,7 @@ func TestNewPostgresEventSinkValidatesDependencies(t *testing.T) {
 	if _, err := pipeline.NewPostgresEventSink(nil, nil, nil, "", "", nil); err == nil {
 		t.Fatal("nil dependencies must fail")
 	}
-	deriver, err := identity.NewDeriver(
-		[]byte("pipeline-test-pepper-0123456789abcdef"),
-		[]byte("pipeline-test-hmac-key-0123456789abcd"),
-	)
-	if err != nil {
-		t.Fatalf("new deriver: %v", err)
-	}
+	deriver := testIdentityDeriver(t, "t")
 	kms, _ := l3.NewLocalFakeKMS(map[string][]byte{"k": []byte("pipeline-test-kek-0123456789abcdef")})
 	cipher, _ := l3.NewEnvelopeService(kms, "k", nil)
 	if _, err := pipeline.NewPostgresEventSink(&pgxpool.Pool{}, deriver, cipher, "", "r", nil); err == nil {
@@ -216,6 +204,26 @@ func TestNewPostgresEventSinkValidatesDependencies(t *testing.T) {
 	if _, err := pipeline.NewPostgresEventSink(&pgxpool.Pool{}, deriver, cipher, "t", "", nil); err == nil {
 		t.Fatal("missing region must fail")
 	}
+}
+
+func testIdentityDeriver(t *testing.T, tenantID string) *identity.Deriver {
+	t.Helper()
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(
+		map[string][]byte{"pipeline-test": []byte("pipeline-test-kek-0123456789abcdef")},
+		map[string][]byte{"pipeline-master": []byte("pipeline-test-hmac-key-0123456789abcd")},
+	)
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	source, err := l3.NewKMSHMACSaltSource(kms, map[string]string{tenantID: "pipeline-master"})
+	if err != nil {
+		t.Fatalf("new salt source: %v", err)
+	}
+	deriver, err := identity.NewDeriver([]byte("pipeline-test-pepper-0123456789abcdef"), source)
+	if err != nil {
+		t.Fatalf("new deriver: %v", err)
+	}
+	return deriver
 }
 
 func randomUUID(t *testing.T) string {

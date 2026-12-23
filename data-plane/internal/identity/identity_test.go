@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -10,6 +11,7 @@ import (
 	"testing/quick"
 
 	"github.com/tcgp/data-plane/internal/ingest"
+	"github.com/tcgp/data-plane/internal/l3"
 )
 
 const (
@@ -21,13 +23,37 @@ const (
 
 var localMAC = "02" + stableMAC[2:]
 
-func testDeriver(t *testing.T) *Deriver {
+func newTestDeriver(t *testing.T, pepper []byte, tenantMasters map[string][]byte) *Deriver {
 	t.Helper()
-	deriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), bytes.Repeat([]byte{0x24}, 32))
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(nil, tenantMasters)
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	tenantKeyIDs := make(map[string]string, len(tenantMasters))
+	for tenantID := range tenantMasters {
+		tenantKeyIDs[tenantID] = tenantID
+	}
+	source, err := l3.NewKMSHMACSaltSource(kms, tenantKeyIDs)
+	if err != nil {
+		t.Fatalf("new KMS HMAC salt source: %v", err)
+	}
+	deriver, err := NewDeriver(pepper, source)
 	if err != nil {
 		t.Fatalf("NewDeriver: %v", err)
 	}
 	return deriver
+}
+
+func testTenantMasters() map[string][]byte {
+	return map[string][]byte{
+		"tenant-a": bytes.Repeat([]byte{0x24}, 32),
+		"tenant-b": bytes.Repeat([]byte{0x25}, 32),
+	}
+}
+
+func testDeriver(t *testing.T) *Deriver {
+	t.Helper()
+	return newTestDeriver(t, bytes.Repeat([]byte{0x42}, 32), testTenantMasters())
 }
 
 func key(keyType, value string) ingest.DeviceKey {
@@ -184,37 +210,100 @@ func TestDeriveRequiresTenantAndRegion(t *testing.T) {
 	}
 }
 
-func TestNewDeriverRejectsWeakIndependentKeys(t *testing.T) {
-	strongKey := bytes.Repeat([]byte{0x42}, 32)
-	if _, err := NewDeriver([]byte("short"), strongKey); !errors.Is(err, ErrWeakPepper) {
+func TestNewDeriverRejectsWeakPepperAndMissingSaltSource(t *testing.T) {
+	if _, err := NewDeriver([]byte("short"), testSaltSourceStub{}); !errors.Is(err, ErrWeakPepper) {
 		t.Fatalf("短 pepper 应返回 ErrWeakPepper，实际 %v", err)
 	}
-	if _, err := NewDeriver(strongKey, []byte("short")); !errors.Is(err, ErrWeakHMACKey) {
-		t.Fatalf("短 HMAC 密钥应返回 ErrWeakHMACKey，实际 %v", err)
+	if _, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), nil); !errors.Is(err, ErrMissingSaltSource) {
+		t.Fatalf("缺失盐源应返回 ErrMissingSaltSource，实际 %v", err)
 	}
 }
 
-func TestIdentityPepperAndHMACKeyHaveIndependentDuties(t *testing.T) {
+type testSaltSourceStub struct{}
+
+func (testSaltSourceStub) HMACSalt(context.Context, string, string) ([]byte, error) {
+	return bytes.Repeat([]byte{0x33}, 32), nil
+}
+
+func TestIdentityPepperAndHMACSaltHaveIndependentDuties(t *testing.T) {
 	pepperA := bytes.Repeat([]byte{0x11}, 32)
 	pepperB := bytes.Repeat([]byte{0x22}, 32)
-	hmacA := bytes.Repeat([]byte{0x33}, 32)
-	hmacB := bytes.Repeat([]byte{0x44}, 32)
+	hmacA := map[string][]byte{"tenant-a": bytes.Repeat([]byte{0x33}, 32)}
+	hmacB := map[string][]byte{"tenant-a": bytes.Repeat([]byte{0x44}, 32)}
 	input := Input{TenantID: "tenant-a", RegionID: "region-1", Keys: []ingest.DeviceKey{key(KeyTypeMAC, stableMAC)}}
-	baseDeriver, err := NewDeriver(pepperA, hmacA)
-	if err != nil {
-		t.Fatalf("base deriver: %v", err)
-	}
-	otherHMACDeriver, _ := NewDeriver(pepperA, hmacB)
-	otherPepperDeriver, _ := NewDeriver(pepperB, hmacA)
+	baseDeriver := newTestDeriver(t, pepperA, hmacA)
+	otherHMACDeriver := newTestDeriver(t, pepperA, hmacB)
+	otherPepperDeriver := newTestDeriver(t, pepperB, hmacA)
 	base := mustDerive(t, baseDeriver, input)
 	otherHMAC := mustDerive(t, otherHMACDeriver, input)
 	otherPepper := mustDerive(t, otherPepperDeriver, input)
 	if base.DeviceID != otherHMAC.DeviceID || bytes.Equal(base.KeyHash, otherHMAC.KeyHash) {
-		t.Fatal("HMAC 密钥变化不得影响 device_id，且必须改变字段索引")
+		t.Fatal("租户主密钥变化不得影响 device_id，且必须改变字段索引")
 	}
 	if base.DeviceID == otherPepper.DeviceID || !bytes.Equal(base.KeyHash, otherPepper.KeyHash) {
 		t.Fatal("identity pepper 变化必须影响 device_id，且不得影响字段 HMAC")
 	}
+}
+
+func TestHMACSaltDerivedFromKMSKDFAndCached(t *testing.T) {
+	pepper := bytes.Repeat([]byte{0x42}, 32)
+	masters := map[string][]byte{"tenant-a": bytes.Repeat([]byte{0x71}, 32)}
+	source := &countingSaltSource{inner: newTestDeriver(t, pepper, masters).salts}
+	deriver, err := NewDeriver(pepper, source)
+	if err != nil {
+		t.Fatalf("NewDeriver: %v", err)
+	}
+	if err := deriver.Prepare(t.Context(), "tenant-a", "region-1"); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if source.calls != 1 {
+		t.Fatalf("Prepare should derive salt once, calls=%d", source.calls)
+	}
+	if _, err := deriver.Index("tenant-a", "region-1", "mac", stableMAC); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if _, err := deriver.Derive(Input{TenantID: "tenant-a", RegionID: "region-1",
+		Keys: []ingest.DeviceKey{key(KeyTypeMAC, stableMAC)}}); err != nil {
+		t.Fatalf("Derive: %v", err)
+	}
+	if source.calls != 1 {
+		t.Fatalf("salt should be cached per tenant/region in memory, calls=%d", source.calls)
+	}
+	if _, err := deriver.Index("tenant-a", "region-2", "mac", stableMAC); err != nil {
+		t.Fatalf("Index other region: %v", err)
+	}
+	if source.calls != 2 {
+		t.Fatalf("different region should derive a new salt, calls=%d", source.calls)
+	}
+}
+
+func TestHMACSaltSourceFailureFailsClosed(t *testing.T) {
+	deriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), failingSaltSource{})
+	if err != nil {
+		t.Fatalf("NewDeriver: %v", err)
+	}
+	if _, err := deriver.Index("tenant-a", "region-1", "mac", stableMAC); !errors.Is(err, l3.ErrUnknownKey) {
+		t.Fatalf("salt failure error = %v", err)
+	}
+	if err := deriver.Prepare(t.Context(), "tenant-a", "region-1"); !errors.Is(err, l3.ErrUnknownKey) {
+		t.Fatalf("Prepare salt failure error = %v", err)
+	}
+}
+
+type countingSaltSource struct {
+	inner HMACSaltSource
+	calls int
+}
+
+func (s *countingSaltSource) HMACSalt(ctx context.Context, tenantID, regionID string) ([]byte, error) {
+	s.calls++
+	return s.inner.HMACSalt(ctx, tenantID, regionID)
+}
+
+type failingSaltSource struct{}
+
+func (failingSaltSource) HMACSalt(context.Context, string, string) ([]byte, error) {
+	return nil, l3.ErrUnknownKey
 }
 
 func TestDeriveStableAcrossOrder(t *testing.T) {

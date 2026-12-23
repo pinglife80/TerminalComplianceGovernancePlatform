@@ -22,9 +22,9 @@ def iso_utc(epoch_ms: int) -> str:
     return datetime.fromtimestamp(epoch_ms / 1000, tz=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def derive_kdf(tenant: str, region: str) -> bytes:
+def derive_kdf(_tenant: str, region: str) -> bytes:
     return hmac.new(
-        HMAC_KEY, b"tcgp/identity/kdf/v1\0" + tenant.encode() + b"\0" + region.encode(), hashlib.sha256
+        HMAC_KEY, b"tcgp/hmac-salt/v1\0" + region.encode(), hashlib.sha256
     ).digest()
 
 
