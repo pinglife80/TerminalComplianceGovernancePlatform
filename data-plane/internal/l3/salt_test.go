@@ -46,6 +46,102 @@ func TestLocalFakeKMSDeriveHMACSaltKDFProperties(t *testing.T) {
 	}
 }
 
+func TestLocalFakeKMSRotateHMACKeyVersionedSalt(t *testing.T) {
+	oldMaster := bytes.Repeat([]byte{0x71}, 32)
+	newMaster := bytes.Repeat([]byte{0x72}, 32)
+	kms, err := NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{"tenant-a": oldMaster})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	before, err := kms.DeriveHMACSalt(t.Context(), "tenant-a", "region-1")
+	if err != nil {
+		t.Fatalf("before salt: %v", err)
+	}
+	version, err := kms.RotateHMACKey("tenant-a", newMaster)
+	if err != nil || version != "2" {
+		t.Fatalf("rotate hmac key version=%q err=%v, want 2", version, err)
+	}
+	currentVersion, err := kms.CurrentHMACSaltVersion(t.Context(), "tenant-a")
+	if err != nil || currentVersion != "2" {
+		t.Fatalf("current version=%q err=%v, want 2", currentVersion, err)
+	}
+	after, err := kms.DeriveHMACSalt(t.Context(), "tenant-a", "region-1")
+	if err != nil || bytes.Equal(before, after) {
+		t.Fatalf("rotated salt must change: err=%v", err)
+	}
+	previous, err := kms.DeriveHMACSaltVersion(t.Context(), "tenant-a", "region-1", "1")
+	if err != nil || !bytes.Equal(previous, before) {
+		t.Fatalf("historical version salt = %x err=%v, want %x", previous, err, before)
+	}
+	if _, err := kms.DeriveHMACSaltVersion(t.Context(), "tenant-a", "region-1", "9"); !errors.Is(err, ErrUnknownKey) {
+		t.Fatalf("unknown version error = %v", err)
+	}
+	if _, err := kms.RotateHMACKey("tenant-missing", newMaster); !errors.Is(err, ErrUnknownKey) {
+		t.Fatalf("rotate unknown key error = %v", err)
+	}
+	if _, err := kms.RotateHMACKey("tenant-a", []byte("short")); !errors.Is(err, ErrWeakKey) {
+		t.Fatalf("rotate weak key error = %v", err)
+	}
+}
+
+func TestRotatingKMSHMACSaltSourceWindow(t *testing.T) {
+	kms, err := NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{
+		"tenant-a": bytes.Repeat([]byte{0x81}, 32),
+		"tenant-b": bytes.Repeat([]byte{0x82}, 32),
+	})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	if _, err := kms.RotateHMACKey("tenant-a", bytes.Repeat([]byte{0x83}, 32)); err != nil {
+		t.Fatalf("rotate tenant-a: %v", err)
+	}
+	source, err := NewRotatingKMSHMACSaltSource(kms, map[string]TenantSaltConfig{
+		"tenant-a": {ActiveKeyID: "tenant-a", PreviousVersion: "1"},
+		"tenant-b": {ActiveKeyID: "tenant-b", PreviousKeyID: "tenant-a", PreviousVersion: "1"},
+	})
+	if err != nil {
+		t.Fatalf("new rotating source: %v", err)
+	}
+	if !source.RotationActive() {
+		t.Fatal("configured previous salt must activate rotation window")
+	}
+	activeA, err := source.HMACSalt(t.Context(), "tenant-a", "region-1")
+	if err != nil {
+		t.Fatalf("tenant-a active salt: %v", err)
+	}
+	previousA, err := source.PreviousHMACSalt(t.Context(), "tenant-a", "region-1")
+	if err != nil || bytes.Equal(activeA, previousA) {
+		t.Fatalf("tenant-a previous salt must differ: err=%v", err)
+	}
+	oldFromVersion, err := kms.DeriveHMACSaltVersion(t.Context(), "tenant-a", "region-1", "1")
+	if err != nil || !bytes.Equal(previousA, oldFromVersion) {
+		t.Fatalf("previous salt must match explicit version salt: err=%v", err)
+	}
+	activeB, err := source.HMACSalt(t.Context(), "tenant-b", "region-1")
+	if err != nil {
+		t.Fatalf("tenant-b active salt: %v", err)
+	}
+	previousB, err := source.PreviousHMACSalt(t.Context(), "tenant-b", "region-1")
+	if err != nil || bytes.Equal(previousB, activeB) || !bytes.Equal(previousB, oldFromVersion) {
+		t.Fatalf("tenant-b previous key salt mismatch: err=%v", err)
+	}
+	if _, err := NewRotatingKMSHMACSaltSource(kms, map[string]TenantSaltConfig{
+		"": {ActiveKeyID: "tenant-a"},
+	}); err == nil {
+		t.Fatal("empty tenant id must fail")
+	}
+	staticSource, err := NewKMSHMACSaltSource(kms, map[string]string{"tenant-a": "tenant-a"})
+	if err != nil {
+		t.Fatalf("new static source: %v", err)
+	}
+	if staticSource.RotationActive() {
+		t.Fatal("static source must not activate rotation window")
+	}
+	if _, err := staticSource.PreviousHMACSalt(t.Context(), "tenant-a", "region-1"); !errors.Is(err, ErrNoPreviousSalt) {
+		t.Fatalf("static source previous salt error = %v", err)
+	}
+}
+
 func TestKMSHMACSaltSourceTenantIsolationAndFailClosed(t *testing.T) {
 	kms, err := NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{
 		"master-a": bytes.Repeat([]byte{0x61}, 32),

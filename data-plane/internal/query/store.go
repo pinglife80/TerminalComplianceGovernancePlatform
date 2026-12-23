@@ -172,7 +172,11 @@ func (s *PostgresStore) ListComplianceResults(
 	}
 	appendEqual("verdict", filter.Verdict)
 	appendEqual("risk_level", filter.RiskLevel)
-	appendEqual("encode(device_id_hash, 'hex')", strings.ToLower(filter.DeviceIDHash))
+	if hash := strings.ToLower(strings.TrimSpace(filter.DeviceIDHash)); hash != "" {
+		args = append(args, hash)
+		conditions = append(conditions, fmt.Sprintf(
+			"(encode(device_id_hash, 'hex') = $%[1]d OR encode(device_id_hash_previous, 'hex') = $%[1]d)", len(args)))
+	}
 	appendEqual("rule_id", filter.RuleID)
 	if filter.StartTime != nil {
 		args = append(args, *filter.StartTime)
@@ -284,6 +288,7 @@ func (s *PostgresStore) ListDevices(
 	}
 
 	deviceHashExpr := "COALESCE(d.mac_hmac, d.hostname_hmac, d.ip_hmac)"
+	previousDeviceHashExpr := "COALESCE(d.mac_hmac_previous, d.hostname_hmac_previous, d.ip_hmac_previous)"
 	conditions := []string{
 		"d.tenant_id = $1",
 		"d.region_id = $2",
@@ -308,7 +313,9 @@ func (s *PostgresStore) ListDevices(
 			FROM compliance_result cr
 			WHERE cr.tenant_id = d.tenant_id
 			  AND cr.region_id = d.region_id
-			  AND (cr.device_id = d.id OR cr.device_id_hash = ` + deviceHashExpr + `)
+			  AND (cr.device_id = d.id
+			       OR cr.device_id_hash IN (` + deviceHashExpr + `, ` + previousDeviceHashExpr + `)
+			       OR cr.device_id_hash_previous IN (` + deviceHashExpr + `, ` + previousDeviceHashExpr + `))
 			ORDER BY cr.evaluated_at DESC
 			LIMIT 1
 		) latest ON true
@@ -477,7 +484,10 @@ func (s *PostgresStore) DeviceSensitive(
 		WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
 		  AND (encode(mac_hmac, 'hex') = $3
 		       OR encode(hostname_hmac, 'hex') = $3
-		       OR encode(ip_hmac, 'hex') = $3)
+		       OR encode(ip_hmac, 'hex') = $3
+		       OR encode(mac_hmac_previous, 'hex') = $3
+		       OR encode(hostname_hmac_previous, 'hex') = $3
+		       OR encode(ip_hmac_previous, 'hex') = $3)
 		ORDER BY last_seen DESC NULLS LAST, id
 		LIMIT 1`, scope.TenantID, scope.RegionID, deviceIDHash).
 		Scan(&matchedHash, &hostnameCipher, &ipCipher, &macCipher)

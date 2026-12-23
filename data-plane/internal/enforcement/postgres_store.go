@@ -29,6 +29,14 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 	if err != nil || len(deviceHash) != 32 {
 		return Command{}, false, fmt.Errorf("%w: device_id_hash must be a SHA-256 hex string", ErrInvalidAction)
 	}
+	var previousDeviceHash any
+	if command.Action.DeviceIDHashPrevious != "" {
+		raw, decodeErr := hex.DecodeString(command.Action.DeviceIDHashPrevious)
+		if decodeErr != nil || len(raw) != 32 {
+			return Command{}, false, fmt.Errorf("%w: device_id_hash_previous must be a SHA-256 hex string", ErrInvalidAction)
+		}
+		previousDeviceHash = raw
+	}
 	snapshot, err := marshalSnapshot(command)
 	if err != nil {
 		return Command{}, false, err
@@ -62,13 +70,14 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 			attempt_started_at, attempt_finished_at,
 			require_approval, approval_state, required_approvals,
 			approval_expires_at, approval_requested_at, approved_by, approved_at,
-			approval_note, effective_from, effective_until, expired_at
+			approval_note, effective_from, effective_until, expired_at,
+			device_id_hash_previous
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $1, $9, 'orchestrator',
 			$10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, NULLIF($18, ''),
 			$19, $20, $21,
 			$22, $23, $24, $25, $26, NULLIF($27, ''), $28, NULLIF($29, ''),
-			$30, $31, $32
+			$30, $31, $32, $33
 		)
 		ON CONFLICT (tenant_id, region_id, command_id) DO NOTHING
 		RETURNING `+commandSelectColumns,
@@ -82,7 +91,7 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 		timePointer(approval.ExpiresAt), timePointer(approval.RequestedAt),
 		approval.ApprovedBy, timePointer(approval.ApprovedAt), approval.Note,
 		timePointer(approval.EffectiveFrom), timePointer(approval.EffectiveUntil),
-		timePointer(approval.ExpiredAt))
+		timePointer(approval.ExpiredAt), previousDeviceHash)
 	created, err := scanCommand(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, getErr := getCommandTx(ctx, tx, CommandScope{TenantID: command.Action.TenantID, RegionID: command.Action.RegionID}, command.Action.CommandID)

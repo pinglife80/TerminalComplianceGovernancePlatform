@@ -33,7 +33,7 @@ type fakeVaultServer struct {
 	expectedNamespace string
 	mount             string
 	keys              map[string]int
-	hmacKeys          map[string][]byte
+	hmacKeys          map[string]map[int][]byte
 	artifacts         map[string]fakeVaultArtifact
 	failStatus        map[string]int
 	requests          int
@@ -45,7 +45,7 @@ func newFakeVaultServer(token, namespace, mount string, keys map[string]int) *fa
 		expectedNamespace: namespace,
 		mount:             mount,
 		keys:              keys,
-		hmacKeys:          make(map[string][]byte),
+		hmacKeys:          make(map[string]map[int][]byte),
 		artifacts:         make(map[string]fakeVaultArtifact),
 		failStatus:        make(map[string]int),
 	}
@@ -54,10 +54,22 @@ func newFakeVaultServer(token, namespace, mount string, keys map[string]int) *fa
 func (f *fakeVaultServer) setHMACKey(name string, key []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.hmacKeys[name] = append([]byte(nil), key...)
 	if _, ok := f.keys[name]; !ok {
 		f.keys[name] = 1
 	}
+	f.hmacKeys[name] = map[int][]byte{f.keys[name]: append([]byte(nil), key...)}
+}
+
+func (f *fakeVaultServer) rotateHMACKey(name string, key []byte) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	version := f.keys[name] + 1
+	f.keys[name] = version
+	if f.hmacKeys[name] == nil {
+		f.hmacKeys[name] = make(map[int][]byte)
+	}
+	f.hmacKeys[name][version] = append([]byte(nil), key...)
+	return version
 }
 
 func (f *fakeVaultServer) rotate(key string) int {
@@ -180,14 +192,15 @@ func (f *fakeVaultServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeVaultTestError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		masterKey, ok := f.hmacKeys[key]
+		versions, ok := f.hmacKeys[key]
 		if !ok {
 			writeVaultTestError(w, http.StatusNotFound, "No key named "+key)
 			return
 		}
 		var payload struct {
-			Input     string `json:"input"`
-			Algorithm string `json:"algorithm"`
+			Input      string `json:"input"`
+			Algorithm  string `json:"algorithm"`
+			KeyVersion int    `json:"key_version"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			writeVaultTestError(w, http.StatusBadRequest, "invalid request body")
@@ -202,9 +215,17 @@ func (f *fakeVaultServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeVaultTestError(w, http.StatusBadRequest, "invalid input encoding")
 			return
 		}
+		version := f.keys[key]
+		if payload.KeyVersion > 0 {
+			version = payload.KeyVersion
+		}
+		masterKey, ok := versions[version]
+		if !ok {
+			writeVaultTestError(w, http.StatusBadRequest, "invalid key version")
+			return
+		}
 		mac := hmac.New(sha256.New, masterKey)
 		mac.Write(input)
-		version := f.keys[key]
 		writeVaultTestJSON(w, map[string]any{
 			"data": map[string]any{
 				"hmac": fmt.Sprintf("vault:v%d:%s", version, base64.StdEncoding.EncodeToString(mac.Sum(nil))),
@@ -463,6 +484,49 @@ func TestVaultKMSTransitHMACSaltFailClosed(t *testing.T) {
 		if _, err := parseVaultHMACDigest(invalid); err == nil {
 			t.Fatalf("invalid HMAC digest %q must fail", invalid)
 		}
+	}
+}
+
+func TestVaultKMSTransitHMACSaltVersionedRotation(t *testing.T) {
+	oldMaster := bytes.Repeat([]byte{0x5a}, 32)
+	newMaster := bytes.Repeat([]byte{0x5b}, 32)
+	mock := newFakeVaultServer("test-vault-token", "tenant-a", "transit", map[string]int{})
+	mock.setHMACKey("tcgp-tenant-hmac", oldMaster)
+	server, caFile := newVaultTLSServer(t, mock)
+	vault := newVaultTestKMS(t, server, caFile)
+
+	before, err := vault.DeriveHMACSalt(t.Context(), "tenant-hmac", "region-1")
+	if err != nil {
+		t.Fatalf("before rotate salt: %v", err)
+	}
+	if version := mock.rotateHMACKey("tcgp-tenant-hmac", newMaster); version != 2 {
+		t.Fatalf("rotate hmac key version = %d, want 2", version)
+	}
+	current, err := vault.CurrentHMACSaltVersion(t.Context(), "tenant-hmac")
+	if err != nil || current != "2" {
+		t.Fatalf("current hmac version = %q err=%v, want 2", current, err)
+	}
+	after, err := vault.DeriveHMACSalt(t.Context(), "tenant-hmac", "region-1")
+	if err != nil || len(after) != 32 || bytes.Equal(before, after) {
+		t.Fatalf("after rotate salt len=%d reused=%t err=%v", len(after), bytes.Equal(before, after), err)
+	}
+	previous, err := vault.DeriveHMACSaltVersion(t.Context(), "tenant-hmac", "region-1", "1")
+	if err != nil || !bytes.Equal(previous, before) {
+		t.Fatalf("previous version salt mismatch: err=%v", err)
+	}
+	fake, err := NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{"tenant-hmac": newMaster})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	fakeCurrent, err := fake.DeriveHMACSalt(t.Context(), "tenant-hmac", "region-1")
+	if err != nil || !bytes.Equal(after, fakeCurrent) {
+		t.Fatal("versioned Vault salt must match fake KDF for the current master key")
+	}
+	if _, err := vault.DeriveHMACSaltVersion(t.Context(), "tenant-hmac", "region-1", "9"); !errors.Is(err, ErrKMSUnavailable) {
+		t.Fatalf("unknown version error = %v", err)
+	}
+	if _, err := vault.DeriveHMACSaltVersion(t.Context(), "tenant-hmac", "region-1", "abc"); err == nil {
+		t.Fatal("invalid version must fail before request")
 	}
 }
 

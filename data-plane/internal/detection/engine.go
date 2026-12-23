@@ -83,6 +83,10 @@ func (e *Engine) Evaluate(ctx context.Context, event ingest.NormalizedEvent) ([]
 		return nil, err
 	}
 	deviceHash := hex.EncodeToString(derived.KeyHash)
+	previousDeviceHash := ""
+	if len(derived.PreviousKeyHash) > 0 {
+		previousDeviceHash = hex.EncodeToString(derived.PreviousKeyHash)
+	}
 	evaluatedAt := e.now().UTC()
 	fields := event.Fields
 	evalCtx := &evalContext{
@@ -110,13 +114,13 @@ func (e *Engine) Evaluate(ctx context.Context, event ingest.NormalizedEvent) ([]
 		} else {
 			outcome = rule.when.evaluate(evalCtx)
 		}
-		results = append(results, buildResult(e.tenantID, e.regionID, deviceHash, event.EventID,
+		results = append(results, buildResult(e.tenantID, e.regionID, deviceHash, previousDeviceHash, event.EventID,
 			event.TraceID, rule, outcome, evaluatedAt))
 	}
 	return results, nil
 }
 
-func buildResult(tenantID, regionID, deviceHash, eventID, traceID string, rule *CompiledRule,
+func buildResult(tenantID, regionID, deviceHash, previousDeviceHash, eventID, traceID string, rule *CompiledRule,
 	outcome evaluation, evaluatedAt time.Time,
 ) Result {
 	verdict := VerdictUnknown
@@ -134,18 +138,19 @@ func buildResult(tenantID, regionID, deviceHash, eventID, traceID string, rule *
 	}
 	version := fmt.Sprintf("%d", rule.Version)
 	result := Result{
-		ResultID:        ResultID(tenantID, regionID, eventID, rule.ID, version),
-		TenantID:        tenantID,
-		RegionID:        regionID,
-		DeviceIDHash:    deviceHash,
-		EventID:         eventID,
-		TraceID:         traceID,
-		RuleID:          rule.ID,
-		RuleVersion:     version,
-		Verdict:         verdict,
-		RiskLevel:       risk,
-		MatchedEvidence: capEvidence(evidence),
-		EvaluatedAt:     evaluatedAt,
+		ResultID:             ResultID(tenantID, regionID, eventID, rule.ID, version),
+		TenantID:             tenantID,
+		RegionID:             regionID,
+		DeviceIDHash:         deviceHash,
+		PreviousDeviceIDHash: previousDeviceHash,
+		EventID:              eventID,
+		TraceID:              traceID,
+		RuleID:               rule.ID,
+		RuleVersion:          version,
+		Verdict:              verdict,
+		RiskLevel:            risk,
+		MatchedEvidence:      capEvidence(evidence),
+		EvaluatedAt:          evaluatedAt,
 	}
 	if verdict == VerdictFail {
 		result.ActionType = rule.ActionType

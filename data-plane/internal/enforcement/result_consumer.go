@@ -84,7 +84,8 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 	requiresApproval := p.requiresApproval(data, actionType)
 	action := NormalizeAction(Action{
 		TenantID: data.TenantID, RegionID: data.RegionID, DeviceIDHash: data.DeviceIDHash,
-		ActionType: actionType, Target: target, RuleVersion: data.RuleVersion,
+		DeviceIDHashPrevious: data.PreviousDeviceIDHash,
+		ActionType:           actionType, Target: target, RuleVersion: data.RuleVersion,
 		RequestedAt: data.EvaluatedAt, TraceID: data.TraceID,
 	}, now)
 	command, err := p.orchestrator.SubmitApproval(

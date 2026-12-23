@@ -1,11 +1,13 @@
 package journey
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,15 +71,23 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 	if err != nil || len(deviceIDHash) != sha256.Size {
 		return errors.New("journey: invalid device id hash")
 	}
-	hostnameHMAC, err := p.deriver.IndexContext(ctx, record.TenantID, record.RegionID, "hostname", record.Hostname)
+	hostnamePair, err := p.deriver.IndexPairContext(ctx, record.TenantID, record.RegionID, "hostname", record.Hostname)
 	if err != nil {
 		return fmt.Errorf("journey: hostname index: %w", err)
 	}
-	ipHMAC, err := p.deriver.IndexContext(ctx, record.TenantID, record.RegionID, "ip", record.IP)
+	ipPair, err := p.deriver.IndexPairContext(ctx, record.TenantID, record.RegionID, "ip", record.IP)
 	if err != nil {
 		return fmt.Errorf("journey: ip index: %w", err)
 	}
+	macPair, err := p.deriver.IndexPairContext(ctx, record.TenantID, record.RegionID, "mac", record.MAC)
+	if err != nil {
+		return fmt.Errorf("journey: mac index: %w", err)
+	}
 	macHMAC := deviceIDHash
+	var macPrevious []byte
+	if bytes.Equal(macPair.Active, deviceIDHash) {
+		macPrevious = macPair.Previous
+	}
 	hostnameCipher, err := p.cipher.Encrypt(ctx, record.Hostname)
 	if err != nil {
 		return fmt.Errorf("journey: encrypt hostname: %w", err)
@@ -106,49 +116,90 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 	if seen.IsZero() {
 		seen = time.Now().UTC()
 	}
+	hashes := journeyHashes(deviceIDHash, macPrevious,
+		hostnamePair.Active, hostnamePair.Previous, ipPair.Active, ipPair.Previous, macPair.Active, macPair.Previous)
+	existingID, found, err := p.findDevice(ctx, tx, record.TenantID, record.RegionID, hashes)
+	if err != nil {
+		return err
+	}
 	var deviceID string
-	if err := tx.QueryRow(ctx, `
-		INSERT INTO device (
-			tenant_id, region_id, mac_cipher, mac_hmac, ip_cipher, ip_hmac,
-			hostname_cipher, hostname_hmac, device_type, confidence, status,
-			first_seen, last_seen, created_by, updated_by
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'storage', 0.9500, 'ACTIVE', $9, $9, $10, $10)
-		ON CONFLICT (tenant_id, region_id, mac_hmac)
-			WHERE mac_hmac IS NOT NULL AND deleted_at IS NULL
-		DO UPDATE SET
-			mac_cipher = EXCLUDED.mac_cipher,
-			ip_cipher = EXCLUDED.ip_cipher,
-			ip_hmac = EXCLUDED.ip_hmac,
-			hostname_cipher = EXCLUDED.hostname_cipher,
-			hostname_hmac = EXCLUDED.hostname_hmac,
-			status = EXCLUDED.status,
-			last_seen = EXCLUDED.last_seen,
-			updated_at = now(),
-			updated_by = EXCLUDED.updated_by,
-			version = device.version + 1
-		RETURNING id`,
-		record.TenantID, record.RegionID, macCipher, macHMAC, ipCipher, ipHMAC,
-		hostnameCipher, hostnameHMAC, seen, actor(record.RequestedBy)).Scan(&deviceID); err != nil {
-		return fmt.Errorf("journey: upsert device: %w", err)
+	if found {
+		deviceID = existingID
+		if _, err := tx.Exec(ctx, `
+			UPDATE device SET
+				mac_cipher = COALESCE($3, mac_cipher),
+				mac_hmac = COALESCE($4, mac_hmac),
+				mac_hmac_previous = COALESCE($5, mac_hmac_previous),
+				ip_cipher = COALESCE($6, ip_cipher),
+				ip_hmac = COALESCE($7, ip_hmac),
+				ip_hmac_previous = COALESCE($8, ip_hmac_previous),
+				hostname_cipher = COALESCE($9, hostname_cipher),
+				hostname_hmac = COALESCE($10, hostname_hmac),
+				hostname_hmac_previous = COALESCE($11, hostname_hmac_previous),
+				status = 'ACTIVE',
+				last_seen = $12, updated_at = now(), updated_by = $13,
+				version = version + 1
+			WHERE tenant_id = $1 AND region_id = $2 AND id = $14`,
+			record.TenantID, record.RegionID, macCipher, macHMAC, nullableBytes(macPrevious),
+			ipCipher, ipPair.Active, nullableBytes(ipPair.Previous),
+			hostnameCipher, hostnamePair.Active, nullableBytes(hostnamePair.Previous),
+			seen, actor(record.RequestedBy), deviceID); err != nil {
+			return fmt.Errorf("journey: update device: %w", err)
+		}
+	} else {
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO device (
+				tenant_id, region_id, mac_cipher, mac_hmac, mac_hmac_previous,
+				ip_cipher, ip_hmac, ip_hmac_previous,
+				hostname_cipher, hostname_hmac, hostname_hmac_previous,
+				device_type, confidence, status, first_seen, last_seen, created_by, updated_by
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+				'storage', 0.9500, 'ACTIVE', $12, $12, $13, $13)
+			ON CONFLICT (tenant_id, region_id, mac_hmac)
+				WHERE mac_hmac IS NOT NULL AND deleted_at IS NULL
+			DO UPDATE SET
+				mac_cipher = EXCLUDED.mac_cipher,
+				mac_hmac_previous = COALESCE(EXCLUDED.mac_hmac_previous, device.mac_hmac_previous),
+				ip_cipher = EXCLUDED.ip_cipher,
+				ip_hmac = EXCLUDED.ip_hmac,
+				ip_hmac_previous = COALESCE(EXCLUDED.ip_hmac_previous, device.ip_hmac_previous),
+				hostname_cipher = EXCLUDED.hostname_cipher,
+				hostname_hmac = EXCLUDED.hostname_hmac,
+				hostname_hmac_previous = COALESCE(EXCLUDED.hostname_hmac_previous, device.hostname_hmac_previous),
+				status = EXCLUDED.status,
+				last_seen = EXCLUDED.last_seen,
+				updated_at = now(),
+				updated_by = EXCLUDED.updated_by,
+				version = device.version + 1
+			RETURNING id`,
+			record.TenantID, record.RegionID, macCipher, macHMAC, nullableBytes(macPrevious),
+			ipCipher, ipPair.Active, nullableBytes(ipPair.Previous),
+			hostnameCipher, hostnamePair.Active, nullableBytes(hostnamePair.Previous),
+			seen, actor(record.RequestedBy)).Scan(&deviceID); err != nil {
+			return fmt.Errorf("journey: upsert device: %w", err)
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE compliance_result
 		SET device_id = $1
-		WHERE tenant_id = $2 AND region_id = $3 AND device_id_hash = $4 AND device_id IS NULL`,
-		deviceID, record.TenantID, record.RegionID, deviceIDHash); err != nil {
+		WHERE tenant_id = $2 AND region_id = $3 AND device_id IS NULL
+		  AND (device_id_hash = $4 OR ($5::bytea IS NOT NULL AND device_id_hash = $5)
+		       OR device_id_hash_previous = $4
+		       OR ($5::bytea IS NOT NULL AND device_id_hash_previous = $5))`,
+		deviceID, record.TenantID, record.RegionID, deviceIDHash, nullableBytes(macPrevious)); err != nil {
 		return fmt.Errorf("journey: link compliance results: %w", err)
 	}
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO action (
-			action_id, tenant_id, region_id, device_id_hash, action_type, target,
-			state, rule_version, command_id, idempotency_key, requested_by, reason,
-			created_at, updated_at, created_by, updated_by
+			action_id, tenant_id, region_id, device_id_hash, device_id_hash_previous,
+			action_type, target, state, rule_version, command_id, idempotency_key,
+			requested_by, reason, created_at, updated_at, created_by, updated_by
 		) VALUES (
-			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $9, $10, $11,
-			$12, $12, $10, $10
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $10, $11, $12,
+			$13, $13, $11, $11
 		)
 		ON CONFLICT (tenant_id, region_id, command_id)
 		DO UPDATE SET
@@ -156,10 +207,11 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 			target = EXCLUDED.target,
 			rule_version = EXCLUDED.rule_version,
 			reason = EXCLUDED.reason,
+			device_id_hash_previous = COALESCE(EXCLUDED.device_id_hash_previous, action.device_id_hash_previous),
 			updated_at = EXCLUDED.updated_at,
 			updated_by = EXCLUDED.updated_by,
 			version = action.version + 1`,
-		record.CommandID, record.TenantID, record.RegionID, deviceIDHash,
+		record.CommandID, record.TenantID, record.RegionID, deviceIDHash, nullableBytes(macPrevious),
 		defaultString(record.ActionType, "BLOCK"), defaultString(record.Target, demoBlockTarget),
 		defaultString(record.ActionState, "FAILED"), defaultString(record.RuleVersion, "1"),
 		record.CommandID, actor(record.RequestedBy), record.Reason, seen); err != nil {
@@ -169,6 +221,59 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 		return fmt.Errorf("journey: commit persist transaction: %w", err)
 	}
 	return nil
+}
+
+func (p *PostgresPersister) findDevice(ctx context.Context, tx pgx.Tx,
+	tenantID, regionID string, hashes [][]byte) (string, bool, error) {
+	if len(hashes) == 0 {
+		return "", false, nil
+	}
+	placeholders := make([]string, len(hashes))
+	args := []any{tenantID, regionID}
+	for index, hash := range hashes {
+		args = append(args, hash)
+		placeholders[index] = fmt.Sprintf("$%d", len(args))
+	}
+	list := strings.Join(placeholders, ",")
+	query := fmt.Sprintf(`SELECT id FROM device
+		WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
+		  AND (mac_hmac IN (%[1]s) OR mac_hmac_previous IN (%[1]s)
+		    OR hostname_hmac IN (%[1]s) OR hostname_hmac_previous IN (%[1]s)
+		    OR ip_hmac IN (%[1]s) OR ip_hmac_previous IN (%[1]s))
+		ORDER BY last_seen DESC NULLS LAST, id LIMIT 1`, list)
+	var id string
+	err := tx.QueryRow(ctx, query, args...).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("journey: find existing device: %w", err)
+	}
+	return id, true, nil
+}
+
+func journeyHashes(values ...[]byte) [][]byte {
+	seen := make(map[string]struct{}, len(values))
+	result := make([][]byte, 0, len(values))
+	for _, value := range values {
+		if len(value) == 0 {
+			continue
+		}
+		key := string(value)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, value)
+	}
+	return result
+}
+
+func nullableBytes(value []byte) any {
+	if len(value) == 0 {
+		return nil
+	}
+	return value
 }
 
 func actor(value string) string {

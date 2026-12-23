@@ -11,6 +11,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -62,6 +63,8 @@ var (
 	ErrWeakHMACSalt = errors.New("identity: HMAC salt must be 32 bytes")
 	// ErrMissingSaltSource 表示未提供 KMS HMAC 盐派生源。
 	ErrMissingSaltSource = errors.New("identity: HMAC salt source is required")
+	// ErrSameHMACSalt 表示轮换双写窗口的新旧 HMAC 盐相同，必须 fail-closed 拒绝启动。
+	ErrSameHMACSalt = errors.New("identity: previous HMAC salt must differ from active salt")
 	// ErrNoStableKey 表示事件中不存在可用的稳定候选键。
 	ErrNoStableKey = errors.New("identity: no eligible stable key")
 	// ErrEmptyIndexField 表示索引字段名为空。
@@ -84,11 +87,12 @@ type Input struct {
 // Result 是派生结果。KeyHash 为所选键的 32 字节 HMAC 索引，
 // 对应 *_hmac 或 device_id_hash 列；不包含任何 L3 明文。
 type Result struct {
-	DeviceID  string
-	KeyType   string
-	UserBound bool
-	Conflict  bool
-	KeyHash   []byte
+	DeviceID        string
+	KeyType         string
+	UserBound       bool
+	Conflict        bool
+	KeyHash         []byte
+	PreviousKeyHash []byte
 }
 
 // HMACSaltSource 在 KMS 侧按 KDF(租户主密钥, region_id) 派生区域 HMAC 盐。
@@ -97,12 +101,27 @@ type HMACSaltSource interface {
 	HMACSalt(ctx context.Context, tenantID, regionID string) ([]byte, error)
 }
 
+// PreviousHMACSaltSource 是支持轮换双写窗口的盐派生源；上一代盐仅用于旧索引查询与重建校验。
+type PreviousHMACSaltSource interface {
+	HMACSaltSource
+	PreviousHMACSalt(ctx context.Context, tenantID, regionID string) ([]byte, error)
+	RotationActive() bool
+}
+
+// IndexPair 是由同一字段值派生的当前与上一代 HMAC 索引；上一代仅在轮换双写窗口内非空。
+type IndexPair struct {
+	Active   []byte
+	Previous []byte
+}
+
 // Deriver 持有身份派生 pepper 与 KMS HMAC 盐派生源，禁止复用密钥职责。
 // device_id 只依赖 identity pepper；字段/审计索引只依赖 KMS 派生的区域 HMAC 盐。
 type Deriver struct {
-	identityPepper []byte
-	salts          HMACSaltSource
-	saltCache      sync.Map // tenantID + "\x00" + regionID -> []byte（仅进程内存）
+	identityPepper    []byte
+	salts             HMACSaltSource
+	previousSalts     HMACSaltSource
+	saltCache         sync.Map // tenantID + "\x00" + regionID -> []byte（仅进程内存）
+	previousSaltCache sync.Map // 同上，仅轮换双写窗口使用
 }
 
 // NewDeriver 使用长期 identity pepper 与 KMS HMAC 盐派生源构造派生器。
@@ -113,16 +132,36 @@ func NewDeriver(identityPepper []byte, salts HMACSaltSource) (*Deriver, error) {
 	if salts == nil {
 		return nil, ErrMissingSaltSource
 	}
-	return &Deriver{
+	deriver := &Deriver{
 		identityPepper: append([]byte(nil), identityPepper...),
 		salts:          salts,
-	}, nil
+	}
+	if rotating, ok := salts.(PreviousHMACSaltSource); ok && rotating.RotationActive() {
+		deriver.previousSalts = rotating
+	}
+	return deriver, nil
+}
+
+// RotationActive 表示是否处于 HMAC 盐轮换双写窗口。
+func (d *Deriver) RotationActive() bool {
+	return d != nil && d.previousSalts != nil
 }
 
 // Prepare 预取并缓存指定租户/区域的 HMAC 盐，用于启动时 fail-closed 校验 KMS 可用性。
+// 轮换双写窗口内同时预取上一代盐并校验其与当前盐不同。
 func (d *Deriver) Prepare(ctx context.Context, tenantID, regionID string) error {
-	_, err := d.hmacSalt(ctx, tenantID, regionID)
-	return err
+	active, err := d.hmacSalt(ctx, tenantID, regionID)
+	if err != nil {
+		return err
+	}
+	previous, err := d.previousSalt(ctx, tenantID, regionID)
+	if err != nil {
+		return err
+	}
+	if previous != nil && bytes.Equal(active, previous) {
+		return ErrSameHMACSalt
+	}
+	return nil
 }
 
 // Derive 按“MAC > 证书指纹 > 设备证明账号 > ip:hostname > sysName”选择稳定键。
@@ -150,13 +189,21 @@ func (d *Deriver) DeriveContext(ctx context.Context, in Input) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{
+	previousSalt, err := d.previousSalt(ctx, tenant, region)
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{
 		DeviceID:  d.deviceID(tenant, region, key.keyType, key.value),
 		KeyType:   key.keyType,
 		UserBound: key.userBound,
 		Conflict:  conflict,
 		KeyHash:   d.indexWithSalt(salt, region, key.keyType, key.value),
-	}, nil
+	}
+	if len(previousSalt) > 0 {
+		result.PreviousKeyHash = d.indexWithSalt(previousSalt, region, key.keyType, key.value)
+	}
+	return result, nil
 }
 
 // Index 返回字段值的 32 字节确定性 HMAC 索引，用于 *_hmac 等值查询与唯一约束。
@@ -167,30 +214,73 @@ func (d *Deriver) Index(tenantID, regionID, field, value string) ([]byte, error)
 
 // IndexContext 是带上下文与 KMS 盐派生的 Index。
 func (d *Deriver) IndexContext(ctx context.Context, tenantID, regionID, field, value string) ([]byte, error) {
-	tenant := strings.TrimSpace(tenantID)
-	region := strings.TrimSpace(regionID)
-	if tenant == "" {
-		return nil, ErrEmptyTenant
-	}
-	if region == "" {
-		return nil, ErrEmptyRegion
-	}
-	normalizedField := strings.ToLower(strings.TrimSpace(field))
-	if normalizedField == "" {
-		return nil, ErrEmptyIndexField
-	}
-	normalized, ok := canonicalFieldValue(normalizedField, value)
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrInvalidIndexValue, normalizedField)
-	}
-	salt, err := d.hmacSalt(ctx, tenant, region)
+	pair, err := d.IndexPairContext(ctx, tenantID, regionID, field, value)
 	if err != nil {
 		return nil, err
 	}
-	return d.indexWithSalt(salt, region, normalizedField, normalized), nil
+	return pair.Active, nil
+}
+
+// IndexPairContext 同时返回当前与上一代 HMAC 索引，用于轮换双写窗口内的双写与双读。
+func (d *Deriver) IndexPairContext(ctx context.Context, tenantID, regionID, field, value string) (IndexPair, error) {
+	tenant := strings.TrimSpace(tenantID)
+	region := strings.TrimSpace(regionID)
+	if tenant == "" {
+		return IndexPair{}, ErrEmptyTenant
+	}
+	if region == "" {
+		return IndexPair{}, ErrEmptyRegion
+	}
+	normalizedField := strings.ToLower(strings.TrimSpace(field))
+	if normalizedField == "" {
+		return IndexPair{}, ErrEmptyIndexField
+	}
+	normalized, ok := canonicalFieldValue(normalizedField, value)
+	if !ok {
+		return IndexPair{}, fmt.Errorf("%w: %s", ErrInvalidIndexValue, normalizedField)
+	}
+	salt, err := d.hmacSalt(ctx, tenant, region)
+	if err != nil {
+		return IndexPair{}, err
+	}
+	previousSalt, err := d.previousSalt(ctx, tenant, region)
+	if err != nil {
+		return IndexPair{}, err
+	}
+	pair := IndexPair{Active: d.indexWithSalt(salt, region, normalizedField, normalized)}
+	if len(previousSalt) > 0 {
+		pair.Previous = d.indexWithSalt(previousSalt, region, normalizedField, normalized)
+	}
+	return pair, nil
 }
 
 func (d *Deriver) hmacSalt(ctx context.Context, tenant, region string) ([]byte, error) {
+	return d.cachedSalt(ctx, tenant, region, &d.saltCache, d.salts, "HMAC salt")
+}
+
+func (d *Deriver) previousSalt(ctx context.Context, tenant, region string) ([]byte, error) {
+	if d.previousSalts == nil {
+		return nil, nil
+	}
+	source, ok := d.previousSalts.(PreviousHMACSaltSource)
+	if !ok {
+		return nil, ErrMissingSaltSource
+	}
+	return d.cachedSaltWith(ctx, tenant, region, &d.previousSaltCache,
+		func(ctx context.Context, tenant, region string) ([]byte, error) {
+			return source.PreviousHMACSalt(ctx, tenant, region)
+		}, "previous HMAC salt")
+}
+
+func (d *Deriver) cachedSalt(ctx context.Context, tenant, region string, cache *sync.Map,
+	fetch HMACSaltSource, label string,
+) ([]byte, error) {
+	return d.cachedSaltWith(ctx, tenant, region, cache, fetch.HMACSalt, label)
+}
+
+func (d *Deriver) cachedSaltWith(ctx context.Context, tenant, region string, cache *sync.Map,
+	fetch func(context.Context, string, string) ([]byte, error), label string,
+) ([]byte, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -198,18 +288,18 @@ func (d *Deriver) hmacSalt(ctx context.Context, tenant, region string) ([]byte, 
 		return nil, err
 	}
 	cacheKey := tenant + "\x00" + region
-	if cached, ok := d.saltCache.Load(cacheKey); ok {
+	if cached, ok := cache.Load(cacheKey); ok {
 		return cached.([]byte), nil
 	}
-	salt, err := d.salts.HMACSalt(ctx, tenant, region)
+	salt, err := fetch(ctx, tenant, region)
 	if err != nil {
-		return nil, fmt.Errorf("identity: derive HMAC salt: %w", err)
+		return nil, fmt.Errorf("identity: derive %s: %w", label, err)
 	}
 	if len(salt) != hmacSaltBytes {
 		return nil, ErrWeakHMACSalt
 	}
 	copied := append([]byte(nil), salt...)
-	actual, _ := d.saltCache.LoadOrStore(cacheKey, copied)
+	actual, _ := cache.LoadOrStore(cacheKey, copied)
 	return actual.([]byte), nil
 }
 

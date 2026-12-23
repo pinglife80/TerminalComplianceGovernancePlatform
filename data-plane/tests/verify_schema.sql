@@ -42,6 +42,29 @@ DO $$
 DECLARE
     missing text;
 BEGIN
+    SELECT string_agg(cols.t || '.' || cols.c, ', ') INTO missing
+    FROM (VALUES
+        ('device', 'mac_hmac_previous'),
+        ('device', 'ip_hmac_previous'),
+        ('device', 'hostname_hmac_previous'),
+        ('device_identity_history', 'value_hmac_previous'),
+        ('event_record', 'device_id_hash_previous'),
+        ('compliance_result', 'device_id_hash_previous'),
+        ('action', 'device_id_hash_previous')
+    ) AS cols(t, c)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = cols.t AND column_name = cols.c
+    );
+    IF missing IS NOT NULL THEN
+        RAISE EXCEPTION '缺少 HMAC 盐轮换过渡列: %', missing;
+    END IF;
+END $$;
+
+DO $$
+DECLARE
+    missing text;
+BEGIN
     SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY[
         'device', 'device_identity_history', 'event_record', 'compliance_result',

@@ -76,7 +76,7 @@
 | 对应规范 | FR-GOV-03、NFR-SEC-01；ADR-0004、ADR-0006；D2、D5；[compliance-baseline.md](compliance-baseline.md) |
 | 不做范围 | 不在 M2 完成企业生产 IdP/AD 与生产 KMS/Vault 的现场接入、凭证联调与场址验收（归 M4-08）；不建设企业 IdP 或密钥产品本身；不保留生产可用的 `X-Roles` 直通；不将 fake KMS 结果作为生产密钥闭环 |
 
-当前进展（2026-12-23）：数据面已实现 Vault Transit KMS 适配器（`L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_*` 配置，令牌支持环境变量或 Secret 文件），并补充本地契约测试（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、503/403/取消超时 fail-closed、配置校验）；HMAC 盐已改为由 KMS 按 `KDF(租户主密钥, region_id)` 派生（`L3_HMAC_TENANT_KEY_ID`，本地 fake 与 Vault Transit `hmac` 语义一致，仅进程内存缓存、不落库/不导出），身份派生器在启动时预取盐并 fail-closed；本地/测试仍使用 fake KMS。break-glass 实现、HMAC 盐轮换双写/索引重建与企业 Vault 现场联调尚未完成（现场部分归 M4-08）。
+当前进展（2026-12-23）：数据面已实现 Vault Transit KMS 适配器（`L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_*` 配置，令牌支持环境变量或 Secret 文件），并补充本地契约测试（HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、503/403/取消超时 fail-closed、配置校验）；HMAC 盐已改为由 KMS 按 `KDF(租户主密钥, region_id)` 派生（`L3_HMAC_TENANT_KEY_ID`，本地 fake 与 Vault Transit `hmac` 语义一致，仅进程内存缓存、不落库/不导出），身份派生器在启动时预取盐并 fail-closed；HMAC 盐轮换双写窗口与索引重建已完成（`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`、KMS 盐版本化、V11 过渡列双写双读、`dataplane rebuild-hmac` 分批校验重建与 fail-closed，见 runbook §7.3.2），本地契约与 PostgreSQL 集成测试通过；本地/测试仍使用 fake KMS。break-glass 实现与企业 Vault 现场联调尚未完成（现场部分归 M4-08）。
 
 **验收标准**
 

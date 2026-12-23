@@ -51,16 +51,18 @@ func (t ActionType) Supported() bool {
 // Action 对应 action.command.v1 的 data 字段。
 // DeviceIDHash 必须是租户 + 区域派生的 HMAC 摘要，禁止携带明文 MAC/IP。
 type Action struct {
-	CommandID      string     `json:"command_id"`
-	TenantID       string     `json:"tenant_id"`
-	RegionID       string     `json:"region_id"`
-	DeviceIDHash   string     `json:"device_id_hash"`
-	ActionType     ActionType `json:"action_type"`
-	Target         string     `json:"target"`
-	RuleVersion    string     `json:"rule_version"`
-	RequestedAt    time.Time  `json:"requested_at"`
-	IdempotencyKey string     `json:"idempotency_key"`
-	TraceID        string     `json:"trace_id,omitempty"`
+	CommandID    string `json:"command_id"`
+	TenantID     string `json:"tenant_id"`
+	RegionID     string `json:"region_id"`
+	DeviceIDHash string `json:"device_id_hash"`
+	// DeviceIDHashPrevious 仅在 HMAC 盐轮换双写窗口内由检测结果传入，内部持久化到过渡列，不进入对外事件契约。
+	DeviceIDHashPrevious string     `json:"-"`
+	ActionType           ActionType `json:"action_type"`
+	Target               string     `json:"target"`
+	RuleVersion          string     `json:"rule_version"`
+	RequestedAt          time.Time  `json:"requested_at"`
+	IdempotencyKey       string     `json:"idempotency_key"`
+	TraceID              string     `json:"trace_id,omitempty"`
 }
 
 // CommandEvent 是 action.command.v1 的 CloudEvents 信封。

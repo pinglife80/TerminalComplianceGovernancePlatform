@@ -69,6 +69,57 @@ func testDeriver(t *testing.T) *identity.Deriver {
 	return deriver
 }
 
+func rotatingTestDeriver(t *testing.T) *identity.Deriver {
+	t.Helper()
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{
+		"tenant-master": []byte(testHMACKey),
+	})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	if _, err := kms.RotateHMACKey("tenant-master", []byte("rotated-hmac-key-0123456789abcdef")); err != nil {
+		t.Fatalf("rotate hmac key: %v", err)
+	}
+	source, err := l3.NewRotatingKMSHMACSaltSource(kms, map[string]l3.TenantSaltConfig{
+		"tenant-local": {ActiveKeyID: "tenant-master", PreviousVersion: "1"},
+	})
+	if err != nil {
+		t.Fatalf("new rotating salt source: %v", err)
+	}
+	deriver, err := identity.NewDeriver([]byte(testPepper), source)
+	if err != nil {
+		t.Fatalf("new deriver: %v", err)
+	}
+	return deriver
+}
+
+func TestEngineRotationEmitsPreviousDeviceHash(t *testing.T) {
+	rules := loadRules(t, map[string]string{"usb.json": usbRule})
+	engine, err := detection.NewEngine(detection.EngineOptions{
+		TenantID: "tenant-local",
+		RegionID: "region-local",
+		Rules:    rules,
+		Deriver:  rotatingTestDeriver(t),
+		Budget:   time.Second,
+	})
+	if err != nil {
+		t.Fatalf("new rotating engine: %v", err)
+	}
+	results, err := engine.Evaluate(t.Context(), testEvent())
+	if err != nil || len(results) != 1 {
+		t.Fatalf("evaluate rotation: results=%d err=%v", len(results), err)
+	}
+	if len(results[0].DeviceIDHash) != 64 || len(results[0].PreviousDeviceIDHash) != 64 ||
+		results[0].DeviceIDHash == results[0].PreviousDeviceIDHash {
+		t.Fatalf("rotation result hashes active=%q previous=%q",
+			results[0].DeviceIDHash, results[0].PreviousDeviceIDHash)
+	}
+	event := detection.NewCloudEvent(results[0])
+	if event.Data.PreviousDeviceIDHash != results[0].PreviousDeviceIDHash {
+		t.Fatal("CloudEvent must carry optional previous device hash during rotation")
+	}
+}
+
 func writeRule(t *testing.T, dir, name, body string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
