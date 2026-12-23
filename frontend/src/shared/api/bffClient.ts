@@ -1,16 +1,37 @@
 import type { components as ActionComponents } from "../../api/generated/actions";
+import type { components as AlertComponents } from "../../api/generated/alerts";
 import type { components as AuditComponents } from "../../api/generated/audit";
+import type { components as AuthComponents } from "../../api/generated/auth";
 import type { components as ComplianceComponents } from "../../api/generated/compliance-results";
 import type { components as DeviceComponents } from "../../api/generated/devices";
 import type { components as OperationComponents } from "../../api/generated/operations";
 import type { components as RuleComponents } from "../../api/generated/rules";
 import type { RoleId } from "../portal/catalog";
-import { PortalForbiddenError, PortalTimeoutError } from "./errors";
+import {
+  PortalApiError,
+  PortalConflictError,
+  PortalForbiddenError,
+  PortalTimeoutError,
+  PortalUnauthorizedError,
+  PortalUnavailableError,
+  PortalValidationError,
+  type PortalApiDetail,
+} from "./errors";
 
 export type Action = ActionComponents["schemas"]["Action"];
 export type ActionState = ActionComponents["schemas"]["ActionState"];
 export type ActionType = ActionComponents["schemas"]["ActionType"];
+export type ActionApprovalRecord = ActionComponents["schemas"]["ActionApprovalRecord"];
 export type ActionListResult = ActionComponents["schemas"]["ActionPage"];
+export type Alert = AlertComponents["schemas"]["Alert"];
+export type AlertEvent = AlertComponents["schemas"]["AlertEvent"];
+export type AlertEventType = AlertComponents["schemas"]["AlertEventType"];
+export type AlertLevel = AlertComponents["schemas"]["AlertLevel"];
+export type AlertSource = AlertComponents["schemas"]["AlertSource"];
+export type AlertState = AlertComponents["schemas"]["AlertState"];
+export type AlertListResult = AlertComponents["schemas"]["AlertPage"];
+export type PortalSession = AuthComponents["schemas"]["SessionResponse"];
+export type PortalLogoutResponse = AuthComponents["schemas"]["LogoutResponse"];
 export type ComplianceResult = ComplianceComponents["schemas"]["ComplianceResult"];
 export type ComplianceResultListResult = ComplianceComponents["schemas"]["ComplianceResultPage"];
 export type RiskLevel = ComplianceComponents["schemas"]["RiskLevel"];
@@ -28,6 +49,31 @@ const ROLE_HEADERS: Record<RoleId, string> = {
   admin: "ADMIN",
 };
 
+export type PortalAuthMode = "dev-headers" | "oidc";
+
+interface AuthRuntimeConfig {
+  mode: PortalAuthMode;
+  csrfToken?: string;
+}
+
+let authRuntime: AuthRuntimeConfig = { mode: "dev-headers" };
+
+/**
+ * 由 PortalProvider 在会话确定后写入认证模式。
+ * OIDC 模式下禁止透传任何前端伪造身份头，写请求必须携带双提交 CSRF 令牌。
+ */
+export function configurePortalAuth(config: AuthRuntimeConfig): void {
+  authRuntime = config;
+}
+
+export function getPortalAuthMode(): PortalAuthMode {
+  return authRuntime.mode;
+}
+
+export function currentCsrfToken(): string | undefined {
+  return authRuntime.csrfToken;
+}
+
 interface PortalRequestContext {
   tenantId: string;
   regionId: string;
@@ -43,45 +89,111 @@ interface BffPage<T> {
   failedRegions?: string[];
 }
 
+export interface MutationOutcome<T> {
+  data: T;
+  replayed: boolean;
+}
+
+interface ApiErrorBody {
+  code?: string;
+  message?: string;
+  details?: PortalApiDetail[];
+  errors?: { message?: string }[];
+  traceId?: string;
+  retryable?: boolean;
+}
+
+function buildIdentityHeaders(context: PortalRequestContext): Record<string, string> {
+  if (authRuntime.mode === "oidc") {
+    // 生产 OIDC 会话：租户/用户/角色只由服务端会话派生；前端仅选择授权区域。
+    return { "X-Region-Id": context.regionId };
+  }
+  return {
+    "X-Tenant-Id": context.tenantId,
+    "X-Region-Id": context.regionId,
+    "X-Roles": ROLE_HEADERS[context.role],
+    "X-User-Id": "portal-demo",
+  };
+}
+
+export function generateIdempotencyKey(): string {
+  const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(randomBytes, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+function detailText(details: PortalApiDetail[] | undefined): string {
+  if (!details?.length) {
+    return "";
+  }
+  return details
+    .map((detail) => detail.reason || detail.field || "")
+    .filter(Boolean)
+    .join("；");
+}
+
+async function apiErrorFromResponse(response: Response): Promise<PortalApiError> {
+  let body: ApiErrorBody = {};
+  try {
+    body = (await response.json()) as ApiErrorBody;
+  } catch {
+    // 非 JSON 错误体保持通用提示。
+  }
+  const baseMessage = body.message || `BFF 请求失败（HTTP ${response.status}）`;
+  const detail = detailText(body.details);
+  const message = detail ? `${baseMessage}（${detail}）` : baseMessage;
+  const init = {
+    status: response.status,
+    code: body.code,
+    traceId: body.traceId,
+    details: body.details,
+    retryable: body.retryable,
+  };
+  if (response.status === 401) {
+    return new PortalUnauthorizedError(message, init);
+  }
+  if (response.status === 403) {
+    return new PortalForbiddenError(message, init);
+  }
+  if (response.status === 409) {
+    return new PortalConflictError(message, init);
+  }
+  if (response.status === 422) {
+    return new PortalValidationError(message, init);
+  }
+  if (response.status === 503) {
+    return new PortalUnavailableError(message, init);
+  }
+  return new PortalApiError(message, init);
+}
+
 /**
  * 门户 BFF 客户端边界：页面只请求控制面 `/api/v1/**`，不直连区域数据面。
- * 租户、区域与角色通过请求头透传，由 BFF 与数据面 RLS 双重校验。
+ * 开发/测试身份模式透传身份头；OIDC 模式由服务端会话派生身份并校验 CSRF。
  */
 async function fetchPage<T>(
   path: string,
   params: URLSearchParams,
   options: PortalRequestContext,
 ): Promise<Required<BffPage<T>>> {
-  const { tenantId, regionId, role } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const response = await fetch(`${path}?${params.toString()}`, {
+      credentials: "include",
       headers: {
-        "X-Tenant-Id": tenantId,
-        "X-Region-Id": regionId,
-        "X-Roles": ROLE_HEADERS[role],
-        "X-User-Id": "portal-demo",
+        Accept: "application/json",
+        ...buildIdentityHeaders(options),
       },
       signal: controller.signal,
     });
     if (response.status === 403) {
-      throw new PortalForbiddenError();
+      throw await apiErrorFromResponse(response);
     }
     if (response.status === 408 || response.status === 504) {
       throw new PortalTimeoutError();
     }
     if (!response.ok) {
-      let message = `BFF 请求失败（HTTP ${response.status}）`;
-      try {
-        const body = (await response.json()) as { message?: string };
-        if (body.message) {
-          message = body.message;
-        }
-      } catch {
-        // 非 JSON 错误体保持通用提示。
-      }
-      throw new Error(message);
+      throw await apiErrorFromResponse(response);
     }
     const body = (await response.json()) as BffPage<T>;
     return {
@@ -106,6 +218,62 @@ interface RequestOptions {
   method?: string;
   body?: unknown;
   acceptStatuses?: number[];
+  idempotencyKey?: string;
+  csrfToken?: string;
+}
+
+async function requestJsonDetailed<T>(
+  path: string,
+  params: URLSearchParams | undefined,
+  context: PortalRequestContext,
+  options: RequestOptions = {},
+): Promise<{ data: T; replayed: boolean }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const query = params && params.toString() ? `?${params.toString()}` : "";
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...buildIdentityHeaders(context),
+    };
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    if ((options.method ?? "GET") !== "GET") {
+      headers["Idempotency-Key"] = options.idempotencyKey ?? generateIdempotencyKey();
+      const csrfToken = options.csrfToken ?? authRuntime.csrfToken;
+      if (authRuntime.mode === "oidc" && csrfToken) {
+        headers["X-CSRF-Token"] = csrfToken;
+      }
+    }
+    const response = await fetch(`${path}${query}`, {
+      method: options.method ?? "GET",
+      credentials: "include",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
+    });
+    if (response.status === 403) {
+      throw await apiErrorFromResponse(response);
+    }
+    if (response.status === 408 || response.status === 504) {
+      throw new PortalTimeoutError();
+    }
+    if (!response.ok && !(options.acceptStatuses ?? []).includes(response.status)) {
+      throw await apiErrorFromResponse(response);
+    }
+    return {
+      data: (await response.json()) as T,
+      replayed: response.headers?.get("Idempotency-Replayed") === "true",
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new PortalTimeoutError();
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function requestJson<T>(
@@ -114,59 +282,43 @@ async function requestJson<T>(
   context: PortalRequestContext,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { tenantId, regionId, role } = context;
+  const result = await requestJsonDetailed<T>(path, params, context, options);
+  return result.data;
+}
+
+async function requestAuth<T>(
+  path: string,
+  options: {
+    method?: string;
+    regionId?: string;
+    csrfToken?: string;
+    idempotencyKey?: string;
+  } = {},
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const query = params && params.toString() ? `?${params.toString()}` : "";
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      "X-Tenant-Id": tenantId,
-      "X-Region-Id": regionId,
-      "X-Roles": ROLE_HEADERS[role],
-      "X-User-Id": "portal-demo",
-    };
-    if (options.body !== undefined) {
-      headers["Content-Type"] = "application/json";
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (options.regionId) {
+      headers["X-Region-Id"] = options.regionId;
     }
     if ((options.method ?? "GET") !== "GET") {
-      const randomBytes = crypto.getRandomValues(new Uint8Array(16));
-      headers["Idempotency-Key"] = Array.from(randomBytes, (value) =>
-        value.toString(16).padStart(2, "0"),
-      ).join("");
+      headers["Idempotency-Key"] = options.idempotencyKey ?? generateIdempotencyKey();
+      if (options.csrfToken) {
+        headers["X-CSRF-Token"] = options.csrfToken;
+      }
     }
-    const response = await fetch(`${path}${query}`, {
+    const response = await fetch(path, {
       method: options.method ?? "GET",
+      credentials: "include",
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: controller.signal,
     });
-    if (response.status === 403) {
-      throw new PortalForbiddenError();
-    }
     if (response.status === 408 || response.status === 504) {
       throw new PortalTimeoutError();
     }
-    if (!response.ok && !(options.acceptStatuses ?? []).includes(response.status)) {
-      let message = `BFF 请求失败（HTTP ${response.status}）`;
-      try {
-        const body = (await response.json()) as {
-          message?: string;
-          errors?: { message?: string }[];
-        };
-        if (body.message) {
-          message = body.message;
-        } else if (body.errors?.length) {
-          message =
-            body.errors
-              .map((item) => item.message)
-              .filter(Boolean)
-              .join("; ") || message;
-        }
-      } catch {
-        // 非 JSON 错误体保持通用提示。
-      }
-      throw new Error(message);
+    if (!response.ok) {
+      throw await apiErrorFromResponse(response);
     }
     return (await response.json()) as T;
   } catch (error) {
@@ -177,6 +329,59 @@ async function requestJson<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export const OIDC_LOGIN_PATH = "/api/v1/auth/login";
+
+export async function getAuthSession(params?: { regionId?: string }): Promise<PortalSession> {
+  return requestAuth<PortalSession>("/api/v1/auth/session", { regionId: params?.regionId });
+}
+
+export async function refreshAuthSession(csrfToken: string): Promise<PortalSession> {
+  return requestAuth<PortalSession>("/api/v1/auth/refresh", {
+    method: "POST",
+    csrfToken,
+  });
+}
+
+export async function logoutAuthSession(csrfToken: string): Promise<PortalLogoutResponse> {
+  return requestAuth<PortalLogoutResponse>("/api/v1/auth/logout", {
+    method: "POST",
+    csrfToken,
+  });
+}
+
+/**
+ * 发起 OIDC 登录：先手动探测登录入口，若未启用(503)或依赖不可用则留在登录页提示，
+ * 避免浏览器跳转到原始 JSON 错误页；正常 302 时再导航到授权端点。
+ */
+export async function startOidcLogin(): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(OIDC_LOGIN_PATH, {
+      method: "GET",
+      credentials: "include",
+      redirect: "manual",
+    });
+  } catch {
+    throw new PortalTimeoutError();
+  }
+  if (
+    response.type === "opaqueredirect" ||
+    (response.status >= 300 && response.status < 400)
+  ) {
+    if (typeof window !== "undefined") {
+      window.location.assign(OIDC_LOGIN_PATH);
+    }
+    return;
+  }
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response);
+  }
+  throw new PortalApiError("OIDC 登录入口返回了非预期响应", {
+    status: response.status,
+    traceId: response.headers?.get("X-Trace-Id") ?? undefined,
+  });
 }
 
 export interface ListDevicesParams {
@@ -265,6 +470,107 @@ export async function listActions(params: ListActionsParams): Promise<ActionList
     regionId,
     role,
   });
+}
+
+export interface ApproveActionParams extends PortalRequestContext {
+  actionId: string;
+  approved: boolean;
+  note: string;
+  validUntil?: string;
+  changeTicket?: string;
+  idempotencyKey?: string;
+}
+
+/**
+ * 高风险动作审批（FR-ENF-05）：审批决定、意见、生效窗口与单人替代变更单号
+ * 由 BFF 写入审批记录与审计；幂等键用于安全重放。
+ */
+export async function approveAction(
+  params: ApproveActionParams,
+): Promise<MutationOutcome<Action>> {
+  const { actionId, approved, note, validUntil, changeTicket, idempotencyKey, ...context } =
+    params;
+  const body: Record<string, unknown> = { approved, note };
+  if (validUntil?.trim()) {
+    body.validUntil = validUntil.trim();
+  }
+  if (changeTicket?.trim()) {
+    body.changeTicket = changeTicket.trim();
+  }
+  return requestJsonDetailed<Action>(
+    `/api/v1/actions/${encodeURIComponent(actionId)}:approve`,
+    undefined,
+    context,
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface ListAlertsParams extends PortalRequestContext {
+  state?: AlertState;
+  level?: AlertLevel;
+  source?: AlertSource;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listAlerts(params: ListAlertsParams): Promise<AlertListResult> {
+  const { tenantId, regionId, role, state, level, source, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (state) {
+    query.set("state", state);
+  }
+  if (level) {
+    query.set("level", level);
+  }
+  if (source) {
+    query.set("source", source);
+  }
+  return fetchPage<Alert>("/api/v1/alerts", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface GetAlertParams extends PortalRequestContext {
+  alertId: string;
+}
+
+export async function getAlert(params: GetAlertParams): Promise<Alert> {
+  const { alertId, ...context } = params;
+  return requestJson<Alert>(
+    `/api/v1/alerts/${encodeURIComponent(alertId)}`,
+    undefined,
+    context,
+  );
+}
+
+export type AlertTransitionAction = "ack" | "escalate" | "resolve" | "close";
+
+export interface TransitionAlertParams extends PortalRequestContext {
+  alertId: string;
+  action: AlertTransitionAction;
+  note: string;
+  idempotencyKey?: string;
+}
+
+/**
+ * 告警生命周期流转（FR-ALT-01/02）：非法迁移由服务端返回 409，
+ * 控制面在成功后写入 alert.<action> 审计。
+ */
+export async function transitionAlert(
+  params: TransitionAlertParams,
+): Promise<MutationOutcome<Alert>> {
+  const { alertId, action, note, idempotencyKey, ...context } = params;
+  return requestJsonDetailed<Alert>(
+    `/api/v1/alerts/${encodeURIComponent(alertId)}:${action}`,
+    undefined,
+    context,
+    { method: "POST", body: { note }, idempotencyKey },
+  );
 }
 
 export type SensitiveRevealResult = DeviceComponents["schemas"]["SensitiveReveal"];

@@ -54,12 +54,12 @@ const SAMPLE_RULE = `{
 }`;
 
 const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
-  VALIDATED: "gold",
+  VALIDATED: "blue",
   DISTRIBUTING: "blue",
   ACKED: "cyan",
   ACTIVE: "green",
   FAILED: "red",
-  ROLLED_BACK: "orange",
+  ROLLED_BACK: "default",
 };
 
 function errorText(error: unknown, fallback: string): string {
@@ -363,7 +363,7 @@ export default function RulesPage() {
       title: "对账结果",
       width: 100,
       render: (record) => (
-        <Tag color={record.inSync ? "green" : "gold"}>{record.inSync ? "已同步" : "未同步"}</Tag>
+        <Tag color={record.inSync ? "green" : "red"}>{record.inSync ? "已同步" : "未同步"}</Tag>
       ),
     },
     {

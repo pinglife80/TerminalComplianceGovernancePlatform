@@ -3,15 +3,17 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import PortalLayout from "./app/PortalLayout";
 import { PageLoading } from "./shared/components/AsyncStates";
-import { PortalProvider } from "./shared/portal/PortalContext";
+import { PortalProvider, usePortal } from "./shared/portal/PortalContext";
 import type { RoleId } from "./shared/portal/catalog";
 
 const DeviceListPage = lazy(() => import("./features/devices/DeviceListPage"));
 const ComplianceResultsPage = lazy(() => import("./features/compliance/ComplianceResultsPage"));
 const ActionStatusPage = lazy(() => import("./features/actions/ActionStatusPage"));
+const AlertsPage = lazy(() => import("./features/alerts/AlertsPage"));
 const AuditQueryPage = lazy(() => import("./features/audit/AuditQueryPage"));
 const RulesPage = lazy(() => import("./features/rules/RulesPage"));
 const RuntimePage = lazy(() => import("./features/operations/RuntimePage"));
+const LoginPage = lazy(() => import("./features/auth/LoginPage"));
 
 interface AppProvidersProps {
   children: ReactNode;
@@ -44,10 +46,22 @@ function LazyPage({ children }: { children: ReactNode }) {
 }
 
 export function AppRoutes() {
+  const { authStatus } = usePortal();
+  const authenticated = authStatus === "authenticated" || authStatus === "dev-headers";
+
+  if (!authenticated) {
+    return (
+      <LazyPage>
+        <LoginPage />
+      </LazyPage>
+    );
+  }
+
   return (
     <Routes>
       <Route element={<PortalLayout />}>
         <Route index element={<Navigate to="/devices" replace />} />
+        <Route path="/login" element={<Navigate to="/devices" replace />} />
         <Route
           path="/devices"
           element={
@@ -69,6 +83,14 @@ export function AppRoutes() {
           element={
             <LazyPage>
               <ActionStatusPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/alerts"
+          element={
+            <LazyPage>
+              <AlertsPage />
             </LazyPage>
           }
         />

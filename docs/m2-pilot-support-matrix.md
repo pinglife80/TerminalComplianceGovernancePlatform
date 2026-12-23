@@ -3,8 +3,8 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.20 |
-| 状态 | M2 冻结/验收基线（V1.20 同步 M2 收口后门户前端缺口归属 M3-11/M3-12/M4-05，不改变 M2 验收结论；最终验收结论见 [m2-acceptance.md](m2-acceptance.md)） |
+| 版本 | V1.21 |
+| 状态 | M2 冻结/验收基线（V1.21 同步 M3-11 门户运营页面本地/测试实现与验证口径，不改变 M2 验收结论；最终验收结论见 [m2-acceptance.md](m2-acceptance.md)） |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#184](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/184)（M2-08）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`）；M1 历史证据基线 `main@1787fb2` |
 | 适用阶段 | M2：R1 功能完备与生产级代码路径就绪（2026-12-23 验收通过并归档；目标生产环境验证归 M4-08） |
@@ -120,9 +120,9 @@
 | 能力项 | 结论 | 当前证据/边界 | 归属（M2 本地/代码路径；目标环境归 M4-08） |
 |---|---|---|---|
 | RBAC 四角色与权限边界 | 支持（M1 证据，本地） | ADMIN/operator/auditor/observer 权限矩阵与 axe/越权用例通过；OIDC 组映射与拒绝用例本地准备已完成（#207/#208），真实 IdP 由 M2-02 接入 | [#182](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/182) |
-| 门户六页与五态 | 支持（M1 证据） | `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 真实数据渲染与状态验证；M2 未改动门户业务源码（仅前端 Dockerfile 安全基线更新），M2-01 staging Web Playwright 回归通过 | M4-08 目标环境复验（本地 M2-01 已验证）；运营页面缺口见下两行 |
-| R1 门户运营页面（动作审批、告警生命周期、OIDC 登录/会话） | 未支持（后端能力已具备） | M2-04 已提供审批 API/迁移/审计/E2E 与告警生命周期 API/通知；M2-02 已提供 OIDC/会话与 break-glass 后端端点；当前门户仍只有 M1 六页（处置状态只读），无审批操作、告警中心与登录/登出/会话页面 | M3-11（[#242](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/242)） |
-| M3 治理与运营页面（策略/灰度、名单、联邦聚合、报表、用户权限管理） | 未支持 | 当前仅 M1 六页基础门户；对应后端能力在 M3-03/04/05/08 等规划中，前端页面尚未拆分实现；用户/权限管理后端 API 尚未实现需先确认 | M3-12（[#243](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/243)；用户管理后端如不实现需评审豁免） |
+| 门户页面与五态 | 支持（M1 证据 + M3-11 本地/测试验证） | M1 六页 `/devices`、`/compliance-results`、`/actions`、`/audit`、`/rules`、`/runtime` 五态/角色/axe/Playwright 回归基线保持；M3-11 新增 `/alerts` 告警中心并扩展 `/actions` 审批交互与 OIDC 登录页，七页均具备加载/空/无权限/部分失败/超时状态与 axe 回归 | M4-08 目标环境复验；门户品牌/主题/实时推送/国际化归 M4-05 |
+| R1 门户运营页面（动作审批、告警生命周期、OIDC 登录/会话） | 支持（M3-11 本地/测试验证；后端能力由 M2-02/M2-04 提供） | `/actions`：待审批筛选/详情、双人复核与单人替代（单人替代变更单号必填）、生效窗口/逾期展示、幂等键重放提示、403/409/422 错误处理、审批记录与审计可见（含审计页 action.approve 入口）；`/alerts`：告警列表/详情/事件时间线（含 NOTIFICATION_FAILED 通知失败告警）、ACK/ESCALATE/RESOLVE/CLOSE 合法迁移、非法迁移 409 处理与审计提示；OIDC：接入 `/api/v1/auth/login|callback|session|refresh|logout`，生产按服务端会话派生租户/区域/角色、不发送伪造身份头、写请求带 CSRF，401/503/依赖失败/登录失败提示符合状态规范；本地 dev（`import.meta.env.DEV`）保留测试身份选择器，生产构建与部署不启用；角色矩阵、L3 默认脱敏、租户/区域隔离与单测/axe/Playwright 覆盖通过 | [#242](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/242)（M3-11）；验证范围限本地/测试，真实企业 IdP/AD 与目标环境验证归 M4-08 |
+| M3 治理与运营页面（策略/灰度、名单、联邦聚合、报表、用户权限管理） | 未支持 | 当前门户仅含上述页面；策略/灰度、名单高级能力、联邦聚合、报表订阅与用户/权限管理页面随 M3-03/04/05/08 及用户权限管理后端 API 另行交付 | M3-12（[#243](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/243)；用户管理后端如不实现需评审豁免） |
 | 指标、结构化日志、trace 与脱敏 | 支持（M1 证据 + M2-03 本地验证） | 本地 Prometheus、JSON 指标、trace 透传与脱敏测试通过；Helm 可选 Prometheus Operator ServiceMonitor（control-plane `/actuator/prometheus`、data-plane `/metrics`，默认关闭，frontend 禁止启用）与静态正反例已验证（#212）；M2-03 本地 Compose 演练验证三抓取 job UP、15 条告警规则（含容量类）、死信告警 firing 与 Alertmanager 静默、采集→检测→Outbox→处置→审计 trace_id 一致、JSON 日志与指标脱敏（`.artifacts/m2-03-obs/`）；本地 k3d 临时安装 CRD 后验证 ServiceMonitor server-side dry-run/apply 与 frontend 拒绝（`.artifacts/m2-03-k3d/`） | 目标 APM/日志产品、真实外部告警通道、目标集群 ServiceMonitor/Prometheus Operator 采集与多副本告警演练由 M4-08（原 M2-03 #183 目标环境部分） |
 | APM、外部告警通道、ServiceMonitor | 外部阻塞（M4-08） | 本地 Prometheus/Alertmanager、签名 Webhook 夹具与 ServiceMonitor 模板已通过本地 Compose/k3d 验证；商业产品选型、外部接收渠道与目标集群权限未就绪 | M4-08（原 M2-03） |
 | 实时推送、断线重连、品牌定制、中英双语 | 未支持 | 属 R3/M4 | M4-05（不在 M2/M3 试点范围） |
@@ -169,6 +169,7 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 - 本矩阵作为 M2-04 的冻结基线，并随 M2-08 收口作为 M2 支持矩阵基线归档，后续变更需同步更新 M2-04 Issue 与本文件修订记录；
 - P0 缺口关闭后，需以当前代码基线 SHA、可重复命令、原始输出与环境边界更新 §3 状态；
 - V1.20 为 M2 收口后的规划归属同步，不改变 M2 验收结论；门户前端缺口由 M3-11/M3-12 承接，状态在后续里程碑实现并验收后再更新；
+- V1.21 仅同步 M3-11 门户运营页面本地/测试实现与验证口径，不改变 M2 验收结论；M3-12 治理运营页面与 M4-05 门户定制/实时推送/国际化仍按原归属推进；
 - M2 最终验收以 [m2-acceptance.md](m2-acceptance.md)、[milestone-2-issues.md](milestone-2-issues.md) 的 G-M2-01～G-M2-08 和 [roadmap.md](roadmap.md) §6 为准；
 - 文档修改须通过 `python3 scripts/check_docs.py` 与 `make verify-strict`；禁止在文档或仓库中写入真实凭证与 L2–L4 数据。
 
@@ -197,3 +198,4 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 | V1.18 | 2026-12-23 | M2-06 完成正式 v0.6.1 Release：修复 v0.6.0 演练暴露的镜像基础漏洞/Tomcat CVE 与 Chart 打包问题后，7 个资产、4 镜像不可变 digest、cosign 签名/SPDX SBOM attestation、多架构校验通过；更新 §3.7 供应链状态与边界（目标环境发布/回滚仍归 M4-08） |
 | V1.19 | 2026-12-23 | M2-08 收口：更新事实基线为 M2 代码验证基线 `main@a94ea85` 与 M2 冻结/验收状态；同步 M2-02 本地 OIDC/KMS 与 M2-06 供应链已完成口径（#182 关闭、D8/F-07 完成、目标环境/发布回滚仍归 M4-08）；引用 [m2-acceptance.md](m2-acceptance.md) 验收报告 |
 | V1.20 | 2026-12-23 | M2 收口后前端缺口规划同步：在 §3.6/§4/§5 记录审批、告警中心、OIDC 登录/会话与治理运营页面缺口，归属 M3-11/M3-12（Issue 提案）与 M4-05（门户定制/实时推送/国际化）；不改变 M2 验收结论 |
+| V1.21 | 2026-12-23 | M3-11 门户运营页面本地/测试验证同步：更新 §3.6 门户七页、动作审批交互、告警中心生命周期/通知失败告警与 OIDC 登录/会话/刷新/登出及本地 DEV 测试身份边界；角色矩阵/L3/租户区域隔离/axe/Playwright 回归通过；不改变 M2 验收结论，目标环境与真实企业 IdP 联调仍归 M4-08 |

@@ -1,9 +1,14 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/dom";
 import { vi } from "vitest";
+import type { Alert } from "./shared/api/bffClient";
 import { REGIONS } from "./shared/portal/catalog";
 
 document.documentElement.lang = "zh-CN";
 document.title = "终端合规治理平台";
+
+// 认证会话检查与懒加载模块在并行测试负载下需要更宽的等待窗口。
+configure({ asyncUtilTimeout: 4000 });
 
 // Ant Design 组件依赖 matchMedia，jsdom 未实现，需要注入最小桩实现。
 Object.defineProperty(window, "matchMedia", {
@@ -158,11 +163,119 @@ function ruleRelease(regionId: string) {
   };
 }
 
+function alertsFixture(regionId: string): Alert[] {
+  const tenantId = tenantOf(regionId);
+  const now = Date.now();
+  return [
+    {
+      alertId: "alert-notif-001",
+      tenantId,
+      regionId,
+      source: "DELIVERY",
+      kind: "NOTIFICATION_FAILED",
+      level: "HIGH",
+      state: "NEW",
+      title: "通知渠道投递失败",
+      message: "Webhook 投递连续失败 3 次后降级到本地日志通道（L3 字段已脱敏）",
+      deviceIdHash: hex64("alert-device"),
+      ruleId: "R-DEMO-001",
+      commandId: `cmd-${hashToken("alert-command")}`,
+      occurrences: 3,
+      escalationCount: 0,
+      firstSeenAt: new Date(now - 300_000).toISOString(),
+      lastSeenAt: new Date(now - 60_000).toISOString(),
+      createdAt: new Date(now - 300_000).toISOString(),
+      updatedAt: new Date(now - 60_000).toISOString(),
+      version: 2,
+      events: [
+        {
+          eventId: "evt-created-1",
+          type: "CREATED",
+          toState: "NEW",
+          actor: "system",
+          note: "通知投递失败降级",
+          occurredAt: new Date(now - 300_000).toISOString(),
+          traceId: "trace-alert-1",
+        },
+        {
+          eventId: "evt-notif-1",
+          type: "NOTIFICATION_FAILED",
+          fromState: "NEW",
+          toState: "NEW",
+          actor: "system",
+          note: "webhook 连续失败 3 次",
+          occurredAt: new Date(now - 60_000).toISOString(),
+          traceId: "trace-alert-1",
+        },
+      ],
+    },
+    {
+      alertId: "alert-enf-002",
+      tenantId,
+      regionId,
+      source: "ENFORCEMENT",
+      kind: "EXECUTION_FAILED",
+      level: "CRITICAL",
+      state: "ACKNOWLEDGED",
+      title: "处置执行失败",
+      message: "设备拒绝执行 BLOCK 动作，已进入补偿流程（设备摘要已脱敏）",
+      deviceIdHash: hex64("alert-device-2"),
+      ruleId: "R-DEMO-001",
+      commandId: `cmd-${hashToken("alert-command-2")}`,
+      occurrences: 1,
+      escalationCount: 0,
+      owner: "region-ops",
+      acknowledgedBy: "operator-a",
+      acknowledgedAt: new Date(now - 120_000).toISOString(),
+      firstSeenAt: new Date(now - 240_000).toISOString(),
+      lastSeenAt: new Date(now - 120_000).toISOString(),
+      createdAt: new Date(now - 240_000).toISOString(),
+      updatedAt: new Date(now - 120_000).toISOString(),
+      version: 2,
+      events: [
+        {
+          eventId: "evt-created-2",
+          type: "CREATED",
+          toState: "NEW",
+          actor: "system",
+          note: "设备拒绝动作",
+          occurredAt: new Date(now - 240_000).toISOString(),
+          traceId: "trace-alert-2",
+        },
+        {
+          eventId: "evt-ack-2",
+          type: "ACKNOWLEDGED",
+          fromState: "NEW",
+          toState: "ACKNOWLEDGED",
+          actor: "operator-a",
+          note: "已确认开始排查",
+          occurredAt: new Date(now - 120_000).toISOString(),
+          traceId: "trace-alert-2",
+        },
+      ],
+    },
+  ];
+}
+
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), "http://localhost");
   const regionId = regionOf(init, url);
   const { page, pageSize } = pagingOf(url);
   const method = (init?.method ?? "GET").toUpperCase();
+
+  if (url.pathname === "/api/v1/auth/session" && method === "GET") {
+    // 单测默认模拟本地 dev 后端（OIDC 未启用），门户回退到测试身份选择器。
+    return json(
+      {
+        code: "DEP_503",
+        message: "OIDC 认证未启用",
+        details: [{ field: "reason", reason: "oidc_disabled" }],
+        traceId: "mock-trace-auth",
+        retryable: false,
+      },
+      503,
+    );
+  }
 
   const sensitiveMatch = url.pathname.match(/^\/api\/v1\/devices\/([^/]+)\/sensitive$/);
   if (sensitiveMatch) {
@@ -230,6 +343,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   }
 
   if (url.pathname === "/api/v1/actions") {
+    const stateFilter = url.searchParams.get("state");
     const items = [
       {
         actionId: `${regionId}-act-001`,
@@ -237,14 +351,65 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
         regionId,
         deviceIdHash: hex64(`${regionId}:0`),
         actionType: "QUARANTINE",
+        target: "device",
         state: "EFFECTIVE",
         commandId: `cmd-${hashToken(`${regionId}:0:command`)}`,
         ruleVersion: "v3",
         rollbackState: null,
+        requireApproval: true,
+        approvalState: "APPROVED",
+        requiredApprovals: 2,
+        approvedBy: "reviewer-a,reviewer-b",
+        approvalNote: "已双人复核",
+        effectiveFrom: new Date(Date.now() - 60_000).toISOString(),
+        effectiveUntil: new Date(Date.now() + 3_600_000).toISOString(),
+        approvals: [
+          {
+            approver: "reviewer-a",
+            decision: "APPROVED",
+            note: "同意隔离",
+            singleOperator: false,
+            decidedAt: new Date(Date.now() - 120_000).toISOString(),
+          },
+          {
+            approver: "reviewer-b",
+            decision: "APPROVED",
+            note: "复核通过",
+            singleOperator: false,
+            decidedAt: new Date(Date.now() - 90_000).toISOString(),
+          },
+        ],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       },
-    ];
+      {
+        actionId: `${regionId}-act-002`,
+        tenantId: tenantOf(regionId),
+        regionId,
+        deviceIdHash: hex64(`${regionId}:1`),
+        actionType: "BLOCK",
+        target: "device",
+        state: "CREATED",
+        commandId: `cmd-${hashToken(`${regionId}:1:command`)}`,
+        ruleVersion: "v3",
+        rollbackState: null,
+        requireApproval: true,
+        approvalState: "PENDING",
+        requiredApprovals: 2,
+        approvalExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+        approvals: [
+          {
+            approver: "reviewer-a",
+            decision: "APPROVED",
+            note: "等待第二人复核",
+            singleOperator: false,
+            decidedAt: new Date(Date.now() - 30_000).toISOString(),
+          },
+        ],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ].filter((item) => (stateFilter ? item.state === stateFilter : true));
     return json({
       items: slicePage(items, page, pageSize),
       page,
@@ -253,6 +418,139 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       partial: false,
       failedRegions: [],
     });
+  }
+
+  const approveMatch = url.pathname.match(/^\/api\/v1\/actions\/([^/]+):approve$/);
+  if (approveMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      approved?: boolean;
+      note?: string;
+      changeTicket?: string;
+      validUntil?: string;
+    };
+    const baseAction = (await fetchMock("/api/v1/actions", { headers: init?.headers })) as Response;
+    const pageBody = (await baseAction.json()) as { items: Array<Record<string, unknown>> };
+    const current =
+      pageBody.items.find((item) => item.actionId === decodeURIComponent(approveMatch[1])) ??
+      pageBody.items[0];
+    const approvals = Array.isArray(current.approvals)
+      ? ([...current.approvals] as Array<Record<string, unknown>>)
+      : [];
+    const approved = Boolean(body.approved);
+    approvals.push({
+      approver: "portal-demo",
+      decision: approved ? "APPROVED" : "REJECTED",
+      note: body.note ?? "",
+      changeTicket: body.changeTicket,
+      singleOperator: Boolean(body.changeTicket),
+      decidedAt: new Date().toISOString(),
+    });
+    const approvedCount = approvals.filter((item) => item.decision === "APPROVED").length;
+    const required = Number(current.requiredApprovals ?? 2);
+    const approvalState = approved
+      ? approvedCount >= required
+        ? "APPROVED"
+        : "PENDING"
+      : "REJECTED";
+    return json({
+      ...current,
+      state: approved && approvedCount >= required ? "APPROVED" : approved ? "CREATED" : "REJECTED",
+      approvalState,
+      approvedBy: approvals
+        .filter((item) => item.decision === "APPROVED")
+        .map((item) => item.approver)
+        .join(","),
+      approvalNote: body.note ?? "",
+      approvals,
+      effectiveFrom: approved && approvedCount >= required ? new Date().toISOString() : undefined,
+      effectiveUntil:
+        approved && approvedCount >= required && body.validUntil ? body.validUntil : undefined,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  if (url.pathname === "/api/v1/alerts") {
+    const stateFilter = url.searchParams.get("state");
+    const levelFilter = url.searchParams.get("level");
+    const sourceFilter = url.searchParams.get("source");
+    const items = alertsFixture(regionId).filter((item) => {
+      const matchesState = stateFilter ? item.state === stateFilter : true;
+      const matchesLevel = levelFilter ? item.level === levelFilter : true;
+      const matchesSource = sourceFilter ? item.source === sourceFilter : true;
+      return matchesState && matchesLevel && matchesSource;
+    });
+    return json({
+      items: slicePage(items, page, pageSize),
+      page,
+      pageSize,
+      total: items.length,
+      partial: false,
+      failedRegions: [],
+    });
+  }
+
+  const alertTransitionMatch = url.pathname.match(
+    /^\/api\/v1\/alerts\/([^/]+):(ack|escalate|resolve|close)$/,
+  );
+  if (alertTransitionMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { note?: string };
+    const alertId = decodeURIComponent(alertTransitionMatch[1]);
+    const action = alertTransitionMatch[2];
+    const alert = alertsFixture(regionId).find((item) => item.alertId === alertId);
+    if (!alert) {
+      return json({ code: "RES_404", message: "告警不存在", details: [], traceId: "mock", retryable: false }, 404);
+    }
+    const nextState: Record<string, string> = {
+      ack: "ACKNOWLEDGED",
+      escalate: "ESCALATED",
+      resolve: "RESOLVED",
+      close: "CLOSED",
+    };
+    const eventType: Record<string, string> = {
+      ack: "ACKNOWLEDGED",
+      escalate: "ESCALATED",
+      resolve: "RESOLVED",
+      close: "CLOSED",
+    };
+    const occurredAt = new Date().toISOString();
+    return json({
+      ...alert,
+      state: nextState[action],
+      version: alert.version + 1,
+      updatedAt: occurredAt,
+      acknowledgedBy: action === "ack" ? "portal-demo" : alert.acknowledgedBy,
+      acknowledgedAt: action === "ack" ? occurredAt : alert.acknowledgedAt,
+      escalatedBy: action === "escalate" ? "portal-demo" : alert.escalatedBy,
+      escalatedAt: action === "escalate" ? occurredAt : alert.escalatedAt,
+      escalationCount: action === "escalate" ? alert.escalationCount + 1 : alert.escalationCount,
+      resolvedBy: action === "resolve" ? "portal-demo" : alert.resolvedBy,
+      resolvedAt: action === "resolve" ? occurredAt : alert.resolvedAt,
+      closedBy: action === "close" ? "portal-demo" : alert.closedBy,
+      closedAt: action === "close" ? occurredAt : alert.closedAt,
+      events: [
+        ...(alert.events ?? []),
+        {
+          eventId: `evt-${action}-${Date.now()}`,
+          type: eventType[action],
+          fromState: alert.state,
+          toState: nextState[action],
+          actor: "portal-demo",
+          note: body.note ?? "",
+          occurredAt,
+          traceId: "mock-trace",
+        },
+      ],
+    });
+  }
+
+  const alertDetailMatch = url.pathname.match(/^\/api\/v1\/alerts\/([^/:]+)$/);
+  if (alertDetailMatch && method === "GET") {
+    const alertId = decodeURIComponent(alertDetailMatch[1]);
+    const alert = alertsFixture(regionId).find((item) => item.alertId === alertId);
+    if (!alert) {
+      return json({ code: "RES_404", message: "告警不存在", details: [], traceId: "mock", retryable: false }, 404);
+    }
+    return json(alert);
   }
 
   if (url.pathname === "/api/v1/audit") {

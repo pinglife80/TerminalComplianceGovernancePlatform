@@ -28,6 +28,8 @@ export type PermissionId =
   | "list:write"
   | "enforcement:read"
   | "enforcement:execute"
+  | "alert:read"
+  | "alert:write"
   | "audit:read"
   | "audit:export";
 
@@ -82,6 +84,8 @@ export const ROLES: readonly Role[] = [
       "list:write",
       "enforcement:read",
       "enforcement:execute",
+      "alert:read",
+      "alert:write",
       "audit:read",
     ],
   },
@@ -96,6 +100,7 @@ export const ROLES: readonly Role[] = [
       "policy:read",
       "list:read",
       "enforcement:read",
+      "alert:read",
       "audit:read",
       "audit:export",
     ],
@@ -111,6 +116,7 @@ export const ROLES: readonly Role[] = [
       "policy:read",
       "list:read",
       "enforcement:read",
+      "alert:read",
       "audit:read",
     ],
   },
@@ -131,6 +137,8 @@ export const ROLES: readonly Role[] = [
       "list:write",
       "enforcement:read",
       "enforcement:execute",
+      "alert:read",
+      "alert:write",
       "audit:read",
       "audit:export",
     ],
@@ -147,4 +155,61 @@ export function findRegion(id: string): Region {
 
 export function findRole(id: RoleId): Role {
   return ROLES.find((role) => role.id === id) ?? ROLES[0];
+}
+
+const SERVER_ROLE_TO_ID: Record<string, RoleId> = {
+  VIEWER: "observer",
+  OPERATOR: "operator",
+  AUDITOR: "auditor",
+  ADMIN: "admin",
+};
+
+const PRIVILEGE_ORDER: readonly RoleId[] = ["admin", "operator", "auditor", "observer"];
+
+/**
+ * 将服务端会话返回的组映射角色（VIEWER/OPERATOR/AUDITOR/ADMIN）转换为门户角色。
+ * 多角色时权限取并集，主角色取权限最高者，前端展示始终以服务端会话为准。
+ */
+export function roleFromServerRoles(serverRoles: readonly string[]): Role | null {
+  const mapped = new Set<RoleId>();
+  for (const raw of serverRoles) {
+    const id = SERVER_ROLE_TO_ID[raw.trim().toUpperCase()];
+    if (id) {
+      mapped.add(id);
+    }
+  }
+  if (mapped.size === 0) {
+    return null;
+  }
+  const ordered = PRIVILEGE_ORDER.filter((id) => mapped.has(id));
+  const definitions = ordered.map(findRole);
+  const permissions = new Set<PermissionId>();
+  for (const definition of definitions) {
+    for (const permission of definition.permissions) {
+      permissions.add(permission);
+    }
+  }
+  return {
+    id: ordered[0],
+    name: definitions.map((item) => item.name).join(" / "),
+    description:
+      ordered.length === 1
+        ? definitions[0].description
+        : `服务端会话角色：${serverRoles.join("、")}；权限取并集。`,
+    permissions: [...permissions],
+  };
+}
+
+export function tenantForId(id: string): Tenant {
+  return TENANTS.find((tenant) => tenant.id === id) ?? { id, name: id };
+}
+
+export function regionForId(id: string, tenantId?: string): Region {
+  return (
+    REGIONS.find((region) => region.id === id) ?? {
+      id,
+      name: id,
+      tenantId: tenantId ?? TENANTS[0].id,
+    }
+  );
 }

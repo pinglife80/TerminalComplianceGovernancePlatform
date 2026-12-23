@@ -6,16 +6,18 @@ import { expectNoA11yViolations } from "./test/a11y";
 import { renderPortal } from "./test/renderPortal";
 
 describe("门户骨架", () => {
-  it("渲染平台标题与六个页面的主导航", async () => {
+  it("渲染平台标题与七个页面的主导航", async () => {
     renderPortal(["/devices"]);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "终端合规治理平台" }),
+      await screen.findByRole("heading", { level: 1, name: "终端合规治理平台" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("本地开发身份（非生产）")).toBeInTheDocument();
     for (const name of [
       "设备资产",
       "检测结果",
       "处置状态",
+      "告警中心",
       "规则治理",
       "审计查询",
       "M1 运行验证",
@@ -62,7 +64,7 @@ describe("门户骨架", () => {
     expect(screen.queryByText(/数据范围：华东制造集团/)).not.toBeInTheDocument();
   });
 
-  it("可通过主导航切换六个页面", async () => {
+  it("可通过主导航切换七个页面", async () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
@@ -74,6 +76,11 @@ describe("门户骨架", () => {
     fireEvent.click(screen.getByRole("link", { name: "处置状态" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /处置状态/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "告警中心" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /告警中心/ }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("link", { name: "规则治理" }));
@@ -124,6 +131,7 @@ describe("关键页面可访问性", () => {
     ["/devices", "设备资产", "设备摘要"],
     ["/compliance-results", "检测结果", "结果 ID"],
     ["/actions", "处置状态", "处置指令"],
+    ["/alerts", "告警中心", "告警 ID"],
     ["/rules", "规则治理", "规则 ID"],
     ["/runtime", "M1 运行验证", "控制面状态"],
   ])("%s 通过 axe 扫描", async (path, title, tableHeader) => {
