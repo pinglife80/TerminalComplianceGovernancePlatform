@@ -258,6 +258,10 @@ components:
           items:
             type: object
             additionalProperties: true
+        rolloutMode: {$ref: "#/components/schemas/RolloutMode"}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
       additionalProperties: false
     ApproveRequest:
       type: object
@@ -282,9 +286,12 @@ components:
         ruleId: {type: string}
         targetVersion: {type: integer, nullable: true}
       additionalProperties: false
+    RolloutMode:
+      type: string
+      enum: [FULL, INCREMENTAL, CANARY, SCHEDULED]
     RuleReleaseStatus:
       type: string
-      enum: [VALIDATED, DISTRIBUTING, ACKED, ACTIVE, FAILED, ROLLED_BACK]
+      enum: [VALIDATED, DISTRIBUTING, ACKED, ACTIVE, PAUSED, FAILED, ROLLED_BACK]
     RuleRelease:
       type: object
       required: [releaseId, tenantId, regionId, ruleId, ruleVersion, desiredVersion, checksum, contentFingerprint, status, requiresApproval, createdAt, updatedAt, dsl]
@@ -303,6 +310,10 @@ components:
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
         dsl: {$ref: "#/components/schemas/RuleDocument"}
+        rolloutMode: {$ref: "#/components/schemas/RolloutMode"}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
       additionalProperties: false
     DesiredRuleRelease:
       type: object
@@ -314,6 +325,10 @@ components:
         checksum: {type: string}
         status: {$ref: "#/components/schemas/RuleReleaseStatus"}
         rule: {$ref: "#/components/schemas/RuleDocument"}
+        rolloutMode: {$ref: "#/components/schemas/RolloutMode"}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
       additionalProperties: false
     RuleDesiredState:
       type: object
@@ -337,4 +352,8 @@ components:
         actualDesiredVersion: {type: integer, format: int64, nullable: true}
         inSync: {type: boolean}
         status: {$ref: "#/components/schemas/RuleReleaseStatus"}
+        rolloutMode: {$ref: "#/components/schemas/RolloutMode"}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
       additionalProperties: false

@@ -397,7 +397,7 @@ export default function ActionStatusPage() {
               </Tag>
               {expired ? <Tag color="red">已逾期</Tag> : null}
             </Space>
-            {record.requiredApprovals ? (
+            {approvalState !== "NOT_REQUIRED" && record.requiredApprovals ? (
               <Typography.Text type="secondary">
                 已通过 {approvedCount(record)}/{record.requiredApprovals}
                 {record.requiredApprovals === 1 ? "（单人替代）" : "（双人复核）"}
@@ -629,7 +629,10 @@ export default function ActionStatusPage() {
                     : "双人复核（需 2 名不同审批人）"}
               </Descriptions.Item>
               <Descriptions.Item label="审批进度">
-                已通过 {approvedCount(selectedAction)}/{requiredApprovals}
+                {selectedAction.approvalState === "NOT_REQUIRED" ||
+                selectedAction.requireApproval === false
+                  ? "—"
+                  : `已通过 ${approvedCount(selectedAction)}/${requiredApprovals}`}
               </Descriptions.Item>
               <Descriptions.Item label="决策截止时间">
                 {selectedAction.approvalExpiresAt

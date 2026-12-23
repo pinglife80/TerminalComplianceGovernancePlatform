@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,9 +21,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tcgp/data-plane/internal/alerting"
+	"github.com/tcgp/data-plane/internal/autonomy"
 	"github.com/tcgp/data-plane/internal/config"
 	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/enforcement"
+	"github.com/tcgp/data-plane/internal/federation"
 	"github.com/tcgp/data-plane/internal/health"
 	"github.com/tcgp/data-plane/internal/hmacrebuild"
 	"github.com/tcgp/data-plane/internal/identity"
@@ -30,6 +34,7 @@ import (
 	"github.com/tcgp/data-plane/internal/ingest/syslog"
 	"github.com/tcgp/data-plane/internal/journey"
 	"github.com/tcgp/data-plane/internal/l3"
+	"github.com/tcgp/data-plane/internal/lists"
 	"github.com/tcgp/data-plane/internal/metrics"
 	"github.com/tcgp/data-plane/internal/normalize"
 	"github.com/tcgp/data-plane/internal/observability"
@@ -174,7 +179,8 @@ func main() {
 		mux.Handle("GET /api/v1/events", query.NewEventsHandler(store))
 		mux.Handle("GET /api/v1/audit-records", query.NewAuditRecordsHandler(store))
 		mux.Handle("GET /api/v1/audit-records:verify", query.NewAuditVerifyHandler(store))
-		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records, audit-records:verify")
+		mux.Handle("POST /api/v1/federation/query", federation.NewQueryHandler(federation.NewPostgresStore(pool)))
+		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records, audit-records:verify, federation")
 	}
 	if alertRuntime != nil {
 		mux.Handle("GET /api/v1/alerts", alerting.NewListHandler(alertRuntime.service))
@@ -205,6 +211,66 @@ func main() {
 		}
 		mux.Handle("/api/v1/demo/journey", journey.NewHandler(journeyOptions))
 		log.Printf("demo journey endpoint enabled, control-plane=%s", cfg.Demo.ControlPlaneURL)
+	}
+	if cfg.Autonomy.Enabled {
+		if pool == nil {
+			log.Fatal("autonomy requires POSTGRES_DSN for region audit chain")
+		}
+		actualPath := strings.TrimSpace(cfg.Autonomy.ActualSnapshotPath)
+		if actualPath == "" {
+			actualPath = filepath.Join(cfg.Autonomy.SnapshotDir, "actual.json")
+		}
+		reconciler, err := autonomy.NewReconciler(autonomy.Config{
+			TenantID: cfg.Detection.TenantID,
+			RegionID: cfg.RegionID,
+			Desired:  autonomy.NewControlPlaneDesiredSource(cfg.Autonomy.ControlPlaneURL, cfg.Detection.TenantID, cfg.RegionID),
+			Actual:   autonomy.NewFileActualSource(actualPath),
+			Cache:    autonomy.FileSnapshotStore{Dir: cfg.Autonomy.SnapshotDir},
+			Alerts:   logAlertSink{},
+		})
+		if err != nil {
+			log.Fatalf("configure autonomy reconciler: %v", err)
+		}
+		mux.Handle("/api/v1/autonomy/", autonomy.NewHandler(
+			reconciler,
+			autonomy.NewOfflineBuffer(),
+			&autonomyAuditSink{writer: regionaudit.NewWriter(pool)},
+		))
+		start("autonomy-reconcile", func(ctx context.Context) error {
+			reconciler.Run(ctx, cfg.Autonomy.ReconcileInterval,
+				func(report autonomy.Report) {
+					log.Printf("autonomy reconcile state=%s tenant=%s region=%s desired=%d actual=%d diffs=%d failures=%d",
+						report.State, report.TenantID, report.RegionID,
+						report.DesiredVersion, report.ActualVersion, len(report.Diffs), report.ConsecutiveFailures)
+				},
+				func(err error) {
+					log.Printf("autonomy reconcile error: %v", err)
+				})
+			return nil
+		})
+		log.Printf("autonomy reconciliation enabled interval=%s snapshotDir=%s",
+			cfg.Autonomy.ReconcileInterval, cfg.Autonomy.SnapshotDir)
+	}
+	if cfg.Lists.Enabled {
+		if kms == nil {
+			log.Fatal("lists requires KMS configuration")
+		}
+		regionKeyID := strings.TrimSpace(cfg.Lists.RegionKeyID)
+		listService, err := lists.NewService(lists.NewMemoryStore(), kms, lists.Options{
+			RegionKeyID: func(regionID string) string {
+				if regionKeyID != "" {
+					return regionKeyID
+				}
+				return regionID
+			},
+		})
+		if err != nil {
+			log.Fatalf("configure lists service: %v", err)
+		}
+		listHandler := lists.NewHandler(listService)
+		mux.Handle("/api/v1/lists", listHandler)
+		mux.Handle("/api/v1/lists/", listHandler)
+		log.Print("lists endpoints enabled (in-memory development store; V12 migration ready for PostgreSQL store)")
 	}
 	server := &http.Server{
 		Addr:              cfg.Addr,
@@ -927,4 +993,33 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 		Alerts: ingest.NewLogAlerter(log.Default()),
 	})
 	return processor, detectionStats, detectionRuntime, outboxRelay, closeAll, nil
+}
+
+type autonomyAuditSink struct {
+	writer *regionaudit.Writer
+}
+
+func (s *autonomyAuditSink) Append(ctx context.Context, entry autonomy.AuditEntry) error {
+	after, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	return s.writer.Append(ctx, regionaudit.Entry{
+		Scope:      regionaudit.Scope{TenantID: entry.TenantID, RegionID: entry.RegionID},
+		Actor:      entry.Actor,
+		Action:     entry.Action,
+		Resource:   entry.Resource,
+		After:      after,
+		Result:     entry.Result,
+		TraceID:    entry.TraceID,
+		OccurredAt: entry.OccurredAt,
+	})
+}
+
+type logAlertSink struct{}
+
+func (logAlertSink) Escalate(_ context.Context, alert autonomy.EscalationAlert) error {
+	log.Printf("autonomy escalation tenant=%s region=%s kind=%s attempts=%d message=%s",
+		alert.TenantID, alert.RegionID, alert.Kind, alert.Attempts, alert.Message)
+	return nil
 }

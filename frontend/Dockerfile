@@ -1,6 +1,10 @@
 # 构建上下文为仓库根目录：前端类型生成依赖 contracts/openapi。
+# 生产构建默认不启用本地测试身份选择器；仅本地 Compose 开发构建显式传入
+# VITE_AUTH_MODE=dev-headers（release 发布流水线与生产镜像不得传入）。
 # 本地构建：docker build -f frontend/Dockerfile -t tcgp-frontend:local .
 FROM node:22-alpine AS build
+ARG VITE_AUTH_MODE=
+ENV VITE_AUTH_MODE=${VITE_AUTH_MODE}
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN apk add --no-cache bash \

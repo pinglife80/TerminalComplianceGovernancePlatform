@@ -1,0 +1,67 @@
+# M3-01 本地/专用测试环境中心控制面叠加层：仅用于多区域开发态渲染，禁止用于生产。
+deploymentProfile: development
+replicaCount: 1
+
+image:
+  tag: m3-local
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: ""
+  maxUnavailable: ""
+
+topologySpreadConstraints: []
+serviceMonitor:
+  enabled: false
+
+migrations:
+  enabled: false
+
+config:
+  # 本地单集群以命名空间模拟中心 + 3 区域；默认路径指向 east，其余区域由 REGION_DATA_PLANE_ROUTES 路由。
+  DATA_PLANE_URL: http://tcgp-data-plane.tcgp-region-east.svc.cluster.local:8081
+  REGION_DATA_PLANE_ROUTES: "22222222-2222-4222-8222-222222222222=http://tcgp-data-plane.tcgp-region-east.svc.cluster.local:8081;33333333-3333-4333-8333-333333333333=http://tcgp-data-plane.tcgp-region-north.svc.cluster.local:8081;77777777-7777-4777-8777-777777777777=http://tcgp-data-plane.tcgp-region-south.svc.cluster.local:8081"
+  SPRING_PROFILES_ACTIVE: demo
+  TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "true"
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: true
+  ingressControllerNamespaces: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 9092
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - tcgp-region-east
+                  - tcgp-region-north
+                  - tcgp-region-south
+      ports:
+        - protocol: TCP
+          port: 8081

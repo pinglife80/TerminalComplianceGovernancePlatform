@@ -39,7 +39,7 @@ make smoke
 
 > 本地开发/测试资源建议（默认本地自建，不需要托管云或生产级资源）：轻量编码/单服务建议至少 4 vCPU / 8 GiB RAM（工程建议，未作为项目验收基线）；完整 Compose 主链、E2E、恢复演练与本地 K3s staging 的最小推荐基线为 **8 vCPU / 30 GiB RAM / 100 GiB 可用 SSD**（磁盘为建议值；8 vCPU / 30 GiB 已在 M1 主链、恢复与 2,000 终端基线实测通过）；更高本地压测或并行环境建议 16 vCPU / 64 GiB 并独占主机。A/B/C 目标生产形态、最小约束、优劣与本地/目标性能测试推荐统一见 [deployment-topologies.md](deployment-topologies.md)。
 
-前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。该容器为生产构建，不启用本地测试身份选择器；仅本地 DEV 调试时先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（默认使用本地测试身份选择器，可显式 `VITE_AUTH_MODE=dev-headers`；`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080），或为控制面启用 OIDC 后使用正式登录流程。容器内构建也可单独验证：
+前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。本地开发 Compose 通过显式构建参数 `VITE_AUTH_MODE=dev-headers` 启用测试身份选择器，与 demo Profile 的 trusted headers 配合用于本地联调；生产发布流水线与默认 `docker build` 不传该参数，生产构建默认不启用测试身份选择器（需使用 OIDC 或按测试身份注入方式联调）。如需 Vite 热更新开发，先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（默认使用本地测试身份选择器，可显式 `VITE_AUTH_MODE=dev-headers`；`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080），或为控制面启用 OIDC 后使用正式登录流程。容器内构建也可单独验证（默认不启用测试身份选择器；本地仅联调可显式传 `--build-arg VITE_AUTH_MODE=dev-headers`，禁止用于生产）：
 ```bash
 docker build -f frontend/Dockerfile -t tcgp-frontend:local .
 docker run --rm -p 15173:8080 tcgp-frontend:local
@@ -47,7 +47,7 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
 数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
 
-门户 Web 联调（M1 六页 + M3-11 门户运营页面）：前端 7 个页面分别为设备资产、检测结果、处置状态（含待审批列表/详情、通过/拒绝、双人复核/单人替代、生效窗口与幂等重放）、告警中心（列表/详情、ACK/ESCALATE/RESOLVE/CLOSE、409 非法迁移与通知失败告警）、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**`。本地 DEV（`cd frontend && pnpm dev`）或显式 `VITE_AUTH_MODE=dev-headers` 开发模式下保留测试身份选择器并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`；生产构建（`pnpm build`/镜像）不启用测试身份选择器，门户通过 `GET /api/v1/auth/session` 获取服务端会话派生租户/区域/角色，不发送或信任伪造身份头，登录/登出/刷新走 `/api/v1/auth/login|callback|refresh|logout`，写请求携带 `Idempotency-Key` 与双提交 `X-CSRF-Token`；OIDC 未启用或 401/503 时按登录页状态提示且不降级测试身份。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/actions` 审批调用 `POST /api/v1/actions/{actionId}:approve`；`/alerts` 调用 `GET /api/v1/alerts`、`GET /api/v1/alerts/{alertId}` 与 `POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close`；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入、告警写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`、`alert:write`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`、`alert:read`，无敏感查看/告警写入）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链；审批/告警操作前后端均写审计，前端提示审计结果并提供审计查询入口。
+门户 Web 联调（M1 六页 + M3-11 门户运营页面）：前端 7 个页面分别为设备资产、检测结果、处置状态（含待审批列表/详情、通过/拒绝、双人复核/单人替代、生效窗口与幂等重放）、告警中心（列表/详情、ACK/ESCALATE/RESOLVE/CLOSE、409 非法迁移与通知失败告警）、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**`。本地 DEV（`cd frontend && pnpm dev`）或本地 Compose 显式 dev 构建参数（`VITE_AUTH_MODE=dev-headers`）保留测试身份选择器并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`；生产构建默认（`pnpm build`/发布镜像，未传该参数）不启用测试身份选择器，门户通过 `GET /api/v1/auth/session` 获取服务端会话派生租户/区域/角色，不发送或信任伪造身份头，登录/登出/刷新走 `/api/v1/auth/login|callback|refresh|logout`，写请求携带 `Idempotency-Key` 与双提交 `X-CSRF-Token`；OIDC 未启用或 401/503 时按登录页状态提示且不降级测试身份。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/actions` 审批调用 `POST /api/v1/actions/{actionId}:approve`；`/alerts` 调用 `GET /api/v1/alerts`、`GET /api/v1/alerts/{alertId}` 与 `POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close`；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入、告警写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`、`alert:write`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`、`alert:read`，无敏感查看/告警写入）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链；审批/告警操作前后端均写审计，前端提示审计结果并提供审计查询入口。
 如需源码方式单独启动，数据面示例：
 `DEMO_MODE=true DEMO_CONTROL_PLANE_URL=http://localhost:8080 DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111 REGION_ID=22222222-2222-4222-8222-222222222222 DETECTION_RULES_PATH=../tests/e2e/rules DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。
 采集接入默认关闭，按需设置以下环境变量：
@@ -334,6 +334,23 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    - [ ] 迁移与发布：Flyway Job 作为 Helm/Argo CD PreSync hook 执行；首次部署与重复部署/迁移幂等证据归档；回滚目标版本、回滚步骤与通知对象确认。
    - [ ] 备份与演练：目标环境备份/恢复、故障切换与重建演练按 M4-08 执行并归档原始输出；M2-05 负责备份/恢复脚本与本地演练；发布后按 §3.4 执行四类 smoke，留存当前 SHA、集群版本、values、digest 与输出。
 4. 通过 Argo CD 应用 `deploy/argocd/application-center.yaml` 与各区域复制替换后的 `application-region-template.yaml` 部署；自动同步关闭 prune、保留 selfHeal 检测漂移，删除资源需人工确认。目录约定见 [deploy/argocd/README.md](../deploy/argocd/README.md)。
+### 3.2.1 M3 本地多区域开发拓扑（M3-01 开发态验证）
+
+M3-01 开发阶段使用单集群内独立命名空间模拟“中心控制面 + 3 区域数据面”，不依赖真实多区域生产网络；目标 3 区域环境与生产级容量/隔离复验归 M3-10 收尾专项与 M4-08。
+
+- 拓扑与命名空间：中心 `tcgp-center`（`tcgp-control-plane` + `tcgp-frontend`），区域 `tcgp-region-east` / `tcgp-region-north` / `tcgp-region-south`（各 `tcgp-data-plane`）。
+- 区域 ID：east `22222222-2222-4222-8222-222222222222`、north `33333333-3333-4333-8333-333333333333`、south `77777777-7777-4777-8777-777777777777`；租户 `11111111-1111-4111-8111-111111111111`。
+- 配置差异：中心通过 `config.REGION_DATA_PLANE_ROUTES`（`regionId=http://...` 分号分隔）路由到各区域数据面，`DATA_PLANE_URL` 作为默认回退指向 east；本地多区域 overlay 使用 `deploymentProfile=development`、`SPRING_PROFILES_ACTIVE=demo`、`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true`、数据面 `DEMO_MODE=true` 与 fake KMS，仅用于本地/专用测试，禁止复制到生产 values。
+- 网络与迁移隔离：中心 NetworkPolicy 仅放行区域命名空间数据面 8081 控制通道；区域 NetworkPolicy 仅允许中心命名空间访问 8081，跨域仅放行控制/事件通道；区域各自独立数据库与迁移 Job（本地渲染以 `migrations.enabled=false` 跳过迁移执行，接入本地数据库时按区域分别执行 Flyway）。
+- 本地渲染/验证（不访问集群）：
+  ```bash
+  scripts/release/m3-local-multi-region.sh
+  python3 -m unittest scripts/release/test_m3_multi_region.py
+  ```
+  默认输出到 `.artifacts/m3-local-multi-region/`（center-control-plane、center-frontend、region-east/north/south）。`APPLY=1 KUBE_CONTEXT=<context> scripts/release/m3-local-multi-region.sh` 可应用到本地 K3s/Kind 上下文。
+- 回滚步骤：按区域逐个下线时执行 `kubectl --context <context> delete -f .artifacts/m3-local-multi-region/region-<code>.yaml`（先摘除故障区域，保留中心与其他区域），整体回滚时删除 `center-frontend.yaml`、`center-control-plane.yaml` 及各区域清单；如使用旧版本清单，先 `git checkout <previous-sha> -- scripts/release/m3-local-multi-region.sh deploy/helm/tcgp/values/m3-local-*` 重新渲染再应用；本地演示数据清理按命名空间执行，不涉及生产数据删除。
+- 验证边界：该脚本与回归测试验证部署清单、区域路由配置、命名空间隔离、NetworkPolicy 控制通道及重复渲染一致性；多区域真实网络、中心 20 区域/200 万终端容量与跨区域事件通道在 M3-10/M4-08 专项验收。
+
 5. 生产 values 显式关闭 demo Profile、`DEMO_MODE=false`，并由网关/Ingress 终止 TLS；控制面通过 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false` 默认关闭测试身份请求头，关闭态下非健康检查请求返回 401 `AUTH_401`（fail-closed）。本地 demo、测试 profile、staging 覆盖层与恢复演练显式开启该开关。真实企业 IdP 接入尚未完成，禁止把替换 values/Secret 视为已接入；OIDC 协议、令牌校验、组映射与会话本地技术准备已完成并有本地标准 IdP 测试覆盖，仍需完成企业 IdP/AD 对接、break-glass 流程、外部 KMS/Vault 与目标环境验证后，才可按正式身份方案放开业务访问。域名与证书占位按 §3.1 替换。
 
 ### 3.3 一次性数据库迁移验证（非集群验收）
@@ -346,7 +363,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持 2/11，并检查两类角色的表隔离；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。该脚本已于 2026-12-22 在最终代码基线 `1787fb2` 重跑通过，逐项记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持当前数量（M2 基线 2/11；M3 新增控制面 V3 与数据面 V12 后为 3/12），并检查两类角色的表隔离（含名单 4 张表归属数据面）；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。M2 基线记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（真实集群入口）
 
@@ -574,6 +591,7 @@ curl -sS -X POST "$CONTROL_URL/api/v1/rules:rollback" -H 'Content-Type: applicat
 
 - 发布、审批、回滚与区域上报均写审计，动作前缀 `rule.release.*`。
 - 回滚后确认 `GET /api/v1/rules:desired-state` 已返回上一版本，并等待区域 ACK。
+- M3-03 灰度/定时下发：`PublishRequest` 支持 `rolloutMode`（`FULL/INCREMENTAL/CANARY/SCHEDULED`）、`canaryPercent`（1–100，仅 `CANARY/INCREMENTAL`）与 `effectiveFrom/effectiveUntil`（`SCHEDULED` 必填 `effectiveFrom`，窗口开始须早于结束）。灰度/增量收到 `outcome=FAILED` 的 ACK 自动进入 `PAUSED` 并写 `rule.release.paused` 审计；暂停后晚到成功 ACK 不自动恢复，但可回滚；审批、幂等与回滚约束不因灰度绕过。验证：`cd control-plane && mvn -B -Dtest='RuleReleaseRolloutTest,RuleReleaseControllerIntegrationTest,PostgresRuleReleasePersistenceIntegrationTest' test`。
 
 ### 4.2 审计链查询与校验
 
@@ -594,14 +612,58 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 - `GET /api/v1/audit:verify` 分别返回 `source=control-plane` 与 `source=data-plane` 的链校验结果；空控制面链不会冒充区域链通过，区域链校验失败会触发告警。
 - 审计写入失败不阻断业务，事件进入有界重试队列并触发 `AUDIT_WRITE_FAILED` / `AUDIT_RETRY_FAILED` 告警；定时任务每小时校验各链，篡改触发 `AUDIT_CHAIN_TAMPERED`。
 
+### 4.3 区域自治与对账（M3-02 开发态）
+
+M3-02 开发态在数据面 `internal/autonomy` 提供区域自治核心：期望/实际快照对账、5 分钟周期调度（`DefaultReconcileInterval`）、中心不可达时保留最后已知缓存、离线事件缓冲与恢复补传、连续 3 次失败升级告警（仅触发一次）、冲突人工确认队列、差异 CSV 导出；控制面继续通过 `GET /api/v1/rules:desired-state`、`POST /api/v1/rules:ack` 与 `GET /api/v1/rules:diff` 承载期望/实际版本对账。
+
+- 启用方式（仅本地/专用测试环境）：数据面设置 `AUTONOMY_ENABLED=true`、`AUTONOMY_CONTROL_PLANE_URL`、`AUTONOMY_SNAPSHOT_DIR`、`AUTONOMY_ACTUAL_SNAPSHOT_PATH`（默认 `${AUTONOMY_SNAPSHOT_DIR}/actual.json`），并要求配置 `POSTGRES_DSN` 以写入区域审计哈希链；启动后注册内部端点：
+  - `POST /api/v1/autonomy/reconcile`（ADMIN/OPERATOR，触发一次对账并写审计）
+  - `GET /api/v1/autonomy/status`（返回最近报告、缓存版本、待确认冲突与缓冲事件数）
+  - `POST /api/v1/autonomy/conflicts/{ruleId}:confirm`（ADMIN + `X-User-Id`，重复确认幂等）
+  - 所有请求必须携带与当前数据面一致的 `X-Tenant-Id`/`X-Region-Id`，越域返回 403 `AUTHZ_403` 并写 `autonomy.access` 审计。
+- 本地确定性验证：
+  ```bash
+  cd data-plane
+  go test -race -count=1 -v ./internal/autonomy/...
+  ```
+  `TestOfflineAutonomyDrill72Hours` 模拟 72 小时断网、每 5 分钟尝试对账、事件缓冲、恢复后 5 分钟内版本对账与差异导出、连续失败仅一次升级告警、冲突人工确认幂等；输出 `offline=72h...` 演练记录。
+- 边界：本地确定性演练不替代目标环境 72 小时断网现场演练；真实中心-区域网络、审计链/Outbox 跨域完整性与 3 区域联合演练在 M3-10 收尾专项/M4-08 执行。
+
+### 4.4 名单高级能力（M3-04 开发态）
+
+数据面 `internal/lists` 提供名单高级能力：精确/通配/正则/CIDR 匹配、默认 10 万条目阈值布隆过滤器（版本随名单版本重建、命中后仍精确复核）、CSV/TSV/JSON/XLSX 批量导入与 `CREATE/UPDATE/SKIP` 逐行错误回执（错误仅含行号与原因，不回显 L3 明文）、生效窗口/到期回收、自动拉黑与动态解封、按名单版本 DEK + 目标区域 KEK 封装跨域信封加密（非目标区域无法解封，DEK 轮换后历史条目可读）以及哈希链审计。
+
+- 启用方式（仅本地/专用测试环境）：设置 `LISTS_ENABLED=true`，并按需设置 `LISTS_REGION_KEY_ID`（本地单 KEK 演示；目标区域多 KEK 映射与生产 Vault/KMS 接入归 M3-10/M4-08 专项）。开发态使用进程内 Store，重启后数据不保留；`V12__lists.sql`、RLS 与 Helm Chart 迁移副本已同步，PostgreSQL Store 实体与生产持久化接入在目标环境专项前补齐。端点：`GET/POST /api/v1/lists`、`GET /api/v1/lists/{listId}`、`GET /api/v1/lists/{listId}/entries`、`POST /api/v1/lists/{listId}/entries:batch`、`POST /api/v1/lists/{listId}/entries:import`（`XLSX` 的 `content` 为工作簿 base64，支持 data URL 前缀）、`POST /api/v1/lists/{listId}/entries:unblock`、`POST /api/v1/lists/{listId}/dek:rotate`、`POST /api/v1/lists:reclaim`；写操作要求 `ADMIN`/`OPERATOR` 与 `X-User-Id`。
+- 本地验证：
+  ```bash
+  cd data-plane
+  go test -race -count=1 -v ./internal/lists/...
+  python3 scripts/contract_check.py --strict
+  ```
+  覆盖 10 万条目布隆过滤、四种匹配、CSV/TSV/JSON/XLSX 导入与错误回执、生效窗口/到期回收、跨域信封加密与 DEK 轮换、租户/区域隔离与审计链校验；契约见 `contracts/openapi/lists.yaml`。
+- 边界：本地内存 Store 与固定测试 KEK 仅用于开发态验证，不宣称生产持久化、外部威胁情报或目标环境 KMS 接入已完成。
+
+### 4.5 联邦查询下推（M3-05 开发态）
+
+中心 `POST /api/v1/regions/{regionId}/query`（需 `Idempotency-Key`、租户/区域上下文与 `DEVICE_READ` 权限）将聚合查询下推到目标区域数据面 `POST /api/v1/federation/query`；区域在只读事务中设置租户/区域 RLS 后执行聚合 SQL，仅返回 `total/pass/fail/unknown/byRiskLevel/byRule` 聚合结果，响应不含设备、IP、MAC、主机名等明细字段；跨租户/跨区域或请求体作用域与请求头不一致返回 403 `AUTHZ_403`，控制面拒绝写 DENY 审计、成功写 `federation.query` 审计，超时返回 504 `TIMEOUT_504`、依赖失败返回 503 `DEP_503`，非法过滤返回 422 `VAL_422`。
+
+- 本地验证：
+  ```bash
+  cd data-plane && go vet ./internal/federation/... && go test -race -count=1 ./internal/federation/...
+  cd control-plane && mvn -B -Dtest='FederationControllerIntegrationTest,DataPlaneClientTest,ControllerOpenApiContractTest' test
+  python3 scripts/contract_check.py --strict
+  ```
+  契约见 `contracts/openapi/federation.yaml`；真实 PostgreSQL RLS 聚合集成测试需提供 `TEST_POSTGRES_DSN`，未提供时自动跳过。
+- 边界：本地单测/集成验证下推聚合无明细、租户/区域拒绝与超时/失败行为；真实多区域网络、目标环境 RLS 账号隔离与容量/性能专项验收归 M3-10/M4-08。
+
 ## 5. 故障处置
 
 | 现象 | 首查 | 处置 |
 |---|---|---|
-| 区域离线 | 节点心跳、网络链路 | 当前 M1 不承诺区域自治；暂停高风险变更，恢复后人工核对版本与状态。72 小时自治及恢复后 5 分钟对账是 M3-02 目标 |
+| 区域离线 | 节点心跳、网络链路 | M3-02 开发态已提供本地缓存/缓冲/对账/连续失败告警与本地 72 小时确定性演练（§4.3）；目标环境 72 小时断网与恢复后 5 分钟对账现场演练归 M3-10/M4-08 专项验收，生产现场仍不得宣称 SLA 就绪 |
 | Kafka 积压 | 消费位点、分区倾斜、下游时延 | 扩容消费者或限流上游，禁止直接重置位点 |
 | 处置不生效 | 回读结果、设备可达性、适配器日志 | 触发补偿回滚并升级告警，禁止重复下发同一 `command_id` |
-| 中心不可达 | 控制面健康、数据库连接 | 当前 M1 不宣称可按最后已知配置持续自动处置；禁止手工修改本地策略，恢复后执行人工对账。自动降级与对账由 M3-02 实现并验收 |
+| 中心不可达 | 控制面健康、数据库连接 | M3-02 开发态按最后已知缓存继续运行并本地缓冲、恢复后按版本对账与冲突人工确认（§4.3）；目标环境自动降级/补传/审计链跨域完整性现场验收归 M3-10/M4-08；禁止手工修改本地策略 |
 | 审计链断裂 | 链域与序号连续性 | 立即冻结相关审计写入，按规范重建并记录事件 |
 
 ### 5.1 SLO 告警处置与静默
@@ -882,7 +944,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 
 ### 7.4 目标能力（非当前现状）
 
-- 区域断网 72 小时自治、恢复后 5 分钟对账及连续失败升级属于 M3-02，当前不得作为故障处置的既有能力依赖。
+- 区域断网 72 小时自治、恢复后 5 分钟对账及连续失败升级已按 M3-02 提供开发态核心实现、内部端点与本地确定性演练（§4.3），可用于本地/专用测试环境验证；目标环境完整 72 小时演练、真实中心-区域网络与生产 SLA 验收归 M3-10 收尾专项与 M4-08，完成前不得作为生产现场既有承诺。
 - 告警由值班人员人工创建/更新 Issue；自动建 Issue 不是当前能力。
 - 真实 OIDC 与外部 KMS/Vault **不是仅替换 values/Secret**：OIDC 需完成认证、组映射、令牌校验、break-glass 与桩头禁用验证；KMS/Vault 已实现 Vault Transit 适配器、HMAC 盐 `KDF(租户主密钥, region_id)`、轮换双写窗口与索引重建（`rebuild-hmac`）及本地契约/集成测试（M2-02），目标环境仍需完成 Vault 连接/租户主密钥/令牌配置、轮换、历史读取、故障与回滚现场验证（M4-08）。完成前只能使用明确隔离的本地开发桩/fake KMS，不得宣称生产接入完成。
 

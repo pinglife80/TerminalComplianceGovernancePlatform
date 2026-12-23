@@ -18,6 +18,23 @@ type Config struct {
 	Enforcement Enforcement
 	Alerting    Alerting
 	Demo        Demo
+	Autonomy    Autonomy
+	Lists       Lists
+}
+
+// Lists 配置名单高级能力内部端点；RegionKeyID 为空时按 regionId 解析区域 KEK。
+type Lists struct {
+	Enabled     bool
+	RegionKeyID string
+}
+
+// Autonomy 配置区域自治对账：中心期望状态来源、本地快照缓存与实际生效快照路径。
+type Autonomy struct {
+	Enabled            bool
+	ControlPlaneURL    string
+	SnapshotDir        string
+	ActualSnapshotPath string
+	ReconcileInterval  time.Duration
 }
 
 // Delivery 配置检测结果的区域库与 Outbox 投递；DSN 为空时保留本地 NDJSON 模式。
@@ -251,6 +268,17 @@ func Load() Config {
 		Demo: Demo{
 			Enabled:         envBool("DEMO_MODE", false),
 			ControlPlaneURL: env("DEMO_CONTROL_PLANE_URL", "http://127.0.0.1:8080"),
+		},
+		Autonomy: Autonomy{
+			Enabled:            envBool("AUTONOMY_ENABLED", false),
+			ControlPlaneURL:    env("AUTONOMY_CONTROL_PLANE_URL", env("DEMO_CONTROL_PLANE_URL", "http://127.0.0.1:8080")),
+			SnapshotDir:        env("AUTONOMY_SNAPSHOT_DIR", ".artifacts/autonomy"),
+			ActualSnapshotPath: env("AUTONOMY_ACTUAL_SNAPSHOT_PATH", ""),
+			ReconcileInterval:  durationEnv("AUTONOMY_RECONCILE_INTERVAL", 5*time.Minute),
+		},
+		Lists: Lists{
+			Enabled:     envBool("LISTS_ENABLED", false),
+			RegionKeyID: env("LISTS_REGION_KEY_ID", ""),
 		},
 	}
 }

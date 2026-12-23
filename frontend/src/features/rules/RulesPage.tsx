@@ -58,6 +58,7 @@ const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
   DISTRIBUTING: "blue",
   ACKED: "cyan",
   ACTIVE: "green",
+  PAUSED: "blue",
   FAILED: "red",
   ROLLED_BACK: "default",
 };

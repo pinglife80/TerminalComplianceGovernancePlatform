@@ -583,6 +583,135 @@ class DataPlaneClientTest {
                 .isEqualTo("region:" + REGION_ID);
     }
 
+    @Test
+    void queriesFederationAggregateWithScopeHeadersAndFilters() {
+        server.expect(requestTo("http://data-plane/api/v1/federation/query"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andExpect(header("X-User-Id", "alice"))
+                .andExpect(content().string(containsString("\"tenantId\":\"" + TENANT_ID + "\"")))
+                .andExpect(content().string(containsString("\"regionId\":\"" + REGION_ID + "\"")))
+                .andExpect(content().string(containsString("\"verdict\":\"FAIL\"")))
+                .andExpect(content().string(containsString("\"riskLevel\":\"HIGH\"")))
+                .andExpect(content().string(containsString("\"ruleId\":\"R-USB-001\"")))
+                .andExpect(content().string(containsString("\"startTime\":\"2026-12-20T00:00:00Z\"")))
+                .andExpect(content().string(containsString("\"endTime\":\"2026-12-21T00:00:00Z\"")))
+                .andRespond(withSuccess(
+                        """
+                        {"tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222",
+                        "total":3,"pass":1,"fail":2,"unknown":0,
+                        "byRiskLevel":[{"riskLevel":"LOW","count":1},{"riskLevel":"MEDIUM","count":0},
+                        {"riskLevel":"HIGH","count":1},{"riskLevel":"CRITICAL","count":1}],
+                        "byRule":[{"ruleId":"R-USB-001","ruleVersion":"v1","count":2,"failCount":1}]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.FederationAggregate aggregate = client.queryFederation(
+                context(),
+                TENANT_ID,
+                REGION_ID,
+                " FAIL ",
+                " HIGH ",
+                " R-USB-001 ",
+                Instant.parse("2026-12-20T00:00:00Z"),
+                Instant.parse("2026-12-21T00:00:00Z"));
+
+        server.verify();
+        assertThat(aggregate.total()).isEqualTo(3);
+        assertThat(aggregate.fail()).isEqualTo(2);
+        assertThat(aggregate.byRiskLevel()).hasSize(4);
+        assertThat(aggregate.byRule()).singleElement().satisfies(rule -> {
+            assertThat(rule.ruleId()).isEqualTo("R-USB-001");
+            assertThat(rule.count()).isEqualTo(2);
+            assertThat(rule.failCount()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void mapsFederationTimeoutAndUnavailableErrors() {
+        server.expect(requestTo("http://data-plane/api/v1/federation/query"))
+                .andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
+        server.expect(requestTo("http://data-plane/api/v1/federation/query"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        BffUpstreamException timeout = catchThrowableOfType(
+                () -> client.queryFederation(
+                        context(), TENANT_ID, REGION_ID, null, null, null, null, null),
+                BffUpstreamException.class);
+        BffUpstreamException unavailable = catchThrowableOfType(
+                () -> client.queryFederation(
+                        context(), TENANT_ID, REGION_ID, null, null, null, null, null),
+                BffUpstreamException.class);
+
+        server.verify();
+        assertThat(timeout.status()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+        assertThat(timeout.code()).isEqualTo("TIMEOUT_504");
+        assertThat(unavailable.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(unavailable.code()).isEqualTo("DEP_503");
+    }
+
+    // M3-01/系统设计 §11、§14.1：中心按 REGION_DATA_PLANE_ROUTES 将查询路由到对应区域数据面，未配置回退默认地址。
+    @Test
+    void routesQueriesToRegionSpecificDataPlaneAndFallsBackToDefault() {
+        RestTemplate defaultTemplate = new RestTemplate();
+        MockRestServiceServer defaultServer = MockRestServiceServer.bindTo(defaultTemplate).build();
+        RestTemplate regionTemplate = new RestTemplate();
+        MockRestServiceServer regionServer = MockRestServiceServer.bindTo(regionTemplate).build();
+        UUID otherRegionId = UUID.fromString("33333333-3333-4333-8333-333333333333");
+
+        DataPlaneClient routed = new DataPlaneClient(
+                RestClient.builder(defaultTemplate).baseUrl("http://default-data-plane").build(),
+                java.util.Map.of(
+                        REGION_ID.toString(),
+                        RestClient.builder(regionTemplate).baseUrl("http://region-east").build()));
+
+        regionServer.expect(requestTo("http://region-east/api/v1/health"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess("{\"status\":\"UP\"}", MediaType.APPLICATION_JSON));
+        defaultServer.expect(requestTo(
+                        "http://default-data-plane/api/v1/devices?page=1&pageSize=20"))
+                .andRespond(withSuccess(
+                        "{\"items\":[],\"page\":1,\"pageSize\":20,\"total\":0}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(routed.getHealth(context(), TENANT_ID, REGION_ID))
+                .containsEntry("status", "UP");
+        assertThat(routed.listDevices(context(), TENANT_ID, otherRegionId, 1, 20, null, null).items())
+                .isEmpty();
+
+        regionServer.verify();
+        defaultServer.verify();
+    }
+
+    // M3-01：路由配置合法解析并拒绝非法条目，避免多区域地址错配到错误区域。
+    @Test
+    void parsesRegionRoutesAndRejectsMalformedEntries() {
+        UUID north = UUID.fromString("33333333-3333-4333-8333-333333333333");
+        java.util.Map<String, String> routes = DataPlaneClient.parseRegionRoutes(
+                " " + REGION_ID + "=http://region-east:8081; " + north + " = https://region-north:8443 ; ");
+        assertThat(routes)
+                .containsEntry(REGION_ID.toString(), "http://region-east:8081")
+                .containsEntry(north.toString(), "https://region-north:8443");
+
+        assertThat(DataPlaneClient.parseRegionRoutes(null)).isEmpty();
+        assertThat(DataPlaneClient.parseRegionRoutes(" ; ")).isEmpty();
+        assertThat(catchThrowableOfType(
+                        () -> DataPlaneClient.parseRegionRoutes("region-east=http://region-east:8081"),
+                        IllegalStateException.class))
+                .isNotNull();
+        assertThat(catchThrowableOfType(
+                        () -> DataPlaneClient.parseRegionRoutes(REGION_ID + "=ftp://region-east:8081"),
+                        IllegalStateException.class))
+                .isNotNull();
+        assertThat(catchThrowableOfType(
+                        () -> DataPlaneClient.parseRegionRoutes(REGION_ID + "=region-east:8081"),
+                        IllegalStateException.class))
+                .isNotNull();
+    }
+
     private static TenantContext contextWithoutRoles() {
         return new TenantContext(
                 TENANT_ID, REGION_ID, "bob", Set.of(), "req-2", "JUnit");

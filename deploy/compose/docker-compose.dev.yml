@@ -121,6 +121,9 @@ services:
     build:
       context: ../..
       dockerfile: frontend/Dockerfile
+      args:
+        # 仅本地开发 Compose 显式启用测试身份选择器；生产发布构建默认不传该参数。
+        VITE_AUTH_MODE: dev-headers
     environment:
       CONTROL_PLANE_URL: http://control-plane:8080
     ports:
