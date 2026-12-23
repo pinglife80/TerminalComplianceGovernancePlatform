@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.6.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### 新功能
+
+* **alerting:** 补齐告警生命周期与通知重试闭环 ([#206](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/206)) ([210cc88](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/210cc883be0f63ce7fe4761d7c336d3bf915c4b9))
+* **deploy:** 完成 M2-01 staging 复验与 M2-05 备份恢复演练 ([#234](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/234)) ([2b19f1e](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/2b19f1eaf5ad9f09c458cc45e175e37cc04c045b)), refs [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181) [#185](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/185)
+* **deploy:** 实现 K3s 单节点最小生产形态与最小规模生产基线 ([#220](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/220)) ([49a268e](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/49a268e7fcb9264dcc806fcf659599dd6620a4f3))
+* **deploy:** 补齐 ServiceMonitor、生产预检与发布脚本回归 ([#216](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/216)) ([efb124f](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/efb124ff81bf4449b552b02ad780a9dd12fb7b85))
+* **detection:** 传递动作与审批元数据 ([#200](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/200)) ([1307f2f](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/1307f2f6df2b5d02efe7ab9b7eaa1f9373ecfef1))
+* **enforcement:** 补齐高风险动作审批闭环与执行门禁 ([#203](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/203)) ([dae1b0d](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/dae1b0de44003805cd0de9414ef63eb54a2b17b2))
+* **ingest:** 补齐采集 TLS 与 mTLS 传输加密 ([#198](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/198)) ([0e13a89](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/0e13a89306a73a819dccabfbca6c64450f263aa1))
+* **observability:** 完成 M2-03 本地可观测与告警演练证据 ([#235](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/235)) ([7fcc096](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/7fcc096058eeb727a881eff6dc09e41e63c938d1))
+* **release:** 补齐 M2-06 供应链门禁与发布校验回归 ([#236](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/236)) ([d356e7a](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/d356e7a6471094744db55fdff32334dfa157c34a))
+* **security:** HMAC 盐改为 KMS 按 KDF(租户主密钥, region_id) 派生 ([#226](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/226)) ([c2ad589](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/c2ad5898a6dfebc8dfca89e727f4ece0d3342594))
+* **security:** 实现 break-glass 应急账号双人审批与强制审计 ([#230](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/230)) ([1b78954](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/1b78954c05fad310b7d85053146dd32087b41616))
+* **security:** 实现 HMAC 盐轮换双写窗口与索引重建 ([#228](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/228)) ([bb6baf3](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/bb6baf3f438fe3a7f5e9914f8a760709f4a65762))
+* **security:** 实现数据面 Vault Transit KMS 适配器与本地契约测试 ([#224](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/224)) ([2737a22](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/2737a22608d35f4f44d154a0ee1f805c74a274b6)), refs [#223](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/223)
+* **security:** 生产禁桩认证并增加配置断言 ([#194](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/194)) ([3e3fe0e](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/3e3fe0e87d83d4a883d7678e53133c60977c70ef))
+* **security:** 补齐 OIDC 本地技术准备与拒绝用例 ([#209](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/209)) ([9c869ab](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/9c869ab655e3a37b2462a3f3eb99f40acd9d741f))
+* 持久化控制面规则审计与数据面命令/DLQ/RLS ([#147](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/147)) ([#156](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/156)) ([72b5d0d](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/72b5d0d5796fdb3336113148c9af70a2b0f3a2ce))
+
+
+### 修复
+
+* **enforcement:** 已审批动作中断暂停后保留 APPROVED 状态 ([#233](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/233)) ([454b479](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/454b479e97a4627e8601df194c6de761319dcac5))
+* **staging:** 修正 K3s staging 实测发现并固化集群 smoke ([#148](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/148)) ([#171](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/171)) ([1787fb2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/1787fb2691169465b870bbc0251f6bc267f24f6d))
+
 ## [0.5.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.4.0...v0.5.0) (2026-12-21)
 
 
