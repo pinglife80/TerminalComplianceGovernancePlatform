@@ -82,7 +82,11 @@ class ReleaseWorkflowSupplyChainTest(unittest.TestCase):
         self.assertLess(scan_index, attest_index)
 
         scan = steps[scan_index]
-        self.assertTrue(str(scan["uses"]).startswith("aquasecurity/trivy-action@"))
+        self.assertEqual(
+            scan["uses"],
+            "aquasecurity/trivy-action@0.35.0",
+            "Trivy action 必须使用 GHSA-69fq-xp46-6x23 修复版本 0.35.0+",
+        )
         self.assertEqual(scan["with"]["exit-code"], "1")
         self.assertEqual(scan["with"]["severity"], "CRITICAL,HIGH")
         self.assertEqual(scan["with"]["ignore-unfixed"], True)
