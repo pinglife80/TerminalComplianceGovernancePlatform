@@ -9,6 +9,8 @@ func TestLoadL3VaultConfig(t *testing.T) {
 	t.Setenv("L3_KMS_PROVIDER", "vault")
 	t.Setenv("L3_KMS_KEY_ID", "region-local-l3")
 	t.Setenv("L3_HMAC_TENANT_KEY_ID", "tenant-master-hmac")
+	t.Setenv("L3_HMAC_PREVIOUS_TENANT_KEY_ID", "tenant-master-hmac-v1")
+	t.Setenv("L3_HMAC_PREVIOUS_KEY_VERSION", "1")
 	t.Setenv("L3_LEGACY_DECRYPTION_KEY", "legacy-secret")
 	t.Setenv("L3_VAULT_ADDR", "https://vault.example.test:8200")
 	t.Setenv("L3_VAULT_TOKEN", "vault-token")
@@ -24,6 +26,8 @@ func TestLoadL3VaultConfig(t *testing.T) {
 	cfg := Load()
 	if cfg.L3.Provider != "vault" || cfg.L3.KeyID != "region-local-l3" ||
 		cfg.L3.HMACTenantKeyID != "tenant-master-hmac" ||
+		cfg.L3.HMACPreviousTenantKeyID != "tenant-master-hmac-v1" ||
+		cfg.L3.HMACPreviousKeyVersion != "1" ||
 		cfg.L3.LegacyDecryptionKey != "legacy-secret" {
 		t.Fatalf("unexpected L3 provider config: %+v", cfg.L3)
 	}
@@ -41,7 +45,8 @@ func TestLoadL3VaultConfig(t *testing.T) {
 
 func TestLoadL3Defaults(t *testing.T) {
 	for _, key := range []string{
-		"L3_KMS_PROVIDER", "L3_KMS_KEY_ID", "L3_HMAC_TENANT_KEY_ID", "L3_LEGACY_DECRYPTION_KEY",
+		"L3_KMS_PROVIDER", "L3_KMS_KEY_ID", "L3_HMAC_TENANT_KEY_ID",
+		"L3_HMAC_PREVIOUS_TENANT_KEY_ID", "L3_HMAC_PREVIOUS_KEY_VERSION", "L3_LEGACY_DECRYPTION_KEY",
 		"L3_VAULT_ADDR", "L3_VAULT_TOKEN", "L3_VAULT_TOKEN_FILE", "L3_VAULT_NAMESPACE",
 		"L3_VAULT_TRANSIT_MOUNT", "L3_VAULT_KEY_PREFIX", "L3_VAULT_TLS_CA_FILE",
 		"L3_VAULT_CLIENT_CERT_FILE", "L3_VAULT_CLIENT_KEY_FILE", "L3_VAULT_TIMEOUT",
@@ -50,6 +55,7 @@ func TestLoadL3Defaults(t *testing.T) {
 	}
 	cfg := Load()
 	if cfg.L3.Provider != "fake" || cfg.L3.HMACTenantKeyID != "tenant-hmac" ||
+		cfg.L3.HMACPreviousTenantKeyID != "" || cfg.L3.HMACPreviousKeyVersion != "" ||
 		cfg.L3.Vault.TransitMount != "transit" || cfg.L3.Vault.Timeout != 5*time.Second {
 		t.Fatalf("unexpected L3 defaults: %+v", cfg.L3)
 	}

@@ -283,6 +283,11 @@ jobs:
         env:
           TEST_POSTGRES_DSN: postgres://tcgp_migrate:tcgp_migrate_dev_only@127.0.0.1:5432/tcgp_region?sslmode=disable
         run: go test ./internal/detection ./internal/query -run 'Postgres|Outbox|TenantIsolation' -count=1
+      - name: Test HMAC salt rotation rebuild as migration role
+        working-directory: data-plane
+        env:
+          TEST_POSTGRES_DSN: postgres://tcgp_migrate:tcgp_migrate_dev_only@127.0.0.1:5432/tcgp_region?sslmode=disable
+        run: go test ./internal/hmacrebuild -count=1
       - name: Test command, DLQ and pipeline persistence as application role
         working-directory: data-plane
         env:

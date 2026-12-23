@@ -1,6 +1,7 @@
 package pipeline_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -188,6 +189,188 @@ func TestPostgresEventSinkPersistsDeviceAndEventBeforeDownstream(t *testing.T) {
 	next.err = nil
 	if err := sink.Emit(ctx, event); err != nil {
 		t.Fatalf("nil downstream sink after no-key: %v", err)
+	}
+}
+
+func TestPostgresEventSinkDualWritesDuringHMACSaltRotation(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect postgres: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	tenantID := randomUUID(t)
+	regionID := randomUUID(t)
+	t.Cleanup(func() { cleanupScope(t, pool, tenantID, regionID) })
+
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(
+		map[string][]byte{"pipeline-test": []byte("pipeline-test-kek-0123456789abcdef")},
+		map[string][]byte{"pipeline-master": []byte("pipeline-test-hmac-key-0123456789abcd")},
+	)
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	if _, err := kms.RotateHMACKey("pipeline-master", []byte("pipeline-rotated-key-0123456789abc")); err != nil {
+		t.Fatalf("rotate hmac key: %v", err)
+	}
+	source, err := l3.NewRotatingKMSHMACSaltSource(kms, map[string]l3.TenantSaltConfig{
+		tenantID: {ActiveKeyID: "pipeline-master", PreviousVersion: "1"},
+	})
+	if err != nil {
+		t.Fatalf("new rotating salt source: %v", err)
+	}
+	deriver, err := identity.NewDeriver([]byte("pipeline-test-pepper-0123456789abcdef"), source)
+	if err != nil {
+		t.Fatalf("new deriver: %v", err)
+	}
+	if err := deriver.Prepare(ctx, tenantID, regionID); err != nil {
+		t.Fatalf("prepare rotator: %v", err)
+	}
+	cipher, err := l3.NewEnvelopeService(kms, "pipeline-test", nil)
+	if err != nil {
+		t.Fatalf("new cipher: %v", err)
+	}
+	mac := "00:00:5E:00:53:19"
+	pair, err := deriver.IndexPairContext(ctx, tenantID, regionID, "mac", mac)
+	if err != nil || len(pair.Previous) != 32 {
+		t.Fatalf("mac index pair previous=%d err=%v", len(pair.Previous), err)
+	}
+	macCipher, err := cipher.Encrypt(ctx, mac)
+	if err != nil {
+		t.Fatalf("encrypt mac: %v", err)
+	}
+	execScoped(t, pool, tenantID, regionID, `INSERT INTO device
+		(tenant_id, region_id, mac_cipher, mac_hmac, status, first_seen, last_seen)
+		VALUES ($1, $2, $3, $4, 'ACTIVE', now(), now())`,
+		tenantID, regionID, macCipher, pair.Previous)
+	execScoped(t, pool, tenantID, regionID, `INSERT INTO compliance_result
+		(result_id, tenant_id, region_id, device_id, device_id_hash, rule_id, rule_version,
+		 verdict, risk_level, matched_evidence, evaluated_at)
+		VALUES ('res-rotation-1', $1, $2, NULL, $3, 'R-ROT-001', '1',
+		 'FAIL', 'HIGH', '[]'::jsonb, now())`, tenantID, regionID, pair.Previous)
+
+	next := &postgresCaptureSink{}
+	sink, err := pipeline.NewPostgresEventSink(pool, deriver, cipher, tenantID, regionID, next)
+	if err != nil {
+		t.Fatalf("new sink: %v", err)
+	}
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	event := ingest.NormalizedEvent{
+		EventID: "evt-rotation-1", SourceID: "syslog-rotation", SourceType: "syslog",
+		Time: now, IngestTime: now,
+		DeviceKeys: []ingest.DeviceKey{{Type: "mac", Value: mac, Priority: 1}},
+		Fields:     map[string]any{"event": map[string]any{"type": "usb.insert"}},
+		Quality:    ingest.Quality{Score: 0.9},
+	}
+	if err := sink.Emit(ctx, event); err != nil {
+		t.Fatalf("emit during rotation: %v", err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin verify: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
+		set_config('tcgp.region_id', $2, true)`, tenantID, regionID); err != nil {
+		t.Fatalf("set verify scope: %v", err)
+	}
+	var deviceCount int
+	var macHMAC, macPrevious []byte
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM device WHERE tenant_id = $1 AND region_id = $2`,
+		tenantID, regionID).Scan(&deviceCount); err != nil {
+		t.Fatalf("count devices: %v", err)
+	}
+	if deviceCount != 1 {
+		t.Fatalf("device count during rotation = %d, want 1 (must match previous salt row)", deviceCount)
+	}
+	if err := tx.QueryRow(ctx, `SELECT mac_hmac, mac_hmac_previous FROM device
+		WHERE tenant_id = $1 AND region_id = $2`, tenantID, regionID).Scan(&macHMAC, &macPrevious); err != nil {
+		t.Fatalf("read device hmacs: %v", err)
+	}
+	if !bytes.Equal(macHMAC, pair.Active) || !bytes.Equal(macPrevious, pair.Previous) {
+		t.Fatalf("device dual-write active=%x previous=%x", macHMAC, macPrevious)
+	}
+	var eventHash, eventPrevious []byte
+	if err := tx.QueryRow(ctx, `SELECT device_id_hash, device_id_hash_previous FROM event_record
+		WHERE tenant_id = $1 AND region_id = $2 AND event_id = $3`,
+		tenantID, regionID, event.EventID).Scan(&eventHash, &eventPrevious); err != nil {
+		t.Fatalf("read event hmacs: %v", err)
+	}
+	if !bytes.Equal(eventHash, pair.Active) || !bytes.Equal(eventPrevious, pair.Previous) {
+		t.Fatalf("event dual-write active=%x previous=%x", eventHash, eventPrevious)
+	}
+	var linkedDeviceID *string
+	if err := tx.QueryRow(ctx, `SELECT device_id::text FROM compliance_result
+		WHERE tenant_id = $1 AND region_id = $2 AND result_id = 'res-rotation-1'`,
+		tenantID, regionID).Scan(&linkedDeviceID); err != nil {
+		t.Fatalf("read linked result: %v", err)
+	}
+	if linkedDeviceID == nil {
+		t.Fatal("existing compliance result must link to device matched via previous salt")
+	}
+}
+
+func TestPostgresEventSinkKeepsDevicesSharingIPAndHostSuffixSeparate(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect postgres: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	tenantID := randomUUID(t)
+	regionID := randomUUID(t)
+	t.Cleanup(func() { cleanupScope(t, pool, tenantID, regionID) })
+	deriver := testIdentityDeriver(t, tenantID)
+	kms, _ := l3.NewLocalFakeKMS(map[string][]byte{"pipeline-test": []byte("pipeline-test-kek-0123456789abcdef")})
+	cipher, err := l3.NewEnvelopeService(kms, "pipeline-test", nil)
+	if err != nil {
+		t.Fatalf("new cipher: %v", err)
+	}
+	sink, err := pipeline.NewPostgresEventSink(pool, deriver, cipher, tenantID, regionID, nil)
+	if err != nil {
+		t.Fatalf("new sink: %v", err)
+	}
+	now := time.Date(2026, 12, 23, 12, 30, 0, 0, time.UTC)
+	for index, mac := range []string{"00:00:5E:00:53:31", "00:00:5E:00:53:32"} {
+		event := ingest.NormalizedEvent{
+			EventID: "evt-shared-ip-" + string(rune('a'+index)), SourceID: "syslog-shared",
+			SourceType: "syslog", Time: now, IngestTime: now,
+			DeviceKeys: []ingest.DeviceKey{
+				{Type: "mac", Value: mac, Priority: 1},
+				{Type: "ip_hostname", Value: "192.0.2.41|host-" + string(rune('a'+index)), Priority: 3},
+			},
+			Fields:  map[string]any{"event": map[string]any{"type": "usb.insert"}},
+			Quality: ingest.Quality{Score: 0.9},
+		}
+		if err := sink.Emit(ctx, event); err != nil {
+			t.Fatalf("emit device %d: %v", index, err)
+		}
+	}
+	var count int
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin verify: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
+		set_config('tcgp.region_id', $2, true)`, tenantID, regionID); err != nil {
+		t.Fatalf("set verify scope: %v", err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM device WHERE tenant_id = $1 AND region_id = $2`,
+		tenantID, regionID).Scan(&count); err != nil {
+		t.Fatalf("count devices: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("distinct MAC devices sharing IP must not merge: count=%d, want 2", count)
 	}
 }
 

@@ -50,16 +50,18 @@ func (s *PostgresStore) Save(ctx context.Context, result Result) (bool, error) {
 		INSERT INTO compliance_result (
 			result_id, tenant_id, region_id, device_id, device_id_hash,
 			event_id, rule_id, rule_version, verdict, risk_level,
-			matched_evidence, evidence_schema_version, evaluated_at
+			matched_evidence, evidence_schema_version, evaluated_at,
+			device_id_hash_previous
 		) VALUES (
 			$1, $2, $3, NULL, $4,
 			$5, $6, $7, $8, $9,
-			$10, 1, $11
+			$10, 1, $11,
+			$12
 		)
 		ON CONFLICT (tenant_id, region_id, result_id) DO NOTHING`,
 		result.ResultID, result.TenantID, result.RegionID, artifacts.deviceIDHash,
 		result.EventID, result.RuleID, result.RuleVersion, result.Verdict, result.RiskLevel,
-		artifacts.matchedEvidence, result.EvaluatedAt)
+		artifacts.matchedEvidence, result.EvaluatedAt, nullableHash(artifacts.previousDeviceIDHash))
 	if err != nil {
 		return false, fmt.Errorf("detection: insert compliance result: %w", err)
 	}
@@ -86,16 +88,24 @@ func (s *PostgresStore) Save(ctx context.Context, result Result) (bool, error) {
 }
 
 type resultArtifacts struct {
-	deviceIDHash    []byte
-	matchedEvidence []byte
-	payload         []byte
-	headers         []byte
+	deviceIDHash         []byte
+	previousDeviceIDHash []byte
+	matchedEvidence      []byte
+	payload              []byte
+	headers              []byte
 }
 
 func buildResultArtifacts(result Result) (resultArtifacts, error) {
 	deviceIDHash, err := hex.DecodeString(result.DeviceIDHash)
 	if err != nil || len(deviceIDHash) != sha256.Size {
 		return resultArtifacts{}, ErrInvalidDeviceIDHash
+	}
+	var previousDeviceIDHash []byte
+	if result.PreviousDeviceIDHash != "" {
+		previousDeviceIDHash, err = hex.DecodeString(result.PreviousDeviceIDHash)
+		if err != nil || len(previousDeviceIDHash) != sha256.Size {
+			return resultArtifacts{}, ErrInvalidDeviceIDHash
+		}
 	}
 
 	evidence := result.MatchedEvidence
@@ -122,11 +132,19 @@ func buildResultArtifacts(result Result) (resultArtifacts, error) {
 		return resultArtifacts{}, fmt.Errorf("detection: encode event headers: %w", err)
 	}
 	return resultArtifacts{
-		deviceIDHash:    deviceIDHash,
-		matchedEvidence: matchedEvidence,
-		payload:         payload,
-		headers:         encodedHeaders,
+		deviceIDHash:         deviceIDHash,
+		previousDeviceIDHash: previousDeviceIDHash,
+		matchedEvidence:      matchedEvidence,
+		payload:              payload,
+		headers:              encodedHeaders,
 	}, nil
+}
+
+func nullableHash(value []byte) any {
+	if len(value) == 0 {
+		return nil
+	}
+	return value
 }
 
 // setRLSScope 使用事务本地设置，连接归还连接池后不会残留租户上下文。

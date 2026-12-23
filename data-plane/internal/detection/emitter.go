@@ -24,20 +24,21 @@ type CloudEvent struct {
 
 // CloudEventData 只包含脱敏后的结果字段。
 type CloudEventData struct {
-	TenantID        string    `json:"tenant_id"`
-	RegionID        string    `json:"region_id"`
-	DeviceIDHash    string    `json:"device_id_hash"`
-	EventID         string    `json:"event_id,omitempty"`
-	TraceID         string    `json:"trace_id,omitempty"`
-	Verdict         Verdict   `json:"verdict"`
-	RiskLevel       RiskLevel `json:"risk_level"`
-	ActionType      string    `json:"action_type,omitempty"`
-	ActionTarget    string    `json:"action_target,omitempty"`
-	RequireApproval bool      `json:"require_approval,omitempty"`
-	RuleID          string    `json:"rule_id"`
-	RuleVersion     string    `json:"rule_version"`
-	MatchedEvidence []string  `json:"matched_evidence,omitempty"`
-	EvaluatedAt     time.Time `json:"evaluated_at"`
+	TenantID             string    `json:"tenant_id"`
+	RegionID             string    `json:"region_id"`
+	DeviceIDHash         string    `json:"device_id_hash"`
+	PreviousDeviceIDHash string    `json:"device_id_hash_previous,omitempty"`
+	EventID              string    `json:"event_id,omitempty"`
+	TraceID              string    `json:"trace_id,omitempty"`
+	Verdict              Verdict   `json:"verdict"`
+	RiskLevel            RiskLevel `json:"risk_level"`
+	ActionType           string    `json:"action_type,omitempty"`
+	ActionTarget         string    `json:"action_target,omitempty"`
+	RequireApproval      bool      `json:"require_approval,omitempty"`
+	RuleID               string    `json:"rule_id"`
+	RuleVersion          string    `json:"rule_version"`
+	MatchedEvidence      []string  `json:"matched_evidence,omitempty"`
+	EvaluatedAt          time.Time `json:"evaluated_at"`
 }
 
 // Emitter 投递 compliance.result.v1；后续由 Kafka/Outbox 实现替换。
@@ -84,20 +85,21 @@ func NewCloudEvent(result Result) CloudEvent {
 		Time:        result.EvaluatedAt,
 		Subject:     result.DeviceIDHash,
 		Data: CloudEventData{
-			TenantID:        result.TenantID,
-			RegionID:        result.RegionID,
-			DeviceIDHash:    result.DeviceIDHash,
-			EventID:         result.EventID,
-			TraceID:         result.TraceID,
-			Verdict:         result.Verdict,
-			RiskLevel:       result.RiskLevel,
-			ActionType:      result.ActionType,
-			ActionTarget:    result.ActionTarget,
-			RequireApproval: result.RequireApproval,
-			RuleID:          result.RuleID,
-			RuleVersion:     result.RuleVersion,
-			MatchedEvidence: result.MatchedEvidence,
-			EvaluatedAt:     result.EvaluatedAt,
+			TenantID:             result.TenantID,
+			RegionID:             result.RegionID,
+			DeviceIDHash:         result.DeviceIDHash,
+			PreviousDeviceIDHash: result.PreviousDeviceIDHash,
+			EventID:              result.EventID,
+			TraceID:              result.TraceID,
+			Verdict:              result.Verdict,
+			RiskLevel:            result.RiskLevel,
+			ActionType:           result.ActionType,
+			ActionTarget:         result.ActionTarget,
+			RequireApproval:      result.RequireApproval,
+			RuleID:               result.RuleID,
+			RuleVersion:          result.RuleVersion,
+			MatchedEvidence:      result.MatchedEvidence,
+			EvaluatedAt:          result.EvaluatedAt,
 		},
 	}
 }

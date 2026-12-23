@@ -208,6 +208,23 @@ func (a *countingResultAdapter) Apply(ctx context.Context, action Action) (Execu
 	return a.Simulator.Apply(ctx, action)
 }
 
+func TestResultProcessorCarriesPreviousDeviceHashDuringRotation(t *testing.T) {
+	scope := CommandScope{TenantID: "11111111-1111-4111-8111-111111111111", RegionID: "22222222-2222-4222-8222-222222222222"}
+	store := NewMemoryCommandStore()
+	orchestrator := NewOrchestrator(NewSimulator(), WithCommandStore(store), WithBaseBackoff(time.Millisecond))
+	processor := NewResultProcessor(orchestrator, scope, ResultProcessorOptions{})
+	event := resultConsumerEvent(scope, "07")
+	event.Data.PreviousDeviceIDHash = strings.Repeat("08", 32)
+	command, handled, err := processor.Process(t.Context(), event)
+	if err != nil || !handled {
+		t.Fatalf("process rotation event: handled=%t err=%v", handled, err)
+	}
+	if command.Action.DeviceIDHashPrevious != event.Data.PreviousDeviceIDHash {
+		t.Fatalf("action previous device hash = %q, want %q",
+			command.Action.DeviceIDHashPrevious, event.Data.PreviousDeviceIDHash)
+	}
+}
+
 func resultConsumerEvent(scope CommandScope, suffix string) detection.CloudEvent {
 	return detection.CloudEvent{
 		SpecVersion: "1.0", ID: "res-" + suffix, Type: detection.EventType,

@@ -289,6 +289,7 @@ func integrationSchemaStatements() []string {
 			region_id uuid NOT NULL,
 			device_id uuid,
 			device_id_hash bytea NOT NULL CHECK (octet_length(device_id_hash) = 32),
+			device_id_hash_previous bytea,
 			event_id varchar(128),
 			rule_id varchar(128) NOT NULL,
 			rule_version varchar(64) NOT NULL,

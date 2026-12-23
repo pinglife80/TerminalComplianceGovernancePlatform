@@ -90,13 +90,15 @@ type Detection struct {
 // L3 配置区域 L3 信封加密的 KMS provider；支持 fake（仅本地/测试）与 vault（Vault Transit）。
 // 生产必须显式选择 vault 并通过 Secret 注入短期令牌；缺失配置必须显式失败，禁止回落 fake KMS。
 type L3 struct {
-	Provider            string
-	KeyID               string
-	HMACTenantKeyID     string
-	FakeKMSKeyID        string
-	FakeKMSKEK          string
-	LegacyDecryptionKey string
-	Vault               VaultKMS
+	Provider                string
+	KeyID                   string
+	HMACTenantKeyID         string
+	HMACPreviousTenantKeyID string
+	HMACPreviousKeyVersion  string
+	FakeKMSKeyID            string
+	FakeKMSKEK              string
+	LegacyDecryptionKey     string
+	Vault                   VaultKMS
 }
 
 // VaultKMS 是 Vault Transit KMS 适配器配置；非敏感项可放 ConfigMap，令牌仅由 Secret 注入。
@@ -177,12 +179,14 @@ func Load() Config {
 			P95Budget:      durationEnv("DETECTION_P95_BUDGET", 100*time.Millisecond),
 		},
 		L3: L3{
-			Provider:            env("L3_KMS_PROVIDER", "fake"),
-			KeyID:               env("L3_KMS_KEY_ID", ""),
-			HMACTenantKeyID:     env("L3_HMAC_TENANT_KEY_ID", "tenant-hmac"),
-			FakeKMSKeyID:        env("L3_FAKE_KMS_KEY_ID", ""),
-			FakeKMSKEK:          env("L3_FAKE_KMS_KEK", ""),
-			LegacyDecryptionKey: env("L3_LEGACY_DECRYPTION_KEY", ""),
+			Provider:                env("L3_KMS_PROVIDER", "fake"),
+			KeyID:                   env("L3_KMS_KEY_ID", ""),
+			HMACTenantKeyID:         env("L3_HMAC_TENANT_KEY_ID", "tenant-hmac"),
+			HMACPreviousTenantKeyID: env("L3_HMAC_PREVIOUS_TENANT_KEY_ID", ""),
+			HMACPreviousKeyVersion:  env("L3_HMAC_PREVIOUS_KEY_VERSION", ""),
+			FakeKMSKeyID:            env("L3_FAKE_KMS_KEY_ID", ""),
+			FakeKMSKEK:              env("L3_FAKE_KMS_KEK", ""),
+			LegacyDecryptionKey:     env("L3_LEGACY_DECRYPTION_KEY", ""),
 			Vault: VaultKMS{
 				Addr:           env("L3_VAULT_ADDR", ""),
 				Token:          env("L3_VAULT_TOKEN", ""),

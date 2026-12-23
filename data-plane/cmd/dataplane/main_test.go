@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tcgp/data-plane/internal/config"
+	"github.com/tcgp/data-plane/internal/identity"
+	"github.com/tcgp/data-plane/internal/l3"
 )
 
 func fakeKMSConfig() config.Config {
@@ -92,6 +96,37 @@ func TestBuildIdentityDeriverUsesKMSCreatedSalt(t *testing.T) {
 	unknownKey.L3.HMACTenantKeyID = "tenant-master-missing"
 	if _, err := buildIdentityDeriver(unknownKey, kms); err == nil {
 		t.Fatal("missing KMS tenant master key must fail at startup")
+	}
+}
+
+func TestBuildIdentityDeriverRotationWindow(t *testing.T) {
+	cfg := fakeKMSConfig()
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(
+		map[string][]byte{cfg.L3.FakeKMSKeyID: []byte(cfg.L3.FakeKMSKEK)},
+		map[string][]byte{cfg.L3.HMACTenantKeyID: []byte(cfg.Detection.HMACKey)},
+	)
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	if _, err := kms.RotateHMACKey(cfg.L3.HMACTenantKeyID, []byte("rotated-hmac-key-0123456789abcdef")); err != nil {
+		t.Fatalf("rotate hmac key: %v", err)
+	}
+	cfg.L3.HMACPreviousKeyVersion = "1"
+	deriver, err := buildIdentityDeriver(cfg, kms)
+	if err != nil || deriver == nil || !deriver.RotationActive() {
+		t.Fatalf("rotation deriver active=%v err=%v", deriver != nil && deriver.RotationActive(), err)
+	}
+	pair, err := deriver.IndexPairContext(t.Context(), cfg.Detection.TenantID, cfg.RegionID, "mac", "00:00:5e:00:53:01")
+	if err != nil || len(pair.Active) != 32 || len(pair.Previous) != 32 || bytes.Equal(pair.Active, pair.Previous) {
+		t.Fatalf("rotation pair active=%d previous=%d err=%v", len(pair.Active), len(pair.Previous), err)
+	}
+	cfg.L3.HMACPreviousKeyVersion = "2"
+	if _, err := buildIdentityDeriver(cfg, kms); !errors.Is(err, identity.ErrSameHMACSalt) {
+		t.Fatalf("same previous/active salt error = %v, want ErrSameHMACSalt", err)
+	}
+	cfg.L3.HMACPreviousKeyVersion = "9"
+	if _, err := buildIdentityDeriver(cfg, kms); err == nil {
+		t.Fatal("missing previous salt version must fail closed at startup")
 	}
 }
 

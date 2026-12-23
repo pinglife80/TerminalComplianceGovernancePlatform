@@ -63,6 +63,11 @@ type KMS interface {
 	// DeriveHMACSalt 在 KMS 侧按 KDF(租户主密钥, region_id) 派生区域 HMAC 盐。
 	// 返回的盐仅允许驻留进程内存用于字段/审计索引派生，禁止落库、日志或导出。
 	DeriveHMACSalt(ctx context.Context, tenantMasterKeyID, regionID string) ([]byte, error)
+	// DeriveHMACSaltVersion 按指定 KMS 密钥版本派生 HMAC 盐；version 为空时使用当前最新版本。
+	// 轮换双写窗口内用旧版本盐派生旧代索引，盐仍不落库、不导出。
+	DeriveHMACSaltVersion(ctx context.Context, tenantMasterKeyID, regionID, version string) ([]byte, error)
+	// CurrentHMACSaltVersion 返回租户主密钥当前最新版本。
+	CurrentHMACSaltVersion(ctx context.Context, tenantMasterKeyID string) (string, error)
 }
 
 type fakeKeyVersion struct {
@@ -74,7 +79,7 @@ type fakeKeyVersion struct {
 type LocalFakeKMS struct {
 	mu             sync.RWMutex
 	keys           map[string][]fakeKeyVersion
-	hmacMasterKeys map[string][]byte
+	hmacMasterKeys map[string][]fakeKeyVersion
 }
 
 // NewLocalFakeKMS 创建 fake KMS，每个 keyID 表示独立区域密钥域。
@@ -87,7 +92,7 @@ func NewLocalFakeKMS(keys map[string][]byte) (*LocalFakeKMS, error) {
 func NewLocalFakeKMSWithHMACKeys(keys, hmacMasterKeys map[string][]byte) (*LocalFakeKMS, error) {
 	kms := &LocalFakeKMS{
 		keys:           make(map[string][]fakeKeyVersion, len(keys)),
-		hmacMasterKeys: make(map[string][]byte, len(hmacMasterKeys)),
+		hmacMasterKeys: make(map[string][]fakeKeyVersion, len(hmacMasterKeys)),
 	}
 	for keyID, kek := range keys {
 		if strings.TrimSpace(keyID) == "" {
@@ -105,25 +110,70 @@ func NewLocalFakeKMSWithHMACKeys(keys, hmacMasterKeys map[string][]byte) (*Local
 		if len(masterKey) < minKeyBytes {
 			return nil, ErrWeakKey
 		}
-		kms.hmacMasterKeys[keyID] = append([]byte(nil), masterKey...)
+		kms.hmacMasterKeys[keyID] = []fakeKeyVersion{{version: "1", kek: append([]byte(nil), masterKey...)}}
 	}
 	return kms, nil
 }
 
-// DeriveHMACSalt 使用租户主密钥与 region_id 计算 KDF 盐（HMAC-SHA256）。
-func (k *LocalFakeKMS) DeriveHMACSalt(_ context.Context, tenantMasterKeyID, regionID string) ([]byte, error) {
+// DeriveHMACSalt 使用当前租户主密钥版本与 region_id 计算 KDF 盐（HMAC-SHA256）。
+func (k *LocalFakeKMS) DeriveHMACSalt(ctx context.Context, tenantMasterKeyID, regionID string) ([]byte, error) {
+	return k.DeriveHMACSaltVersion(ctx, tenantMasterKeyID, regionID, "")
+}
+
+// DeriveHMACSaltVersion 使用指定租户主密钥版本派生盐；version 为空时使用当前最新版本。
+func (k *LocalFakeKMS) DeriveHMACSaltVersion(_ context.Context, tenantMasterKeyID, regionID, version string) ([]byte, error) {
 	keyID := strings.TrimSpace(tenantMasterKeyID)
 	region := strings.TrimSpace(regionID)
 	if keyID == "" || region == "" {
 		return nil, errors.New("l3: tenant master key id and region id are required")
 	}
 	k.mu.RLock()
-	masterKey, ok := k.hmacMasterKeys[keyID]
+	versions, ok := k.hmacMasterKeys[keyID]
 	k.mu.RUnlock()
-	if !ok {
+	if !ok || len(versions) == 0 {
 		return nil, ErrUnknownKey
 	}
-	return deriveHMACSalt(masterKey, region), nil
+	requested := strings.TrimSpace(version)
+	if requested == "" {
+		return deriveHMACSalt(versions[len(versions)-1].kek, region), nil
+	}
+	for _, candidate := range versions {
+		if candidate.version == requested {
+			return deriveHMACSalt(candidate.kek, region), nil
+		}
+	}
+	return nil, fmt.Errorf("%w: tenant master key version %s", ErrUnknownKey, requested)
+}
+
+// CurrentHMACSaltVersion 返回租户主密钥最新版本。
+func (k *LocalFakeKMS) CurrentHMACSaltVersion(_ context.Context, tenantMasterKeyID string) (string, error) {
+	keyID := strings.TrimSpace(tenantMasterKeyID)
+	if keyID == "" {
+		return "", errors.New("l3: tenant master key id is required")
+	}
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	versions, ok := k.hmacMasterKeys[keyID]
+	if !ok || len(versions) == 0 {
+		return "", ErrUnknownKey
+	}
+	return versions[len(versions)-1].version, nil
+}
+
+// RotateHMACKey 为既有租户主密钥追加新版本，历史版本保留用于轮换双写窗口内的旧盐派生。
+func (k *LocalFakeKMS) RotateHMACKey(keyID string, masterKey []byte) (string, error) {
+	if len(masterKey) < minKeyBytes {
+		return "", ErrWeakKey
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	versions, ok := k.hmacMasterKeys[keyID]
+	if !ok {
+		return "", ErrUnknownKey
+	}
+	version := strconv.Itoa(len(versions) + 1)
+	k.hmacMasterKeys[keyID] = append(versions, fakeKeyVersion{version: version, kek: append([]byte(nil), masterKey...)})
+	return version, nil
 }
 
 func deriveHMACSalt(masterKey []byte, regionID string) []byte {

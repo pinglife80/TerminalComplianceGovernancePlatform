@@ -278,6 +278,50 @@ func TestPostgresOperationalQueriesAndAuditVerification(t *testing.T) {
 	}
 }
 
+func TestPostgresStoreDualReadsPreviousHMACIndexes(t *testing.T) {
+	pool, cipher := openQueryIntegrationSchema(t)
+	ctx := context.Background()
+	store := NewPostgresStore(pool, cipher)
+	scope := Scope{TenantID: tenantA, RegionID: regionA}
+	activeHash := strings.Repeat("11", 32)
+	previousHash := strings.Repeat("22", 32)
+	deviceID := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	execScoped(t, pool, tenantA, regionA, `INSERT INTO device
+		(id, tenant_id, region_id, mac_cipher, mac_hmac, mac_hmac_previous,
+		 ip_cipher, ip_hmac, hostname_cipher, hostname_hmac, status, last_seen)
+		VALUES ($1::uuid, $2, $3, $4, decode($5, 'hex'), decode($6, 'hex'),
+		  $7, decode($5, 'hex'), $8, decode($5, 'hex'), 'ACTIVE', now())`,
+		deviceID, tenantA, regionA, mustEncrypt(t, cipher, "00:00:5e:00:53:01"),
+		activeHash, previousHash, mustEncrypt(t, cipher, "192.0.2.23"),
+		mustEncrypt(t, cipher, "finance-ws-014-01"))
+	execScoped(t, pool, tenantA, regionA, `INSERT INTO compliance_result
+		(result_id, tenant_id, region_id, device_id, device_id_hash, device_id_hash_previous,
+		 verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at)
+		VALUES ('r-dual-1', $1, $2, $3::uuid, decode($4, 'hex'), decode($5, 'hex'),
+		 'FAIL', 'HIGH', 'R-1', 'v1', '[]'::jsonb, now())`,
+		tenantA, regionA, deviceID, activeHash, previousHash)
+	execScoped(t, pool, tenantA, regionA, `INSERT INTO action
+		(action_id, tenant_id, region_id, device_id_hash, device_id_hash_previous,
+		 action_type, state, rule_version, command_id, created_at, updated_at)
+		VALUES ('a-dual-1', $1, $2, decode($3, 'hex'), decode($4, 'hex'),
+		 'BLOCK', 'EFFECTIVE', 'v1', 'cmd-dual-1', now(), now())`,
+		tenantA, regionA, activeHash, previousHash)
+
+	results, err := store.ListComplianceResults(ctx, scope, Paging{Page: 1, PageSize: 10},
+		ComplianceFilter{DeviceIDHash: previousHash})
+	if err != nil || results.Total != 1 || results.Items[0].ResultID != "r-dual-1" {
+		t.Fatalf("previous device hash filter results=%+v err=%v", results, err)
+	}
+	sensitive, err := store.DeviceSensitive(ctx, scope, previousHash)
+	if err != nil || sensitive.MAC != "00:00:5e:00:53:01" || sensitive.Hostname != "finance-ws-014-01" {
+		t.Fatalf("DeviceSensitive previous hash=%+v err=%v", sensitive, err)
+	}
+	devices, err := store.ListDevices(ctx, scope, Paging{Page: 1, PageSize: 10}, DeviceFilter{})
+	if err != nil || devices.Total != 1 || devices.Items[0].RiskLevel != "HIGH" {
+		t.Fatalf("ListDevices dual-read latest result=%+v err=%v", devices, err)
+	}
+}
+
 func openQueryIntegrationSchema(t *testing.T) (*pgxpool.Pool, *l3.EnvelopeService) {
 	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
@@ -370,6 +414,9 @@ var schemaStatements = []string{
 		hostname_hmac BYTEA,
 		mac_hmac BYTEA,
 		ip_hmac BYTEA,
+		hostname_hmac_previous BYTEA,
+		mac_hmac_previous BYTEA,
+		ip_hmac_previous BYTEA,
 		hostname_cipher BYTEA,
 		ip_cipher BYTEA,
 		mac_cipher BYTEA,
@@ -384,6 +431,7 @@ var schemaStatements = []string{
 		region_id UUID NOT NULL,
 		device_id UUID,
 		device_id_hash BYTEA NOT NULL,
+		device_id_hash_previous BYTEA,
 		verdict TEXT NOT NULL,
 		risk_level TEXT NOT NULL,
 		rule_id TEXT NOT NULL,
@@ -397,6 +445,7 @@ var schemaStatements = []string{
 		tenant_id UUID NOT NULL,
 		region_id UUID NOT NULL,
 		device_id_hash BYTEA NOT NULL,
+		device_id_hash_previous BYTEA,
 		action_type TEXT NOT NULL,
 		target TEXT,
 		state TEXT NOT NULL,

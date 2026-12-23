@@ -19,6 +19,7 @@
         "tenant_id": { "type": "string" },
         "region_id": { "type": "string" },
         "device_id_hash": { "type": "string", "description": "按租户+区域派生的 HMAC-SHA256，跨域不可逆" },
+        "device_id_hash_previous": { "type": "string", "description": "仅 HMAC 盐轮换双写窗口内可选携带的上一代 device_id_hash，供下游双写过渡；窗口关闭后可省略" },
         "verdict": { "type": "string", "enum": ["PASS", "FAIL", "UNKNOWN"] },
         "risk_level": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
         "action_type": {

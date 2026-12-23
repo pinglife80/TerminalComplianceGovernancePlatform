@@ -501,6 +501,106 @@ func TestStableMacLocallyAdministered(t *testing.T) {
 	}
 }
 
+func TestHMACSaltRotationDualIndexAndPrepareFailClosed(t *testing.T) {
+	oldMaster := bytes.Repeat([]byte{0x91}, 32)
+	newMaster := bytes.Repeat([]byte{0x92}, 32)
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{"tenant-a": oldMaster})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	if _, err := kms.RotateHMACKey("tenant-a", newMaster); err != nil {
+		t.Fatalf("rotate hmac key: %v", err)
+	}
+	source, err := l3.NewRotatingKMSHMACSaltSource(kms, map[string]l3.TenantSaltConfig{
+		"tenant-a": {ActiveKeyID: "tenant-a", PreviousVersion: "1"},
+	})
+	if err != nil {
+		t.Fatalf("new rotating source: %v", err)
+	}
+	deriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), source)
+	if err != nil {
+		t.Fatalf("NewDeriver: %v", err)
+	}
+	if !deriver.RotationActive() {
+		t.Fatal("deriver must report active rotation window")
+	}
+	if err := deriver.Prepare(t.Context(), "tenant-a", "region-1"); err != nil {
+		t.Fatalf("Prepare rotation window: %v", err)
+	}
+	result := mustDerive(t, deriver, Input{
+		TenantID: "tenant-a", RegionID: "region-1",
+		Keys: []ingest.DeviceKey{key(KeyTypeMAC, stableMAC)},
+	})
+	if len(result.KeyHash) != 32 || len(result.PreviousKeyHash) != 32 ||
+		bytes.Equal(result.KeyHash, result.PreviousKeyHash) {
+		t.Fatalf("rotating Derive must expose distinct active/previous hashes: active=%d previous=%d",
+			len(result.KeyHash), len(result.PreviousKeyHash))
+	}
+	pair, err := deriver.IndexPairContext(t.Context(), "tenant-a", "region-1", KeyTypeMAC, stableMAC)
+	if err != nil {
+		t.Fatalf("IndexPairContext: %v", err)
+	}
+	if !bytes.Equal(pair.Active, result.KeyHash) || !bytes.Equal(pair.Previous, result.PreviousKeyHash) {
+		t.Fatal("IndexPairContext must match Derive key hashes")
+	}
+	active, err := deriver.Index("tenant-a", "region-1", KeyTypeMAC, stableMAC)
+	if err != nil || !bytes.Equal(active, pair.Active) {
+		t.Fatalf("Index must return active generation: err=%v", err)
+	}
+	oldKMS, err := l3.NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{"tenant-a": oldMaster})
+	if err != nil {
+		t.Fatalf("new old fake KMS: %v", err)
+	}
+	oldSource, err := l3.NewKMSHMACSaltSource(oldKMS, map[string]string{"tenant-a": "tenant-a"})
+	if err != nil {
+		t.Fatalf("new old salt source: %v", err)
+	}
+	oldDeriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), oldSource)
+	if err != nil {
+		t.Fatalf("NewDeriver old: %v", err)
+	}
+	oldResult := mustDerive(t, oldDeriver, Input{
+		TenantID: "tenant-a", RegionID: "region-1",
+		Keys: []ingest.DeviceKey{key(KeyTypeMAC, stableMAC)},
+	})
+	if !bytes.Equal(oldResult.KeyHash, pair.Previous) {
+		t.Fatal("previous salt index must equal pre-rotation active index")
+	}
+	if oldDeriver.RotationActive() {
+		t.Fatal("non-rotating deriver must not report rotation window")
+	}
+	if oldResult.PreviousKeyHash != nil {
+		t.Fatal("non-rotating Derive must not expose previous hash")
+	}
+
+	sameSaltSource, err := l3.NewRotatingKMSHMACSaltSource(kms, map[string]l3.TenantSaltConfig{
+		"tenant-a": {ActiveKeyID: "tenant-a", PreviousVersion: "2"},
+	})
+	if err != nil {
+		t.Fatalf("new same-salt source: %v", err)
+	}
+	sameDeriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), sameSaltSource)
+	if err != nil {
+		t.Fatalf("NewDeriver same: %v", err)
+	}
+	if err := sameDeriver.Prepare(t.Context(), "tenant-a", "region-1"); !errors.Is(err, ErrSameHMACSalt) {
+		t.Fatalf("same active/previous salt error = %v, want ErrSameHMACSalt", err)
+	}
+	badVersionSource, err := l3.NewRotatingKMSHMACSaltSource(kms, map[string]l3.TenantSaltConfig{
+		"tenant-a": {ActiveKeyID: "tenant-a", PreviousVersion: "9"},
+	})
+	if err != nil {
+		t.Fatalf("new bad-version source: %v", err)
+	}
+	badDeriver, err := NewDeriver(bytes.Repeat([]byte{0x42}, 32), badVersionSource)
+	if err != nil {
+		t.Fatalf("NewDeriver bad version: %v", err)
+	}
+	if err := badDeriver.Prepare(t.Context(), "tenant-a", "region-1"); err == nil {
+		t.Fatal("missing previous salt version must fail closed at Prepare")
+	}
+}
+
 func validDeviceID(value string) bool {
 	if value != strings.ToLower(value) {
 		return false

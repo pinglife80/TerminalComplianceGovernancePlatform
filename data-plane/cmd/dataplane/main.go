@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/enforcement"
 	"github.com/tcgp/data-plane/internal/health"
+	"github.com/tcgp/data-plane/internal/hmacrebuild"
 	"github.com/tcgp/data-plane/internal/identity"
 	"github.com/tcgp/data-plane/internal/ingest"
 	"github.com/tcgp/data-plane/internal/ingest/httppull"
@@ -37,6 +39,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "rebuild-hmac":
+			if err := runHMACRebuild(os.Args[2:]); err != nil {
+				log.Fatalf("rebuild-hmac: %v", err)
+			}
+			return
+		default:
+			log.Fatalf("unknown command %q", os.Args[1])
+		}
+	}
 	cfg := config.Load()
 	logger := observability.NewLogger(os.Stdout, "data-plane")
 	enforcementStats := enforcement.NewStats()
@@ -316,8 +329,12 @@ func buildIdentityDeriver(cfg config.Config, kms l3.KMS) (*identity.Deriver, err
 	if tenantKeyID == "" {
 		tenantKeyID = "tenant-hmac"
 	}
-	saltSource, err := l3.NewKMSHMACSaltSource(kms, map[string]string{
-		cfg.Detection.TenantID: tenantKeyID,
+	saltSource, err := l3.NewRotatingKMSHMACSaltSource(kms, map[string]l3.TenantSaltConfig{
+		cfg.Detection.TenantID: {
+			ActiveKeyID:     tenantKeyID,
+			PreviousKeyID:   cfg.L3.HMACPreviousTenantKeyID,
+			PreviousVersion: cfg.L3.HMACPreviousKeyVersion,
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -332,6 +349,66 @@ func buildIdentityDeriver(cfg config.Config, kms l3.KMS) (*identity.Deriver, err
 		return nil, fmt.Errorf("prepare HMAC salt: %w", err)
 	}
 	return deriver, nil
+}
+
+// runHMACRebuild 在 HMAC 盐轮换双写窗口内重建区域索引；
+// 复用数据面镜像与配置，独立于常驻服务进程运行。
+func runHMACRebuild(args []string) error {
+	flags := flag.NewFlagSet("rebuild-hmac", flag.ContinueOnError)
+	batchSize := flags.Int("batch-size", 200, "每批扫描行数")
+	pause := flags.Duration("pause", 0, "批间暂停（限流）")
+	dryRun := flags.Bool("dry-run", false, "仅校验并统计，不写回数据库")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+	cfg := config.Load()
+	if strings.TrimSpace(cfg.Delivery.PostgresDSN) == "" {
+		return errors.New("POSTGRES_DSN is required for rebuild-hmac")
+	}
+	if !isUUID(strings.TrimSpace(cfg.Detection.TenantID)) || !isUUID(strings.TrimSpace(cfg.RegionID)) {
+		return errors.New("DETECTION_TENANT_ID and REGION_ID must be UUIDs for rebuild-hmac")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	poolCtx, cancelPool := context.WithTimeout(ctx, 10*time.Second)
+	pool, err := pgxpool.New(poolCtx, cfg.Delivery.PostgresDSN)
+	if err == nil {
+		err = pool.Ping(poolCtx)
+	}
+	cancelPool()
+	if err != nil {
+		return fmt.Errorf("connect postgres: %w", err)
+	}
+	defer pool.Close()
+	kms, l3Cipher, err := configureL3(cfg)
+	if err != nil {
+		return fmt.Errorf("configure L3 envelope encryption: %w", err)
+	}
+	deriver, err := buildIdentityDeriver(cfg, kms)
+	if err != nil {
+		return fmt.Errorf("configure identity deriver: %w", err)
+	}
+	if !deriver.RotationActive() {
+		return errors.New("HMAC salt rotation window is not active: set L3_HMAC_PREVIOUS_TENANT_KEY_ID or L3_HMAC_PREVIOUS_KEY_VERSION")
+	}
+	summary, err := hmacrebuild.Run(ctx, pool, l3Cipher, deriver, cfg.Detection.TenantID, cfg.RegionID,
+		hmacrebuild.Options{BatchSize: *batchSize, Pause: *pause, DryRun: *dryRun, Logger: log.Default()})
+	if err != nil {
+		return err
+	}
+	log.Printf("rebuild-hmac summary: mappings=%d unmapped=%d devices=%+v identity_history=%+v "+
+		"event_record=%+v compliance_result=%+v action=%+v action_dead_letter=%+v action_alert=%+v alert=%+v",
+		summary.Mappings, summary.Unmapped, summary.Device, summary.IdentityHistory,
+		summary.EventRecord, summary.Compliance, summary.Action, summary.ActionDeadLetter,
+		summary.ActionAlert, summary.Alert)
+	if summary.Unmapped > 0 {
+		return fmt.Errorf("%d row(s) could not map to active HMAC index; keep previous salt configured until resolved",
+			summary.Unmapped)
+	}
+	return ctx.Err()
 }
 
 type starter func(name string, run func(context.Context) error)

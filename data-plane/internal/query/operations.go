@@ -157,7 +157,8 @@ func (s *PostgresStore) ListAuditRecords(ctx context.Context, scope Scope, pagin
 		where += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM action a
 			WHERE a.tenant_id = audit_record.tenant_id AND a.region_id = audit_record.region_id
 			  AND a.command_id = audit_record.resource
-			  AND encode(a.device_id_hash, 'hex') = $%d)`, len(args))
+			  AND (encode(a.device_id_hash, 'hex') = $%[1]d
+			       OR encode(a.device_id_hash_previous, 'hex') = $%[1]d))`, len(args))
 	}
 	if filter.From != nil {
 		args = append(args, *filter.From)
