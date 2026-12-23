@@ -39,7 +39,7 @@ func NewPostgresEventSink(pool *pgxpool.Pool, deriver *identity.Deriver, cipher 
 }
 
 func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEvent) error {
-	derived, err := s.deriver.Derive(identity.Input{
+	derived, err := s.deriver.DeriveContext(ctx, identity.Input{
 		TenantID: s.tenantID, RegionID: s.regionID, Keys: event.DeviceKeys,
 	})
 	if errors.Is(err, identity.ErrNoStableKey) {
@@ -134,15 +134,15 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 	if err != nil {
 		return err
 	}
-	macHMAC, err := s.index(mac, "mac")
+	macHMAC, err := s.index(ctx, mac, "mac")
 	if err != nil {
 		return err
 	}
-	ipHMAC, err := s.index(ip, "ip")
+	ipHMAC, err := s.index(ctx, ip, "ip")
 	if err != nil {
 		return err
 	}
-	hostnameHMAC, err := s.index(hostname, "hostname")
+	hostnameHMAC, err := s.index(ctx, hostname, "hostname")
 	if err != nil {
 		return err
 	}
@@ -192,11 +192,11 @@ func (s *PostgresEventSink) encrypt(ctx context.Context, value string) ([]byte, 
 	return ciphertext, nil
 }
 
-func (s *PostgresEventSink) index(value, field string) ([]byte, error) {
+func (s *PostgresEventSink) index(ctx context.Context, value, field string) ([]byte, error) {
 	if value == "" {
 		return nil, nil
 	}
-	index, err := s.deriver.Index(s.tenantID, s.regionID, field, value)
+	index, err := s.deriver.IndexContext(ctx, s.tenantID, s.regionID, field, value)
 	if err != nil {
 		return nil, fmt.Errorf("pipeline: index device identity: %w", err)
 	}

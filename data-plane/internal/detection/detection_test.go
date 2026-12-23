@@ -14,6 +14,7 @@ import (
 	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/identity"
 	"github.com/tcgp/data-plane/internal/ingest"
+	"github.com/tcgp/data-plane/internal/l3"
 )
 
 const (
@@ -53,7 +54,15 @@ const networkRule = `{
 
 func testDeriver(t *testing.T) *identity.Deriver {
 	t.Helper()
-	deriver, err := identity.NewDeriver([]byte(testPepper), []byte(testHMACKey))
+	kms, err := l3.NewLocalFakeKMSWithHMACKeys(nil, map[string][]byte{"tenant-master": []byte(testHMACKey)})
+	if err != nil {
+		t.Fatalf("new fake KMS: %v", err)
+	}
+	source, err := l3.NewKMSHMACSaltSource(kms, map[string]string{"tenant-local": "tenant-master"})
+	if err != nil {
+		t.Fatalf("new salt source: %v", err)
+	}
+	deriver, err := identity.NewDeriver([]byte(testPepper), source)
 	if err != nil {
 		t.Fatalf("new deriver: %v", err)
 	}

@@ -247,7 +247,7 @@ check_secret_keys tcgp-control-plane-secrets \
 check_secret_keys tcgp-control-plane-db-migrations \
   FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
 check_secret_keys tcgp-data-plane-secrets \
-  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER DETECTION_HMAC_KEY
+  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER
 check_secret_keys tcgp-region-db-migrations \
   FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
 check_secret_keys tcgp-region-syslog-tls \

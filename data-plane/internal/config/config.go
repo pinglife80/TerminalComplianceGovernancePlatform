@@ -73,7 +73,9 @@ type Demo struct {
 }
 
 // Detection 是检测评估配置；RulesPath 为空时关闭检测。
-// IdentityPepper 与 HMACKey 只从独立环境变量读取，禁止写入日志或配置文件。
+// IdentityPepper 只从独立环境变量读取，禁止写入日志或配置文件。
+// HMACKey 仅作为本地/测试 fake KMS 的租户主密钥材料；生产 Vault 模式由 KMS 托管租户主密钥，
+// 字段/审计 HMAC 盐按 KDF(租户主密钥, region_id) 派生且不落库。
 type Detection struct {
 	TenantID       string
 	RulesPath      string
@@ -90,6 +92,7 @@ type Detection struct {
 type L3 struct {
 	Provider            string
 	KeyID               string
+	HMACTenantKeyID     string
 	FakeKMSKeyID        string
 	FakeKMSKEK          string
 	LegacyDecryptionKey string
@@ -176,6 +179,7 @@ func Load() Config {
 		L3: L3{
 			Provider:            env("L3_KMS_PROVIDER", "fake"),
 			KeyID:               env("L3_KMS_KEY_ID", ""),
+			HMACTenantKeyID:     env("L3_HMAC_TENANT_KEY_ID", "tenant-hmac"),
 			FakeKMSKeyID:        env("L3_FAKE_KMS_KEY_ID", ""),
 			FakeKMSKEK:          env("L3_FAKE_KMS_KEK", ""),
 			LegacyDecryptionKey: env("L3_LEGACY_DECRYPTION_KEY", ""),

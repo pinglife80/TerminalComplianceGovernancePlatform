@@ -48,8 +48,8 @@ type PostgresPersister struct {
 	deriver *identity.Deriver
 }
 
-// NewPostgresPersister 使用相互独立的身份、HMAC 密钥和 L3 信封服务创建持久化器。
-func NewPostgresPersister(pool *pgxpool.Pool, identityPepper, hmacMasterKey []byte,
+// NewPostgresPersister 使用共享的 KMS 盐派生身份派生器与 L3 信封服务创建持久化器。
+func NewPostgresPersister(pool *pgxpool.Pool, deriver *identity.Deriver,
 	cipher *l3.EnvelopeService) (*PostgresPersister, error) {
 	if pool == nil {
 		return nil, errors.New("journey: postgres persister requires a pool")
@@ -57,9 +57,8 @@ func NewPostgresPersister(pool *pgxpool.Pool, identityPepper, hmacMasterKey []by
 	if cipher == nil {
 		return nil, errors.New("journey: postgres persister requires an L3 cipher")
 	}
-	deriver, err := identity.NewDeriver(identityPepper, hmacMasterKey)
-	if err != nil {
-		return nil, fmt.Errorf("journey: persister key configuration: %w", err)
+	if deriver == nil {
+		return nil, errors.New("journey: postgres persister requires an identity deriver")
 	}
 	return &PostgresPersister{pool: pool, cipher: cipher, deriver: deriver}, nil
 }
@@ -70,11 +69,11 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 	if err != nil || len(deviceIDHash) != sha256.Size {
 		return errors.New("journey: invalid device id hash")
 	}
-	hostnameHMAC, err := p.deriver.Index(record.TenantID, record.RegionID, "hostname", record.Hostname)
+	hostnameHMAC, err := p.deriver.IndexContext(ctx, record.TenantID, record.RegionID, "hostname", record.Hostname)
 	if err != nil {
 		return fmt.Errorf("journey: hostname index: %w", err)
 	}
-	ipHMAC, err := p.deriver.Index(record.TenantID, record.RegionID, "ip", record.IP)
+	ipHMAC, err := p.deriver.IndexContext(ctx, record.TenantID, record.RegionID, "ip", record.IP)
 	if err != nil {
 		return fmt.Errorf("journey: ip index: %w", err)
 	}

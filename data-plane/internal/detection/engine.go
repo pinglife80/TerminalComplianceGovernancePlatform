@@ -74,7 +74,7 @@ func (e *Engine) Evaluate(ctx context.Context, event ingest.NormalizedEvent) ([]
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	derived, err := e.deriver.Derive(identity.Input{
+	derived, err := e.deriver.DeriveContext(ctx, identity.Input{
 		TenantID: e.tenantID,
 		RegionID: e.regionID,
 		Keys:     event.DeviceKeys,

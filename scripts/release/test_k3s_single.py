@@ -70,7 +70,7 @@ if args[:2] == ["get", "secret"]:
     keys = {
         "tcgp-control-plane-secrets": ["CONTROL_PLANE_DB_URL", "CONTROL_PLANE_DB_USERNAME", "CONTROL_PLANE_DB_PASSWORD"],
         "tcgp-control-plane-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
-        "tcgp-data-plane-secrets": ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER", "DETECTION_HMAC_KEY"],
+        "tcgp-data-plane-secrets": ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER"],
         "tcgp-region-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
         "tcgp-region-syslog-tls": ["syslog.crt", "syslog.key"],
     }.get(name)

@@ -293,6 +293,63 @@ func (v *VaultKMS) UnwrapDEK(ctx context.Context, keyID, version string, ciphert
 	return dek, nil
 }
 
+// DeriveHMACSalt 通过 Vault Transit hmac 接口以租户主密钥计算 KDF 盐；
+// 租户主密钥不离开 Vault，返回的盐仅在调用方内存中用于索引派生。
+func (v *VaultKMS) DeriveHMACSalt(ctx context.Context, tenantMasterKeyID, regionID string) ([]byte, error) {
+	name, err := v.keyName(tenantMasterKeyID)
+	if err != nil {
+		return nil, err
+	}
+	region := strings.TrimSpace(regionID)
+	if region == "" {
+		return nil, errors.New("l3: region id is required")
+	}
+	input := make([]byte, 0, len(hmacSaltLabel)+1+len(region))
+	input = append(input, hmacSaltLabel...)
+	input = append(input, 0)
+	input = append(input, region...)
+	payload := struct {
+		Input     string `json:"input"`
+		Algorithm string `json:"algorithm"`
+	}{
+		Input:     base64.StdEncoding.EncodeToString(input),
+		Algorithm: "sha2-256",
+	}
+	var response struct {
+		Data struct {
+			HMAC string `json:"hmac"`
+		} `json:"data"`
+	}
+	path := fmt.Sprintf("/v1/%s/hmac/%s", url.PathEscape(v.mount), url.PathEscape(name))
+	if err := v.doJSON(ctx, http.MethodPost, path, payload, &response); err != nil {
+		return nil, mapVaultWriteError("hmac", err)
+	}
+	salt, err := parseVaultHMACDigest(response.Data.HMAC)
+	if err != nil {
+		return nil, fmt.Errorf("%w: vault hmac response invalid", ErrKMSUnavailable)
+	}
+	if len(salt) != hmacSaltBytes {
+		return nil, fmt.Errorf("%w: vault hmac response has unexpected length", ErrKMSUnavailable)
+	}
+	return salt, nil
+}
+
+func parseVaultHMACDigest(value string) ([]byte, error) {
+	parts := strings.SplitN(strings.TrimSpace(value), ":", 3)
+	if len(parts) != 3 || parts[0] != "vault" || !strings.HasPrefix(parts[1], "v") || parts[2] == "" {
+		return nil, errors.New("invalid vault hmac format")
+	}
+	version, err := strconv.Atoi(strings.TrimPrefix(parts[1], "v"))
+	if err != nil || version <= 0 {
+		return nil, errors.New("invalid vault hmac version")
+	}
+	digest, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil || len(digest) != hmacSaltBytes {
+		return nil, errors.New("invalid vault hmac digest")
+	}
+	return digest, nil
+}
+
 // CurrentVersion 查询 Vault Transit 密钥的 latest_version。
 func (v *VaultKMS) CurrentVersion(ctx context.Context, keyID string) (string, error) {
 	name, err := v.keyName(keyID)

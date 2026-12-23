@@ -176,7 +176,8 @@ if [ -f "${DATA_ENV_FILE}" ]; then
   if ! grep -Eq '^INGEST_SYSLOG_TLS_ADDR=.' "${DATA_ENV_FILE}"; then
     bad "data-plane.env 必须启用 INGEST_SYSLOG_TLS_ADDR（仅 TLS 采集）"
   fi
-  for needed in REGION_ID DETECTION_TENANT_ID POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER DETECTION_HMAC_KEY; do
+  for needed in REGION_ID DETECTION_TENANT_ID POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER \
+    L3_KMS_PROVIDER L3_KMS_KEY_ID L3_HMAC_TENANT_KEY_ID L3_VAULT_ADDR L3_VAULT_TOKEN_FILE; do
     if ! grep -Eq "^${needed}=." "${DATA_ENV_FILE}"; then
       bad "data-plane.env 缺少必要配置：${needed}"
     fi
