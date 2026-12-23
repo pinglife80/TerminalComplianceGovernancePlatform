@@ -364,6 +364,61 @@ func TestRunningStateIsObservable(t *testing.T) {
 	}
 }
 
+// STD-ENF-001 §7/9：已审批动作执行中因进程取消暂停时保留 APPROVED，重启后可继续恢复执行。
+func TestPausePreservesApprovedStateAndRecovers(t *testing.T) {
+	adapter := &blockingAdapter{
+		Simulator: newSimulator(),
+		started:   make(chan struct{}),
+		release:   make(chan struct{}),
+	}
+	fixture := newOrchestratorFixture(t, adapter, enforcement.WithMaxAttempts(3))
+	action := enforcement.NormalizeAction(baseAction(), fixedTime)
+	action.CommandID = enforcement.CommandID(action.DeviceIDHash, action.ActionType, action.Target, action.RuleVersion)
+	fixture.store.Save(enforcement.Command{
+		Action: action,
+		State:  enforcement.StateApproved,
+		Approval: enforcement.Approval{
+			Required:          true,
+			State:             enforcement.ApprovalApproved,
+			RequiredApprovals: 1,
+			ApprovedBy:        "operator-a",
+			ApprovedAt:        fixedTime,
+			EffectiveFrom:     fixedTime.Add(-time.Minute),
+			EffectiveUntil:    fixedTime.Add(time.Hour),
+		},
+		CreatedAt: fixedTime,
+		UpdatedAt: fixedTime,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := fixture.orchestrator.Process(ctx, action.CommandID)
+		done <- err
+	}()
+	select {
+	case <-adapter.started:
+	case <-time.After(time.Second):
+		t.Fatal("apply did not start")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("process error = %v, want context.Canceled", err)
+	}
+	// cancel 后 pause 写回的内存存储必须仍为 APPROVED，而不是 PENDING。
+	paused, ok := fixture.store.Get(action.CommandID)
+	if !ok || paused.State != enforcement.StateApproved ||
+		paused.Approval.State != enforcement.ApprovalApproved || paused.Attempts != 1 {
+		t.Fatalf("paused command = %+v, want APPROVED with attempts=1", paused)
+	}
+
+	close(adapter.release)
+	recovered, err := fixture.orchestrator.Process(context.Background(), action.CommandID)
+	if err != nil || recovered.State != enforcement.StateSucceeded || recovered.Attempts != 2 {
+		t.Fatalf("recovered command = %+v err=%v, want SUCCEEDED attempts=2", recovered, err)
+	}
+}
+
 func TestReadbackMismatchCompensatesAndAlerts(t *testing.T) {
 	simulator := newSimulator()
 	adapter := &mismatchedReadbackAdapter{

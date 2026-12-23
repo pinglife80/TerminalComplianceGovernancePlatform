@@ -503,7 +503,12 @@ func (o *Orchestrator) succeed(command Command) (Command, error) {
 }
 
 func (o *Orchestrator) pause(command Command, cause error) (Command, error) {
-	command.State = StatePending
+	if command.Approval.State == ApprovalApproved {
+		// 已审批动作因进程中断暂停时保留 APPROVED，避免落入未审批的 PENDING 而无法被恢复领取。
+		command.State = StateApproved
+	} else {
+		command.State = StatePending
+	}
 	command.NextAttemptAt = time.Time{}
 	command.LeaseUntil = time.Time{}
 	if !command.AttemptStartedAt.IsZero() && command.AttemptFinishedAt.IsZero() {
