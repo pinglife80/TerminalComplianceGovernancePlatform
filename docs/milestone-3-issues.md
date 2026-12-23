@@ -3,15 +3,15 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M3-001 |
-| 版本 | V1.2 |
+| 版本 | V1.3 |
 | 里程碑 | M3：多区域与自治、名单高级能力、审计归档、报表、准入联动（对应系统设计 R2），并补齐 M2 收口后识别的 R1/M3 门户运营页面缺口（M3-11、M3-12） |
-| 当前状态 | 规划稿；M2 已于 2026-12-23 验收通过并归档（代码验证基线 `main@a94ea85`，报告见 [m2-acceptance.md](m2-acceptance.md)），M3 尚未启动，进入 active 前按 [roadmap.md](roadmap.md) §6 确认入口条件与外部依赖；M3 验证环境为本地/专用测试或预发布环境，目标生产环境验证归 M4-08 |
-| 当前事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），验收证据见 [m2-acceptance.md](m2-acceptance.md)；M1 已冻结（代码验证基线 `main@1787fb2`，边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)）；M3 尚未启动 |
+| 当前状态 | **active**（2026-12-23 启动；W0 前置与无外部依赖的 M3-11 先行，M3-01～M3-10 已建 Issue 并关联 M3 Milestone；M3-01/M3-06/M3-07/M3-09 因外部前置标 `status:blocked`；M3 验证环境为本地/专用测试或预发布环境，目标生产环境验证归 M4-08，不静默降低门禁） |
+| 当前事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），验收证据见 [m2-acceptance.md](m2-acceptance.md)；M1 已冻结（代码验证基线 `main@1787fb2`，边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)）；M3 已启动（活跃里程碑） |
 | 目标 | 3 区域 / 1 万终端规模下，区域可断网自治 72 小时并完成对账，审计可归档追溯，关键能力具备准入联动与运营报表；同步补齐动作审批、告警生命周期、OIDC 登录/会话及 M3 治理运营页面，使门户与已验收的 M2 后端能力一致 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D4 新增设备档位按支持矩阵另行验收，D5 决定 WORM 归档口径，D7 联邦下推在 M3 落地，D8 按触发条件复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；系统设计 V1.4 §3.5、§5.12、§6.5、§7.5、§8.6、§10.3、§14.1；[m2-pilot-support-matrix.md](m2-pilot-support-matrix.md) §3.6；playbook V2.0 |
 | 来源说明 | 本清单承接原 V0.3《里程碑 2 Issue 清单（多区域与合规运营）》中的 R2 内容；M2 已重新基线化为 R1 产品化与单区域试点，旧编号映射见 §9；M3-11/M3-12 为 M2 收口后前端缺口 Issue 提案（2026-12-23） |
-| 修订记录 | 2026-12-23 V1.0 建立 M3 规划稿；2026-12-23 V1.1 同步 M2 验收通过并归档（`main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)），M3 保持 planned 待入口条件满足后进入 active；2026-12-23 V1.2 新增 M3-11/M3-12 门户运营页面缺口 Issue 提案，并同步支持矩阵与路线图 |
+| 修订记录 | 2026-12-23 V1.0 建立 M3 规划稿；2026-12-23 V1.1 同步 M2 验收通过并归档（`main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)），M3 保持 planned 待入口条件满足后进入 active；2026-12-23 V1.2 新增 M3-11/M3-12 门户运营页面缺口 Issue 提案，并同步支持矩阵与路线图；2026-12-23 V1.3 M3 进入 active（W0 + M3-11 先行），创建 M3-01～M3-10 Issue 并关联 M3 Milestone，外部阻塞项标 `status:blocked` |
 
 ## 1. 里程碑验收标准
 
@@ -49,6 +49,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#245](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/245)（`status:blocked`：待 3 区域测试环境/网络计划） |
 | 标签 | `type:feature` `area:deploy` `p:0` `risk:high` |
 | 依赖 | M2 验收通过；3 区域集群与网络访问方式 |
 | 对应规范 | 系统设计 §11、§14.1；数据库规范；ADR-0005、ADR-0007 |
@@ -64,6 +65,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#246](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/246) |
 | 标签 | `type:feature` `area:data` `p:0` `risk:high` |
 | 依赖 | M3-01 |
 | 对应规范 | 系统设计 §5、§E.2；NFR-AVL-02 |
@@ -79,6 +81,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#247](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/247) |
 | 标签 | `type:feature` `area:control` `p:0` |
 | 依赖 | M3-01、M3-02 |
 | 对应规范 | FR-GOV-05；系统设计 §5.5 |
@@ -94,6 +97,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#248](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/248) |
 | 标签 | `type:feature` `area:control` `area:security` `p:0` `risk:high` |
 | 依赖 | M3-02 |
 | 对应规范 | FR-POL-03~06；系统设计 §5.6、§5.9 |
@@ -109,6 +113,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#249](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/249) |
 | 标签 | `type:feature` `area:data` `p:0` `risk:high` |
 | 依赖 | M3-01、M3-02 |
 | 对应规范 | FR-GOV-07；D7；系统设计 §6、§7 |
@@ -124,6 +129,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#250](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/250)（`status:blocked`：待现网 RADIUS/DHCP/802.1X 对接环境） |
 | 标签 | `type:feature` `area:control` `p:0` `risk:high` |
 | 依赖 | M2 验收通过；现网 RADIUS/DHCP/802.1X 对接环境 |
 | 对应规范 | FR-ENF-06；系统设计 §6.5 |
@@ -139,6 +145,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#251](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/251)（`status:blocked`：待对象存储/WORM 能力确认） |
 | 标签 | `type:feature` `area:data` `area:security` `p:0` `risk:high` |
 | 依赖 | M3-02、对象存储 |
 | 对应规范 | FR-AUD-04；NFR-SEC-03；系统设计 §5.9、§7.5、§8.6；D5 |
@@ -154,6 +161,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#252](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/252) |
 | 标签 | `type:feature` `area:control` `p:1` |
 | 依赖 | M3-04、M3-07 |
 | 对应规范 | FR-RPT-01/02；系统设计 §5.7 |
@@ -169,6 +177,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#253](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/253)（`status:blocked`：待 1 万终端负载/测试集群窗口） |
 | 标签 | `type:test` `area:quality` `p:1` |
 | 依赖 | M3-01 ~ M3-03 |
 | 对应规范 | 系统设计 §10.3、§12；TC-CHAOS-02；NFR-PERF-01/02/03/04、NFR-AVL-02 |
@@ -184,6 +193,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 关联 Issue | [#254](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/254) |
 | 标签 | `type:docs` `p:0` |
 | 依赖 | M3-01 ~ M3-09、M3-11、M3-12 |
 | 对应规范 | playbook 验收条款；系统设计 §14.1；[roadmap.md](roadmap.md) §6 |
