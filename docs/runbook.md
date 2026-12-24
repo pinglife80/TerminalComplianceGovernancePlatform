@@ -13,39 +13,19 @@ make verify
 make smoke
 ```
 
-> **本机端口冲突时**：开发 Compose 默认映射 `postgres 5432`、`redis 6379`、`kafka 9092`、`control-plane 8080`、`data-plane 8081`、`frontend 5173`。若这些端口已被其他服务占用（例如本机 `8080/8081` 被 akvorado-traefik、`6379` 被其他 redis 占用），`docker compose up` 会在创建容器阶段因 `Bind for ... failed: port is already allocated` 中断，表现为部分容器处于 `Created` 状态。使用本地 override 改绑应用端口并关闭基础设施宿主机端口暴露即可（容器内部服务名与端口不变）：
+> **对外端口**：开发 Compose 已在文件中直接固定应用端口映射（不再使用 override 文件），且 `postgres`/`redis`/`kafka` 不向宿主机暴露端口：`control-plane` → `127.0.0.1:18080:8080`，`data-plane` → `127.0.0.1:18081:8081`，`frontend` → `15173:8080`（监听所有网卡，供非本机访问门户）。容器内通信仍使用 `control-plane:8080`、`data-plane:8081`、`postgres:5432`、`kafka:9092`。
 >
-> ```bash
-> cat > /tmp/tcgp-ports.override.yml <<'YAML'
-> services:
->   postgres:
->     ports: !override []
->   redis:
->     ports: !override []
->   kafka:
->     ports: !override []
->   control-plane:
->     ports: !override ["127.0.0.1:18080:8080"]
->   data-plane:
->     ports: !override ["127.0.0.1:18081:8081"]
->   frontend:
->     ports: !override ["127.0.0.1:15173:8080"]
-> YAML
-> docker compose -f deploy/compose/docker-compose.dev.yml \
->   -f /tmp/tcgp-ports.override.yml up -d --build
-> ```
->
-> 此时访问入口为：Web `http://127.0.0.1:15173`、控制面 `http://127.0.0.1:18080`、数据面 `http://127.0.0.1:18081`；`control-plane`/`data-plane` 的容器内通信仍使用 `control-plane:8080`、`data-plane:8081`、`postgres:5432`、`kafka:9092`。停止栈使用同一组 `-f` 参数执行 `down -v --remove-orphans`。
+> 访问入口：Web `http://<宿主机地址>:15173`（本机亦可 `http://127.0.0.1:15173`）、控制面 `http://127.0.0.1:18080`、数据面 `http://127.0.0.1:18081`。清理旧运行环境并重新部署使用 `docker compose -f deploy/compose/docker-compose.dev.yml down -v --remove-orphans` 后再执行 `up -d --build`。
 
 > 本地开发/测试资源建议（默认本地自建，不需要托管云或生产级资源）：轻量编码/单服务建议至少 4 vCPU / 8 GiB RAM（工程建议，未作为项目验收基线）；完整 Compose 主链、E2E、恢复演练与本地 K3s staging 的最小推荐基线为 **8 vCPU / 30 GiB RAM / 100 GiB 可用 SSD**（磁盘为建议值；8 vCPU / 30 GiB 已在 M1 主链、恢复与 2,000 终端基线实测通过）；更高本地压测或并行环境建议 16 vCPU / 64 GiB 并独占主机。A/B/C 目标生产形态、最小约束、优劣与本地/目标性能测试推荐统一见 [deployment-topologies.md](deployment-topologies.md)。
 
-前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，端口 5173）。本地开发 Compose 通过显式构建参数 `VITE_AUTH_MODE=dev-headers` 启用测试身份选择器，与 demo Profile 的 trusted headers 配合用于本地联调；生产发布流水线与默认 `docker build` 不传该参数，生产构建默认不启用测试身份选择器（需使用 OIDC 或按测试身份注入方式联调）。如需 Vite 热更新开发，先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（默认使用本地测试身份选择器，可显式 `VITE_AUTH_MODE=dev-headers`；`/api` 代理目标按控制面实际端口调整，默认 Compose 为 8080，本机端口覆盖时可能为 18080），或为控制面启用 OIDC 后使用正式登录流程。容器内构建也可单独验证（默认不启用测试身份选择器；本地仅联调可显式传 `--build-arg VITE_AUTH_MODE=dev-headers`，禁止用于生产）：
+前端：Compose 已包含 `frontend` 容器（Nginx 静态托管 `dist` 并将 `/api` 反向代理到 `http://control-plane:8080`，宿主机端口 15173）。本地开发 Compose 通过显式构建参数 `VITE_AUTH_MODE=dev-headers` 启用测试身份选择器，与 demo Profile 的 trusted headers 配合用于本地联调；生产发布流水线与默认 `docker build` 不传该参数，生产构建默认不启用测试身份选择器（需使用 OIDC 或按测试身份注入方式联调）。如需 Vite 热更新开发，先停止 Compose frontend 服务，再执行 `cd frontend && pnpm install && pnpm dev`（默认使用本地测试身份选择器，可显式 `VITE_AUTH_MODE=dev-headers`；`/api` 代理目标按控制面实际端口调整，默认 Compose 控制面宿主机端口为 18080），或为控制面启用 OIDC 后使用正式登录流程。容器内构建也可单独验证（默认不启用测试身份选择器；本地仅联调可显式传 `--build-arg VITE_AUTH_MODE=dev-headers`，禁止用于生产）：
 ```bash
 docker build -f frontend/Dockerfile -t tcgp-frontend:local .
 docker run --rm -p 15173:8080 tcgp-frontend:local
 ```
-控制面：Compose 以 `demo` Profile 启动控制面（端口 8080），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
-数据面：Compose 以 `DEMO_MODE=true` 启动数据面（端口 8081），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
+控制面：Compose 以 `demo` Profile 启动控制面（容器端口 8080，宿主机 `127.0.0.1:18080`），提供仅本地使用的审计写入端点；BFF 通过 `DATA_PLANE_URL`（默认 `http://localhost:8081`，Compose 内为 `http://data-plane:8081`）聚合区域数据面只读接口。
+数据面：Compose 以 `DEMO_MODE=true` 启动数据面（容器端口 8081，宿主机 `127.0.0.1:18081`），挂载 `tests/e2e/rules` 演示规则；E2E 旅程端点 `POST /api/v1/demo/journey` 仅在 demo 模式注册。配置 `POSTGRES_DSN` 时额外暴露 `GET /api/v1/devices`、`GET /api/v1/compliance-results`、`GET /api/v1/actions` 只读查询端点与 `GET /api/v1/devices/{deviceIdHash}/sensitive?field=hostname|ip|mac`（L3 明文短时解密，must 经控制面 `device:sensitive:read` 鉴权与审计），由控制面 BFF 聚合。
 
 门户 Web 联调（M1 六页 + M3-11 门户运营页面）：前端 7 个页面分别为设备资产、检测结果、处置状态（含待审批列表/详情、通过/拒绝、双人复核/单人替代、生效窗口与幂等重放）、告警中心（列表/详情、ACK/ESCALATE/RESOLVE/CLOSE、409 非法迁移与通知失败告警）、规则治理、审计查询与 M1 运行验证，所有请求仅经控制面 BFF `/api/v1/**`。本地 DEV（`cd frontend && pnpm dev`）或本地 Compose 显式 dev 构建参数（`VITE_AUTH_MODE=dev-headers`）保留测试身份选择器并透传 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id`；生产构建默认（`pnpm build`/发布镜像，未传该参数）不启用测试身份选择器，门户通过 `GET /api/v1/auth/session` 获取服务端会话派生租户/区域/角色，不发送或信任伪造身份头，登录/登出/刷新走 `/api/v1/auth/login|callback|refresh|logout`，写请求携带 `Idempotency-Key` 与双提交 `X-CSRF-Token`；OIDC 未启用或 401/503 时按登录页状态提示且不降级测试身份。`/runtime` 聚合 `GET /api/v1/bff/runtime`（控制面 + 数据面 health/ingest/detection/enforcement/metrics）并可触发 `POST /api/v1/demo/journey?failure=command_rejected|readback_mismatch`，成功后设备、检测结果、处置指令与审计记录均可在对应页面联调查看；`/actions` 审批调用 `POST /api/v1/actions/{actionId}:approve`；`/alerts` 调用 `GET /api/v1/alerts`、`GET /api/v1/alerts/{alertId}` 与 `POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close`；`/rules` 提供 `GET /api/v1/rules:releases`、校验、发布、审批、ACK 与回滚；`/audit` 调用 `GET /api/v1/audit` 与 `GET /api/v1/audit:verify`。角色对应关系：中心管理员=ADMIN（全部权限，含规则写入、告警写入与敏感查看）、区域运营=OPERATOR（含 `device:sensitive:read`、`enforcement:execute`、`alert:write`，无 `rule:write`）、审计员=AUDITOR（含 `audit:export`、`alert:read`，无敏感查看/告警写入）、只读观察员=VIEWER（仅只读权限）；默认 L3 脱敏，查看明文必须由服务端鉴权并写入审计链；审批/告警操作前后端均写审计，前端提示审计结果并提供审计查询入口。
 如需源码方式单独启动，数据面示例：
