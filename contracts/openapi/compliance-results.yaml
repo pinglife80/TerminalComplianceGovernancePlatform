@@ -247,6 +247,29 @@ components:
         evaluatedAt:
           type: string
           format: date-time
+        falsePositive:
+          type: boolean
+          description: 是否已被分析员独立标记为误报（UC-05），不改变原始 verdict 与证据
+        falsePositiveMarkedAt:
+          type: string
+          format: date-time
+          description: 误报标记时间
+        falsePositiveMarkedBy:
+          type: string
+          description: 误报标记人
+        falsePositiveReason:
+          type: string
+          description: 误报原因摘要，禁止包含 L3 明文
+        falsePositiveCategory:
+          type: string
+          enum:
+            - RULE
+            - LIST
+            - EVIDENCE
+            - OTHER
+        falsePositiveReviewId:
+          type: string
+          description: 关联误报复核记录 ID
       additionalProperties: false
     ComplianceResultPage:
       type: object

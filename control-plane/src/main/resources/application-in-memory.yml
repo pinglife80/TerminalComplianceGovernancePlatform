@@ -9,3 +9,9 @@ tcgp:
     trusted-headers-enabled: true
   audit:
     store: memory
+    export-signing-key: local-test-audit-export-signing-key-0123456789abcdef
+  report:
+    store: memory
+    export-signing-key: local-test-report-export-signing-key-0123456789abcdef
+    subscription:
+      worker-enabled: false

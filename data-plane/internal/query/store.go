@@ -41,12 +41,13 @@ type Paging struct {
 
 // ComplianceFilter 是检测结果筛选条件。
 type ComplianceFilter struct {
-	Verdict      string
-	RiskLevel    string
-	DeviceIDHash string
-	RuleID       string
-	StartTime    *time.Time
-	EndTime      *time.Time
+	Verdict       string
+	RiskLevel     string
+	DeviceIDHash  string
+	RuleID        string
+	StartTime     *time.Time
+	EndTime       *time.Time
+	FalsePositive *bool
 }
 
 // DeviceFilter 是设备筛选条件；Keyword 只匹配设备摘要，不接触 L3 明文。
@@ -62,16 +63,22 @@ type ActionFilter struct {
 
 // ComplianceResult 是脱敏后的检测结果，不携带 MAC/IP/主机名。
 type ComplianceResult struct {
-	ResultID        string    `json:"resultId"`
-	TenantID        string    `json:"tenantId"`
-	RegionID        string    `json:"regionId"`
-	DeviceIDHash    string    `json:"deviceIdHash"`
-	Verdict         string    `json:"verdict"`
-	RiskLevel       string    `json:"riskLevel"`
-	RuleID          string    `json:"ruleId"`
-	RuleVersion     string    `json:"ruleVersion"`
-	MatchedEvidence []string  `json:"matchedEvidence"`
-	EvaluatedAt     time.Time `json:"evaluatedAt"`
+	ResultID              string     `json:"resultId"`
+	TenantID              string     `json:"tenantId"`
+	RegionID              string     `json:"regionId"`
+	DeviceIDHash          string     `json:"deviceIdHash"`
+	Verdict               string     `json:"verdict"`
+	RiskLevel             string     `json:"riskLevel"`
+	RuleID                string     `json:"ruleId"`
+	RuleVersion           string     `json:"ruleVersion"`
+	MatchedEvidence       []string   `json:"matchedEvidence"`
+	EvaluatedAt           time.Time  `json:"evaluatedAt"`
+	FalsePositive         bool       `json:"falsePositive"`
+	FalsePositiveMarkedAt *time.Time `json:"falsePositiveMarkedAt,omitempty"`
+	FalsePositiveMarkedBy string     `json:"falsePositiveMarkedBy,omitempty"`
+	FalsePositiveReason   string     `json:"falsePositiveReason,omitempty"`
+	FalsePositiveCategory string     `json:"falsePositiveCategory,omitempty"`
+	FalsePositiveReviewID string     `json:"falsePositiveReviewId,omitempty"`
 }
 
 // Device 是设备资产摘要。主机名与 IP 只返回脱敏占位，明文由 L3 授权接口提供。
@@ -186,6 +193,10 @@ func (s *PostgresStore) ListComplianceResults(
 		args = append(args, *filter.EndTime)
 		conditions = append(conditions, fmt.Sprintf("evaluated_at <= $%d", len(args)))
 	}
+	if filter.FalsePositive != nil {
+		args = append(args, *filter.FalsePositive)
+		conditions = append(conditions, fmt.Sprintf("false_positive = $%d", len(args)))
+	}
 	where := strings.Join(conditions, " AND ")
 
 	tx, err := s.begin(ctx, scope)
@@ -202,7 +213,10 @@ func (s *PostgresStore) ListComplianceResults(
 	queryArgs := append(append([]any{}, args...), paging.PageSize, (paging.Page-1)*paging.PageSize)
 	rows, err := tx.Query(ctx, `
 		SELECT result_id, tenant_id::text, region_id::text, encode(device_id_hash, 'hex'),
-		       verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at
+		       verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at,
+		       false_positive, false_positive_marked_at,
+		       COALESCE(false_positive_marked_by, ''), COALESCE(false_positive_reason, ''),
+		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, '')
 		FROM compliance_result
 		WHERE `+where+`
 		ORDER BY evaluated_at DESC, result_id
@@ -219,7 +233,9 @@ func (s *PostgresStore) ListComplianceResults(
 		if err := rows.Scan(
 			&item.ResultID, &item.TenantID, &item.RegionID, &item.DeviceIDHash,
 			&item.Verdict, &item.RiskLevel, &item.RuleID, &item.RuleVersion,
-			&evidence, &item.EvaluatedAt); err != nil {
+			&evidence, &item.EvaluatedAt, &item.FalsePositive, &item.FalsePositiveMarkedAt,
+			&item.FalsePositiveMarkedBy, &item.FalsePositiveReason,
+			&item.FalsePositiveCategory, &item.FalsePositiveReviewID); err != nil {
 			return Page[ComplianceResult]{}, fmt.Errorf("query: scan compliance result: %w", err)
 		}
 		if err := json.Unmarshal(evidence, &item.MatchedEvidence); err != nil {
@@ -249,13 +265,18 @@ func (s *PostgresStore) GetComplianceResult(
 	var evidence []byte
 	err = tx.QueryRow(ctx, `
 		SELECT result_id, tenant_id::text, region_id::text, encode(device_id_hash, 'hex'),
-		       verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at
+		       verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at,
+		       false_positive, false_positive_marked_at,
+		       COALESCE(false_positive_marked_by, ''), COALESCE(false_positive_reason, ''),
+		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, '')
 		FROM compliance_result
 		WHERE tenant_id = $1 AND region_id = $2 AND result_id = $3`,
 		scope.TenantID, scope.RegionID, resultID).Scan(
 		&item.ResultID, &item.TenantID, &item.RegionID, &item.DeviceIDHash,
 		&item.Verdict, &item.RiskLevel, &item.RuleID, &item.RuleVersion,
-		&evidence, &item.EvaluatedAt)
+		&evidence, &item.EvaluatedAt, &item.FalsePositive, &item.FalsePositiveMarkedAt,
+		&item.FalsePositiveMarkedBy, &item.FalsePositiveReason,
+		&item.FalsePositiveCategory, &item.FalsePositiveReviewID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ComplianceResult{}, ErrNotFound
 	}

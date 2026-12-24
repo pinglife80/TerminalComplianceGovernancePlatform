@@ -3,6 +3,11 @@ package com.tcgp.controlplane.audit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tcgp.controlplane.audit.AuditChainVerifier.VerificationReport;
+import com.tcgp.controlplane.bff.DataPlaneClient.ReportMetrics;
+import com.tcgp.controlplane.report.PostgresReportSubscriptionStore;
+import com.tcgp.controlplane.report.RegionReportSnapshot;
+import com.tcgp.controlplane.report.ReportSubscription;
+import com.tcgp.controlplane.report.ReportSubscriptionRun;
 import com.tcgp.controlplane.security.Role;
 import java.time.Instant;
 import java.util.List;
@@ -19,6 +24,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.ObjectMapper;
 
 /** STD-DATA-001 §9、STD-QA-001 §7：真实 PostgreSQL 审计完整性与恢复测试。 */
 @Testcontainers(disabledWithoutDocker = true)
@@ -36,6 +42,7 @@ class PostgresAuditPersistenceIntegrationTest {
     private JdbcTemplate jdbc;
     private PostgresAuditSink chainStore;
     private PostgresAuditRetryStore retryStore;
+    private PostgresRegionAuditAnchorStore regionAnchorStore;
     private InMemoryAuditAlertSink alerts;
 
     @BeforeAll
@@ -51,10 +58,12 @@ class PostgresAuditPersistenceIntegrationTest {
     @BeforeEach
     void setUp() {
         jdbc = new JdbcTemplate(dataSource);
-        jdbc.update("TRUNCATE audit_pending_event, audit_record, audit_chain_anchor");
+        jdbc.update("TRUNCATE audit_pending_event, audit_record, audit_chain_anchor, region_audit_anchor,"
+                + " report_subscription_run, report_subscription, report_snapshot");
         DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
         chainStore = new PostgresAuditSink(jdbc, transactionManager);
         retryStore = new PostgresAuditRetryStore(jdbc, transactionManager);
+        regionAnchorStore = new PostgresRegionAuditAnchorStore(jdbc);
         alerts = new InMemoryAuditAlertSink();
     }
 
@@ -75,6 +84,124 @@ class PostgresAuditPersistenceIntegrationTest {
                 .extracting(AuditRecord::chainScope, AuditRecord::seqNo)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("center", 1L));
         assertThat(verify(TENANT, REGION).valid()).isTrue();
+    }
+
+    @Test
+    void regionAuditAnchorsRoundTripAndUpdateSameDate() {
+        String hash1 = String.format("%064x", 1);
+        String hash2 = String.format("%064x", 2);
+        String scope = "region:" + REGION;
+        RegionAuditAnchorReport first = new RegionAuditAnchorReport(
+                TENANT, REGION, scope, "2026-12-23", 2, hash1, "anchors/1.json", hash2,
+                null, null, Instant.parse("2026-12-23T00:00:00Z"));
+        regionAnchorStore.save(first);
+
+        List<RegionAuditAnchorReport> saved = regionAnchorStore.list(TENANT, scope);
+        assertThat(saved).singleElement().satisfies(anchor -> {
+            assertThat(anchor.tenantId()).isEqualTo(TENANT);
+            assertThat(anchor.regionId()).isEqualTo(REGION);
+            assertThat(anchor.anchorDate()).isEqualTo("2026-12-23");
+            assertThat(anchor.chainLength()).isEqualTo(2);
+            assertThat(anchor.rootHash()).isEqualTo(hash1);
+            assertThat(anchor.previousAnchorDate()).isNull();
+            assertThat(anchor.previousRootHash()).isNull();
+        });
+
+        RegionAuditAnchorReport next = new RegionAuditAnchorReport(
+                TENANT, REGION, scope, "2026-12-24", 3, hash2, "anchors/2.json", hash1,
+                "2026-12-23", hash1, Instant.parse("2026-12-24T00:00:00Z"));
+        regionAnchorStore.save(next);
+        assertThat(regionAnchorStore.list(TENANT, scope)).hasSize(2)
+                .anySatisfy(anchor -> {
+                    assertThat(anchor.anchorDate()).isEqualTo("2026-12-24");
+                    assertThat(anchor.previousAnchorDate()).isEqualTo("2026-12-23");
+                    assertThat(anchor.previousRootHash()).isEqualTo(hash1);
+                });
+    }
+
+    @Test
+    void reportSnapshotsSubscriptionsAndRunsRoundTrip() {
+        PostgresReportSubscriptionStore store =
+                new PostgresReportSubscriptionStore(jdbc, new ObjectMapper());
+        Instant now = Instant.parse("2026-12-24T00:00:00Z");
+        ReportMetrics metrics = new ReportMetrics(
+                10, 8, 0.8, 20, 15, 4, 1, 0.75,
+                5, 4, 1, 0, 0, 0.8, 0.2, 3, 1, 1, 1);
+
+        RegionReportSnapshot snapshot = new RegionReportSnapshot(
+                TENANT, REGION, "Asia/Shanghai", now.minusSeconds(86400), now, now, now, metrics);
+        store.saveSnapshot(snapshot);
+        assertThat(store.findSnapshot(TENANT, REGION)).get().satisfies(found -> {
+            assertThat(found.timezone()).isEqualTo("Asia/Shanghai");
+            assertThat(found.summary()).isEqualTo(metrics);
+        });
+        assertThat(store.findSnapshot(OTHER_TENANT, REGION)).isEmpty();
+        assertThat(store.listSnapshots(TENANT)).hasSize(1);
+
+        ReportSubscription subscription = new ReportSubscription(
+                "sub-1", TENANT, REGION, "daily", "DAILY", "Asia/Shanghai", "R-1",
+                "WEBHOOK", "http://127.0.0.1:18099/hook", true, "operator", "operator",
+                now, now, now.plusSeconds(86400), null, null, 1);
+        store.saveSubscription(subscription);
+        ReportSubscription updated = new ReportSubscription(
+                "sub-1", TENANT, REGION, "daily-2", "HOURLY", "UTC", null,
+                "LOG", null, false, "operator", "auditor", now, now.plusSeconds(60),
+                null, now, "FAILED", 2);
+        store.saveSubscription(updated);
+        assertThat(store.findSubscription(TENANT, REGION, "sub-1")).get().satisfies(found -> {
+            assertThat(found.name()).isEqualTo("daily-2");
+            assertThat(found.schedule()).isEqualTo("HOURLY");
+            assertThat(found.target()).isNull();
+            assertThat(found.enabled()).isFalse();
+            assertThat(found.version()).isEqualTo(2);
+        });
+        assertThat(store.findSubscription(OTHER_TENANT, REGION, "sub-1")).isEmpty();
+        assertThat(store.listSubscriptions(TENANT, REGION)).hasSize(1);
+
+        ReportSubscription dueSubscription = new ReportSubscription(
+                "sub-due", TENANT, REGION, "due", "HOURLY", "Asia/Shanghai", null,
+                "LOG", null, true, "operator", "operator", now, now,
+                now.minusSeconds(1), null, null, 1);
+        store.saveSubscription(dueSubscription);
+        assertThat(store.listDueSubscriptions(now))
+                .extracting(ReportSubscription::subscriptionId)
+                .containsExactly("sub-due");
+
+        ReportSubscriptionRun run = new ReportSubscriptionRun(
+                "run-1", "sub-due", TENANT, REGION, "SCHEDULE", "RETRYING", 1, 3,
+                now.plusSeconds(30), now.minusSeconds(3600), now, "Asia/Shanghai",
+                now, null, "webhook 返回 HTTP 500", null, "report-subscription-worker",
+                now, now);
+        store.saveRun(run);
+        ReportSubscriptionRun succeeded = new ReportSubscriptionRun(
+                "run-1", "sub-due", TENANT, REGION, "SCHEDULE", "SUCCEEDED", 2, 3,
+                null, now.minusSeconds(3600), now, "Asia/Shanghai",
+                now, now.plusSeconds(10), null, metrics, "report-subscription-worker",
+                now, now.plusSeconds(10));
+        store.saveRun(succeeded);
+        assertThat(store.findRun(TENANT, REGION, "run-1")).get().satisfies(found -> {
+            assertThat(found.status()).isEqualTo("SUCCEEDED");
+            assertThat(found.attempt()).isEqualTo(2);
+            assertThat(found.lastError()).isNull();
+            assertThat(found.summary()).isEqualTo(metrics);
+        });
+        assertThat(store.listRuns(TENANT, REGION, "sub-due")).hasSize(1);
+        assertThat(store.listRuns(OTHER_TENANT, REGION, "sub-due")).isEmpty();
+        assertThat(store.listDueRetries(now)).isEmpty();
+
+        ReportSubscriptionRun retryDue = new ReportSubscriptionRun(
+                "run-2", "sub-due", TENANT, REGION, "MANUAL", "RETRYING", 1, 3,
+                now.minusSeconds(1), now.minusSeconds(3600), now, "Asia/Shanghai",
+                now, null, "timeout", null, "operator", now, now);
+        store.saveRun(retryDue);
+        assertThat(store.listDueRetries(now))
+                .extracting(ReportSubscriptionRun::runId)
+                .containsExactly("run-2");
+
+        store.clear();
+        assertThat(store.listSnapshots(TENANT)).isEmpty();
+        assertThat(store.listSubscriptions(TENANT, REGION)).isEmpty();
+        assertThat(store.listDueRetries(now)).isEmpty();
     }
 
     @Test

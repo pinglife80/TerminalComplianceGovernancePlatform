@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Input, Modal, Space, Tag, Typography, message } from "antd";
 import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import {
   ackRule,
   approveRule,
@@ -11,6 +12,7 @@ import {
   releaseRule,
   rollbackRule,
   validateRule,
+  type RolloutMode,
   type RuleRelease,
   type RuleReleaseDiff,
   type RuleReleaseStatus,
@@ -18,6 +20,7 @@ import {
 } from "../../shared/api/bffClient";
 import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -62,6 +65,31 @@ const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
   FAILED: "red",
   ROLLED_BACK: "default",
 };
+
+const ROLLOUT_MODE_OPTIONS = [
+  { value: "INCREMENTAL", label: "增量（INCREMENTAL）" },
+  { value: "CANARY", label: "灰度（CANARY）" },
+  { value: "SCHEDULED", label: "定时（SCHEDULED）" },
+] as const;
+
+function formatReleaseWindow(
+  effectiveFrom?: string | null,
+  effectiveUntil?: string | null,
+): string {
+  if (!effectiveFrom && !effectiveUntil) {
+    return "—";
+  }
+  const from = effectiveFrom ? formatDateTime(effectiveFrom) : "立即";
+  const until = effectiveUntil ? formatDateTime(effectiveUntil) : "长期";
+  return `${from} 至 ${until}`;
+}
+
+function rolloutLabel(mode?: RolloutMode | null, percent?: number | null): string {
+  const normalized = mode ?? "FULL";
+  return normalized === "CANARY" || normalized === "INCREMENTAL"
+    ? `${normalized} ${percent ?? "—"}%`
+    : normalized;
+}
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -109,6 +137,10 @@ export default function RulesPage() {
   const [editorValue, setEditorValue] = useState(SAMPLE_RULE);
   const [validation, setValidation] = useState<RuleValidationResponse | null>(null);
   const [lastMessage, setLastMessage] = useState<string | null>(null);
+  const [rolloutMode, setRolloutMode] = useState<RolloutMode>("FULL");
+  const [canaryPercent, setCanaryPercent] = useState("");
+  const [effectiveFrom, setEffectiveFrom] = useState("");
+  const [effectiveUntil, setEffectiveUntil] = useState("");
 
   const context = {
     tenantId: tenant.id,
@@ -161,7 +193,13 @@ export default function RulesPage() {
   });
 
   const releaseMutation = useMutation({
-    mutationFn: (rule: unknown) => releaseRule({ ...context, rule }),
+    mutationFn: (params: {
+      rule: unknown;
+      rolloutMode: RolloutMode;
+      canaryPercent?: number;
+      effectiveFrom?: string;
+      effectiveUntil?: string;
+    }) => releaseRule({ ...context, ...params }),
     onSuccess: (result) => {
       if (isRuleValidationResponse(result)) {
         setValidation(result);
@@ -242,9 +280,44 @@ export default function RulesPage() {
 
   const handleRelease = () => {
     const rule = parseEditor();
-    if (rule) {
-      releaseMutation.mutate(rule);
+    if (!rule) {
+      return;
     }
+    const canaryMode = rolloutMode === "CANARY" || rolloutMode === "INCREMENTAL";
+    let percent: number | undefined;
+    if (canaryMode) {
+      const parsed = Number(canaryPercent);
+      if (!canaryPercent.trim() || !Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+        message.error("灰度或增量下发必须填写 1-100 的整数灰度比例");
+        return;
+      }
+      percent = parsed;
+    }
+    if (rolloutMode === "SCHEDULED" && !effectiveFrom.trim()) {
+      message.error("定时下发必须填写生效开始时间（RFC3339）");
+      return;
+    }
+    const fromText = effectiveFrom.trim();
+    const untilText = effectiveUntil.trim();
+    if (fromText || untilText) {
+      const fromMs = fromText ? Date.parse(fromText) : null;
+      const untilMs = untilText ? Date.parse(untilText) : null;
+      if ((fromText && Number.isNaN(fromMs)) || (untilText && Number.isNaN(untilMs))) {
+        message.error("生效窗口时间必须为合法 RFC3339 格式");
+        return;
+      }
+      if (fromMs !== null && untilMs !== null && fromMs >= untilMs) {
+        message.error("生效开始时间必须早于结束时间");
+        return;
+      }
+    }
+    releaseMutation.mutate({
+      rule,
+      rolloutMode,
+      canaryPercent: percent,
+      effectiveFrom: fromText || undefined,
+      effectiveUntil: untilText || undefined,
+    });
   };
 
   const handleRollback = (record: RuleRelease) => {
@@ -284,6 +357,18 @@ export default function RulesPage() {
       render: (record) => (
         <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
       ),
+    },
+    {
+      key: "rollout",
+      title: "下发模式/比例",
+      width: 160,
+      render: (record) => rolloutLabel(record.rolloutMode, record.canaryPercent),
+    },
+    {
+      key: "effectiveWindow",
+      title: "生效窗口",
+      width: 230,
+      render: (record) => formatReleaseWindow(record.effectiveFrom, record.effectiveUntil),
     },
     {
       key: "requiresApproval",
@@ -374,6 +459,18 @@ export default function RulesPage() {
       render: (record) => (
         <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
       ),
+    },
+    {
+      key: "rollout",
+      title: "下发模式/比例",
+      width: 150,
+      render: (record) => rolloutLabel(record.rolloutMode, record.canaryPercent),
+    },
+    {
+      key: "effectiveWindow",
+      title: "生效窗口",
+      width: 220,
+      render: (record) => formatReleaseWindow(record.effectiveFrom, record.effectiveUntil),
     },
     {
       key: "actions",
@@ -490,7 +587,7 @@ export default function RulesPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         title="规则治理"
-        description={`规则 DSL 校验、发布审批、期望状态下发、区域 ACK 与版本回滚。当前区域：${region.name}。`}
+        description={`规则 DSL 校验、发布审批、灰度/定时下发、生效窗口、期望状态对账、区域 ACK 与版本回滚。当前区域：${region.name}。`}
         extra={
           <Button onClick={onRetry} disabled={!canRead}>
             刷新
@@ -502,7 +599,7 @@ export default function RulesPage() {
         type="info"
         showIcon
         message="操作审计提示"
-        description="规则校验、发布、审批、ACK 与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。"
+        description="规则校验、发布（含灰度/定时与生效窗口）、审批、ACK、自动暂停与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。"
       />
 
       {!canWrite && canRead ? (
@@ -511,6 +608,16 @@ export default function RulesPage() {
           showIcon
           message="当前角色只读"
           description="发布、审批、ACK 与回滚需要 rule:write 权限（对应 ADMIN 角色），请切换到“中心管理员”后操作。"
+        />
+      ) : null}
+
+      {releases.some((release) => release.status === "PAUSED") ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="存在自动暂停的发布（PAUSED）"
+          description="灰度或增量下发收到 FAILED ACK 后会自动暂停；暂停后晚到的成功 ACK 不会自动恢复，需人工回滚或重新发布。相关审计动作：rule.release.paused。"
+          action={<Link to="/audit?action=rule.release.paused">查看暂停审计</Link>}
         />
       ) : null}
 
@@ -575,7 +682,52 @@ export default function RulesPage() {
           <Space direction="vertical" size="small" style={{ width: "100%" }}>
             <Typography.Text type="secondary">
               修改规则内容（例如名称追加 v2）并将版本号改为 2 可发布新版本，用于验证审批、ACK 与回滚流程。
+              灰度/增量下发需填写比例，定时下发需填写生效开始时间（RFC3339 UTC，例如 2026-12-24T00:00:00Z）。
             </Typography.Text>
+            <Space wrap size={12} align="end">
+              <Space direction="vertical" size={2}>
+                <span>下发模式</span>
+                <FilterSelect
+                  ariaLabel="下发模式"
+                  placeholder="全量（FULL）"
+                  value={rolloutMode === "FULL" ? undefined : rolloutMode}
+                  options={ROLLOUT_MODE_OPTIONS}
+                  onChange={(value) => setRolloutMode((value as RolloutMode | undefined) ?? "FULL")}
+                  width={190}
+                />
+              </Space>
+              <Space direction="vertical" size={2}>
+                <span>灰度比例（%）</span>
+                <Input
+                  aria-label="灰度比例（%）"
+                  value={canaryPercent}
+                  disabled={rolloutMode !== "CANARY" && rolloutMode !== "INCREMENTAL"}
+                  onChange={(event) => setCanaryPercent(event.target.value)}
+                  placeholder="1-100"
+                  style={{ width: 120 }}
+                />
+              </Space>
+              <Space direction="vertical" size={2}>
+                <span>生效开始时间（RFC3339）</span>
+                <Input
+                  aria-label="生效开始时间（RFC3339）"
+                  value={effectiveFrom}
+                  onChange={(event) => setEffectiveFrom(event.target.value)}
+                  placeholder="2026-12-24T00:00:00Z"
+                  style={{ width: 230 }}
+                />
+              </Space>
+              <Space direction="vertical" size={2}>
+                <span>生效结束时间（RFC3339）</span>
+                <Input
+                  aria-label="生效结束时间（RFC3339）"
+                  value={effectiveUntil}
+                  onChange={(event) => setEffectiveUntil(event.target.value)}
+                  placeholder="2026-12-25T00:00:00Z"
+                  style={{ width: 230 }}
+                />
+              </Space>
+            </Space>
             <Input.TextArea
               aria-label="规则 DSL JSON"
               value={editorValue}

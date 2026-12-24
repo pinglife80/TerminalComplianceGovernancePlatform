@@ -25,7 +25,12 @@ const NAV_ITEMS = [
   { key: "/actions", label: "处置状态" },
   { key: "/alerts", label: "告警中心" },
   { key: "/rules", label: "规则治理" },
+  { key: "/lists", label: "名单管理" },
+  { key: "/federation", label: "区域态势" },
+  { key: "/autonomy", label: "自治对账" },
   { key: "/audit", label: "审计查询" },
+  { key: "/reports", label: "报表订阅" },
+  { key: "/access", label: "用户权限" },
   { key: "/runtime", label: "M1 运行验证" },
 ];
 
@@ -35,7 +40,12 @@ const PAGE_TITLES: Record<string, string> = {
   "/actions": "处置状态",
   "/alerts": "告警中心",
   "/rules": "规则治理",
+  "/lists": "名单管理",
+  "/federation": "区域态势",
+  "/autonomy": "自治对账",
   "/audit": "审计查询",
+  "/reports": "报表订阅",
+  "/access": "用户与权限管理",
   "/runtime": "M1 运行验证",
 };
 

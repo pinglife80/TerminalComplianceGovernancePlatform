@@ -2,9 +2,14 @@ import type { components as ActionComponents } from "../../api/generated/actions
 import type { components as AlertComponents } from "../../api/generated/alerts";
 import type { components as AuditComponents } from "../../api/generated/audit";
 import type { components as AuthComponents } from "../../api/generated/auth";
+import type { components as AutonomyComponents } from "../../api/generated/autonomy";
 import type { components as ComplianceComponents } from "../../api/generated/compliance-results";
 import type { components as DeviceComponents } from "../../api/generated/devices";
+import type { components as FalsePositiveComponents } from "../../api/generated/false-positives";
+import type { components as FederationComponents } from "../../api/generated/federation";
+import type { components as ListComponents } from "../../api/generated/lists";
 import type { components as OperationComponents } from "../../api/generated/operations";
+import type { components as ReportComponents } from "../../api/generated/reports";
 import type { components as RuleComponents } from "../../api/generated/rules";
 import type { RoleId } from "../portal/catalog";
 import {
@@ -31,14 +36,49 @@ export type AlertSource = AlertComponents["schemas"]["AlertSource"];
 export type AlertState = AlertComponents["schemas"]["AlertState"];
 export type AlertListResult = AlertComponents["schemas"]["AlertPage"];
 export type PortalSession = AuthComponents["schemas"]["SessionResponse"];
+export type AccessOverview = AuthComponents["schemas"]["AccessOverviewResponse"];
 export type PortalLogoutResponse = AuthComponents["schemas"]["LogoutResponse"];
 export type ComplianceResult = ComplianceComponents["schemas"]["ComplianceResult"];
 export type ComplianceResultListResult = ComplianceComponents["schemas"]["ComplianceResultPage"];
 export type RiskLevel = ComplianceComponents["schemas"]["RiskLevel"];
 export type Verdict = ComplianceComponents["schemas"]["Verdict"];
+export type FalsePositiveCategory = FalsePositiveComponents["schemas"]["FalsePositiveCategory"];
+export type FalsePositiveReview = FalsePositiveComponents["schemas"]["FalsePositiveReview"];
+export type RuleSample = FalsePositiveComponents["schemas"]["RuleSample"];
+export type ImprovementItem = FalsePositiveComponents["schemas"]["ImprovementItem"];
+export type ImprovementStatus = FalsePositiveComponents["schemas"]["ImprovementStatus"];
+export type FalsePositiveMarkResponse = FalsePositiveComponents["schemas"]["FalsePositiveMarkResponse"];
 export type DeviceStatus = DeviceComponents["schemas"]["DeviceStatus"];
 export type DeviceSummary = DeviceComponents["schemas"]["DeviceSummary"];
 export type DeviceListResult = DeviceComponents["schemas"]["DevicePage"];
+
+export type ListRecord = ListComponents["schemas"]["ListResponse"];
+export type ListEntry = ListComponents["schemas"]["EntryResponse"];
+export type ListImportReport = ListComponents["schemas"]["ImportReport"];
+export type ListRowError = ListComponents["schemas"]["RowError"];
+export type ListUnblockResult = ListComponents["schemas"]["UnblockResult"];
+export type ListRotateDekResult = ListComponents["schemas"]["RotateDEKResult"];
+export type ListReclaimResult = ListComponents["schemas"]["ReclaimResult"];
+export type ListFormat = ListComponents["schemas"]["ImportFormat"];
+export type ListImportMode = ListComponents["schemas"]["ImportMode"];
+export type ListMatchType = ListComponents["schemas"]["MatchType"];
+export type ListState = ListComponents["schemas"]["ListState"];
+export type ListEntryState = ListComponents["schemas"]["EntryState"];
+export type FederationAggregate = FederationComponents["schemas"]["FederationAggregate"];
+export type AutonomyStatus = AutonomyComponents["schemas"]["AutonomyStatus"];
+export type AutonomyReport = AutonomyComponents["schemas"]["AutonomyReport"];
+export type AutonomyDiff = AutonomyComponents["schemas"]["Diff"];
+export type AutonomyConflictItem = AutonomyComponents["schemas"]["ConflictItem"];
+export type ComplianceReportPage = ReportComponents["schemas"]["ComplianceReportPage"];
+export type ReportMetrics = ReportComponents["schemas"]["ReportMetrics"];
+export type RuleReport = ReportComponents["schemas"]["RuleReport"];
+export type RegionComparison = ReportComponents["schemas"]["RegionComparison"];
+export type RegionReportSnapshot = ReportComponents["schemas"]["RegionReportSnapshot"];
+export type ReportExportResult = ReportComponents["schemas"]["ReportExportResult"];
+export type ReportSubscription = ReportComponents["schemas"]["ReportSubscription"];
+export type ReportSubscriptionListResult = ReportComponents["schemas"]["ReportSubscriptionPage"];
+export type ReportSubscriptionRun = ReportComponents["schemas"]["ReportSubscriptionRun"];
+export type ReportSubscriptionRunListResult = ReportComponents["schemas"]["ReportSubscriptionRunPage"];
 
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -286,6 +326,42 @@ async function requestJson<T>(
   return result.data;
 }
 
+async function requestText(
+  path: string,
+  params: URLSearchParams | undefined,
+  context: PortalRequestContext,
+  accept = "text/csv",
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const query = params && params.toString() ? `?${params.toString()}` : "";
+    const response = await fetch(`${path}${query}`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: accept, ...buildIdentityHeaders(context) },
+      signal: controller.signal,
+    });
+    if (response.status === 403) {
+      throw await apiErrorFromResponse(response);
+    }
+    if (response.status === 408 || response.status === 504) {
+      throw new PortalTimeoutError();
+    }
+    if (!response.ok) {
+      throw await apiErrorFromResponse(response);
+    }
+    return await response.text();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new PortalTimeoutError();
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function requestAuth<T>(
   path: string,
   options: {
@@ -335,6 +411,12 @@ export const OIDC_LOGIN_PATH = "/api/v1/auth/login";
 
 export async function getAuthSession(params?: { regionId?: string }): Promise<PortalSession> {
   return requestAuth<PortalSession>("/api/v1/auth/session", { regionId: params?.regionId });
+}
+
+export async function getAccessOverview(
+  params: PortalRequestContext,
+): Promise<AccessOverview> {
+  return requestJson<AccessOverview>("/api/v1/auth/access", undefined, params);
 }
 
 export async function refreshAuthSession(csrfToken: string): Promise<PortalSession> {
@@ -440,6 +522,116 @@ export async function listComplianceResults(
     query.set("riskLevel", riskLevel);
   }
   return fetchPage<ComplianceResult>("/api/v1/compliance-results", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface MarkFalsePositiveParams extends PortalRequestContext {
+  resultId: string;
+  reason: string;
+  category?: FalsePositiveCategory;
+  listId?: string;
+  entryId?: string;
+  idempotencyKey?: string;
+}
+
+/** 标记检测结果为独立误报（UC-05），联动名单解封、样例反馈与改进项。 */
+export async function markFalsePositive(
+  params: MarkFalsePositiveParams,
+): Promise<MutationOutcome<FalsePositiveMarkResponse>> {
+  const { tenantId, regionId, role, resultId, reason, category, listId, entryId, idempotencyKey } =
+    params;
+  const body: Record<string, unknown> = { resultId: resultId.trim(), reason: reason.trim() };
+  if (category) {
+    body.category = category;
+  }
+  if (listId?.trim() && entryId?.trim()) {
+    body.listId = listId.trim();
+    body.entryId = entryId.trim();
+  }
+  return requestJsonDetailed<FalsePositiveMarkResponse>(
+    "/api/v1/false-positives",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface ListFalsePositivesParams extends PortalRequestContext {
+  resultId?: string;
+  ruleId?: string;
+  category?: FalsePositiveCategory;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listFalsePositives(
+  params: ListFalsePositivesParams,
+): Promise<Required<BffPage<FalsePositiveReview>>> {
+  const { tenantId, regionId, role, resultId, ruleId, category, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (resultId?.trim()) {
+    query.set("resultId", resultId.trim());
+  }
+  if (ruleId?.trim()) {
+    query.set("ruleId", ruleId.trim());
+  }
+  if (category) {
+    query.set("category", category);
+  }
+  return fetchPage<FalsePositiveReview>("/api/v1/false-positives", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface ListFalsePositiveSamplesParams extends PortalRequestContext {
+  ruleId?: string;
+  resultId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listFalsePositiveSamples(
+  params: ListFalsePositiveSamplesParams,
+): Promise<Required<BffPage<RuleSample>>> {
+  const { tenantId, regionId, role, ruleId, resultId, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (ruleId?.trim()) {
+    query.set("ruleId", ruleId.trim());
+  }
+  if (resultId?.trim()) {
+    query.set("resultId", resultId.trim());
+  }
+  return fetchPage<RuleSample>("/api/v1/false-positive-samples", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface ListImprovementItemsParams extends PortalRequestContext {
+  ruleId?: string;
+  status?: ImprovementStatus;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listImprovementItems(
+  params: ListImprovementItemsParams,
+): Promise<Required<BffPage<ImprovementItem>>> {
+  const { tenantId, regionId, role, ruleId, status, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (ruleId?.trim()) {
+    query.set("ruleId", ruleId.trim());
+  }
+  if (status) {
+    query.set("status", status);
+  }
+  return fetchPage<ImprovementItem>("/api/v1/improvement-items", query, {
     tenantId,
     regionId,
     role,
@@ -643,6 +835,102 @@ export interface AuditChainVerification {
   region: AuditChainSegment;
 }
 
+export interface AuditArchiveItem {
+  archiveId: string;
+  tenantId: string;
+  regionId: string;
+  chainScope: string;
+  archiveDate: string;
+  fromSeq: number;
+  toSeq: number;
+  recordCount: number;
+  prevHash: string;
+  rootHash: string;
+  objectKey: string;
+  objectChecksum: string;
+  objectSize: number;
+  format: string;
+  hotRetentionDays: number;
+  retentionYears: number;
+  deleteAfter: string;
+  watermark: string;
+  archivedAt: string;
+  deletedAt?: string | null;
+  deletionProofId?: string | null;
+}
+
+export interface AuditArchiveList {
+  items: AuditArchiveItem[];
+}
+
+export interface AuditArchiveRunResult {
+  archived: AuditArchiveItem[];
+  anchor: Record<string, unknown> | null;
+  pending: number;
+  dropped: number;
+  executedAt: string;
+}
+
+export interface AuditArchiveChainCheck {
+  valid: boolean;
+  chainScope: string;
+  length: number;
+  rootHash: string;
+  problems: string[];
+}
+
+export interface AuditArchiveVerifyItem {
+  archiveId: string;
+  objectKey: string;
+  deleted: boolean;
+  deletionProofId?: string | null;
+  checksumValid: boolean;
+  chainValid: boolean;
+  valid: boolean;
+  problems: string[];
+}
+
+export interface AuditAnchorVerifyItem {
+  anchorDate: string;
+  chainLength: number;
+  rootHash: string;
+  checksumValid: boolean;
+  chainMatch: boolean;
+  valid: boolean;
+  problems: string[];
+}
+
+export interface AuditDeletionProofVerifyItem {
+  proofId: string;
+  objectKey: string;
+  checksumValid: boolean;
+  contentValid: boolean;
+  valid: boolean;
+  problems: string[];
+}
+
+export interface AuditArchiveVerifyResult {
+  valid: boolean;
+  chain: AuditArchiveChainCheck;
+  archives: AuditArchiveVerifyItem[];
+  anchors: AuditAnchorVerifyItem[];
+  deletionProofs: AuditDeletionProofVerifyItem[];
+  problems: string[];
+  checkedAt: string;
+}
+
+export type AuditDeletionProofRecord = AuditComponents["schemas"]["AuditDeletionProofRecord"];
+export type RegionAuditAnchorStatus = AuditComponents["schemas"]["RegionAuditAnchorStatus"];
+export type AuditArchiveDeleteResult = AuditComponents["schemas"]["AuditArchiveDeleteResponse"];
+export type AuditExportRequest = AuditComponents["schemas"]["AuditExportRequest"];
+export type AuditExportResult = AuditComponents["schemas"]["AuditExportResult"];
+
+export interface AuditArchiveScope {
+  tenantId: string;
+  regionId: string;
+  role: RoleId;
+}
+
 type BackendAuditRecord = AuditComponents["schemas"]["AuditRecord"];
 type BackendAuditPage = AuditComponents["schemas"]["AuditPage"];
 type BackendAuditVerification = AuditComponents["schemas"]["AuditVerification"];
@@ -796,11 +1084,128 @@ export async function verifyAuditChain(
   };
 }
 
+export async function listAuditArchives(context: AuditArchiveScope): Promise<AuditArchiveList> {
+  const body = await requestJson<AuditComponents["schemas"]["AuditArchiveListResponse"]>(
+    "/api/v1/audit:archives",
+    undefined,
+    context,
+  );
+  return { items: (body.items ?? []) as unknown as AuditArchiveItem[] };
+}
+
+export async function runAuditArchive(
+  context: AuditArchiveScope,
+): Promise<MutationOutcome<AuditArchiveRunResult>> {
+  const outcome = await requestJsonDetailed<AuditArchiveRunResult>(
+    "/api/v1/audit:archives:run",
+    undefined,
+    context,
+    { method: "POST" },
+  );
+  return { data: outcome.data, replayed: outcome.replayed };
+}
+
+export async function verifyAuditArchives(
+  context: AuditArchiveScope,
+): Promise<AuditArchiveVerifyResult> {
+  const body = await requestJson<AuditArchiveVerifyResult>(
+    "/api/v1/audit:archives:verify",
+    undefined,
+    context,
+  );
+  return {
+    ...body,
+    archives: body.archives ?? [],
+    anchors: body.anchors ?? [],
+    deletionProofs: body.deletionProofs ?? [],
+    problems: body.problems ?? [],
+  };
+}
+
+export interface DeleteExpiredAuditArchivesParams extends AuditArchiveScope {
+  approvalId: string;
+  purpose: string;
+}
+
+export async function deleteExpiredAuditArchives(
+  params: DeleteExpiredAuditArchivesParams,
+): Promise<MutationOutcome<AuditArchiveDeleteResult>> {
+  const { tenantId, regionId, role, approvalId, purpose } = params;
+  const outcome = await requestJsonDetailed<AuditArchiveDeleteResult>(
+    "/api/v1/audit:archives:delete",
+    undefined,
+    { tenantId, regionId, role },
+    {
+      method: "POST",
+      body: { approvalId: approvalId.trim(), purpose: purpose.trim() },
+    },
+  );
+  return { data: outcome.data, replayed: outcome.replayed };
+}
+
+export async function listAuditDeletionProofs(
+  context: AuditArchiveScope,
+): Promise<{ items: AuditDeletionProofRecord[] }> {
+  const body = await requestJson<{
+    items?: AuditDeletionProofRecord[];
+  }>("/api/v1/audit:deletion-proofs", undefined, context);
+  return { items: body.items ?? [] };
+}
+
+export async function getRegionAuditAnchors(
+  context: AuditArchiveScope,
+): Promise<RegionAuditAnchorStatus> {
+  const body = await requestJson<RegionAuditAnchorStatus>(
+    "/api/v1/audit:region-anchors",
+    undefined,
+    context,
+  );
+  return {
+    ...body,
+    anchors: body.anchors ?? [],
+    problems: body.problems ?? [],
+  };
+}
+
+export interface ExportAuditRecordsParams extends AuditArchiveScope {
+  approvalId: string;
+  purpose: string;
+  from?: string;
+  to?: string;
+  actor?: string;
+  action?: string;
+  resource?: string;
+}
+
+export async function exportAuditRecords(
+  params: ExportAuditRecordsParams,
+): Promise<MutationOutcome<AuditExportResult>> {
+  const { tenantId, regionId, role, approvalId, purpose, from, to, actor, action, resource } =
+    params;
+  const body: AuditExportRequest = {
+    approvalId: approvalId.trim(),
+    purpose: purpose.trim(),
+    from: from ? `${from}T00:00:00Z` : null,
+    to: to ? `${to}T23:59:59Z` : null,
+    actor: actor?.trim() || null,
+    action: action || null,
+    resource: resource?.trim() || null,
+  };
+  const outcome = await requestJsonDetailed<AuditExportResult>(
+    "/api/v1/audit:export",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body },
+  );
+  return { data: outcome.data, replayed: outcome.replayed };
+}
+
 // ---------------------------------------------------------------------------
 // 规则治理（M1-07/M1-11）：校验、发布、审批、上报、回滚、期望状态与差异
 // ---------------------------------------------------------------------------
 
 export type RuleReleaseStatus = RuleComponents["schemas"]["RuleReleaseStatus"];
+export type RolloutMode = RuleComponents["schemas"]["RolloutMode"];
 export type RuleValidationError = RuleComponents["schemas"]["RuleValidationError"];
 export type RuleValidationResponse = RuleComponents["schemas"]["RuleValidationResponse"];
 export type RuleRelease = RuleComponents["schemas"]["RuleRelease"];
@@ -850,12 +1255,39 @@ export async function validateRule(
 }
 
 export async function releaseRule(
-  params: RuleContext & { rule: unknown; approvalId?: string },
+  params: RuleContext & {
+    rule: unknown;
+    approvalId?: string;
+    rolloutMode?: RolloutMode;
+    canaryPercent?: number;
+    effectiveFrom?: string;
+    effectiveUntil?: string;
+  },
 ): Promise<RuleRelease | RuleValidationResponse> {
-  const { rule, approvalId, ...context } = params;
+  const {
+    rule,
+    approvalId,
+    rolloutMode,
+    canaryPercent,
+    effectiveFrom,
+    effectiveUntil,
+    ...context
+  } = params;
   const body: Record<string, unknown> = { rule };
   if (approvalId?.trim()) {
     body.approvalId = approvalId.trim();
+  }
+  if (rolloutMode) {
+    body.rolloutMode = rolloutMode;
+  }
+  if (typeof canaryPercent === "number" && Number.isFinite(canaryPercent)) {
+    body.canaryPercent = canaryPercent;
+  }
+  if (effectiveFrom?.trim()) {
+    body.effectiveFrom = effectiveFrom.trim();
+  }
+  if (effectiveUntil?.trim()) {
+    body.effectiveUntil = effectiveUntil.trim();
   }
   return requestJson<RuleRelease | RuleValidationResponse>(
     "/api/v1/rules:release",
@@ -907,6 +1339,525 @@ export async function rollbackRule(
     context,
     { method: "POST", body, acceptStatuses: [422] },
   );
+}
+
+// ---------------------------------------------------------------------------
+// M3-12 / M3-04 名单高级能力（经控制面 BFF 转发，响应不返回 L3 明文）
+// ---------------------------------------------------------------------------
+
+export interface ListListsParams extends PortalRequestContext {
+  page?: number;
+  pageSize?: number;
+  state?: ListState;
+  name?: string;
+}
+
+export async function listLists(
+  params: ListListsParams,
+): Promise<ListComponents["schemas"]["ListPage"]> {
+  const { tenantId, regionId, role, state, name, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (state) {
+    query.set("state", state);
+  }
+  if (name?.trim()) {
+    query.set("name", name.trim());
+  }
+  return fetchPage<ListRecord>("/api/v1/lists", query, { tenantId, regionId, role });
+}
+
+export interface ListEntriesParams extends PortalRequestContext {
+  listId: string;
+  page?: number;
+  pageSize?: number;
+  state?: ListEntryState;
+}
+
+export async function listListEntries(
+  params: ListEntriesParams,
+): Promise<ListComponents["schemas"]["EntryPage"]> {
+  const { tenantId, regionId, role, listId, state, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (state) {
+    query.set("state", state);
+  }
+  return fetchPage<ListEntry>(
+    `/api/v1/lists/${encodeURIComponent(listId)}/entries`,
+    query,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface CreateListParams extends PortalRequestContext {
+  name: string;
+  matchType: ListMatchType;
+  targetRegions?: string[];
+  source?: string;
+  description?: string;
+  effectiveFrom?: string;
+  effectiveUntil?: string;
+  expireAt?: string;
+  idempotencyKey?: string;
+}
+
+export async function createList(params: CreateListParams): Promise<MutationOutcome<ListRecord>> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    idempotencyKey,
+    name,
+    matchType,
+    targetRegions,
+    source,
+    description,
+    effectiveFrom,
+    effectiveUntil,
+    expireAt,
+  } = params;
+  const body: Record<string, unknown> = { name: name.trim(), matchType };
+  if (targetRegions?.length) {
+    body.targetRegions = targetRegions;
+  }
+  if (source?.trim()) {
+    body.source = source.trim();
+  }
+  if (description?.trim()) {
+    body.description = description.trim();
+  }
+  if (effectiveFrom?.trim()) {
+    body.effectiveFrom = effectiveFrom.trim();
+  }
+  if (effectiveUntil?.trim()) {
+    body.effectiveUntil = effectiveUntil.trim();
+  }
+  if (expireAt?.trim()) {
+    body.expireAt = expireAt.trim();
+  }
+  return requestJsonDetailed<ListRecord>("/api/v1/lists", undefined, {
+    tenantId,
+    regionId,
+    role,
+  }, { method: "POST", body, idempotencyKey });
+}
+
+export interface ImportListEntriesParams extends PortalRequestContext {
+  listId: string;
+  format: ListFormat;
+  mode: ListImportMode;
+  content: string;
+  idempotencyKey?: string;
+}
+
+export async function importListEntries(
+  params: ImportListEntriesParams,
+): Promise<MutationOutcome<ListImportReport>> {
+  const { tenantId, regionId, role, listId, format, mode, content, idempotencyKey } = params;
+  return requestJsonDetailed<ListImportReport>(
+    `/api/v1/lists/${encodeURIComponent(listId)}/entries:import`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: { format, mode, content }, idempotencyKey },
+  );
+}
+
+export interface UnblockListEntryParams extends PortalRequestContext {
+  listId: string;
+  entryId?: string;
+  value?: string;
+  reason: string;
+  idempotencyKey?: string;
+}
+
+export async function unblockListEntry(
+  params: UnblockListEntryParams,
+): Promise<MutationOutcome<ListUnblockResult>> {
+  const { tenantId, regionId, role, listId, entryId, value, reason, idempotencyKey } = params;
+  const body: Record<string, unknown> = { reason: reason.trim() };
+  if (entryId?.trim()) {
+    body.entryId = entryId.trim();
+  }
+  if (value?.trim()) {
+    body.value = value.trim();
+  }
+  return requestJsonDetailed<ListUnblockResult>(
+    `/api/v1/lists/${encodeURIComponent(listId)}/entries:unblock`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface RotateListDekParams extends PortalRequestContext {
+  listId: string;
+  idempotencyKey?: string;
+}
+
+export async function rotateListDek(
+  params: RotateListDekParams,
+): Promise<MutationOutcome<ListRotateDekResult>> {
+  const { tenantId, regionId, role, listId, idempotencyKey } = params;
+  return requestJsonDetailed<ListRotateDekResult>(
+    `/api/v1/lists/${encodeURIComponent(listId)}/dek:rotate`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export async function reclaimLists(
+  params: PortalRequestContext & { idempotencyKey?: string },
+): Promise<MutationOutcome<ListReclaimResult>> {
+  const { tenantId, regionId, role, idempotencyKey } = params;
+  return requestJsonDetailed<ListReclaimResult>(
+    "/api/v1/lists:reclaim",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// M3-12 / M3-05 区域联邦聚合查询（仅聚合结果，明细不出域）
+// ---------------------------------------------------------------------------
+
+export interface QueryRegionFederationParams extends PortalRequestContext {
+  targetRegionId: string;
+  verdict?: Verdict;
+  riskLevel?: RiskLevel;
+  ruleId?: string;
+  startTime?: string;
+  endTime?: string;
+  idempotencyKey?: string;
+}
+
+export async function queryRegionFederation(
+  params: QueryRegionFederationParams,
+): Promise<FederationAggregate> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    targetRegionId,
+    verdict,
+    riskLevel,
+    ruleId,
+    startTime,
+    endTime,
+    idempotencyKey,
+  } = params;
+  const body: Record<string, unknown> = {};
+  if (verdict) {
+    body.verdict = verdict;
+  }
+  if (riskLevel) {
+    body.riskLevel = riskLevel;
+  }
+  if (ruleId?.trim()) {
+    body.ruleId = ruleId.trim();
+  }
+  if (startTime?.trim()) {
+    body.startTime = startTime.trim();
+  }
+  if (endTime?.trim()) {
+    body.endTime = endTime.trim();
+  }
+  const outcome = await requestJsonDetailed<FederationAggregate>(
+    `/api/v1/regions/${encodeURIComponent(targetRegionId)}/query`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+  return outcome.data;
+}
+
+// ---------------------------------------------------------------------------
+// M3-12 / M3-02 区域自治与对账（控制面 BFF）
+// ---------------------------------------------------------------------------
+
+export interface RegionAutonomyParams extends PortalRequestContext {
+  regionId: string;
+}
+
+export async function getAutonomyStatus(
+  params: RegionAutonomyParams,
+): Promise<AutonomyStatus> {
+  const { tenantId, regionId, role } = params;
+  return requestJson<AutonomyStatus>(
+    `/api/v1/regions/${encodeURIComponent(regionId)}/autonomy/status`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+export async function reconcileAutonomy(
+  params: RegionAutonomyParams & { idempotencyKey?: string },
+): Promise<MutationOutcome<AutonomyReport>> {
+  const { tenantId, regionId, role, idempotencyKey } = params;
+  return requestJsonDetailed<AutonomyReport>(
+    `/api/v1/regions/${encodeURIComponent(regionId)}/autonomy/reconcile`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export async function confirmAutonomyConflict(
+  params: RegionAutonomyParams & { ruleId: string; idempotencyKey?: string },
+): Promise<MutationOutcome<AutonomyConflictItem>> {
+  const { tenantId, regionId, role, ruleId, idempotencyKey } = params;
+  return requestJsonDetailed<AutonomyConflictItem>(
+    `/api/v1/regions/${encodeURIComponent(regionId)}/autonomy/conflicts/${encodeURIComponent(ruleId)}:confirm`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export async function exportAutonomyDiff(params: RegionAutonomyParams): Promise<string> {
+  const { tenantId, regionId, role } = params;
+  return requestText(
+    `/api/v1/regions/${encodeURIComponent(regionId)}/autonomy/diff`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+
+// ---------------------------------------------------------------------------
+// M3-08 报表与订阅（仅聚合指标，不含设备明细）
+// ---------------------------------------------------------------------------
+
+export interface ReportQueryParams extends PortalRequestContext {
+  from?: string;
+  to?: string;
+  timezone?: string;
+  ruleId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function getComplianceReport(
+  params: ReportQueryParams,
+): Promise<ComplianceReportPage> {
+  const { tenantId, regionId, role, from, to, timezone, ruleId, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (from?.trim()) {
+    query.set("from", from.trim());
+  }
+  if (to?.trim()) {
+    query.set("to", to.trim());
+  }
+  if (timezone?.trim()) {
+    query.set("timezone", timezone.trim());
+  }
+  if (ruleId?.trim()) {
+    query.set("ruleId", ruleId.trim());
+  }
+  return requestJson<ComplianceReportPage>("/api/v1/reports/compliance", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface RegionComparisonParams extends PortalRequestContext {
+  from?: string;
+  to?: string;
+  timezone?: string;
+}
+
+export async function getRegionReportComparison(
+  params: RegionComparisonParams,
+): Promise<RegionComparison> {
+  const { tenantId, regionId, role, from, to, timezone } = params;
+  const query = new URLSearchParams();
+  if (from?.trim()) {
+    query.set("from", from.trim());
+  }
+  if (to?.trim()) {
+    query.set("to", to.trim());
+  }
+  if (timezone?.trim()) {
+    query.set("timezone", timezone.trim());
+  }
+  return requestJson<RegionComparison>("/api/v1/reports/regions", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface ExportReportParams extends PortalRequestContext {
+  approvalId: string;
+  purpose: string;
+  from?: string;
+  to?: string;
+  timezone?: string;
+  ruleId?: string;
+  idempotencyKey?: string;
+}
+
+export async function exportReport(
+  params: ExportReportParams,
+): Promise<MutationOutcome<ReportExportResult>> {
+  const { tenantId, regionId, role, approvalId, purpose, from, to, timezone, ruleId, idempotencyKey } =
+    params;
+  const body: Record<string, unknown> = {
+    approvalId: approvalId.trim(),
+    purpose: purpose.trim(),
+  };
+  if (from?.trim()) {
+    body.from = from.trim();
+  }
+  if (to?.trim()) {
+    body.to = to.trim();
+  }
+  if (timezone?.trim()) {
+    body.timezone = timezone.trim();
+  }
+  if (ruleId?.trim()) {
+    body.ruleId = ruleId.trim();
+  }
+  return requestJsonDetailed<ReportExportResult>(
+    "/api/v1/reports/export",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface ListReportSubscriptionsParams extends PortalRequestContext {
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listReportSubscriptions(
+  params: ListReportSubscriptionsParams,
+): Promise<ReportSubscriptionListResult> {
+  const { tenantId, regionId, role, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  return requestJson<ReportSubscriptionListResult>(
+    "/api/v1/reports/subscriptions",
+    query,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface ReportSubscriptionInput {
+  name: string;
+  schedule: "HOURLY" | "DAILY" | "WEEKLY";
+  timezone?: string;
+  ruleId?: string;
+  channel: "LOG" | "WEBHOOK";
+  target?: string;
+  enabled?: boolean;
+}
+
+export interface CreateReportSubscriptionParams extends PortalRequestContext {
+  subscription: ReportSubscriptionInput;
+  idempotencyKey?: string;
+}
+
+export async function createReportSubscription(
+  params: CreateReportSubscriptionParams,
+): Promise<MutationOutcome<ReportSubscription>> {
+  const { tenantId, regionId, role, subscription, idempotencyKey } = params;
+  return requestJsonDetailed<ReportSubscription>(
+    "/api/v1/reports/subscriptions",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: subscriptionBody(subscription), idempotencyKey },
+  );
+}
+
+export interface UpdateReportSubscriptionParams extends PortalRequestContext {
+  subscriptionId: string;
+  subscription: ReportSubscriptionInput;
+  idempotencyKey?: string;
+}
+
+export async function updateReportSubscription(
+  params: UpdateReportSubscriptionParams,
+): Promise<MutationOutcome<ReportSubscription>> {
+  const { tenantId, regionId, role, subscriptionId, subscription, idempotencyKey } = params;
+  return requestJsonDetailed<ReportSubscription>(
+    `/api/v1/reports/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "PUT", body: subscriptionBody(subscription), idempotencyKey },
+  );
+}
+
+export interface RunReportSubscriptionParams extends PortalRequestContext {
+  subscriptionId: string;
+  idempotencyKey?: string;
+}
+
+export async function runReportSubscription(
+  params: RunReportSubscriptionParams,
+): Promise<MutationOutcome<ReportSubscriptionRun>> {
+  const { tenantId, regionId, role, subscriptionId, idempotencyKey } = params;
+  return requestJsonDetailed<ReportSubscriptionRun>(
+    `/api/v1/reports/subscriptions/${encodeURIComponent(subscriptionId)}:run`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export interface ListReportSubscriptionRunsParams extends PortalRequestContext {
+  subscriptionId: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listReportSubscriptionRuns(
+  params: ListReportSubscriptionRunsParams,
+): Promise<ReportSubscriptionRunListResult> {
+  const { tenantId, regionId, role, subscriptionId, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  return requestJson<ReportSubscriptionRunListResult>(
+    `/api/v1/reports/subscriptions/${encodeURIComponent(subscriptionId)}/runs`,
+    query,
+    { tenantId, regionId, role },
+  );
+}
+
+function subscriptionBody(subscription: ReportSubscriptionInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    name: subscription.name.trim(),
+    schedule: subscription.schedule,
+    channel: subscription.channel,
+  };
+  if (subscription.timezone?.trim()) {
+    body.timezone = subscription.timezone.trim();
+  }
+  if (subscription.ruleId?.trim()) {
+    body.ruleId = subscription.ruleId.trim();
+  }
+  if (subscription.channel === "WEBHOOK" && subscription.target?.trim()) {
+    body.target = subscription.target.trim();
+  }
+  if (subscription.enabled !== undefined) {
+    body.enabled = subscription.enabled;
+  }
+  return body;
 }
 
 // ---------------------------------------------------------------------------

@@ -37,6 +37,20 @@ config:
   L3_FAKE_KMS_KEK: local-m3-l3-kek-0123456789abcdef
   INGEST_SYSLOG_TCP_ADDR: ":5514"
   INGEST_SYSLOG_UDP_ADDR: ":5514"
+  # M3-06 准入联动开发态（协议替身：802.1X/MAB/Portal、RADIUS CoA、DHCP 强制；
+  # 目标环境对接地址、账号与密钥由 Secret 注入，变更窗口与回滚见 runbook §4.9）。
+  ADMISSION_ENABLED: "true"
+  ADMISSION_MODE: simulator
+  ADMISSION_AUTHORIZED_VLAN: "100"
+  ADMISSION_QUARANTINE_VLAN: "999"
+  ADMISSION_NAS_ID: nas-sim-m3
+  # 仅本地/专用测试集群使用的演示共享密钥，禁止用于共享或生产环境。
+  ADMISSION_RADIUS_SECRET: local-m3-admission-radius-secret-0123456789abcdef
+  # M3-07 审计归档与每日根哈希锚定开发态（本地文件系统 WORM 替身）。
+  AUDIT_ARCHIVE_ENABLED: "true"
+  AUDIT_ARCHIVE_WORM_DIR: /tmp/audit-worm
+  AUDIT_ARCHIVE_STATE_DIR: /tmp/audit-archive
+  AUDIT_ARCHIVE_INTERVAL: 5m
 
 detectionRules:
   enabled: true

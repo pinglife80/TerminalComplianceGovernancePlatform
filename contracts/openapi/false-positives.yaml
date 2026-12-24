@@ -1,0 +1,556 @@
+openapi: 3.0.3
+info:
+  title: TCGP False Positive Review API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    M3-08 独立误报标记闭环契约（系统设计 §3.4 UC-05、§5.7）：
+    分析员标记 FAIL 检测结果为误报 → 写入复核记录 → 名单误命中动态解封并记录原因 →
+    反馈至规则样例库 → 生成改进项。所有响应仅包含脱敏元数据，不返回 L3 明文。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+security:
+  - bearerAuth: []
+tags:
+  - name: false-positive
+    description: 误报复核与改进闭环
+paths:
+  /api/v1/false-positives:
+    post:
+      operationId: markFalsePositive
+      summary: 标记检测结果为独立误报（仅 OPERATOR/ADMIN）
+      tags:
+        - false-positive
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FalsePositiveMarkRequest"
+      responses:
+        "200":
+          description: 误报标记与复核闭环结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FalsePositiveMarkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
+    get:
+      operationId: listFalsePositives
+      summary: 分页查询误报复核记录
+      tags:
+        - false-positive
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+        - name: resultId
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+        - name: ruleId
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/FalsePositiveCategory"
+      responses:
+        "200":
+          description: 误报复核记录分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FalsePositiveReviewPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
+  /api/v1/false-positive-samples:
+    get:
+      operationId: listFalsePositiveSamples
+      summary: 分页查询误报复核反馈至样例库的样例
+      tags:
+        - false-positive
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+        - name: ruleId
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+        - name: resultId
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        "200":
+          description: 样例库分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleSamplePage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
+  /api/v1/improvement-items:
+    get:
+      operationId: listImprovementItems
+      summary: 分页查询误报复核生成的改进项
+      tags:
+        - false-positive
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+        - name: ruleId
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ImprovementStatus"
+      responses:
+        "200":
+          description: 改进项分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImprovementItemPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写请求必填，同键同请求 24 小时内返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    Forbidden:
+      description: 无权限或越域
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InvalidArgument:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    InternalError:
+      description: 服务内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+    DependencyError:
+      description: 下游依赖不可用或超时
+      content:
+        application/json:
+          schema:
+            $ref: "components/error.yaml#/Error"
+  schemas:
+    FalsePositiveCategory:
+      type: string
+      description: 误报分类
+      enum:
+        - RULE
+        - LIST
+        - EVIDENCE
+        - OTHER
+    ImprovementStatus:
+      type: string
+      description: 改进项状态
+      enum:
+        - OPEN
+        - IN_PROGRESS
+        - CLOSED
+    FalsePositiveMarkRequest:
+      type: object
+      required:
+        - resultId
+        - reason
+      properties:
+        resultId:
+          type: string
+          maxLength: 128
+        reason:
+          type: string
+          maxLength: 500
+          description: 误报原因摘要，禁止包含 L3 明文与凭证
+        category:
+          $ref: "#/components/schemas/FalsePositiveCategory"
+        listId:
+          type: string
+          maxLength: 128
+          description: 名单误命中时待动态解封的名单 ID，与 entryId 成对出现
+        entryId:
+          type: string
+          maxLength: 128
+          description: 名单误命中时待动态解封的条目 ID，与 listId 成对出现
+      additionalProperties: false
+    FalsePositiveReview:
+      type: object
+      required:
+        - reviewId
+        - tenantId
+        - regionId
+        - resultId
+        - ruleId
+        - ruleVersion
+        - deviceIdHash
+        - category
+        - reason
+        - listUnblockRequested
+        - listUnblocked
+        - listUnblockCount
+        - sampleId
+        - improvementId
+        - markedBy
+        - markedAt
+      properties:
+        reviewId:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+        regionId:
+          type: string
+          format: uuid
+        resultId:
+          type: string
+        ruleId:
+          type: string
+        ruleVersion:
+          type: string
+        deviceIdHash:
+          type: string
+          description: 设备 HMAC 摘要，禁止明文 MAC/IP
+        category:
+          $ref: "#/components/schemas/FalsePositiveCategory"
+        reason:
+          type: string
+        listUnblockRequested:
+          type: boolean
+        listId:
+          type: string
+        entryId:
+          type: string
+        listUnblocked:
+          type: boolean
+        listUnblockCount:
+          type: integer
+          minimum: 0
+        sampleId:
+          type: string
+        improvementId:
+          type: string
+        markedBy:
+          type: string
+        markedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    RuleSample:
+      type: object
+      required:
+        - sampleId
+        - tenantId
+        - regionId
+        - ruleId
+        - ruleVersion
+        - resultId
+        - deviceIdHash
+        - expectedVerdict
+        - matchedEvidence
+        - source
+        - reason
+        - createdBy
+        - createdAt
+      properties:
+        sampleId:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+        regionId:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+        ruleVersion:
+          type: string
+        resultId:
+          type: string
+        eventId:
+          type: string
+        deviceIdHash:
+          type: string
+        expectedVerdict:
+          type: string
+          enum:
+            - PASS
+            - FAIL
+            - UNKNOWN
+        matchedEvidence:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        source:
+          type: string
+        reason:
+          type: string
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    ImprovementItem:
+      type: object
+      required:
+        - improvementId
+        - tenantId
+        - regionId
+        - ruleId
+        - ruleVersion
+        - category
+        - status
+        - summary
+        - sourceReviewId
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        improvementId:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+        regionId:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+        ruleVersion:
+          type: string
+        category:
+          $ref: "#/components/schemas/FalsePositiveCategory"
+        status:
+          $ref: "#/components/schemas/ImprovementStatus"
+        summary:
+          type: string
+          maxLength: 500
+        sourceReviewId:
+          type: string
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    FalsePositiveMarkResponse:
+      type: object
+      required:
+        - alreadyMarked
+        - review
+        - sample
+        - improvement
+      properties:
+        alreadyMarked:
+          type: boolean
+        review:
+          $ref: "#/components/schemas/FalsePositiveReview"
+        sample:
+          $ref: "#/components/schemas/RuleSample"
+        improvement:
+          $ref: "#/components/schemas/ImprovementItem"
+      additionalProperties: false
+    FalsePositiveReviewPage:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FalsePositiveReview"
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    RuleSamplePage:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuleSample"
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    ImprovementItemPage:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImprovementItem"
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+      additionalProperties: false

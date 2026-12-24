@@ -17,7 +17,9 @@ public enum Role {
             Permission.LIST_READ,
             Permission.ENFORCEMENT_READ,
             Permission.ALERT_READ,
-            Permission.AUDIT_READ)),
+            Permission.AUDIT_READ,
+            Permission.FALSE_POSITIVE_READ,
+            Permission.REPORT_READ)),
     OPERATOR(EnumSet.of(
             Permission.DEVICE_READ,
             Permission.DEVICE_WRITE,
@@ -30,7 +32,11 @@ public enum Role {
             Permission.ENFORCEMENT_EXECUTE,
             Permission.ALERT_READ,
             Permission.ALERT_WRITE,
-            Permission.AUDIT_READ)),
+            Permission.AUDIT_READ,
+            Permission.FALSE_POSITIVE_READ,
+            Permission.FALSE_POSITIVE_WRITE,
+            Permission.REPORT_READ,
+            Permission.REPORT_WRITE)),
     AUDITOR(EnumSet.of(
             Permission.DEVICE_READ,
             Permission.RULE_READ,
@@ -39,7 +45,10 @@ public enum Role {
             Permission.ENFORCEMENT_READ,
             Permission.ALERT_READ,
             Permission.AUDIT_READ,
-            Permission.AUDIT_EXPORT)),
+            Permission.AUDIT_EXPORT,
+            Permission.FALSE_POSITIVE_READ,
+            Permission.REPORT_READ,
+            Permission.REPORT_EXPORT)),
     ADMIN(EnumSet.allOf(Permission.class));
 
     private final Set<Permission> permissions;

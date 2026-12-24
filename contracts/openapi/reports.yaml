@@ -1,0 +1,517 @@
+openapi: 3.0.3
+info:
+  title: TCGP Reports and Subscriptions API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: reports
+paths:
+  /api/v1/reports/compliance:
+    get:
+      operationId: getComplianceReport
+      tags: [reports]
+      description: 当前租户/区域合规运营报表聚合（合规率、覆盖率、处置率、误报率与规则维度分页）；仅聚合指标，不含明细
+      parameters:
+        - {name: from, in: query, required: false, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: false, schema: {type: string, format: date-time}}
+        - {name: timezone, in: query, required: false, schema: {type: string, maxLength: 64}, description: IANA 时区，默认 Asia/Shanghai}
+        - {name: ruleId, in: query, required: false, schema: {type: string, maxLength: 128}}
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+      responses:
+        "200":
+          description: 合规报表聚合
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ComplianceReportPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/reports/regions:
+    get:
+      operationId: getRegionReportComparison
+      tags: [reports]
+      description: 同租户区域对比报表（仅各区域聚合快照，非 ADMIN 仅返回当前会话区域，不返回跨区域明细）
+      parameters:
+        - {name: from, in: query, required: false, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: false, schema: {type: string, format: date-time}}
+        - {name: timezone, in: query, required: false, schema: {type: string, maxLength: 64}}
+      responses:
+        "200":
+          description: 区域对比聚合快照
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RegionComparison"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/reports/export:
+    post:
+      operationId: exportReport
+      tags: [reports]
+      description: 报表导出（report:export，必须提供审批编号与用途，返回水印与 HMAC-SHA256 签名并写审计）
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReportExportRequest"}
+      responses:
+        "200":
+          description: 报表导出结果
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReportExportResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/reports/subscriptions:
+    get:
+      operationId: listReportSubscriptions
+      tags: [reports]
+      description: 当前租户/区域报表订阅分页列表
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+      responses:
+        "200":
+          description: 订阅分页
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReportSubscriptionPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createReportSubscription
+      tags: [reports]
+      description: 创建报表订阅（report:write，写入 report.subscription.create 审计）
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReportSubscriptionRequest"}
+      responses:
+        "201":
+          description: 已创建订阅
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReportSubscription"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/reports/subscriptions/{subscriptionId}:
+    put:
+      operationId: updateReportSubscription
+      tags: [reports]
+      description: 更新报表订阅（report:write，写入 report.subscription.update 审计）
+      parameters:
+        - {name: subscriptionId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReportSubscriptionRequest"}
+      responses:
+        "200":
+          description: 已更新订阅
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReportSubscription"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/reports/subscriptions/{subscriptionId}:run:
+    post:
+      operationId: runReportSubscription
+      tags: [reports]
+      description: 手动触发报表订阅投递（report:write；失败进入重试并写审计）
+      parameters:
+        - {name: subscriptionId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 64}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 本次投递运行记录
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReportSubscriptionRun"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/reports/subscriptions/{subscriptionId}/runs:
+    get:
+      operationId: listReportSubscriptionRuns
+      tags: [reports]
+      description: 报表订阅投递运行记录分页（含尝试次数、重试时间与脱敏失败摘要）
+      parameters:
+        - {name: subscriptionId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 64}}
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+      responses:
+        "200":
+          description: 运行记录分页
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReportSubscriptionRunPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: POST 请求必填，同键同请求 24 小时内返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    ReportMetrics:
+      type: object
+      required:
+        - totalDevices
+        - evaluatedDevices
+        - coverageRate
+        - complianceTotal
+        - pass
+        - fail
+        - unknown
+        - complianceRate
+        - actionTotal
+        - effective
+        - failed
+        - rolledBack
+        - otherActions
+        - enforcementRate
+        - falsePositiveRate
+        - alertTotal
+        - alertOpen
+        - alertResolved
+        - alertClosed
+      properties:
+        totalDevices: {type: integer, minimum: 0}
+        evaluatedDevices: {type: integer, minimum: 0}
+        coverageRate: {type: number, minimum: 0, maximum: 1}
+        complianceTotal: {type: integer, minimum: 0}
+        pass: {type: integer, minimum: 0}
+        fail: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0}
+        complianceRate: {type: number, minimum: 0, maximum: 1}
+        actionTotal: {type: integer, minimum: 0}
+        effective: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        rolledBack: {type: integer, minimum: 0}
+        otherActions: {type: integer, minimum: 0}
+        enforcementRate: {type: number, minimum: 0, maximum: 1}
+        falsePositiveRate: {type: number, minimum: 0, maximum: 1}
+        alertTotal: {type: integer, minimum: 0}
+        alertOpen: {type: integer, minimum: 0}
+        alertResolved: {type: integer, minimum: 0}
+        alertClosed: {type: integer, minimum: 0}
+      additionalProperties: false
+    RuleReport:
+      type: object
+      required:
+        - ruleId
+        - ruleVersion
+        - total
+        - pass
+        - fail
+        - unknown
+        - complianceRate
+        - actionTotal
+        - effective
+        - failed
+        - rolledBack
+        - enforcementRate
+        - falsePositiveRate
+      properties:
+        ruleId: {type: string}
+        ruleVersion: {type: string}
+        total: {type: integer, minimum: 0}
+        pass: {type: integer, minimum: 0}
+        fail: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0}
+        complianceRate: {type: number, minimum: 0, maximum: 1}
+        actionTotal: {type: integer, minimum: 0}
+        effective: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        rolledBack: {type: integer, minimum: 0}
+        enforcementRate: {type: number, minimum: 0, maximum: 1}
+        falsePositiveRate: {type: number, minimum: 0, maximum: 1}
+      additionalProperties: false
+    ComplianceReportPage:
+      type: object
+      required:
+        - tenantId
+        - regionId
+        - from
+        - to
+        - fromLocal
+        - toLocal
+        - timezone
+        - generatedAt
+        - metricDefinitions
+        - summary
+        - byRule
+        - page
+        - pageSize
+        - total
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        fromLocal: {type: string}
+        toLocal: {type: string}
+        timezone: {type: string}
+        generatedAt: {type: string, format: date-time}
+        metricDefinitions:
+          type: object
+          additionalProperties: {type: string}
+        summary: {$ref: "#/components/schemas/ReportMetrics"}
+        byRule:
+          type: array
+          items: {$ref: "#/components/schemas/RuleReport"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false
+    RegionReportSnapshot:
+      type: object
+      required: [tenantId, regionId, timezone, from, to, generatedAt, capturedAt, summary]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        timezone: {type: string}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        generatedAt: {type: string, format: date-time}
+        capturedAt: {type: string, format: date-time}
+        summary: {$ref: "#/components/schemas/ReportMetrics"}
+      additionalProperties: false
+    RegionComparison:
+      type: object
+      required: [tenantId, currentRegionId, scope, generatedAt, metricDefinitions, regions]
+      properties:
+        tenantId: {type: string, format: uuid}
+        currentRegionId: {type: string, format: uuid}
+        scope: {type: string, enum: [CURRENT_REGION, TENANT]}
+        generatedAt: {type: string, format: date-time}
+        metricDefinitions:
+          type: object
+          additionalProperties: {type: string}
+        regions:
+          type: array
+          items: {$ref: "#/components/schemas/RegionReportSnapshot"}
+      additionalProperties: false
+    ReportExportRequest:
+      type: object
+      required: [approvalId, purpose]
+      properties:
+        approvalId: {type: string, minLength: 1, maxLength: 128}
+        purpose: {type: string, minLength: 1, maxLength: 200}
+        from: {type: string, format: date-time, nullable: true}
+        to: {type: string, format: date-time, nullable: true}
+        timezone: {type: string, maxLength: 64, nullable: true}
+        ruleId: {type: string, maxLength: 128, nullable: true}
+      additionalProperties: false
+    ReportExportResult:
+      type: object
+      required:
+        - exportId
+        - tenantId
+        - regionId
+        - approvalId
+        - purpose
+        - exportedBy
+        - exportedAt
+        - watermark
+        - signatureAlgorithm
+        - signature
+        - report
+      properties:
+        exportId: {type: string}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        approvalId: {type: string}
+        purpose: {type: string}
+        exportedBy: {type: string}
+        exportedAt: {type: string, format: date-time}
+        watermark: {type: string}
+        signatureAlgorithm: {type: string}
+        signature: {type: string}
+        report: {$ref: "#/components/schemas/ComplianceReportPage"}
+      additionalProperties: false
+    ReportSubscriptionRequest:
+      type: object
+      required: [name, schedule, channel]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        schedule: {type: string, enum: [HOURLY, DAILY, WEEKLY]}
+        timezone: {type: string, maxLength: 64, nullable: true}
+        ruleId: {type: string, maxLength: 128, nullable: true}
+        channel: {type: string, enum: [LOG, WEBHOOK]}
+        target: {type: string, maxLength: 512, nullable: true}
+        enabled: {type: boolean, nullable: true}
+      additionalProperties: false
+    ReportSubscription:
+      type: object
+      required:
+        - subscriptionId
+        - tenantId
+        - regionId
+        - name
+        - schedule
+        - timezone
+        - ruleId
+        - channel
+        - target
+        - enabled
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+        - nextRunAt
+        - lastRunAt
+        - lastRunStatus
+        - version
+      properties:
+        subscriptionId: {type: string}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        name: {type: string}
+        schedule: {type: string, enum: [HOURLY, DAILY, WEEKLY]}
+        timezone: {type: string}
+        ruleId: {type: string, nullable: true}
+        channel: {type: string, enum: [LOG, WEBHOOK]}
+        target: {type: string, nullable: true}
+        enabled: {type: boolean}
+        createdBy: {type: string}
+        updatedBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        nextRunAt: {type: string, format: date-time, nullable: true}
+        lastRunAt: {type: string, format: date-time, nullable: true}
+        lastRunStatus: {type: string, nullable: true, description: "RUNNING/SUCCEEDED/RETRYING/FAILED"}
+        version: {type: integer, minimum: 1}
+      additionalProperties: false
+    ReportSubscriptionRun:
+      type: object
+      required:
+        - runId
+        - subscriptionId
+        - tenantId
+        - regionId
+        - trigger
+        - status
+        - attempt
+        - maxAttempts
+        - nextAttemptAt
+        - from
+        - to
+        - timezone
+        - capturedAt
+        - completedAt
+        - lastError
+        - summary
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        runId: {type: string}
+        subscriptionId: {type: string}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        trigger: {type: string, enum: [SCHEDULE, MANUAL]}
+        status: {type: string, enum: [RUNNING, SUCCEEDED, RETRYING, FAILED]}
+        attempt: {type: integer, minimum: 1}
+        maxAttempts: {type: integer, minimum: 1}
+        nextAttemptAt: {type: string, format: date-time, nullable: true}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        timezone: {type: string}
+        capturedAt: {type: string, format: date-time}
+        completedAt: {type: string, format: date-time, nullable: true}
+        lastError: {type: string, nullable: true}
+        summary:
+          type: object
+          nullable: true
+          description: 成功投递时的聚合指标快照；运行中/失败时为空
+          properties:
+            totalDevices: {type: integer, minimum: 0}
+            evaluatedDevices: {type: integer, minimum: 0}
+            coverageRate: {type: number, minimum: 0, maximum: 1}
+            complianceTotal: {type: integer, minimum: 0}
+            pass: {type: integer, minimum: 0}
+            fail: {type: integer, minimum: 0}
+            unknown: {type: integer, minimum: 0}
+            complianceRate: {type: number, minimum: 0, maximum: 1}
+            actionTotal: {type: integer, minimum: 0}
+            effective: {type: integer, minimum: 0}
+            failed: {type: integer, minimum: 0}
+            rolledBack: {type: integer, minimum: 0}
+            otherActions: {type: integer, minimum: 0}
+            enforcementRate: {type: number, minimum: 0, maximum: 1}
+            falsePositiveRate: {type: number, minimum: 0, maximum: 1}
+            alertTotal: {type: integer, minimum: 0}
+            alertOpen: {type: integer, minimum: 0}
+            alertResolved: {type: integer, minimum: 0}
+            alertClosed: {type: integer, minimum: 0}
+          additionalProperties: false
+        createdBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+      additionalProperties: false
+    ReportSubscriptionPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/ReportSubscription"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false
+    ReportSubscriptionRunPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/ReportSubscriptionRun"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false

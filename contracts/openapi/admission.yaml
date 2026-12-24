@@ -1,0 +1,218 @@
+openapi: 3.0.3
+info:
+  title: TCGP Admission Linkage API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: admission
+paths:
+  /api/v1/admission/status:
+    get:
+      operationId: getAdmissionStatus
+      tags: [admission]
+      description: 当前区域准入联动状态（802.1X/MAB/Portal 会话、RADIUS CoA、DHCP 强制统计；不含地址与密钥）
+      responses:
+        "200":
+          description: 准入联动状态
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AdmissionStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/admission/events:
+    post:
+      operationId: ingestAdmissionEvent
+      tags: [admission]
+      description: 上报 802.1X/MAB/Portal 准入事件（enforcement:execute；同 eventId 幂等；写入审计并按需告警）
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AdmissionEventRequest"}
+      responses:
+        "200":
+          description: 准入事件处理结果
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AdmissionEventResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/admission/sessions/{deviceIdHash}:
+    get:
+      operationId: getAdmissionSession
+      tags: [admission]
+      description: 回读准入会话、隔离 VLAN、DHCP 强制状态与回读结果（enforcement:read）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-fA-F]{64}$"}}
+      responses:
+        "200":
+          description: 准入会话回读
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AdmissionSessionView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/admission/sessions/{deviceIdHash}:restore:
+    post:
+      operationId: restoreAdmissionSession
+      tags: [admission]
+      description: 恢复隔离/阻断会话到授权 VLAN 并解除 DHCP 阻断，回读校验并写审计（enforcement:execute）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-fA-F]{64}$"}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 准入恢复结果
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AdmissionRestoreResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: POST 请求必填，同键同请求 24 小时内返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    AdmissionEventRequest:
+      type: object
+      required: [eventId, method, deviceIdHash]
+      properties:
+        eventId: {type: string, minLength: 1, maxLength: 128}
+        method: {type: string, enum: [DOT1X, MAB, PORTAL]}
+        deviceIdHash: {type: string, pattern: "^[0-9a-fA-F]{64}$"}
+        nasId: {type: string, maxLength: 64, nullable: true}
+      additionalProperties: false
+    AdmissionDHCPLease:
+      type: object
+      required: [state, blocked, address, leaseUntil]
+      properties:
+        state: {type: string, enum: [NONE, ACTIVE, BLOCKED, RELEASED]}
+        blocked: {type: boolean}
+        address: {type: string}
+        leaseUntil: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    AdmissionSessionView:
+      type: object
+      required:
+        - tenantId
+        - regionId
+        - deviceIdHash
+        - sessionId
+        - method
+        - nasId
+        - state
+        - vlan
+        - dhcpLease
+        - readbackVerified
+        - readbackAt
+        - updatedAt
+        - revision
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        deviceIdHash: {type: string}
+        sessionId: {type: string}
+        method: {type: string, enum: [DOT1X, MAB, PORTAL]}
+        nasId: {type: string}
+        state: {type: string, enum: [AUTHORIZED, PENDING, QUARANTINED, REJECTED, DISCONNECTED, UNKNOWN]}
+        vlan: {type: string}
+        dhcpLease: {$ref: "#/components/schemas/AdmissionDHCPLease"}
+        readbackVerified: {type: boolean}
+        readbackAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        revision: {type: integer, minimum: 0}
+      additionalProperties: false
+    AdmissionEventResult:
+      type: object
+      required: [accepted, replayed, reason, session, occurredAt]
+      properties:
+        accepted: {type: boolean}
+        replayed: {type: boolean}
+        reason: {type: string, nullable: true}
+        session: {$ref: "#/components/schemas/AdmissionSessionView"}
+        occurredAt: {type: string, format: date-time}
+      additionalProperties: false
+    AdmissionRestoreResult:
+      type: object
+      required: [restored, changed, reason, session, at]
+      properties:
+        restored: {type: boolean}
+        changed: {type: boolean}
+        reason: {type: string, nullable: true}
+        session: {$ref: "#/components/schemas/AdmissionSessionView"}
+        at: {type: string, format: date-time}
+      additionalProperties: false
+    AdmissionRadiusCoAStatus:
+      type: object
+      required: [requests, acks, naks, failures]
+      properties:
+        requests: {type: integer, format: int64, minimum: 0}
+        acks: {type: integer, format: int64, minimum: 0}
+        naks: {type: integer, format: int64, minimum: 0}
+        failures: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
+    AdmissionDHCPStatus:
+      type: object
+      required: [leases, blocked, forceRenews, naks]
+      properties:
+        leases: {type: integer, minimum: 0}
+        blocked: {type: integer, minimum: 0}
+        forceRenews: {type: integer, format: int64, minimum: 0}
+        naks: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
+    AdmissionStatus:
+      type: object
+      required:
+        - enabled
+        - mode
+        - tenantId
+        - regionId
+        - authorizedVlan
+        - quarantineVlan
+        - activeSessions
+        - radiusCoa
+        - dhcp
+      properties:
+        enabled: {type: boolean}
+        mode: {type: string}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        authorizedVlan: {type: string}
+        quarantineVlan: {type: string}
+        activeSessions: {type: integer, minimum: 0}
+        radiusCoa: {$ref: "#/components/schemas/AdmissionRadiusCoAStatus"}
+        dhcp: {$ref: "#/components/schemas/AdmissionDHCPStatus"}
+      additionalProperties: false

@@ -86,6 +86,7 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 		TenantID: data.TenantID, RegionID: data.RegionID, DeviceIDHash: data.DeviceIDHash,
 		DeviceIDHashPrevious: data.PreviousDeviceIDHash,
 		ActionType:           actionType, Target: target, RuleVersion: data.RuleVersion,
+		RuleID:      data.RuleID,
 		RequestedAt: data.EvaluatedAt, TraceID: data.TraceID,
 	}, now)
 	command, err := p.orchestrator.SubmitApproval(

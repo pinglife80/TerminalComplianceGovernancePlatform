@@ -1,0 +1,1071 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Descriptions,
+  Input,
+  Modal,
+  Space,
+  Tag,
+  Typography,
+  message,
+} from "antd";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  createList,
+  importListEntries,
+  listListEntries,
+  listLists,
+  reclaimLists,
+  rotateListDek,
+  unblockListEntry,
+  type ListEntry,
+  type ListEntryState,
+  type ListFormat,
+  type ListImportMode,
+  type ListImportReport,
+  type ListMatchType,
+  type ListRecord,
+  type ListState,
+} from "../../shared/api/bffClient";
+import {
+  PortalConflictError,
+  PortalForbiddenError,
+  PortalTimeoutError,
+  PortalUnavailableError,
+  PortalValidationError,
+  errorMessage,
+} from "../../shared/api/errors";
+import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { FilterSelect } from "../../shared/components/FilterSelect";
+import { PageHeader } from "../../shared/components/PageHeader";
+import { formatDateTime, truncateHash } from "../../shared/format";
+import { usePortal } from "../../shared/portal/PortalContext";
+
+const PAGE_SIZE = 20;
+
+const MATCH_TYPE_LABELS: Record<ListMatchType, string> = {
+  EXACT: "精确匹配",
+  WILDCARD: "通配符",
+  REGEX: "正则",
+  CIDR: "CIDR",
+};
+
+const LIST_STATE_LABELS: Record<ListState, string> = {
+  ACTIVE: "生效中",
+  EXPIRED: "已到期",
+  DISABLED: "已禁用",
+};
+
+const LIST_STATE_COLORS: Record<ListState, string> = {
+  ACTIVE: "green",
+  EXPIRED: "default",
+  DISABLED: "red",
+};
+
+const ENTRY_STATE_LABELS: Record<ListEntryState, string> = {
+  ACTIVE: "生效中",
+  EXPIRED: "已到期",
+  DISABLED: "已解封/禁用",
+};
+
+const ENTRY_STATE_COLORS: Record<ListEntryState, string> = {
+  ACTIVE: "green",
+  EXPIRED: "default",
+  DISABLED: "red",
+};
+
+const STATE_OPTIONS = (Object.keys(LIST_STATE_LABELS) as ListState[]).map((value) => ({
+  value,
+  label: `${LIST_STATE_LABELS[value]}（${value}）`,
+}));
+
+const MATCH_TYPE_OPTIONS = (Object.keys(MATCH_TYPE_LABELS) as ListMatchType[]).map(
+  (value) => ({ value, label: `${MATCH_TYPE_LABELS[value]}（${value}）` }),
+);
+
+const FORMAT_OPTIONS: { value: ListFormat; label: string }[] = [
+  { value: "CSV", label: "CSV" },
+  { value: "TSV", label: "TSV" },
+  { value: "JSON", label: "JSON" },
+  { value: "XLSX", label: "Excel（XLSX，base64）" },
+];
+
+const MODE_OPTIONS: { value: ListImportMode; label: string }[] = [
+  { value: "CREATE", label: "仅创建（CREATE）" },
+  { value: "UPDATE", label: "更新（UPDATE）" },
+  { value: "SKIP", label: "跳过已存在（SKIP）" },
+];
+
+function errorText(error: unknown, fallback: string): string {
+  if (error instanceof PortalConflictError) {
+    return `状态冲突（409）：${error.message}`;
+  }
+  if (error instanceof PortalForbiddenError) {
+    return `无权限或超出名单区域作用域（403）：${error.message}`;
+  }
+  if (error instanceof PortalValidationError) {
+    return `参数或内容校验失败（422）：${error.message}`;
+  }
+  if (error instanceof PortalUnavailableError) {
+    return `名单服务暂不可用（503）：${error.message}，可使用相同幂等键重试。`;
+  }
+  if (error instanceof PortalTimeoutError) {
+    return "名单请求超时（504），请稍后重试。";
+  }
+  return errorMessage(error, fallback);
+}
+
+function formatWindow(
+  effectiveFrom: string | null | undefined,
+  effectiveUntil: string | null | undefined,
+  expireAt?: string | null,
+): string {
+  if (!effectiveFrom && !effectiveUntil && !expireAt) {
+    return "长期有效";
+  }
+  const parts: string[] = [];
+  if (effectiveFrom) {
+    parts.push(`起 ${formatDateTime(effectiveFrom)}`);
+  }
+  if (effectiveUntil) {
+    parts.push(`止 ${formatDateTime(effectiveUntil)}`);
+  }
+  if (expireAt) {
+    parts.push(`到期 ${formatDateTime(expireAt)}`);
+  }
+  return parts.join(" / ");
+}
+
+interface CreateFormState {
+  name: string;
+  matchType: ListMatchType;
+  targetRegions: string[];
+  source: string;
+  description: string;
+  effectiveFrom: string;
+  effectiveUntil: string;
+  expireAt: string;
+}
+
+function initialCreateForm(regionId: string): CreateFormState {
+  return {
+    name: "",
+    matchType: "EXACT",
+    targetRegions: [regionId],
+    source: "MANUAL",
+    description: "",
+    effectiveFrom: "",
+    effectiveUntil: "",
+    expireAt: "",
+  };
+}
+
+export default function ListsPage() {
+  const { tenant, region, regions, role, can } = usePortal();
+  const queryClient = useQueryClient();
+  const canRead = can("list:read");
+  const canWrite = can("list:write");
+
+  const [page, setPage] = useState(1);
+  const [stateFilter, setStateFilter] = useState<ListState | undefined>();
+  const [nameFilter, setNameFilter] = useState("");
+  const [selectedList, setSelectedList] = useState<ListRecord | null>(null);
+  const [entriesPage, setEntriesPage] = useState(1);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createForm, setCreateForm] = useState<CreateFormState>(() => initialCreateForm(region.id));
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFormat, setImportFormat] = useState<ListFormat>("CSV");
+  const [importMode, setImportMode] = useState<ListImportMode>("CREATE");
+  const [importContent, setImportContent] = useState("");
+  const [importReport, setImportReport] = useState<ListImportReport | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const [unblockOpen, setUnblockOpen] = useState(false);
+  const [unblockEntryId, setUnblockEntryId] = useState("");
+  const [unblockValue, setUnblockValue] = useState("");
+  const [unblockReason, setUnblockReason] = useState("");
+  const [unblockError, setUnblockError] = useState<string | null>(null);
+
+  const context = { tenantId: tenant.id, regionId: region.id, role: role.id };
+
+  const listsQuery = useQuery({
+    queryKey: ["lists", tenant.id, region.id, role.id, page, stateFilter, nameFilter],
+    queryFn: () =>
+      listLists({
+        ...context,
+        page,
+        pageSize: PAGE_SIZE,
+        state: stateFilter,
+        name: nameFilter,
+      }),
+    enabled: canRead,
+  });
+
+  const entriesQuery = useQuery({
+    queryKey: ["list-entries", tenant.id, region.id, role.id, selectedList?.listId, entriesPage],
+    queryFn: () =>
+      listListEntries({
+        ...context,
+        listId: selectedList?.listId ?? "",
+        page: entriesPage,
+        pageSize: PAGE_SIZE,
+      }),
+    enabled: canRead && Boolean(selectedList),
+  });
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["lists"] });
+    void queryClient.invalidateQueries({ queryKey: ["list-entries"] });
+    void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+  };
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      createList({
+        ...context,
+        name: createForm.name.trim(),
+        matchType: createForm.matchType,
+        targetRegions: createForm.targetRegions,
+        source: createForm.source.trim() || "MANUAL",
+        description: createForm.description.trim(),
+        effectiveFrom: createForm.effectiveFrom.trim(),
+        effectiveUntil: createForm.effectiveUntil.trim(),
+        expireAt: createForm.expireAt.trim(),
+      }),
+    onSuccess: (outcome) => {
+      const created = outcome.data;
+      setCreateOpen(false);
+      setCreateError(null);
+      setCreateForm(initialCreateForm(region.id));
+      setSelectedList(created);
+      setEntriesPage(1);
+      setNotice(
+        `名单 ${created.name}（${created.listId}）已创建，目标区域 ${created.targetRegions.length} 个，版本 v${created.version}。`,
+      );
+      message.success("名单已创建");
+      invalidateAll();
+    },
+    onError: (error) => {
+      const text = errorText(error, "名单创建失败");
+      setCreateError(text);
+      message.error(text);
+    },
+  });
+
+  const importMutation = useMutation({
+    mutationFn: (listId: string) =>
+      importListEntries({
+        ...context,
+        listId,
+        format: importFormat,
+        mode: importMode,
+        content: importContent,
+      }),
+    onSuccess: (outcome) => {
+      setImportReport(outcome.data);
+      setImportError(null);
+      setNotice(
+        `名单 ${outcome.data.listId} 导入完成：总计 ${outcome.data.total}，创建 ${outcome.data.created}，更新 ${outcome.data.updated}，跳过 ${outcome.data.skipped}，失败 ${outcome.data.failed}（回执 ${outcome.data.reportId}）。`,
+      );
+      message.success(
+        outcome.data.failed > 0 ? `导入完成，有 ${outcome.data.failed} 行失败` : "导入完成",
+      );
+      invalidateAll();
+    },
+    onError: (error) => {
+      const text = errorText(error, "导入失败");
+      setImportError(text);
+      message.error(text);
+    },
+  });
+
+  const unblockMutation = useMutation({
+    mutationFn: (listId: string) =>
+      unblockListEntry({
+        ...context,
+        listId,
+        entryId: unblockEntryId.trim() || undefined,
+        value: unblockValue.trim() || undefined,
+        reason: unblockReason,
+      }),
+    onSuccess: (outcome, listId) => {
+      setUnblockOpen(false);
+      setUnblockError(null);
+      setNotice(
+        `名单 ${listId} 解封完成：条目 ${outcome.data.entryId}，影响区域副本 ${outcome.data.updated} 个，当前状态 ${outcome.data.state}，名单版本 v${outcome.data.version}。`,
+      );
+      message.success("解封已生效");
+      invalidateAll();
+    },
+    onError: (error) => {
+      const text = errorText(error, "解封失败");
+      setUnblockError(text);
+      message.error(text);
+    },
+  });
+
+  const rotateMutation = useMutation({
+    mutationFn: (listId: string) => rotateListDek({ ...context, listId }),
+    onSuccess: (outcome) => {
+      setNotice(
+        `名单 ${outcome.data.listId} DEK 已轮换到 v${outcome.data.dekVersion}，名单版本 v${outcome.data.listVersion}，目标区域 ${outcome.data.regions.length} 个；历史条目仍按旧 DEK 版本可读。`,
+      );
+      message.success("DEK 轮换完成");
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, "DEK 轮换失败")),
+  });
+
+  const reclaimMutation = useMutation({
+    mutationFn: () => reclaimLists(context),
+    onSuccess: (outcome) => {
+      setNotice(
+        `到期回收完成：过期条目 ${outcome.data.expiredEntries} 条，过期名单 ${outcome.data.expiredLists} 个。`,
+      );
+      message.success("到期回收完成");
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, "到期回收失败")),
+  });
+
+  const submitCreate = () => {
+    if (!createForm.name.trim()) {
+      setCreateError("请填写名单名称（1-128 字符）。");
+      return;
+    }
+    if (createForm.name.trim().length > 128) {
+      setCreateError("名单名称不能超过 128 字符。");
+      return;
+    }
+    if (createForm.targetRegions.length === 0) {
+      setCreateError("至少选择一个目标区域。");
+      return;
+    }
+    for (const [field, label] of [
+      [createForm.effectiveFrom, "生效开始时间"],
+      [createForm.effectiveUntil, "生效结束时间"],
+      [createForm.expireAt, "到期时间"],
+    ] as const) {
+      if (field.trim() && Number.isNaN(Date.parse(field.trim()))) {
+        setCreateError(`${label} 必须为合法 RFC3339 时间。`);
+        return;
+      }
+    }
+    if (
+      createForm.effectiveFrom.trim() &&
+      createForm.effectiveUntil.trim() &&
+      Date.parse(createForm.effectiveFrom.trim()) >= Date.parse(createForm.effectiveUntil.trim())
+    ) {
+      setCreateError("生效开始时间必须早于结束时间。");
+      return;
+    }
+    setCreateError(null);
+    createMutation.mutate();
+  };
+
+  const submitImport = () => {
+    if (!selectedList) {
+      return;
+    }
+    if (!importContent.trim()) {
+      setImportError("请填写导入内容；XLSX 需提供 base64 编码（支持 data URL 前缀）。");
+      return;
+    }
+    setImportError(null);
+    setImportReport(null);
+    importMutation.mutate(selectedList.listId);
+  };
+
+  const submitUnblock = () => {
+    if (!selectedList) {
+      return;
+    }
+    if (!unblockEntryId.trim() && !unblockValue.trim()) {
+      setUnblockError("entryId 与 value 至少填写一个；优先按 entryId 解封。");
+      return;
+    }
+    if (!unblockReason.trim()) {
+      setUnblockError("请填写解封原因（1-500 字符），原因会写入审计。");
+      return;
+    }
+    if (unblockReason.trim().length > 500) {
+      setUnblockError("解封原因不能超过 500 字符。");
+      return;
+    }
+    setUnblockError(null);
+    unblockMutation.mutate(selectedList.listId);
+  };
+
+  const openImport = () => {
+    setImportFormat("CSV");
+    setImportMode("CREATE");
+    setImportContent("value,matchType,source\n203.0.113.9,EXACT,IMPORT\n");
+    setImportReport(null);
+    setImportError(null);
+    setImportOpen(true);
+  };
+
+  const openUnblock = (entry?: ListEntry) => {
+    setUnblockEntryId(entry?.entryId ?? "");
+    setUnblockValue("");
+    setUnblockReason("");
+    setUnblockError(null);
+    setUnblockOpen(true);
+  };
+
+  const regionName = (regionId: string) =>
+    regions.find((item) => item.id === regionId)?.name ?? regionId;
+
+  const listColumns: DataTableColumn<ListRecord>[] = [
+    {
+      key: "name",
+      title: "名单名称 / ID",
+      width: 220,
+      render: (record) => (
+        <Space direction="vertical" size={2}>
+          <Typography.Text strong>{record.name}</Typography.Text>
+          <Typography.Text code>{record.listId}</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "matchType",
+      title: "匹配类型",
+      width: 110,
+      render: (record) => MATCH_TYPE_LABELS[record.matchType] ?? record.matchType,
+    },
+    {
+      key: "targetRegions",
+      title: "目标区域",
+      width: 200,
+      render: (record) =>
+        record.targetRegions.length > 0
+          ? record.targetRegions.map((id) => regionName(id)).join("、")
+          : "—",
+    },
+    {
+      key: "state",
+      title: "状态",
+      width: 100,
+      render: (record) => (
+        <Tag color={LIST_STATE_COLORS[record.state]}>{LIST_STATE_LABELS[record.state]}</Tag>
+      ),
+    },
+    {
+      key: "version",
+      title: "版本 / DEK",
+      width: 110,
+      render: (record) => `v${record.version} / DEK v${record.currentDekVersion}`,
+    },
+    {
+      key: "window",
+      title: "生效窗口 / 到期",
+      width: 230,
+      render: (record) =>
+        formatWindow(record.effectiveFrom, record.effectiveUntil, record.expireAt),
+    },
+    {
+      key: "updatedAt",
+      title: "更新时间",
+      width: 190,
+      render: (record) => formatDateTime(record.updatedAt),
+    },
+    {
+      key: "actions",
+      title: "操作",
+      width: 210,
+      render: (record) => (
+        <Space size={4} wrap>
+          <Button
+            size="small"
+            type={selectedList?.listId === record.listId ? "primary" : "default"}
+            onClick={() => {
+              setSelectedList(record);
+              setEntriesPage(1);
+            }}
+          >
+            条目与导入
+          </Button>
+          <Button
+            size="small"
+            disabled={!canWrite}
+            onClick={() => {
+              setSelectedList(record);
+              openUnblock();
+            }}
+          >
+            解封
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  const entryColumns: DataTableColumn<ListEntry>[] = [
+    {
+      key: "value",
+      title: "条目值（脱敏占位）",
+      width: 170,
+      render: (record) => (
+        <Space direction="vertical" size={2}>
+          <Typography.Text>{record.valueMasked}</Typography.Text>
+          <Typography.Text type="secondary" title={record.valueHmac}>
+            HMAC {truncateHash(record.valueHmac)}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "matchType",
+      title: "匹配类型",
+      width: 100,
+      render: (record) => MATCH_TYPE_LABELS[record.matchType] ?? record.matchType,
+    },
+    {
+      key: "state",
+      title: "状态",
+      width: 120,
+      render: (record) => (
+        <Tag color={ENTRY_STATE_COLORS[record.state]}>
+          {ENTRY_STATE_LABELS[record.state] ?? record.state}
+        </Tag>
+      ),
+    },
+    {
+      key: "source",
+      title: "来源",
+      width: 110,
+      render: (record) => record.source,
+    },
+    {
+      key: "dekVersion",
+      title: "DEK 版本",
+      width: 90,
+      render: (record) => `v${record.dekVersion}`,
+    },
+    {
+      key: "window",
+      title: "生效窗口 / 到期",
+      width: 220,
+      render: (record) =>
+        formatWindow(record.effectiveFrom, record.effectiveUntil, record.expireAt),
+    },
+    {
+      key: "actions",
+      title: "操作",
+      width: 100,
+      render: (record) => (
+        <Button size="small" disabled={!canWrite || record.state !== "ACTIVE"} onClick={() => openUnblock(record)}>
+          解封
+        </Button>
+      ),
+    },
+  ];
+
+  const reportErrorColumns: DataTableColumn<ListImportReport["errors"][number]>[] = [
+    {
+      key: "row",
+      title: "行号",
+      width: 80,
+      render: (record) => record.row,
+    },
+    {
+      key: "field",
+      title: "字段",
+      width: 120,
+      render: (record) => record.field,
+    },
+    {
+      key: "reason",
+      title: "失败原因",
+      render: (record) => record.reason,
+    },
+  ];
+
+  const lists = listsQuery.data?.items ?? [];
+  const total = listsQuery.data?.total ?? 0;
+  const entries = entriesQuery.data?.items ?? [];
+  const entriesTotal = entriesQuery.data?.total ?? 0;
+  const loading = listsQuery.isLoading;
+  const error = listsQuery.error;
+  const empty = !loading && !error && total === 0;
+  const canaryHint = canWrite
+    ? "名单变更（创建、导入、解封、DEK 轮换、到期回收）会写入控制面审计 list.* 与区域审计哈希链；导入内容仅用于加密入库，不回显明文。"
+    : "当前角色只读：查看名单需要 list:read，创建、导入、解封、DEK 轮换与到期回收需要 list:write（OPERATOR/ADMIN）。";
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <PageHeader
+        title="名单管理"
+        description={`名单定义、批量导入错误回执、自动拉黑/解封、生效窗口与跨域信封加密（仅展示脱敏占位与 HMAC）。当前区域：${region.name}。`}
+        extra={
+          <Space wrap>
+            <Button
+              onClick={() => {
+                void listsQuery.refetch();
+                if (selectedList) {
+                  void entriesQuery.refetch();
+                }
+              }}
+              disabled={!canRead}
+            >
+              刷新
+            </Button>
+            <Button
+              disabled={!canWrite}
+              loading={reclaimMutation.isPending}
+              onClick={() =>
+                Modal.confirm({
+                  title: "确认执行到期回收？",
+                  content: "将回收已到期条目与过期名单并写入审计，操作可重复执行。",
+                  okText: "确认回收",
+                  cancelText: "取消",
+                  onOk: () => reclaimMutation.mutateAsync(),
+                })
+              }
+            >
+              到期回收
+            </Button>
+            <Button
+              type="primary"
+              disabled={!canWrite}
+              onClick={() => {
+                setCreateForm(initialCreateForm(region.id));
+                setCreateError(null);
+                setCreateOpen(true);
+              }}
+            >
+              新建名单
+            </Button>
+          </Space>
+        }
+      />
+
+      <Alert
+        type="info"
+        showIcon
+        message="名单审计与数据边界"
+        description={
+          <Space direction="vertical" size={2}>
+            <span>{canaryHint}</span>
+            <Link to="/audit?action=list.create">在审计查询中查看 list.* 记录</Link>
+          </Space>
+        }
+      />
+
+      {!canWrite && canRead ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="当前角色只读"
+          description="创建、导入、解封、DEK 轮换与到期回收需要 list:write 权限，请切换到“区域运营”或“中心管理员”后操作。"
+        />
+      ) : null}
+
+      {notice ? (
+        <Alert type="success" showIcon closable message="最近一次名单操作" description={notice} onClose={() => setNotice(null)} />
+      ) : null}
+
+      <Card size="small" title="名单列表与筛选">
+        <Space wrap size={12} style={{ marginBottom: 12 }}>
+          <Space direction="vertical" size={2}>
+            <span>状态筛选</span>
+            <FilterSelect
+              ariaLabel="名单状态筛选"
+              placeholder="全部状态"
+              value={stateFilter}
+              options={STATE_OPTIONS}
+              onChange={(value) => {
+                setStateFilter(value as ListState | undefined);
+                setPage(1);
+              }}
+              width={180}
+            />
+          </Space>
+          <Space direction="vertical" size={2}>
+            <span>名称过滤</span>
+            <Input
+              aria-label="名单名称过滤"
+              value={nameFilter}
+              onChange={(event) => {
+                setNameFilter(event.target.value);
+                setPage(1);
+              }}
+              placeholder="输入名单名称"
+              style={{ width: 220 }}
+              allowClear
+            />
+          </Space>
+        </Space>
+
+        <AsyncPage
+          loading={loading}
+          error={error}
+          forbidden={!canRead}
+          forbiddenTitle="无权限访问名单管理"
+          loadingLabel="正在加载名单与脱敏条目…"
+          empty={empty}
+          emptyTitle="当前数据范围暂无名单"
+          emptyDescription={`${tenant.name} / ${region.name} 尚未创建名单，可点击“新建名单”创建。`}
+          partial={false}
+          failedRegions={[]}
+          onRetry={() => void listsQuery.refetch()}
+        >
+          <DataTable<ListRecord>
+            caption="名单列表"
+            columns={listColumns}
+            rows={lists}
+            rowKey={(record) => record.listId}
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={total}
+            onPageChange={setPage}
+          />
+        </AsyncPage>
+      </Card>
+
+      {selectedList ? (
+        <Card
+          size="small"
+          title={`名单详情与条目：${selectedList.name}`}
+          extra={
+            <Space wrap>
+              <Button size="small" disabled={!canWrite} onClick={openImport}>
+                批量导入
+              </Button>
+              <Button size="small" disabled={!canWrite} onClick={() => openUnblock()}>
+                按条目/值解封
+              </Button>
+              <Button
+                size="small"
+                disabled={!canWrite}
+                loading={rotateMutation.isPending}
+                onClick={() =>
+                  Modal.confirm({
+                    title: `确认轮换名单 ${selectedList.name} 的 DEK？`,
+                    content:
+                      "将生成新 DEK 版本并按目标区域 KEK 分别封装；新条目使用新 DEK，历史条目仍可按旧版本读取。",
+                    okText: "确认轮换",
+                    cancelText: "取消",
+                    onOk: () => rotateMutation.mutateAsync(selectedList.listId),
+                  })
+                }
+              >
+                轮换 DEK
+              </Button>
+            </Space>
+          }
+        >
+          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
+              <Descriptions.Item label="名单 ID">
+                <Typography.Text code>{selectedList.listId}</Typography.Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="匹配类型">
+                {MATCH_TYPE_LABELS[selectedList.matchType] ?? selectedList.matchType}
+              </Descriptions.Item>
+              <Descriptions.Item label="状态">
+                <Tag color={LIST_STATE_COLORS[selectedList.state]}>
+                  {LIST_STATE_LABELS[selectedList.state]}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="目标区域">
+                {selectedList.targetRegions.map((id) => regionName(id)).join("、") || "—"}
+              </Descriptions.Item>
+              <Descriptions.Item label="来源">{selectedList.source}</Descriptions.Item>
+              <Descriptions.Item label="版本 / DEK">
+                v{selectedList.version} / DEK v{selectedList.currentDekVersion}
+              </Descriptions.Item>
+              <Descriptions.Item label="生效窗口 / 到期" span={2}>
+                {formatWindow(
+                  selectedList.effectiveFrom,
+                  selectedList.effectiveUntil,
+                  selectedList.expireAt,
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="描述" span={3}>
+                {selectedList.description || "—"}
+              </Descriptions.Item>
+            </Descriptions>
+
+            {entriesQuery.isLoading ? (
+              <PageLoading label="正在加载脱敏条目…" />
+            ) : entriesQuery.error ? (
+              <Alert
+                type="error"
+                showIcon
+                message="条目加载失败"
+                description={errorText(entriesQuery.error, "请稍后重试")}
+                action={
+                  <Button size="small" onClick={() => void entriesQuery.refetch()}>
+                    重试
+                  </Button>
+                }
+              />
+            ) : (
+              <DataTable<ListEntry>
+                caption="名单条目（脱敏与 HMAC 索引）"
+                columns={entryColumns}
+                rows={entries}
+                rowKey={(record) => record.entryId}
+                page={entriesPage}
+                pageSize={PAGE_SIZE}
+                total={entriesTotal}
+                onPageChange={setEntriesPage}
+              />
+            )}
+          </Space>
+        </Card>
+      ) : null}
+
+      <Modal
+        title="新建名单"
+        open={createOpen}
+        onCancel={() => setCreateOpen(false)}
+        onOk={submitCreate}
+        okText="创建名单"
+        cancelText="取消"
+        confirmLoading={createMutation.isPending}
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          {createError ? <Alert type="error" showIcon message={createError} /> : null}
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>名单名称</span>
+            <Input
+              aria-label="名单名称"
+              value={createForm.name}
+              onChange={(event) => setCreateForm({ ...createForm, name: event.target.value })}
+              placeholder="例如：未授权 USB 设备名单"
+              maxLength={128}
+            />
+          </Space>
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>匹配类型</span>
+            <FilterSelect
+              ariaLabel="匹配类型"
+              placeholder="精确匹配（EXACT）"
+              value={createForm.matchType === "EXACT" ? undefined : createForm.matchType}
+              options={MATCH_TYPE_OPTIONS.filter((option) => option.value !== "EXACT")}
+              onChange={(value) =>
+                setCreateForm({
+                  ...createForm,
+                  matchType: (value as ListMatchType | undefined) ?? "EXACT",
+                })
+              }
+              width={220}
+            />
+          </Space>
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>目标生效区域（跨域信封加密按目标区域 KEK 封装）</span>
+            <Space wrap>
+              {regions.map((item) => (
+                <Checkbox
+                  key={item.id}
+                  checked={createForm.targetRegions.includes(item.id)}
+                  onChange={(event) =>
+                    setCreateForm({
+                      ...createForm,
+                      targetRegions: event.target.checked
+                        ? [...createForm.targetRegions, item.id]
+                        : createForm.targetRegions.filter((id) => id !== item.id),
+                    })
+                  }
+                >
+                  {item.name}
+                </Checkbox>
+              ))}
+            </Space>
+          </Space>
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>来源</span>
+            <Input
+              aria-label="来源"
+              value={createForm.source}
+              onChange={(event) => setCreateForm({ ...createForm, source: event.target.value })}
+              placeholder="MANUAL"
+              maxLength={64}
+            />
+          </Space>
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>描述</span>
+            <Input
+              aria-label="描述"
+              value={createForm.description}
+              onChange={(event) =>
+                setCreateForm({ ...createForm, description: event.target.value })
+              }
+              placeholder="可选，最多 500 字符"
+              maxLength={500}
+            />
+          </Space>
+          <Space wrap size={8}>
+            <Space direction="vertical" size={2}>
+              <span>生效开始时间（RFC3339，可选）</span>
+              <Input
+                aria-label="名单生效开始时间"
+                value={createForm.effectiveFrom}
+                onChange={(event) =>
+                  setCreateForm({ ...createForm, effectiveFrom: event.target.value })
+                }
+                placeholder="2026-12-24T00:00:00Z"
+                style={{ width: 210 }}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>生效结束时间（RFC3339，可选）</span>
+              <Input
+                aria-label="名单生效结束时间"
+                value={createForm.effectiveUntil}
+                onChange={(event) =>
+                  setCreateForm({ ...createForm, effectiveUntil: event.target.value })
+                }
+                placeholder="2026-12-25T00:00:00Z"
+                style={{ width: 210 }}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>到期时间（RFC3339，可选）</span>
+              <Input
+                aria-label="名单到期时间"
+                value={createForm.expireAt}
+                onChange={(event) => setCreateForm({ ...createForm, expireAt: event.target.value })}
+                placeholder="2026-12-26T00:00:00Z"
+                style={{ width: 210 }}
+              />
+            </Space>
+          </Space>
+        </Space>
+      </Modal>
+
+      <Modal
+        title={`批量导入条目${selectedList ? `：${selectedList.name}` : ""}`}
+        open={importOpen}
+        onCancel={() => setImportOpen(false)}
+        onOk={submitImport}
+        okText="开始导入"
+        cancelText="关闭"
+        confirmLoading={importMutation.isPending}
+        width={760}
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <Typography.Text type="secondary">
+            CSV/TSV 首行需包含 value 列，可选 matchType/source/reason/expireAt/effectiveFrom/effectiveUntil；
+            JSON 支持数组或 entries 包装对象；XLSX 的 content 需为工作簿 base64 编码（支持 data URL 前缀）。
+            逐行失败仅返回行号、字段与原因，不回显 L3 明文。
+          </Typography.Text>
+          <Space wrap size={12}>
+            <Space direction="vertical" size={2}>
+              <span>导入格式</span>
+              <FilterSelect
+                ariaLabel="导入格式"
+                placeholder="CSV"
+                value={importFormat === "CSV" ? undefined : importFormat}
+                options={FORMAT_OPTIONS.filter((option) => option.value !== "CSV")}
+                onChange={(value) => setImportFormat((value as ListFormat | undefined) ?? "CSV")}
+                width={200}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>写入模式</span>
+              <FilterSelect
+                ariaLabel="写入模式"
+                placeholder="仅创建（CREATE）"
+                value={importMode === "CREATE" ? undefined : importMode}
+                options={MODE_OPTIONS.filter((option) => option.value !== "CREATE")}
+                onChange={(value) =>
+                  setImportMode((value as ListImportMode | undefined) ?? "CREATE")
+                }
+                width={200}
+              />
+            </Space>
+          </Space>
+          <Input.TextArea
+            aria-label="导入内容"
+            value={importContent}
+            onChange={(event) => setImportContent(event.target.value)}
+            autoSize={{ minRows: 8, maxRows: 16 }}
+            spellCheck={false}
+          />
+          {importError ? <Alert type="error" showIcon message={importError} /> : null}
+          {importReport ? (
+            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+              <Alert
+                type={importReport.failed > 0 ? "warning" : "success"}
+                showIcon
+                message={`导入回执 ${importReport.reportId}`}
+                description={`格式 ${importReport.format} / 模式 ${importReport.mode} / 名单版本 v${importReport.listVersion}：总计 ${importReport.total}，创建 ${importReport.created}，更新 ${importReport.updated}，跳过 ${importReport.skipped}，失败 ${importReport.failed}。`}
+              />
+              {importReport.errors.length > 0 ? (
+                <DataTable<ListImportReport["errors"][number]>
+                  caption="导入错误回执"
+                  columns={reportErrorColumns}
+                  rows={importReport.errors}
+                  rowKey={(record) => `${record.row}-${record.field}-${record.reason}`}
+                  page={1}
+                  pageSize={Math.max(importReport.errors.length, 10)}
+                  total={importReport.errors.length}
+                  onPageChange={() => undefined}
+                />
+              ) : null}
+            </Space>
+          ) : null}
+        </Space>
+      </Modal>
+
+      <Modal
+        title={`解封名单条目${selectedList ? `：${selectedList.name}` : ""}`}
+        open={unblockOpen}
+        onCancel={() => setUnblockOpen(false)}
+        onOk={submitUnblock}
+        okText="确认解封"
+        cancelText="取消"
+        confirmLoading={unblockMutation.isPending}
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          {unblockError ? <Alert type="error" showIcon message={unblockError} /> : null}
+          <Typography.Text type="secondary">
+            entryId 与 value 至少填写一个；解封仅作用于当前租户/区域与名单目标区域副本，原因会写入审计。
+          </Typography.Text>
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>条目 ID（entryId）</span>
+            <Input
+              aria-label="解封条目 ID"
+              value={unblockEntryId}
+              onChange={(event) => setUnblockEntryId(event.target.value)}
+              placeholder="从条目列表选择或留空按值解封"
+            />
+          </Space>
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>条目值（value，按值定位时填写）</span>
+            <Input
+              aria-label="解封条目值"
+              value={unblockValue}
+              onChange={(event) => setUnblockValue(event.target.value)}
+              placeholder="仅在服务端定位条目时使用，不写入审计"
+              maxLength={1024}
+            />
+          </Space>
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>解封原因</span>
+            <Input
+              aria-label="解封原因"
+              value={unblockReason}
+              onChange={(event) => setUnblockReason(event.target.value)}
+              placeholder="例如：误报复核确认解封"
+              maxLength={500}
+            />
+          </Space>
+        </Space>
+      </Modal>
+    </Space>
+  );
+}

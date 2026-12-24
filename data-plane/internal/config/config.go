@@ -8,24 +8,55 @@ import (
 )
 
 type Config struct {
-	Addr        string
-	RegionID    string
-	Version     string
-	Ingest      Ingest
-	Detection   Detection
-	L3          L3
-	Delivery    Delivery
-	Enforcement Enforcement
-	Alerting    Alerting
-	Demo        Demo
-	Autonomy    Autonomy
-	Lists       Lists
+	Addr         string
+	RegionID     string
+	Version      string
+	Ingest       Ingest
+	Detection    Detection
+	L3           L3
+	Delivery     Delivery
+	Enforcement  Enforcement
+	Alerting     Alerting
+	Demo         Demo
+	Autonomy     Autonomy
+	Lists        Lists
+	AuditArchive AuditArchive
+	Admission    Admission
 }
 
-// Lists 配置名单高级能力内部端点；RegionKeyID 为空时按 regionId 解析区域 KEK。
+// Admission 配置准入联动（802.1X/MAB/Portal、RADIUS CoA、DHCP 强制）；开发态使用协议替身模式。
+// 共享密钥仅从环境变量或 Secret 文件读取，不写入代码或仓库。
+type Admission struct {
+	Enabled          bool
+	Mode             string
+	AuthorizedVLAN   string
+	QuarantineVLAN   string
+	NASID            string
+	RadiusSecret     string
+	RadiusSecretFile string
+	Timeout          time.Duration
+	Attempts         int
+}
+
+// AuditArchive 配置审计冷热分层归档、WORM 对象存储替身与每日根哈希锚定（M3-07）。
+type AuditArchive struct {
+	Enabled               bool
+	WORMStoreDir          string
+	StateDir              string
+	HotRetentionDays      int
+	ArchiveRetentionYears int
+	ScheduleInterval      time.Duration
+	MaxBatch              int
+	MaxPending            int
+	ControlPlaneURL       string
+}
+
+// Lists 配置名单高级能力内部端点；RegionKeyID 为默认区域 KEK（与 RegionKeyIDs 互斥），
+// RegionKeyIDs 为 regionId=keyId;... 区域映射（优先于默认值），均为空时按 regionId 解析区域 KEK。
 type Lists struct {
-	Enabled     bool
-	RegionKeyID string
+	Enabled      bool
+	RegionKeyID  string
+	RegionKeyIDs string
 }
 
 // Autonomy 配置区域自治对账：中心期望状态来源、本地快照缓存与实际生效快照路径。
@@ -277,8 +308,31 @@ func Load() Config {
 			ReconcileInterval:  durationEnv("AUTONOMY_RECONCILE_INTERVAL", 5*time.Minute),
 		},
 		Lists: Lists{
-			Enabled:     envBool("LISTS_ENABLED", false),
-			RegionKeyID: env("LISTS_REGION_KEY_ID", ""),
+			Enabled:      envBool("LISTS_ENABLED", false),
+			RegionKeyID:  env("LISTS_REGION_KEY_ID", ""),
+			RegionKeyIDs: env("LISTS_REGION_KEY_IDS", ""),
+		},
+		AuditArchive: AuditArchive{
+			Enabled:               envBool("AUDIT_ARCHIVE_ENABLED", false),
+			WORMStoreDir:          env("AUDIT_ARCHIVE_WORM_DIR", ".artifacts/audit-worm"),
+			StateDir:              env("AUDIT_ARCHIVE_STATE_DIR", ".artifacts/audit-archive"),
+			HotRetentionDays:      intEnv("AUDIT_HOT_RETENTION_DAYS", 180),
+			ArchiveRetentionYears: intEnv("AUDIT_ARCHIVE_RETENTION_YEARS", 3),
+			ScheduleInterval:      durationEnv("AUDIT_ARCHIVE_INTERVAL", 24*time.Hour),
+			MaxBatch:              intEnv("AUDIT_ARCHIVE_MAX_BATCH", 5000),
+			MaxPending:            intEnv("AUDIT_ARCHIVE_MAX_PENDING", 100),
+			ControlPlaneURL:       env("AUDIT_ARCHIVE_CONTROL_PLANE_URL", env("DEMO_CONTROL_PLANE_URL", "http://127.0.0.1:8080")),
+		},
+		Admission: Admission{
+			Enabled:          envBool("ADMISSION_ENABLED", false),
+			Mode:             env("ADMISSION_MODE", "simulator"),
+			AuthorizedVLAN:   env("ADMISSION_AUTHORIZED_VLAN", "100"),
+			QuarantineVLAN:   env("ADMISSION_QUARANTINE_VLAN", "999"),
+			NASID:            env("ADMISSION_NAS_ID", "nas-sim"),
+			RadiusSecret:     os.Getenv("ADMISSION_RADIUS_SECRET"),
+			RadiusSecretFile: os.Getenv("ADMISSION_RADIUS_SECRET_FILE"),
+			Timeout:          durationEnv("ADMISSION_TIMEOUT", 2*time.Second),
+			Attempts:         intEnv("ADMISSION_ATTEMPTS", 3),
 		},
 	}
 }

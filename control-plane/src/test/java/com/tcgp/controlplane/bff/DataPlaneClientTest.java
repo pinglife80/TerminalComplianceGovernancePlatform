@@ -584,6 +584,50 @@ class DataPlaneClientTest {
     }
 
     @Test
+    void proxiesAuditArchiveListRunAndVerifyToRegionDataPlane() {
+        server.expect(requestTo("http://data-plane/api/v1/audit-archives"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"items":[{"archiveId":"region:22222222-2222-4222-8222-222222222222|1|2"}]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/audit-archives:run"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andExpect(header("X-Roles", "AUDITOR,VIEWER"))
+                .andRespond(withSuccess(
+                        """
+                        {"archived":[],"anchor":{"anchorDate":"2026-12-24"},"pending":0,"dropped":0,
+                        "executedAt":"2026-12-24T00:00:00Z"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/audit-archives:verify"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"valid":true,"chain":{"valid":true,"chainScope":"region:22222222-2222-4222-8222-222222222222",
+                        "length":0,"rootHash":"0000000000000000000000000000000000000000000000000000000000000000","problems":[]},
+                        "archives":[],"anchors":[],"problems":[],"checkedAt":"2026-12-24T00:00:00Z"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        Map<String, Object> archives = client.listAuditArchives(context(), TENANT_ID, REGION_ID);
+        Map<String, Object> run = client.runAuditArchive(context(), TENANT_ID, REGION_ID);
+        Map<String, Object> verify = client.verifyAuditArchives(context(), TENANT_ID, REGION_ID);
+
+        server.verify();
+        assertThat(archives).containsKey("items");
+        assertThat(run).containsEntry("pending", 0).containsEntry("dropped", 0);
+        assertThat(verify).containsEntry("valid", true);
+    }
+
+    @Test
     void queriesFederationAggregateWithScopeHeadersAndFilters() {
         server.expect(requestTo("http://data-plane/api/v1/federation/query"))
                 .andExpect(method(HttpMethod.POST))
@@ -652,6 +696,141 @@ class DataPlaneClientTest {
         assertThat(unavailable.code()).isEqualTo("DEP_503");
     }
 
+    @Test
+    void proxiesAdmissionStatusEventsSessionAndRestoreToRegionDataPlane() {
+        String device = "a".repeat(64);
+        server.expect(requestTo("http://data-plane/api/v1/admission/status"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andExpect(header("X-Roles", "AUDITOR,VIEWER"))
+                .andRespond(withSuccess(
+                        """
+                        {"enabled":true,"mode":"simulator","tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222","authorizedVlan":"100",
+                        "quarantineVlan":"999","activeSessions":1,
+                        "radiusCoa":{"requests":2,"acks":2,"naks":0,"failures":0},
+                        "dhcp":{"leases":1,"blocked":0,"forceRenews":1,"naks":0}}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/admission/sessions/" + device))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222","deviceIdHash":"__DEVICE__",
+                        "sessionId":"adm-1","method":"DOT1X","nasId":"nas-sim",
+                        "state":"AUTHORIZED","vlan":"100",
+                        "dhcpLease":{"state":"NONE","blocked":false,"address":"","leaseUntil":null},
+                        "readbackVerified":true,"readbackAt":"2026-12-24T00:00:00Z",
+                        "updatedAt":"2026-12-24T00:00:00Z","revision":1}
+                        """.replace("__DEVICE__", device),
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/admission/events"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"eventId\":\"evt-1\"")))
+                .andExpect(content().string(containsString("\"method\":\"MAB\"")))
+                .andExpect(content().string(containsString("\"deviceIdHash\":\"" + device + "\"")))
+                .andRespond(withSuccess(
+                        """
+                        {"accepted":true,"replayed":false,"reason":"",
+                        "session":{"tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222","deviceIdHash":"__DEVICE__",
+                        "sessionId":"adm-1","method":"MAB","nasId":"nas-sim",
+                        "state":"AUTHORIZED","vlan":"100",
+                        "dhcpLease":{"state":"NONE","blocked":false,"address":"","leaseUntil":null},
+                        "readbackVerified":true,"readbackAt":"2026-12-24T00:00:00Z",
+                        "updatedAt":"2026-12-24T00:00:00Z","revision":1},
+                        "occurredAt":"2026-12-24T00:00:00Z"}
+                        """.replace("__DEVICE__", device),
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/admission/sessions/" + device + "/restore"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andRespond(withSuccess(
+                        """
+                        {"restored":true,"changed":true,"reason":"",
+                        "session":{"tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222","deviceIdHash":"__DEVICE__",
+                        "sessionId":"adm-1","method":"MAB","nasId":"nas-sim",
+                        "state":"AUTHORIZED","vlan":"100",
+                        "dhcpLease":{"state":"NONE","blocked":false,"address":"","leaseUntil":null},
+                        "readbackVerified":true,"readbackAt":"2026-12-24T00:00:00Z",
+                        "updatedAt":"2026-12-24T00:00:00Z","revision":2},
+                        "at":"2026-12-24T00:00:00Z"}
+                        """.replace("__DEVICE__", device),
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.AdmissionStatus status = client.getAdmissionStatus(context(), TENANT_ID, REGION_ID);
+        DataPlaneClient.AdmissionSessionView view = client.getAdmissionSession(context(), TENANT_ID, REGION_ID, device);
+        DataPlaneClient.AdmissionEventResult event = client.ingestAdmissionEvent(
+                context(), TENANT_ID, REGION_ID,
+                Map.of("eventId", "evt-1", "method", "MAB", "deviceIdHash", device));
+        DataPlaneClient.AdmissionRestoreResult restore =
+                client.restoreAdmissionSession(context(), TENANT_ID, REGION_ID, device);
+
+        server.verify();
+        assertThat(status.mode()).isEqualTo("simulator");
+        assertThat(status.radiusCoa().acks()).isEqualTo(2);
+        assertThat(status.dhcp().forceRenews()).isEqualTo(1);
+        assertThat(view.state()).isEqualTo("AUTHORIZED");
+        assertThat(view.dhcpLease().blocked()).isFalse();
+        assertThat(event.accepted()).isTrue();
+        assertThat(restore.restored()).isTrue();
+    }
+
+    @Test
+    void proxiesComplianceReportAggregationWithScopeHeadersAndFilters() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/reports/compliance"
+                                + "?from=2026-12-22T00:00:00Z&to=2026-12-23T00:00:00Z"
+                                + "&timezone=UTC&ruleId=R-USB-001"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andExpect(header("X-Region-Id", REGION_ID.toString()))
+                .andExpect(header("X-Roles", "AUDITOR,VIEWER"))
+                .andRespond(withSuccess(
+                        """
+                        {"tenantId":"11111111-1111-4111-8111-111111111111",
+                        "regionId":"22222222-2222-4222-8222-222222222222",
+                        "from":"2026-12-22T00:00:00Z","to":"2026-12-23T00:00:00Z",
+                        "fromLocal":"2026-12-22 00:00:00 +00:00",
+                        "toLocal":"2026-12-23 00:00:00 +00:00",
+                        "timezone":"UTC","generatedAt":"2026-12-23T00:00:00Z",
+                        "metricDefinitions":{"complianceRate":"PASS/total"},
+                        "summary":{"totalDevices":4,"evaluatedDevices":3,"coverageRate":0.75,
+                        "complianceTotal":6,"pass":3,"fail":2,"unknown":1,"complianceRate":0.5,
+                        "actionTotal":3,"effective":2,"failed":1,"rolledBack":0,"otherActions":0,
+                        "enforcementRate":0.6667,"falsePositiveRate":0,
+                        "alertTotal":1,"alertOpen":1,"alertResolved":0,"alertClosed":0},
+                        "byRule":[{"ruleId":"R-USB-001","ruleVersion":"v1","total":6,
+                        "pass":3,"fail":2,"unknown":1,"complianceRate":0.5,
+                        "actionTotal":3,"effective":2,"failed":1,"rolledBack":0,
+                        "enforcementRate":0.6667,"falsePositiveRate":0}]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        DataPlaneClient.ComplianceReport report = client.getComplianceReport(
+                context(),
+                TENANT_ID,
+                REGION_ID,
+                Instant.parse("2026-12-22T00:00:00Z"),
+                Instant.parse("2026-12-23T00:00:00Z"),
+                " UTC ",
+                " R-USB-001 ");
+
+        server.verify();
+        assertThat(report.summary().complianceTotal()).isEqualTo(6);
+        assertThat(report.summary().complianceRate()).isEqualTo(0.5);
+        assertThat(report.byRule()).singleElement().satisfies(rule -> {
+            assertThat(rule.ruleId()).isEqualTo("R-USB-001");
+            assertThat(rule.enforcementRate()).isEqualTo(0.6667);
+        });
+    }
+
     // M3-01/系统设计 §11、§14.1：中心按 REGION_DATA_PLANE_ROUTES 将查询路由到对应区域数据面，未配置回退默认地址。
     @Test
     void routesQueriesToRegionSpecificDataPlaneAndFallsBackToDefault() {
@@ -710,6 +889,57 @@ class DataPlaneClientTest {
                         () -> DataPlaneClient.parseRegionRoutes(REGION_ID + "=region-east:8081"),
                         IllegalStateException.class))
                 .isNotNull();
+    }
+
+    @Test
+    void forwardsListsAndAutonomyRequestsWithScopeHeaders() {
+        server.expect(requestTo("http://data-plane/api/v1/lists?page=2&pageSize=20&state=ACTIVE&name=block"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andRespond(withSuccess("{\"items\":[],\"page\":2,\"pageSize\":20,\"total\":0}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/lists"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"name\":\"block\"")))
+                .andRespond(withSuccess("{\"listId\":\"lst-1\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/lists/lst-1/entries:import"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"format\":\"CSV\"")))
+                .andRespond(withSuccess("{\"reportId\":\"imp-1\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/lists:reclaim"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"expiredEntries\":1}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/autonomy/status"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"state\":\"ONLINE\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/autonomy/reconcile"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"state\":\"ONLINE\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/autonomy/conflicts/R-1:confirm"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"status\":\"CONFIRMED\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/autonomy/diff"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("tenantId,regionId,state\n", MediaType.parseMediaType("text/csv")));
+
+        assertThat(client.listLists(context(), TENANT_ID, REGION_ID, 2, 20, " ACTIVE ", " block ").get("total"))
+                .isEqualTo(0);
+        assertThat(client.createList(context(), TENANT_ID, REGION_ID, Map.of("name", "block")).get("listId"))
+                .isEqualTo("lst-1");
+        assertThat(client.importListEntries(
+                        context(), TENANT_ID, REGION_ID, "lst-1", Map.of("format", "CSV")).get("reportId"))
+                .isEqualTo("imp-1");
+        assertThat(client.reclaimLists(context(), TENANT_ID, REGION_ID).get("expiredEntries"))
+                .isEqualTo(1);
+        assertThat(client.getAutonomyStatus(context(), TENANT_ID, REGION_ID).get("state"))
+                .isEqualTo("ONLINE");
+        assertThat(client.reconcileAutonomy(context(), TENANT_ID, REGION_ID).get("state"))
+                .isEqualTo("ONLINE");
+        assertThat(client.confirmAutonomyConflict(context(), TENANT_ID, REGION_ID, "R-1").get("status"))
+                .isEqualTo("CONFIRMED");
+        assertThat(client.exportAutonomyDiff(context(), TENANT_ID, REGION_ID))
+                .contains("tenantId,regionId,state");
+        server.verify();
     }
 
     private static TenantContext contextWithoutRoles() {

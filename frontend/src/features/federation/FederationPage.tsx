@@ -1,0 +1,398 @@
+import { useMutation } from "@tanstack/react-query";
+import { Alert, Button, Card, Descriptions, Input, Space, Tag, Typography } from "antd";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  queryRegionFederation,
+  type FederationAggregate,
+  type RiskLevel,
+  type Verdict,
+} from "../../shared/api/bffClient";
+import {
+  PortalForbiddenError,
+  PortalTimeoutError,
+  PortalUnavailableError,
+  PortalValidationError,
+  errorMessage,
+} from "../../shared/api/errors";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { FilterSelect } from "../../shared/components/FilterSelect";
+import { PageHeader } from "../../shared/components/PageHeader";
+import {
+  RISK_LEVEL_COLORS,
+  RISK_LEVEL_LABELS,
+  VERDICT_COLORS,
+  VERDICT_LABELS,
+} from "../../shared/format";
+import { usePortal } from "../../shared/portal/PortalContext";
+
+const VERDICT_OPTIONS = (Object.keys(VERDICT_LABELS) as Verdict[]).map((value) => ({
+  value,
+  label: `${VERDICT_LABELS[value]}（${value}）`,
+}));
+
+const RISK_LEVEL_OPTIONS = (Object.keys(RISK_LEVEL_LABELS) as RiskLevel[]).map((value) => ({
+  value,
+  label: `${RISK_LEVEL_LABELS[value]}（${value}）`,
+}));
+
+function federationFailure(error: unknown): { title: string; description: string; auditLink?: string } {
+  if (error instanceof PortalForbiddenError) {
+    return {
+      title: "越域或无权限（403）",
+      description: `${error.message}。目标区域必须与当前会话区域一致；控制面已写入 DENY 审计。`,
+      auditLink: "/audit?action=access",
+    };
+  }
+  if (error instanceof PortalTimeoutError) {
+    return {
+      title: "联邦查询超时（504）",
+      description: "区域数据面在约定时限内未返回聚合结果；可重试或缩小时间范围。",
+    };
+  }
+  if (error instanceof PortalUnavailableError) {
+    return {
+      title: "区域依赖不可用（503）",
+      description: `${error.message}；聚合查询失败，不会返回跨区域明细。`,
+    };
+  }
+  if (error instanceof PortalValidationError) {
+    return {
+      title: "查询参数校验失败（422）",
+      description: error.message,
+    };
+  }
+  return {
+    title: "联邦聚合查询失败",
+    description: errorMessage(error, "请稍后重试。"),
+  };
+}
+
+export default function FederationPage() {
+  const { tenant, region, regions, role, can } = usePortal();
+  const canRead = can("device:read");
+  const scope = `${tenant.id}:${region.id}`;
+  const [targetSelection, setTargetSelection] = useState<{
+    scope: string;
+    regionId: string;
+  } | null>(null);
+  const targetRegionId =
+    targetSelection?.scope === scope ? targetSelection.regionId : region.id;
+  const [verdict, setVerdict] = useState<Verdict | undefined>();
+  const [riskLevel, setRiskLevel] = useState<RiskLevel | undefined>();
+  const [ruleId, setRuleId] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
+  const [reportState, setReportState] = useState<{
+    scope: string;
+    targetRegionId: string;
+    data: FederationAggregate;
+  } | null>(null);
+  const report =
+    reportState && reportState.scope === scope && reportState.targetRegionId === targetRegionId
+      ? reportState.data
+      : null;
+
+  const mutation = useMutation({
+    mutationFn: (input: {
+      tenantId: string;
+      regionId: string;
+      role: typeof role.id;
+      targetRegionId: string;
+      verdict?: Verdict;
+      riskLevel?: RiskLevel;
+      ruleId: string;
+      startTime: string;
+      endTime: string;
+    }) => queryRegionFederation(input),
+    onSuccess: (aggregate, variables) => {
+      setReportState({
+        scope: `${variables.tenantId}:${variables.regionId}`,
+        targetRegionId: variables.targetRegionId,
+        data: aggregate,
+      });
+    },
+  });
+
+  const regionName = (id: string) => regions.find((item) => item.id === id)?.name ?? id;
+  const otherRegions = regions.filter((item) => item.id !== region.id);
+
+  const riskColumns: DataTableColumn<FederationAggregate["byRiskLevel"][number]>[] = [
+    {
+      key: "riskLevel",
+      title: "风险级别",
+      width: 160,
+      render: (record) => (
+        <Tag color={RISK_LEVEL_COLORS[record.riskLevel]}>
+          {RISK_LEVEL_LABELS[record.riskLevel] ?? record.riskLevel}
+        </Tag>
+      ),
+    },
+    {
+      key: "count",
+      title: "结果数量",
+      width: 160,
+      render: (record) => record.count,
+    },
+  ];
+
+  const ruleColumns: DataTableColumn<FederationAggregate["byRule"][number]>[] = [
+    {
+      key: "ruleId",
+      title: "规则 ID",
+      width: 180,
+      render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
+    },
+    {
+      key: "ruleVersion",
+      title: "规则版本",
+      width: 120,
+      render: (record) => record.ruleVersion,
+    },
+    {
+      key: "count",
+      title: "命中总数",
+      width: 120,
+      render: (record) => record.count,
+    },
+    {
+      key: "failCount",
+      title: "不合规数",
+      width: 120,
+      render: (record) => record.failCount,
+    },
+  ];
+
+  const failure =
+    mutation.variables &&
+    mutation.variables.tenantId === tenant.id &&
+    mutation.variables.regionId === region.id &&
+    mutation.variables.targetRegionId === targetRegionId &&
+    mutation.error
+      ? federationFailure(mutation.error)
+      : null;
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <PageHeader
+        title="区域态势与联邦聚合"
+        description={`聚合查询下推到目标区域执行，仅返回聚合指标，设备/IP/MAC/主机名等明细不出域。当前数据范围：${tenant.name} / ${region.name}。`}
+        extra={
+          <Button
+            onClick={() => {
+              setReportState(null);
+              mutation.reset();
+            }}
+            disabled={!canRead}
+          >
+            清空结果
+          </Button>
+        }
+      />
+
+      <Alert
+        type="info"
+        showIcon
+        message="查询边界与审计"
+        description={
+          <Space direction="vertical" size={2}>
+            <span>
+              查询必须限定在当前租户与当前区域上下文；跨区域/跨租户请求会返回 403 AUTHZ_403 并写 DENY 审计，
+              成功查询写入 federation.query 审计。页面不会请求或展示任何明细字段。
+            </span>
+            <Link to="/audit?action=federation.query">查看 federation.query 审计记录</Link>
+          </Space>
+        }
+      />
+
+      {!canRead ? (
+        <Alert type="warning" showIcon message="当前角色无查询权限" description="发起联邦聚合查询需要 device:read 权限。" />
+      ) : null}
+
+      <Card size="small" title="查询条件">
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <Space wrap size={12}>
+            <Space direction="vertical" size={2}>
+              <span>目标区域</span>
+              <FilterSelect
+                ariaLabel="联邦查询目标区域"
+                placeholder={`当前区域（${region.name}）`}
+                value={targetRegionId === region.id ? undefined : targetRegionId}
+                options={otherRegions.map((item) => ({
+                  value: item.id,
+                  label: item.name,
+                }))}
+                onChange={(value) =>
+                  setTargetSelection({ scope, regionId: value ?? region.id })
+                }
+                width={220}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>检测结论</span>
+              <FilterSelect
+                ariaLabel="检测结论"
+                placeholder="全部结论"
+                value={verdict}
+                options={VERDICT_OPTIONS}
+                onChange={(value) => setVerdict(value as Verdict | undefined)}
+                width={170}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>风险级别</span>
+              <FilterSelect
+                ariaLabel="风险级别"
+                placeholder="全部风险级别"
+                value={riskLevel}
+                options={RISK_LEVEL_OPTIONS}
+                onChange={(value) => setRiskLevel(value as RiskLevel | undefined)}
+                width={170}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>规则 ID（可选）</span>
+              <Input
+                aria-label="规则 ID"
+                value={ruleId}
+                onChange={(event) => setRuleId(event.target.value)}
+                placeholder="例如 R-USB-001"
+                style={{ width: 190 }}
+                maxLength={128}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>起始时间（RFC3339，可选）</span>
+              <Input
+                aria-label="起始时间"
+                value={startTime}
+                onChange={(event) => setStartTime(event.target.value)}
+                placeholder="2026-12-01T00:00:00Z"
+                style={{ width: 220 }}
+              />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <span>结束时间（RFC3339，可选）</span>
+              <Input
+                aria-label="结束时间"
+                value={endTime}
+                onChange={(event) => setEndTime(event.target.value)}
+                placeholder="2026-12-24T00:00:00Z"
+                style={{ width: 220 }}
+              />
+            </Space>
+          </Space>
+          <Space wrap>
+            <Button
+              type="primary"
+              disabled={!canRead}
+              loading={mutation.isPending}
+              onClick={() =>
+                mutation.mutate({
+                  tenantId: tenant.id,
+                  regionId: region.id,
+                  role: role.id,
+                  targetRegionId,
+                  verdict,
+                  riskLevel,
+                  ruleId,
+                  startTime,
+                  endTime,
+                })
+              }
+            >
+              查询聚合结果
+            </Button>
+            <Typography.Text type="secondary">
+              目标区域：{regionName(targetRegionId)}
+              {targetRegionId === region.id ? "（当前会话区域）" : "（非当前会话区域，预期返回 403 越域拒绝）"}
+            </Typography.Text>
+          </Space>
+        </Space>
+      </Card>
+
+      {failure ? (
+        <Alert
+          type="error"
+          showIcon
+          message={failure.title}
+          description={
+            <Space direction="vertical" size={2}>
+              <span>{failure.description}</span>
+              {failure.auditLink ? <Link to={failure.auditLink}>查看访问拒绝审计</Link> : null}
+            </Space>
+          }
+        />
+      ) : null}
+
+      {report ? (
+        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Alert
+            type="success"
+            showIcon
+            message="仅返回聚合结果"
+            description={
+              <Space direction="vertical" size={2}>
+                <span>
+                  租户 {report.tenantId} / 区域 {report.regionId}；报告由区域数据面在 RLS 只读事务内聚合计算。
+                </span>
+                <Link
+                  to={`/audit?action=federation.query&resource=${encodeURIComponent(
+                    `region:${report.regionId}`,
+                  )}`}
+                >
+                  查看本次联邦查询审计
+                </Link>
+              </Space>
+            }
+          />
+          <Card size="small" title="聚合总览">
+            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} bordered>
+              <Descriptions.Item label="总数">{report.total}</Descriptions.Item>
+              <Descriptions.Item label="通过（PASS）">
+                <Tag color={VERDICT_COLORS.PASS}>PASS</Tag> {report.pass}
+              </Descriptions.Item>
+              <Descriptions.Item label="不合规（FAIL）">
+                <Tag color={VERDICT_COLORS.FAIL}>FAIL</Tag> {report.fail}
+              </Descriptions.Item>
+              <Descriptions.Item label="未知（UNKNOWN）">
+                <Tag color={VERDICT_COLORS.UNKNOWN}>UNKNOWN</Tag> {report.unknown}
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+          <Card size="small" title="按风险级别聚合">
+            <DataTable
+              caption="联邦查询风险级别聚合"
+              columns={riskColumns}
+              rows={report.byRiskLevel}
+              rowKey={(record) => record.riskLevel}
+              page={1}
+              pageSize={Math.max(report.byRiskLevel.length, 10)}
+              total={report.byRiskLevel.length}
+              onPageChange={() => undefined}
+            />
+          </Card>
+          <Card size="small" title="按规则聚合">
+            <DataTable
+              caption="联邦查询规则聚合"
+              columns={ruleColumns}
+              rows={report.byRule}
+              rowKey={(record) => `${record.ruleId}:${record.ruleVersion}`}
+              page={1}
+              pageSize={Math.max(report.byRule.length, 10)}
+              total={report.byRule.length}
+              onPageChange={() => undefined}
+            />
+          </Card>
+        </Space>
+      ) : !failure ? (
+        <Card size="small">
+          <Typography.Text type="secondary">
+            选择目标区域与过滤条件后点击“查询聚合结果”。返回结果仅包含 total/pass/fail/unknown、
+            风险级别统计与规则聚合，不包含任何设备明细。
+          </Typography.Text>
+        </Card>
+      ) : null}
+    </Space>
+  );
+}

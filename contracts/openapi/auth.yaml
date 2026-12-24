@@ -180,6 +180,29 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/auth/access:
+    get:
+      operationId: getAccessOverview
+      summary: 查询用户与权限只读概览（角色矩阵与 OIDC 组映射）
+      description: |
+        需 access:read（ADMIN）。采用 IdP 组映射模式：用户与组成员由企业 IdP 管理，
+        本接口仅返回当前租户/区域上下文内的身份、角色-权限矩阵与脱敏组映射，
+        不返回口令、令牌、跨租户用户或 L3 明细；无权访问返回 403 并写 DENY 审计。
+      tags:
+        - auth
+      responses:
+        "200":
+          description: 当前租户/区域上下文内的用户与权限只读概览
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessOverviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/v1/auth/break-glass/login:
     post:
       operationId: loginBreakGlass
@@ -422,6 +445,117 @@ components:
           schema:
             $ref: "components/error.yaml#/Error"
   schemas:
+    AccessOverviewResponse:
+      type: object
+      required:
+        - tenantId
+        - regionId
+        - userId
+        - roles
+        - effectivePermissions
+        - roleMatrix
+        - oidcEnabled
+        - managementMode
+        - identitySource
+        - groupClaim
+        - tenantClaim
+        - regionClaim
+        - mfaRequiredRoles
+        - groupMappings
+        - boundary
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        regionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - VIEWER
+              - OPERATOR
+              - AUDITOR
+              - ADMIN
+        effectivePermissions:
+          type: array
+          items:
+            type: string
+        roleMatrix:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessRoleView"
+        oidcEnabled:
+          type: boolean
+        managementMode:
+          type: string
+          enum:
+            - IDP_GROUP_MAPPING
+        identitySource:
+          type: string
+          enum:
+            - OIDC
+            - DEV_TRUSTED_HEADERS
+        groupClaim:
+          type: string
+        tenantClaim:
+          type: string
+        regionClaim:
+          type: string
+        mfaRequiredRoles:
+          type: array
+          items:
+            type: string
+            enum:
+              - VIEWER
+              - OPERATOR
+              - AUDITOR
+              - ADMIN
+        groupMappings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessGroupMapping"
+        boundary:
+          type: string
+      additionalProperties: false
+    AccessRoleView:
+      type: object
+      required:
+        - role
+        - permissions
+      properties:
+        role:
+          type: string
+          enum:
+            - VIEWER
+            - OPERATOR
+            - AUDITOR
+            - ADMIN
+        permissions:
+          type: array
+          items:
+            type: string
+      additionalProperties: false
+    AccessGroupMapping:
+      type: object
+      required:
+        - group
+        - role
+      properties:
+        group:
+          type: string
+        role:
+          type: string
+          enum:
+            - VIEWER
+            - OPERATOR
+            - AUDITOR
+            - ADMIN
+      additionalProperties: false
     SessionResponse:
       type: object
       required:

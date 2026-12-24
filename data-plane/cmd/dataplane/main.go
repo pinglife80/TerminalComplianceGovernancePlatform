@@ -20,11 +20,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tcgp/data-plane/internal/admission"
 	"github.com/tcgp/data-plane/internal/alerting"
+	"github.com/tcgp/data-plane/internal/auditarchive"
 	"github.com/tcgp/data-plane/internal/autonomy"
 	"github.com/tcgp/data-plane/internal/config"
 	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/enforcement"
+	"github.com/tcgp/data-plane/internal/falsepositive"
 	"github.com/tcgp/data-plane/internal/federation"
 	"github.com/tcgp/data-plane/internal/health"
 	"github.com/tcgp/data-plane/internal/hmacrebuild"
@@ -41,6 +44,7 @@ import (
 	"github.com/tcgp/data-plane/internal/pipeline"
 	"github.com/tcgp/data-plane/internal/query"
 	"github.com/tcgp/data-plane/internal/regionaudit"
+	"github.com/tcgp/data-plane/internal/reporting"
 )
 
 func main() {
@@ -120,12 +124,65 @@ func main() {
 			}
 		}()
 	}
-	enforcementRuntime, err := buildEnforcement(cfg, pool, enforcementStats)
+	var enforcementStore *enforcement.PostgresCommandStore
+	alertRuntime, err := buildAlerting(cfg, pool,
+		func() *enforcement.PostgresCommandStore { return enforcementStore },
+		processor.Stats().Snapshot)
+	if err != nil {
+		log.Fatalf("build alerting runtime: %v", err)
+	}
+	var admissionHandler http.Handler
+	var admissionAdapter enforcement.Adapter
+	if cfg.Admission.Enabled {
+		if pool == nil {
+			log.Fatal("admission linkage requires POSTGRES_DSN for region audit chain")
+		}
+		if !isUUID(cfg.Detection.TenantID) || !isUUID(cfg.RegionID) {
+			log.Fatal("admission linkage requires UUID DETECTION_TENANT_ID and REGION_ID")
+		}
+		secret, err := readOptionalSecret(cfg.Admission.RadiusSecret, cfg.Admission.RadiusSecretFile, "ADMISSION_RADIUS_SECRET")
+		if err != nil {
+			log.Fatalf("configure admission radius secret: %v", err)
+		}
+		if len(secret) == 0 {
+			log.Fatal("admission linkage requires ADMISSION_RADIUS_SECRET or ADMISSION_RADIUS_SECRET_FILE")
+		}
+		var admissionAlerts admission.AlertSink = &admissionAlertSink{
+			tenantID: cfg.Detection.TenantID, regionID: cfg.RegionID,
+		}
+		if alertRuntime != nil {
+			admissionAlerts = &admissionAlertSink{
+				service:  alertRuntime.service,
+				tenantID: cfg.Detection.TenantID, regionID: cfg.RegionID,
+			}
+		}
+		admissionService, err := admission.NewService(admission.Options{
+			Scope: admission.Scope{TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID},
+			Mode:  cfg.Admission.Mode, AuthorizedVLAN: cfg.Admission.AuthorizedVLAN,
+			QuarantineVLAN: cfg.Admission.QuarantineVLAN, NASID: cfg.Admission.NASID,
+			RadiusSecret: secret, Timeout: cfg.Admission.Timeout, Attempts: cfg.Admission.Attempts,
+			Audit: regionaudit.NewWriter(pool), Alerts: admissionAlerts,
+			StateStore: admission.NewPostgresStateStore(pool),
+		})
+		if err != nil {
+			log.Fatalf("configure admission linkage: %v", err)
+		}
+		admissionHandler = admission.NewHandler(admissionService)
+		admissionAdapter = admission.NewAdapter(admissionService)
+		defer func() {
+			if err := admissionService.Close(); err != nil {
+				log.Printf("close admission network: %v", err)
+			}
+		}()
+		start("admission-network", admissionService.Run)
+		log.Printf("admission linkage enabled mode=%s authorized_vlan=%s quarantine_vlan=%s",
+			cfg.Admission.Mode, cfg.Admission.AuthorizedVLAN, cfg.Admission.QuarantineVLAN)
+	}
+	enforcementRuntime, err := buildEnforcement(cfg, pool, enforcementStats, admissionAdapter)
 	if err != nil {
 		log.Fatalf("build enforcement runtime: %v", err)
 	}
 	var approvalHandler http.Handler
-	var enforcementStore *enforcement.PostgresCommandStore
 	if enforcementRuntime != nil {
 		approvalHandler = enforcementRuntime.approvalHandler
 		enforcementStore = enforcementRuntime.commandStore
@@ -140,16 +197,76 @@ func main() {
 			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, cfg.Enforcement.Adapter,
 			cfg.Enforcement.SingleOperatorMode)
 	}
-	alertRuntime, err := buildAlerting(cfg, pool, enforcementStore, processor.Stats().Snapshot)
-	if err != nil {
-		log.Fatalf("build alerting runtime: %v", err)
-	}
 	if alertRuntime != nil {
 		start("alert-worker", alertRuntime.worker)
 		log.Printf("alert lifecycle worker enabled interval=%s escalation_high=%s escalation_critical=%s",
 			cfg.Alerting.WorkerInterval, cfg.Alerting.EscalateHigh, cfg.Alerting.EscalateCritical)
 	}
-	if err := startSources(cfg, processor, start); err != nil {
+	var auditArchiveHandler *auditarchive.Handler
+	if cfg.AuditArchive.Enabled {
+		if pool == nil {
+			log.Fatal("audit archive requires POSTGRES_DSN for region audit chain")
+		}
+		wormStore, err := auditarchive.NewFileWORMStore(cfg.AuditArchive.WORMStoreDir)
+		if err != nil {
+			log.Fatalf("configure audit archive WORM store: %v", err)
+		}
+		buffer, err := auditarchive.NewFailureBuffer(
+			cfg.AuditArchive.MaxPending, filepath.Join(cfg.AuditArchive.StateDir, "pending.json"))
+		if err != nil {
+			log.Fatalf("configure audit archive failure buffer: %v", err)
+		}
+		var archiveAlerts auditarchive.AlertSink = &auditArchiveAlertSink{}
+		if alertRuntime != nil {
+			archiveAlerts = &auditArchiveAlertSink{
+				service:  alertRuntime.service,
+				tenantID: cfg.Detection.TenantID,
+				regionID: cfg.RegionID,
+			}
+		}
+		var anchorReporter auditarchive.AnchorReporter
+		if strings.TrimSpace(cfg.AuditArchive.ControlPlaneURL) != "" {
+			anchorReporter = auditarchive.NewHTTPAnchorReporter(
+				cfg.AuditArchive.ControlPlaneURL, cfg.Detection.TenantID, cfg.RegionID)
+		}
+		archiveService, err := auditarchive.NewService(auditarchive.Config{
+			TenantID:              cfg.Detection.TenantID,
+			RegionID:              cfg.RegionID,
+			HotRetentionDays:      cfg.AuditArchive.HotRetentionDays,
+			ArchiveRetentionYears: cfg.AuditArchive.ArchiveRetentionYears,
+			MaxBatch:              cfg.AuditArchive.MaxBatch,
+			MaxPending:            cfg.AuditArchive.MaxPending,
+			WORMStore:             wormStore,
+			Repository:            auditarchive.NewPostgresRepository(pool),
+			Alerts:                archiveAlerts,
+			Reporter:              anchorReporter,
+			Buffer:                buffer,
+		})
+		if err != nil {
+			log.Fatalf("configure audit archive service: %v", err)
+		}
+		auditArchiveHandler = auditarchive.NewHandler(archiveService)
+		start("audit-archive", func(ctx context.Context) error {
+			archiveService.Run(ctx, cfg.AuditArchive.ScheduleInterval,
+				func(result auditarchive.RunResult) {
+					anchored := false
+					if result.Anchor != nil {
+						anchored = true
+					}
+					log.Printf("audit archive run archived=%d anchored=%t pending=%d dropped=%d",
+						len(result.Archived), anchored, result.Pending, result.Dropped)
+				},
+				func(err error) {
+					log.Printf("audit archive error: %v", err)
+				})
+			return nil
+		})
+		log.Printf("audit archive enabled wormDir=%s stateDir=%s hotDays=%d retentionYears=%d interval=%s",
+			cfg.AuditArchive.WORMStoreDir, cfg.AuditArchive.StateDir,
+			cfg.AuditArchive.HotRetentionDays, cfg.AuditArchive.ArchiveRetentionYears,
+			cfg.AuditArchive.ScheduleInterval)
+	}
+	if err := startSources(cfg, processor, processor.Stats(), start); err != nil {
 		log.Fatalf("configure ingest sources: %v", err)
 	}
 	if outboxRelay != nil {
@@ -180,12 +297,26 @@ func main() {
 		mux.Handle("GET /api/v1/audit-records", query.NewAuditRecordsHandler(store))
 		mux.Handle("GET /api/v1/audit-records:verify", query.NewAuditVerifyHandler(store))
 		mux.Handle("POST /api/v1/federation/query", federation.NewQueryHandler(federation.NewPostgresStore(pool)))
-		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records, audit-records:verify, federation")
+		mux.Handle("GET /api/v1/reports/compliance", reporting.NewHandler(reporting.NewPostgresStore(pool)))
+		log.Print("read-only query endpoints enabled: devices, device-sensitive, events, compliance-results, actions, audit-records, audit-records:verify, federation, reports/compliance")
 	}
 	if alertRuntime != nil {
 		mux.Handle("GET /api/v1/alerts", alerting.NewListHandler(alertRuntime.service))
 		mux.Handle("GET /api/v1/alerts/{alertId}", alerting.NewDetailHandler(alertRuntime.service))
 		mux.Handle("POST /api/v1/alerts/", alerting.NewTransitionHandler(alertRuntime.service))
+	}
+	if auditArchiveHandler != nil {
+		mux.Handle("GET /api/v1/audit-archives", auditArchiveHandler)
+		mux.Handle("POST /api/v1/audit-archives:run", auditArchiveHandler)
+		mux.Handle("GET /api/v1/audit-archives:verify", auditArchiveHandler)
+		mux.Handle("POST /api/v1/audit-archives:delete", auditArchiveHandler)
+		mux.Handle("GET /api/v1/audit-deletion-proofs", auditArchiveHandler)
+		mux.Handle("GET /api/v1/audit-anchors", auditArchiveHandler)
+		log.Print("audit archive endpoints enabled: audit-archives, audit-archives:run, audit-archives:verify, audit-archives:delete, audit-deletion-proofs, audit-anchors")
+	}
+	if admissionHandler != nil {
+		mux.Handle("/api/v1/admission/", admissionHandler)
+		log.Print("admission linkage endpoints enabled: status, events, sessions, restore")
 	}
 	if cfg.Demo.Enabled {
 		if cfg.Detection.RulesPath == "" || cfg.Detection.IdentityPepper == "" {
@@ -226,14 +357,20 @@ func main() {
 			Desired:  autonomy.NewControlPlaneDesiredSource(cfg.Autonomy.ControlPlaneURL, cfg.Detection.TenantID, cfg.RegionID),
 			Actual:   autonomy.NewFileActualSource(actualPath),
 			Cache:    autonomy.FileSnapshotStore{Dir: cfg.Autonomy.SnapshotDir},
+			State:    autonomy.FileStateStore{Dir: cfg.Autonomy.SnapshotDir},
 			Alerts:   logAlertSink{},
 		})
 		if err != nil {
 			log.Fatalf("configure autonomy reconciler: %v", err)
 		}
+		offlineBuffer, err := autonomy.NewFileOfflineBuffer(
+			filepath.Join(cfg.Autonomy.SnapshotDir, "offline-buffer.json"))
+		if err != nil {
+			log.Fatalf("configure autonomy offline buffer: %v", err)
+		}
 		mux.Handle("/api/v1/autonomy/", autonomy.NewHandler(
 			reconciler,
-			autonomy.NewOfflineBuffer(),
+			offlineBuffer,
 			&autonomyAuditSink{writer: regionaudit.NewWriter(pool)},
 		))
 		start("autonomy-reconcile", func(ctx context.Context) error {
@@ -251,18 +388,30 @@ func main() {
 		log.Printf("autonomy reconciliation enabled interval=%s snapshotDir=%s",
 			cfg.Autonomy.ReconcileInterval, cfg.Autonomy.SnapshotDir)
 	}
+	var listService *lists.Service
 	if cfg.Lists.Enabled {
 		if kms == nil {
 			log.Fatal("lists requires KMS configuration")
 		}
 		regionKeyID := strings.TrimSpace(cfg.Lists.RegionKeyID)
-		listService, err := lists.NewService(lists.NewMemoryStore(), kms, lists.Options{
-			RegionKeyID: func(regionID string) string {
-				if regionKeyID != "" {
-					return regionKeyID
-				}
-				return regionID
-			},
+		regionKeyIDs, err := lists.ParseRegionKeyIDs(cfg.Lists.RegionKeyIDs)
+		if err != nil {
+			log.Fatalf("configure lists region key mapping: %v", err)
+		}
+		if regionKeyID != "" && len(regionKeyIDs) > 0 {
+			log.Fatal("LISTS_REGION_KEY_ID 与 LISTS_REGION_KEY_IDS 不能同时配置")
+		}
+		var listStore lists.Store = lists.NewMemoryStore()
+		var listAudit lists.AuditLogger
+		storeMode := "in-memory development store"
+		if pool != nil {
+			listStore = lists.NewPostgresStore(pool)
+			listAudit = lists.NewPostgresAuditLog(pool)
+			storeMode = "PostgreSQL store + region audit chain"
+		}
+		listService, err = lists.NewService(listStore, kms, lists.Options{
+			RegionKeyID: lists.RegionKeyResolver(regionKeyID, regionKeyIDs),
+			Audit:       listAudit,
 		})
 		if err != nil {
 			log.Fatalf("configure lists service: %v", err)
@@ -270,7 +419,25 @@ func main() {
 		listHandler := lists.NewHandler(listService)
 		mux.Handle("/api/v1/lists", listHandler)
 		mux.Handle("/api/v1/lists/", listHandler)
-		log.Print("lists endpoints enabled (in-memory development store; V12 migration ready for PostgreSQL store)")
+		log.Printf("lists endpoints enabled (%s; V12/V15 migrations)", storeMode)
+	}
+	if pool != nil {
+		var fpUnblocker falsepositive.ListUnblocker
+		if listService != nil {
+			fpUnblocker = &listUnblockAdapter{service: listService}
+		}
+		fpService, err := falsepositive.NewService(falsepositive.NewPostgresStore(pool), falsepositive.Options{
+			Audit:     falsepositive.NewPostgresAuditSink(pool),
+			Unblocker: fpUnblocker,
+		})
+		if err != nil {
+			log.Fatalf("configure false positive service: %v", err)
+		}
+		fpHandler := falsepositive.NewHandler(fpService)
+		mux.Handle("/api/v1/false-positives", fpHandler)
+		mux.Handle("/api/v1/false-positive-samples", fpHandler)
+		mux.Handle("/api/v1/improvement-items", fpHandler)
+		log.Print("false positive review endpoints enabled: false-positives, false-positive-samples, improvement-items (V17 migration)")
 	}
 	server := &http.Server{
 		Addr:              cfg.Addr,
@@ -479,7 +646,7 @@ func runHMACRebuild(args []string) error {
 
 type starter func(name string, run func(context.Context) error)
 
-func startSources(cfg config.Config, handler ingest.Handler, start starter) error {
+func startSources(cfg config.Config, handler ingest.Handler, stats *ingest.Stats, start starter) error {
 	var syslogTLSConfig *tls.Config
 	if cfg.Ingest.SyslogTLSAddr == "" &&
 		(cfg.Ingest.SyslogTLSCertFile != "" || cfg.Ingest.SyslogTLSKeyFile != "" || cfg.Ingest.SyslogTLSClientCAFile != "") {
@@ -536,6 +703,8 @@ func startSources(cfg config.Config, handler ingest.Handler, start starter) erro
 			SourceID: cfg.Ingest.SyslogSourceID,
 			Handler:  handler,
 			Logger:   log.Default(),
+			Stats:    stats,
+			Alerts:   ingest.NewLogAlerter(log.Default()),
 		}
 		start("syslog-udp", server.ListenAndServe)
 		log.Printf("syslog udp listener on %s", cfg.Ingest.SyslogUDPAddr)
@@ -582,29 +751,38 @@ type enforcementRuntime struct {
 	worker          func(context.Context) error
 }
 
-func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.Stats) (*enforcementRuntime, error) {
+func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.Stats, admissionAdapter enforcement.Adapter) (*enforcementRuntime, error) {
 	if !cfg.Enforcement.Enabled || pool == nil || cfg.Delivery.KafkaBrokers == "" || cfg.Detection.RulesPath == "" {
 		return nil, nil
-	}
-	if cfg.Enforcement.Adapter != "simulator" {
-		return nil, fmt.Errorf("unsupported ENFORCEMENT_ADAPTER %q (M1 supports simulator)", cfg.Enforcement.Adapter)
 	}
 	if cfg.Enforcement.RequiredApprovers != 1 && cfg.Enforcement.RequiredApprovers != 2 {
 		return nil, fmt.Errorf("ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS must be 1 or 2, got %d", cfg.Enforcement.RequiredApprovers)
 	}
-	simulator := enforcement.NewSimulator(
-		enforcement.WithReadbackMismatch(cfg.Enforcement.SimulatorReadbackDrift))
-	fault := enforcement.FaultKind(strings.ToUpper(cfg.Enforcement.SimulatorFault))
-	switch fault {
-	case enforcement.FaultNone, enforcement.FaultTimeout, enforcement.FaultAuthFailed, enforcement.FaultCommandRejected:
+	var adapter enforcement.Adapter
+	switch cfg.Enforcement.Adapter {
+	case "simulator":
+		simulator := enforcement.NewSimulator(
+			enforcement.WithReadbackMismatch(cfg.Enforcement.SimulatorReadbackDrift))
+		fault := enforcement.FaultKind(strings.ToUpper(cfg.Enforcement.SimulatorFault))
+		switch fault {
+		case enforcement.FaultNone, enforcement.FaultTimeout, enforcement.FaultAuthFailed, enforcement.FaultCommandRejected:
+		default:
+			return nil, fmt.Errorf("unsupported ENFORCEMENT_SIMULATOR_FAULT %q", cfg.Enforcement.SimulatorFault)
+		}
+		if fault != enforcement.FaultNone {
+			simulator.InjectFault(cfg.Enforcement.SimulatorFaultDevice, fault, cfg.Enforcement.SimulatorFaultTimes)
+		}
+		adapter = simulator
+	case "admission":
+		if admissionAdapter == nil {
+			return nil, errors.New("ENFORCEMENT_ADAPTER=admission requires ADMISSION_ENABLED=true")
+		}
+		adapter = admissionAdapter
 	default:
-		return nil, fmt.Errorf("unsupported ENFORCEMENT_SIMULATOR_FAULT %q", cfg.Enforcement.SimulatorFault)
-	}
-	if fault != enforcement.FaultNone {
-		simulator.InjectFault(cfg.Enforcement.SimulatorFaultDevice, fault, cfg.Enforcement.SimulatorFaultTimes)
+		return nil, fmt.Errorf("unsupported ENFORCEMENT_ADAPTER %q (supported: simulator, admission)", cfg.Enforcement.Adapter)
 	}
 	commandStore := enforcement.NewPostgresCommandStore(pool)
-	orchestrator := enforcement.NewOrchestrator(simulator,
+	orchestrator := enforcement.NewOrchestrator(adapter,
 		enforcement.WithPersistentCommandStore(commandStore),
 		enforcement.WithMaxAttempts(cfg.Enforcement.MaxAttempts),
 		enforcement.WithBaseBackoff(cfg.Enforcement.Backoff),
@@ -712,7 +890,7 @@ func (s actionAlertSource) ListActionAlerts(
 func buildAlerting(
 	cfg config.Config,
 	pool *pgxpool.Pool,
-	enforcementStore *enforcement.PostgresCommandStore,
+	enforcementStore func() *enforcement.PostgresCommandStore,
 	ingestSnapshot func() ingest.StatsSnapshot,
 ) (*alertingRuntime, error) {
 	if pool == nil || !isUUID(cfg.Detection.TenantID) || !isUUID(cfg.RegionID) {
@@ -783,7 +961,11 @@ func buildAlerting(
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		sweep := func() {
-			if _, err := service.SyncActionAlerts(ctx, scope, actionAlertSource{store: enforcementStore}); err != nil && ctx.Err() == nil {
+			var store *enforcement.PostgresCommandStore
+			if enforcementStore != nil {
+				store = enforcementStore()
+			}
+			if _, err := service.SyncActionAlerts(ctx, scope, actionAlertSource{store: store}); err != nil && ctx.Err() == nil {
 				log.Printf("alert worker sync action alerts failed: %v", err)
 			}
 			if _, err := service.EvaluateDeliveryFailures(ctx, scope); err != nil && ctx.Err() == nil {
@@ -1010,10 +1192,118 @@ func (s *autonomyAuditSink) Append(ctx context.Context, entry autonomy.AuditEntr
 		Action:     entry.Action,
 		Resource:   entry.Resource,
 		After:      after,
-		Result:     entry.Result,
+		Result:     autonomyAuditResult(entry.Result),
 		TraceID:    entry.TraceID,
 		OccurredAt: entry.OccurredAt,
 	})
+}
+
+// autonomyAuditResult 将自治操作结果映射到区域审计表 ck_audit_record_result 约束允许的枚举；
+// 原始状态保留在 after_state JSON 的 result 字段中。
+func autonomyAuditResult(result string) string {
+	normalized := strings.ToUpper(strings.TrimSpace(result))
+	switch normalized {
+	case "DENY", "DENIED":
+		return "DENIED"
+	case "ERROR", "FAILURE", "FAILED", "NOT_FOUND":
+		return "FAILURE"
+	default:
+		return "SUCCESS"
+	}
+}
+
+type auditArchiveAlertSink struct {
+	service  *alerting.Service
+	tenantID string
+	regionID string
+}
+
+type listUnblockAdapter struct {
+	service *lists.Service
+}
+
+func (a *listUnblockAdapter) UnblockEntry(
+	ctx context.Context, scope falsepositive.Scope, actor, listID, entryID, reason string) (int, error) {
+	result, err := a.service.UnblockEntry(
+		ctx,
+		lists.Scope{TenantID: scope.TenantID, RegionID: scope.RegionID},
+		actor,
+		lists.UnblockRequest{ListID: listID, EntryID: entryID, Reason: reason})
+	if err != nil {
+		return 0, err
+	}
+	return result.Updated, nil
+}
+
+func (s *auditArchiveAlertSink) Raise(ctx context.Context, alert auditarchive.Alert) error {
+	if s == nil || s.service == nil {
+		log.Printf("audit archive alert code=%s severity=%s message=%s",
+			alert.Code, alert.Severity, alert.Message)
+		return nil
+	}
+	tenantID := alert.TenantID
+	if tenantID == "" {
+		tenantID = s.tenantID
+	}
+	regionID := alert.RegionID
+	if regionID == "" {
+		regionID = s.regionID
+	}
+	_, err := s.service.Record(ctx, alerting.Scope{TenantID: tenantID, RegionID: regionID}, alerting.AlertInput{
+		Source:     alerting.SourceAudit,
+		Kind:       alert.Code,
+		Level:      alerting.LevelCritical,
+		Title:      "审计归档告警: " + alert.Code,
+		Message:    alert.Message,
+		DedupKey:   alert.Code + ":" + tenantID + ":" + regionID,
+		OccurredAt: alert.At,
+		Actor:      "audit-archive",
+	})
+	if err != nil {
+		log.Printf("audit archive alert record failed: %v", err)
+	}
+	return err
+}
+
+type admissionAlertSink struct {
+	service  *alerting.Service
+	tenantID string
+	regionID string
+}
+
+func (s *admissionAlertSink) Raise(ctx context.Context, alert admission.Alert) error {
+	if s == nil || s.service == nil {
+		log.Printf("admission alert code=%s severity=%s device=%s message=%s",
+			alert.Code, alert.Severity, alert.DeviceIDHash, alert.Message)
+		return nil
+	}
+	tenantID := alert.TenantID
+	if tenantID == "" {
+		tenantID = s.tenantID
+	}
+	regionID := alert.RegionID
+	if regionID == "" {
+		regionID = s.regionID
+	}
+	level := alerting.LevelHigh
+	if strings.EqualFold(alert.Severity, "CRITICAL") {
+		level = alerting.LevelCritical
+	}
+	occurredAt := alert.At
+	if occurredAt.IsZero() {
+		occurredAt = time.Now().UTC()
+	}
+	_, err := s.service.Record(ctx, alerting.Scope{TenantID: tenantID, RegionID: regionID}, alerting.AlertInput{
+		Source: alerting.SourceEnforcement, Kind: alert.Code, Level: level,
+		Title: "准入联动告警: " + alert.Code, Message: alert.Message,
+		DeviceIDHash: alert.DeviceIDHash,
+		DedupKey:     alert.Code + ":" + tenantID + ":" + regionID + ":" + alert.DeviceIDHash,
+		OccurredAt:   occurredAt, Actor: "admission",
+	})
+	if err != nil {
+		log.Printf("admission alert record failed: %v", err)
+	}
+	return err
 }
 
 type logAlertSink struct{}

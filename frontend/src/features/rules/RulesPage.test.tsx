@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderPortal } from "../../test/renderPortal";
 
@@ -10,6 +10,13 @@ if (!defaultFetch) {
 afterEach(() => {
   vi.mocked(globalThis.fetch).mockImplementation(defaultFetch);
 });
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
 describe("规则治理页", () => {
   it("管理员可查看发布记录、期望状态与差异并可校验 DSL", async () => {
@@ -30,6 +37,113 @@ describe("规则治理页", () => {
     expect(await screen.findByText("当前角色只读")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "校验 DSL" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "发布规则" })).toBeDisabled();
+  });
+
+  it("灰度下发提交比例与生效窗口并携带幂等键", async () => {
+    const captured: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === "/api/v1/rules:release" && method === "POST") {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        captured.push({ headers, body });
+        const fallback = (await (
+          await defaultFetch("/api/v1/rules:releases", { headers: init?.headers })
+        ).json()) as Array<Record<string, unknown>>;
+        return json({
+          ...fallback[0],
+          status: "DISTRIBUTING",
+          rolloutMode: body.rolloutMode,
+          canaryPercent: body.canaryPercent,
+          effectiveFrom: body.effectiveFrom,
+          effectiveUntil: body.effectiveUntil,
+        });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/rules"], "admin");
+    await screen.findByText("发布记录（含待审批）");
+
+    fireEvent.change(screen.getByLabelText("下发模式"), { target: { value: "CANARY" } });
+    fireEvent.change(screen.getByLabelText("灰度比例（%）"), { target: { value: "25" } });
+    fireEvent.change(screen.getByLabelText("生效开始时间（RFC3339）"), {
+      target: { value: "2026-12-24T00:00:00Z" },
+    });
+    fireEvent.change(screen.getByLabelText("生效结束时间（RFC3339）"), {
+      target: { value: "2026-12-25T00:00:00Z" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "发布规则" }));
+
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].body).toMatchObject({
+      rolloutMode: "CANARY",
+      canaryPercent: 25,
+      effectiveFrom: "2026-12-24T00:00:00Z",
+      effectiveUntil: "2026-12-25T00:00:00Z",
+    });
+    expect(captured[0].headers["Idempotency-Key"]).toBeTruthy();
+    expect(captured[0].headers["X-Roles"]).toBe("ADMIN");
+    expect(await screen.findByText(/已提交发布/)).toBeInTheDocument();
+  });
+
+  it("灰度比例非法与定时下发缺少开始时间时前端阻止提交", async () => {
+    const captured: string[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/rules:release") {
+        captured.push(url.pathname);
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/rules"], "admin");
+    await screen.findByText("发布记录（含待审批）");
+
+    fireEvent.change(screen.getByLabelText("下发模式"), { target: { value: "CANARY" } });
+    fireEvent.change(screen.getByLabelText("灰度比例（%）"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "发布规则" }));
+    expect(
+      await screen.findByText("灰度或增量下发必须填写 1-100 的整数灰度比例"),
+    ).toBeInTheDocument();
+    expect(captured).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText("下发模式"), { target: { value: "SCHEDULED" } });
+    fireEvent.click(screen.getByRole("button", { name: "发布规则" }));
+    expect(
+      await screen.findByText("定时下发必须填写生效开始时间（RFC3339）"),
+    ).toBeInTheDocument();
+    expect(captured).toHaveLength(0);
+  });
+
+  it("存在 PAUSED 发布时展示自动暂停提示与暂停审计入口", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/rules:releases" && (init?.method ?? "GET") === "GET") {
+        const fallback = (await (
+          await defaultFetch("/api/v1/rules:releases", { headers: init?.headers })
+        ).json()) as Array<Record<string, unknown>>;
+        return json([
+          {
+            ...fallback[0],
+            status: "PAUSED",
+            rolloutMode: "INCREMENTAL",
+            canaryPercent: 30,
+          },
+        ]);
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/rules"], "admin");
+    expect(await screen.findByText("存在自动暂停的发布（PAUSED）")).toBeInTheDocument();
+    expect(screen.getByText(/自动暂停；暂停后晚到的成功 ACK 不会自动恢复/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看暂停审计" })).toHaveAttribute(
+      "href",
+      "/audit?action=rule.release.paused",
+    );
+    expect(screen.getAllByText("INCREMENTAL 30%").length).toBeGreaterThan(0);
   });
 
   it("版本差异失败时保留发布记录与期望状态", async () => {

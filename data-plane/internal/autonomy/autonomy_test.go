@@ -584,6 +584,136 @@ func TestOfflineAutonomyDrill72Hours(t *testing.T) {
 		recoveryDuration, sent, len(alerts.items), StateOnline)
 }
 
+// M3-02/NFR-AVL-02：对账运行态（离线计数/告警标记/冲突队列）在数据面重启后恢复。
+func TestAutonomyRuntimeStatePersistsAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	desired := &stubDesired{snap: Snapshot{
+		Version: 2,
+		Rules:   []RuleState{{RuleID: "r1", RuleVersion: 1, Checksum: "c1"}},
+	}}
+	actual := &stubActual{snap: Snapshot{
+		Version: 2,
+		Rules:   []RuleState{{RuleID: "r1", RuleVersion: 2, Checksum: "c2"}},
+	}}
+	alerts := &recordingAlerts{}
+	newReconciler := func() *Reconciler {
+		t.Helper()
+		reconciler, err := NewReconciler(Config{
+			TenantID: "tenant-a",
+			RegionID: "region-east",
+			Desired:  desired,
+			Actual:   actual,
+			State:    FileStateStore{Dir: dir},
+			Alerts:   alerts,
+			Clock:    func() time.Time { return now },
+		})
+		if err != nil {
+			t.Fatalf("创建对账器失败: %v", err)
+		}
+		return reconciler
+	}
+
+	first := newReconciler()
+	desired.err = errors.New("center unreachable")
+	for i := 1; i <= 2; i++ {
+		report, err := first.Reconcile(context.Background())
+		if err != nil || report.ConsecutiveFailures != i || report.State != StateOffline {
+			t.Fatalf("第 %d 次离线对账不符合预期: report=%+v err=%v", i, report, err)
+		}
+		now = now.Add(5 * time.Minute)
+	}
+	if len(alerts.items) != 0 {
+		t.Fatalf("未达阈值不应告警: %+v", alerts.items)
+	}
+
+	// 重启后继续计数，达到阈值应触发且仅触发一次升级告警。
+	second := newReconciler()
+	report, err := second.Reconcile(context.Background())
+	if err != nil || report.ConsecutiveFailures != 3 || !report.AlertRaised || len(alerts.items) != 1 {
+		t.Fatalf("重启后第 3 次失败告警不符合预期: report=%+v alerts=%+v err=%v", report, alerts.items, err)
+	}
+	third := newReconciler()
+	report, err = third.Reconcile(context.Background())
+	if err != nil || report.ConsecutiveFailures != 4 || report.AlertRaised || len(alerts.items) != 1 {
+		t.Fatalf("重启后既有告警标记未恢复: report=%+v alerts=%+v err=%v", report, alerts.items, err)
+	}
+
+	// 恢复在线并产生冲突；确认前后均跨重启保留冲突状态，同一冲突不重复入队。
+	desired.err = nil
+	now = now.Add(5 * time.Minute)
+	desired.snap = Snapshot{Version: 3, Rules: []RuleState{{RuleID: "r1", RuleVersion: 3, Checksum: "c3"}}}
+	actual.snap = Snapshot{Version: 3, Rules: []RuleState{{RuleID: "r1", RuleVersion: 4, Checksum: "c4"}}}
+	if report, err := third.Reconcile(context.Background()); err != nil || report.State != StateOutOfSync || len(report.Diffs) != 1 {
+		t.Fatalf("冲突对账不符合预期: report=%+v err=%v", report, err)
+	}
+	fourth := newReconciler()
+	pending := fourth.PendingConflicts()
+	if len(pending) != 1 || pending[0].Diff.RuleID != "r1" {
+		t.Fatalf("重启后待确认冲突未恢复: %+v", pending)
+	}
+	if _, err := fourth.ConfirmConflict("r1", "sre@example.com"); err != nil {
+		t.Fatalf("确认冲突失败: %v", err)
+	}
+	fifth := newReconciler()
+	if len(fifth.PendingConflicts()) != 0 {
+		t.Fatalf("重启后已确认冲突不应回到待处理: %+v", fifth.PendingConflicts())
+	}
+	confirmed, err := fifth.ConfirmConflict("r1", "other@example.com")
+	if err != nil || confirmed.ConfirmedBy != "sre@example.com" {
+		t.Fatalf("重启后重复确认应保持首次确认结果: item=%+v err=%v", confirmed, err)
+	}
+	if _, err := fifth.Reconcile(context.Background()); err != nil {
+		t.Fatalf("重复对账失败: %v", err)
+	}
+	if len(fifth.PendingConflicts()) != 0 {
+		t.Fatalf("已确认冲突不应因重复对账重新入队: %+v", fifth.PendingConflicts())
+	}
+}
+
+// M3-02/NFR-AVL-02：离线缓冲文件持久化，重启后保留未补传事件且补传后清空。
+func TestFileOfflineBufferPersistsAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "offline-buffer.json")
+	base := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	buffer, err := NewFileOfflineBuffer(path)
+	if err != nil {
+		t.Fatalf("创建文件离线缓冲失败: %v", err)
+	}
+	events := []BufferedEvent{
+		{ID: "e1", TenantID: "tenant-a", RegionID: "region-east", Kind: "AUDIT", Payload: "p1", CreatedAt: base},
+		{ID: "e2", TenantID: "tenant-a", RegionID: "region-east", Kind: "EVENT", Payload: "p2", CreatedAt: base.Add(time.Second)},
+	}
+	for _, event := range events {
+		if err := buffer.Append(event); err != nil {
+			t.Fatalf("追加缓冲事件失败: %v", err)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("离线缓冲文件或权限错误: info=%v err=%v", info, err)
+	}
+
+	reloaded, err := NewFileOfflineBuffer(path)
+	if err != nil {
+		t.Fatalf("重启加载离线缓冲失败: %v", err)
+	}
+	pending := reloaded.Pending("tenant-a", "region-east")
+	if len(pending) != 2 || pending[0].ID != "e1" || pending[1].ID != "e2" {
+		t.Fatalf("重启后缓冲事件未恢复: %+v", pending)
+	}
+	sink := &flakySink{}
+	if sent, err := reloaded.Flush(context.Background(), "tenant-a", "region-east", sink); err != nil || sent != 2 {
+		t.Fatalf("补传失败: sent=%d err=%v", sent, err)
+	}
+	afterFlush, err := NewFileOfflineBuffer(path)
+	if err != nil {
+		t.Fatalf("补传后加载离线缓冲失败: %v", err)
+	}
+	if len(afterFlush.Pending("tenant-a", "region-east")) != 0 {
+		t.Fatalf("补传后缓冲应清空")
+	}
+}
+
 type stubDesired struct {
 	snap Snapshot
 	err  error

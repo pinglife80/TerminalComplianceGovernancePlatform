@@ -16,13 +16,14 @@ class PermissionCatalogTest {
                 .collect(Collectors.toSet());
 
         assertThat(resources).containsExactlyInAnyOrder(
-                "device", "rule", "policy", "list", "enforcement", "alert", "audit", "auth");
+                "device", "rule", "policy", "list", "enforcement", "alert", "audit",
+                "false_positive", "report", "auth", "access");
     }
 
     @Test
     void permissionIdsFollowResourceActionFormat() {
         assertThat(Permission.values())
-                .allSatisfy(permission -> assertThat(permission.id()).matches("^[a-z]+(:[a-z]+)+$"));
+                .allSatisfy(permission -> assertThat(permission.id()).matches("^[a-z][a-z_]*(:[a-z][a-z_]*)+$"));
     }
 
     @Test

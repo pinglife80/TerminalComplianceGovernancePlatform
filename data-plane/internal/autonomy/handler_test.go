@@ -166,6 +166,64 @@ func TestAutonomyHandlerAuditFailureReturnsUnavailable(t *testing.T) {
 	}
 }
 
+// M3-02/NFR-AVL-02：差异 CSV 导出返回 text/csv、写入导出审计且限制角色。
+func TestAutonomyHandlerExportsDiffCSV(t *testing.T) {
+	reconciler, err := NewReconciler(Config{
+		TenantID: "tenant-a",
+		RegionID: "region-east",
+		Desired:  &stubDesired{snap: Snapshot{Version: 4, Rules: []RuleState{{RuleID: "r1", RuleVersion: 1, Checksum: "c1"}}}},
+		Actual:   &stubActual{snap: Snapshot{Version: 4, Rules: []RuleState{{RuleID: "r1", RuleVersion: 2, Checksum: "c2"}}}},
+	})
+	if err != nil {
+		t.Fatalf("创建对账器失败: %v", err)
+	}
+	audit := &recordingAudit{}
+	handler := NewHandler(reconciler, NewOfflineBuffer(), audit)
+	if _, err := reconciler.Reconcile(context.Background()); err != nil {
+		t.Fatalf("对账失败: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/autonomy/diff", nil)
+	request.Header.Set(headerTenant, "tenant-a")
+	request.Header.Set(headerRegion, "region-east")
+	request.Header.Set(headerUserID, "auditor@example.com")
+	request.Header.Set(headerRoles, "AUDITOR")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("导出差异应成功: %d %s", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Header().Get("Content-Type"), "text/csv") {
+		t.Fatalf("Content-Type 错误: %s", response.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(response.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("Content-Disposition 错误: %s", response.Header().Get("Content-Disposition"))
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, "tenantId,regionId,state") || !strings.Contains(body, "r1,CONFLICT,1,2,true") {
+		t.Fatalf("CSV 内容错误: %s", body)
+	}
+	lastAudit := audit.entries[len(audit.entries)-1]
+	if lastAudit.Action != "autonomy.diff.export" || lastAudit.Result != "ALLOW" || lastAudit.Actor != "auditor@example.com" {
+		t.Fatalf("差异导出审计错误: %+v", lastAudit)
+	}
+
+	denied := httptest.NewRequest(http.MethodGet, "/api/v1/autonomy/diff", nil)
+	denied.Header.Set(headerTenant, "tenant-a")
+	denied.Header.Set(headerRegion, "region-east")
+	denied.Header.Set(headerUserID, "guest")
+	denied.Header.Set(headerRoles, "GUEST")
+	deniedResponse := httptest.NewRecorder()
+	handler.ServeHTTP(deniedResponse, denied)
+	if deniedResponse.Code != http.StatusForbidden {
+		t.Fatalf("无角色导出应返回 403: %d", deniedResponse.Code)
+	}
+	denyAudit := audit.entries[len(audit.entries)-1]
+	if denyAudit.Action != "autonomy.diff.export" || denyAudit.Result != "DENY" {
+		t.Fatalf("拒绝导出未写 DENY 审计: %+v", denyAudit)
+	}
+}
+
 type recordingAudit struct {
 	entries []AuditEntry
 	err     error

@@ -387,6 +387,56 @@ class ControllerOpenApiContractTest {
     }
 
     @Test
+    void admissionStatusEventSessionAndRestoreMatchOpenApiSchemas() {
+        Instant now = Instant.parse("2026-12-24T00:00:00Z");
+        String device = "a".repeat(64);
+        DataPlaneClient.AdmissionDHCPLease lease =
+                new DataPlaneClient.AdmissionDHCPLease("NONE", false, "", null);
+        DataPlaneClient.AdmissionSessionView view = new DataPlaneClient.AdmissionSessionView(
+                TENANT_ID.toString(), REGION_ID.toString(), device, "adm-1", "DOT1X",
+                "nas-sim", "AUTHORIZED", "100", lease, true, now, now, 1);
+        when(dataPlaneClient.getAdmissionStatus(any(), any(), any()))
+                .thenReturn(new DataPlaneClient.AdmissionStatus(
+                        true, "simulator", TENANT_ID.toString(), REGION_ID.toString(),
+                        "100", "999", 1,
+                        new DataPlaneClient.AdmissionRadiusCoAStatus(2, 2, 0, 0),
+                        new DataPlaneClient.AdmissionDHCPStatus(1, 0, 1, 0)));
+        when(dataPlaneClient.ingestAdmissionEvent(any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.AdmissionEventResult(true, false, "", view, now));
+        when(dataPlaneClient.getAdmissionSession(any(), any(), any(), any())).thenReturn(view);
+        when(dataPlaneClient.restoreAdmissionSession(any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.AdmissionRestoreResult(true, true, "", view, now));
+
+        ResponseEntity<String> status = get("/api/v1/admission/status", "OPERATOR");
+        assertResponseSchema("admission.yaml", "/api/v1/admission/status", "get", "200", status);
+
+        ObjectNode event = JSON.createObjectNode();
+        event.put("eventId", "evt-contract-1");
+        event.put("method", "MAB");
+        event.put("deviceIdHash", device);
+        event.put("nasId", "nas-sim");
+        ResponseEntity<String> ingested = post("/api/v1/admission/events", event, "contract-admission-1");
+        assertThat(ingested.getStatusCode().value()).isEqualTo(200);
+        assertResponseSchema("admission.yaml", "/api/v1/admission/events", "post", "200", ingested);
+
+        ResponseEntity<String> session = get("/api/v1/admission/sessions/" + device, "AUDITOR");
+        assertResponseSchema(
+                "admission.yaml", "/api/v1/admission/sessions/{deviceIdHash}", "get", "200", session);
+
+        ResponseEntity<String> restored = post(
+                "/api/v1/admission/sessions/" + device + ":restore",
+                JSON.createObjectNode(),
+                "contract-admission-2");
+        assertThat(restored.getStatusCode().value()).isEqualTo(200);
+        assertResponseSchema(
+                "admission.yaml",
+                "/api/v1/admission/sessions/{deviceIdHash}:restore",
+                "post",
+                "200",
+                restored);
+    }
+
+    @Test
     void publishSamplesAckChecksumAndReleaseRegionMatchOpenApi() {
         ObjectNode publish = JSON.createObjectNode();
         publish.set("rule", JSON.readTree("""
