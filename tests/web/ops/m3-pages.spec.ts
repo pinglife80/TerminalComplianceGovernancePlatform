@@ -290,7 +290,7 @@ test.describe("M3-12 治理运营页面", () => {
     });
 
     await page.getByRole("button", { name: /立即投递/ }).first().click();
-    await expect(page.getByText(/投递成功/)).toBeVisible();
+    await expect(page.getByText(/投递成功（尝试/)).toBeVisible();
     await expect(
       page.getByRole("table", { name: "报表订阅投递运行记录", exact: true }),
     ).toBeVisible();
