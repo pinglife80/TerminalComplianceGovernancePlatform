@@ -169,9 +169,7 @@ func requestAuthenticator(raw, secret []byte) [16]byte {
 	_, _ = digest.Write(make([]byte, 16))
 	_, _ = digest.Write(raw[radiusHeaderLength:])
 	// RADIUS 报文认证器由 RFC 2865/5176 强制使用 MD5(报文+Secret)，非口令/凭据存储摘要。
-	// lgtm[go/weak-sensitive-data-hashing]
-	// codeql[go/weak-sensitive-data-hashing]
-	_, _ = digest.Write(secret)
+	_, _ = digest.Write(secret) // lgtm[go/weak-sensitive-data-hashing]
 	var sum [16]byte
 	copy(sum[:], digest.Sum(nil))
 	return sum
@@ -183,9 +181,7 @@ func responseAuthenticator(raw, requestAuth, secret []byte) [16]byte {
 	_, _ = digest.Write(requestAuth)
 	_, _ = digest.Write(raw[radiusHeaderLength:])
 	// RADIUS 响应认证器由 RFC 2865 强制使用 MD5(Code+ID+Length+RequestAuth+Attributes+Secret)。
-	// lgtm[go/weak-sensitive-data-hashing]
-	// codeql[go/weak-sensitive-data-hashing]
-	_, _ = digest.Write(secret)
+	_, _ = digest.Write(secret) // lgtm[go/weak-sensitive-data-hashing]
 	var sum [16]byte
 	copy(sum[:], digest.Sum(nil))
 	return sum
