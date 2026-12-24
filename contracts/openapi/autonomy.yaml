@@ -1,0 +1,193 @@
+openapi: 3.0.3
+info:
+  title: TCGP Region Autonomy API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: autonomy
+paths:
+  /api/v1/regions/{regionId}/autonomy/status:
+    get:
+      operationId: getRegionAutonomyStatus
+      tags: [autonomy]
+      summary: 区域自治对账状态（最近报告、缓存版本、冲突与缓冲）
+      parameters:
+        - {name: regionId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: 自治对账状态
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AutonomyStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/regions/{regionId}/autonomy/diff:
+    get:
+      operationId: exportRegionAutonomyDiff
+      tags: [autonomy]
+      summary: 导出区域自治对账差异 CSV（写审计）
+      parameters:
+        - {name: regionId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: 对账差异 CSV（含表头与当前差异行）
+          content:
+            text/csv:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/regions/{regionId}/autonomy/reconcile:
+    post:
+      operationId: reconcileRegionAutonomy
+      tags: [autonomy]
+      summary: 触发一次区域对账（ADMIN，写入审计）
+      parameters:
+        - {name: regionId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 对账报告
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AutonomyReport"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/regions/{regionId}/autonomy/conflicts/{ruleId}:confirm:
+    post:
+      operationId: confirmRegionAutonomyConflict
+      tags: [autonomy]
+      summary: 人工确认自治冲突（ADMIN，幂等，写入审计）
+      parameters:
+        - {name: regionId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: ruleId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 已确认冲突项
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConflictItem"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 同键 24 小时内返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    RuleState:
+      type: object
+      properties:
+        ruleId: {type: string}
+        ruleVersion: {type: integer}
+        checksum: {type: string}
+    Snapshot:
+      type: object
+      required: [version, rules, capturedAt]
+      properties:
+        version: {type: integer, format: int64}
+        checksum: {type: string}
+        rules:
+          type: array
+          items: {$ref: "#/components/schemas/RuleState"}
+        capturedAt: {type: string, format: date-time}
+    Diff:
+      type: object
+      required: [ruleId, kind, requiresManualConfirm]
+      properties:
+        ruleId: {type: string}
+        kind: {type: string, enum: [MISSING, DIVERGED, CONFLICT]}
+        desiredVersion: {type: integer}
+        desiredChecksum: {type: string}
+        actualVersion: {type: integer}
+        actualChecksum: {type: string}
+        requiresManualConfirm: {type: boolean}
+    AutonomyReport:
+      type: object
+      required:
+        - tenantId
+        - regionId
+        - state
+        - desiredVersion
+        - actualVersion
+        - cachedVersion
+        - inSync
+        - diffs
+        - consecutiveFailures
+        - offlineDuration
+        - alertRaised
+      properties:
+        tenantId: {type: string}
+        regionId: {type: string}
+        state: {type: string, enum: [ONLINE, OFFLINE, OUT_OF_SYNC]}
+        desiredVersion: {type: integer, format: int64}
+        actualVersion: {type: integer, format: int64}
+        cachedVersion: {type: integer, format: int64}
+        inSync: {type: boolean}
+        diffs:
+          type: array
+          items: {$ref: "#/components/schemas/Diff"}
+        consecutiveFailures: {type: integer}
+        offlineSince: {type: string, format: date-time, nullable: true}
+        offlineDuration: {type: integer, format: int64, description: 纳秒时长}
+        reconciledAt: {type: string, format: date-time, nullable: true}
+        alertRaised: {type: boolean}
+    ConflictItem:
+      type: object
+      required: [diff, status]
+      properties:
+        diff: {$ref: "#/components/schemas/Diff"}
+        status: {type: string, enum: [PENDING, CONFIRMED]}
+        confirmedBy: {type: string}
+        confirmedAt: {type: string, format: date-time}
+    AutonomyStatus:
+      type: object
+      required:
+        - tenantId
+        - regionId
+        - state
+        - report
+        - cachedVersion
+        - pendingConflicts
+        - bufferedEvents
+      properties:
+        tenantId: {type: string}
+        regionId: {type: string}
+        state: {type: string, enum: [ONLINE, OFFLINE, OUT_OF_SYNC]}
+        report: {$ref: "#/components/schemas/AutonomyReport"}
+        cachedVersion: {type: integer, format: int64}
+        pendingConflicts:
+          type: array
+          items: {$ref: "#/components/schemas/ConflictItem"}
+        bufferedEvents: {type: integer}

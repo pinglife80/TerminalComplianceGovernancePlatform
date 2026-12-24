@@ -32,9 +32,10 @@ type AuditSink interface {
 	Append(ctx context.Context, entry AuditEntry) error
 }
 
-// Handler 暴露区域自治对账、状态查询与冲突人工确认内部端点：
+// Handler 暴露区域自治对账、状态查询、差异导出与冲突人工确认内部端点：
 //   - POST /api/v1/autonomy/reconcile
 //   - GET  /api/v1/autonomy/status
+//   - GET  /api/v1/autonomy/diff
 //   - POST /api/v1/autonomy/conflicts/{ruleId}:confirm
 type Handler struct {
 	reconciler *Reconciler
@@ -88,6 +89,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.handleStatus(w, r, tenantID, regionID)
+	case path == "diff":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "VAL_405", "仅支持 GET")
+			return
+		}
+		h.handleDiffExport(w, r, tenantID, regionID)
 	case strings.HasPrefix(path, "conflicts/") && strings.HasSuffix(path, ":confirm"):
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "VAL_405", "仅支持 POST")
@@ -140,6 +147,34 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request, tenantID,
 	})
 }
 
+func (h *Handler) handleDiffExport(w http.ResponseWriter, r *http.Request, tenantID, regionID string) {
+	actor, roles := requestActor(r)
+	if !hasRole(roles, "ADMIN", "OPERATOR", "AUDITOR", "VIEWER") {
+		h.auditOrFail(w, r, tenantID, regionID, actor, "autonomy.diff.export", "autonomy:"+regionID, "DENY")
+		return
+	}
+	report := h.reconciler.LastReport()
+	if report.TenantID == "" {
+		report.TenantID = tenantID
+	}
+	if report.RegionID == "" {
+		report.RegionID = regionID
+	}
+	payload, err := ExportDiffCSV(report)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "DEP_503", "差异导出失败")
+		return
+	}
+	if err := h.writeAudit(r.Context(), tenantID, regionID, actor, "autonomy.diff.export", "autonomy:"+regionID, "ALLOW"); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "DEP_503", "审计写入失败")
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="autonomy-diff.csv"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(payload))
+}
+
 func (h *Handler) handleConfirm(w http.ResponseWriter, r *http.Request, tenantID, regionID, ruleID string) {
 	actor, roles := requestActor(r)
 	ruleID = strings.TrimSpace(ruleID)
@@ -160,6 +195,11 @@ func (h *Handler) handleConfirm(w http.ResponseWriter, r *http.Request, tenantID
 		if strings.Contains(err.Error(), "not found") {
 			h.writeAuditBestEffort(r.Context(), tenantID, regionID, actor, "autonomy.conflict.confirm", "rule:"+ruleID, "NOT_FOUND")
 			writeError(w, http.StatusNotFound, "RES_404", "冲突项不存在")
+			return
+		}
+		if strings.Contains(err.Error(), "persist state") {
+			h.writeAuditBestEffort(r.Context(), tenantID, regionID, actor, "autonomy.conflict.confirm", "rule:"+ruleID, "ERROR")
+			writeError(w, http.StatusServiceUnavailable, "DEP_503", "自治状态持久化失败")
 			return
 		}
 		writeError(w, http.StatusUnprocessableEntity, "VAL_422", "冲突确认参数非法")

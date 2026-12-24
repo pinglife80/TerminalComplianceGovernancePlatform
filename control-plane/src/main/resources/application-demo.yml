@@ -9,3 +9,11 @@ tcgp:
     trusted-headers-enabled: true
   audit:
     store: memory
+    export-signing-key: local-demo-audit-export-signing-key-0123456789abcdef
+  report:
+    store: memory
+    export-signing-key: local-demo-report-export-signing-key-0123456789abcdef
+    subscription:
+      worker-enabled: true
+      interval-ms: 60000
+      initial-delay-ms: 20000

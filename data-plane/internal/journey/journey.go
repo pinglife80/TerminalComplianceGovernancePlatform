@@ -271,6 +271,7 @@ func Run(ctx context.Context, options Options, failure Failure) (Report, error) 
 			Target:       demoBlockTarget,
 			ActionState:  actionTableState(command.State),
 			RuleVersion:  violation.RuleVersion,
+			RuleID:       violation.RuleID,
 			Reason:       enforcementReason(command.State),
 			RequestedBy:  demoActor,
 			OccurredAt:   now.UTC(),

@@ -14,6 +14,13 @@ type Stats struct {
 	rateLimited   atomic.Uint64
 	backpressured atomic.Uint64
 	sinkErrors    atomic.Uint64
+
+	syslogEnqueued      atomic.Uint64
+	syslogProcessed     atomic.Uint64
+	syslogDropped       atomic.Uint64
+	syslogQueueDepth    atomic.Uint64
+	syslogQueuePeak     atomic.Uint64
+	syslogQueueCapacity atomic.Uint64
 }
 
 type StatsSnapshot struct {
@@ -23,6 +30,13 @@ type StatsSnapshot struct {
 	RateLimited   uint64 `json:"rate_limited"`
 	Backpressured uint64 `json:"backpressured"`
 	SinkErrors    uint64 `json:"sink_errors"`
+
+	SyslogEnqueued      uint64 `json:"syslog_enqueued"`
+	SyslogProcessed     uint64 `json:"syslog_processed"`
+	SyslogDropped       uint64 `json:"syslog_dropped"`
+	SyslogQueueDepth    uint64 `json:"syslog_queue_depth"`
+	SyslogQueuePeak     uint64 `json:"syslog_queue_peak"`
+	SyslogQueueCapacity uint64 `json:"syslog_queue_capacity"`
 }
 
 func NewStats() *Stats {
@@ -36,14 +50,52 @@ func (s *Stats) MarkRateLimited()   { s.rateLimited.Add(1) }
 func (s *Stats) MarkBackpressured() { s.backpressured.Add(1) }
 func (s *Stats) MarkSinkError()     { s.sinkErrors.Add(1) }
 
+// MarkSyslogEnqueued 记录 UDP 报文成功进入处理队列后的入队计数与队列深度。
+func (s *Stats) MarkSyslogEnqueued(depth, capacity int) {
+	s.syslogEnqueued.Add(1)
+	if capacity > 0 {
+		s.syslogQueueCapacity.Store(uint64(capacity))
+	}
+	s.observeSyslogQueue(depth)
+}
+
+// MarkSyslogProcessed 记录处理队列消费完成后的处理计数与剩余深度。
+func (s *Stats) MarkSyslogProcessed(depth int) {
+	s.syslogProcessed.Add(1)
+	s.observeSyslogQueue(depth)
+}
+
+// MarkSyslogDropped 记录因关闭/背压未能入队的 UDP 报文。
+func (s *Stats) MarkSyslogDropped() { s.syslogDropped.Add(1) }
+
+func (s *Stats) observeSyslogQueue(depth int) {
+	if depth < 0 {
+		depth = 0
+	}
+	current := uint64(depth)
+	s.syslogQueueDepth.Store(current)
+	for {
+		peak := s.syslogQueuePeak.Load()
+		if current <= peak || s.syslogQueuePeak.CompareAndSwap(peak, current) {
+			return
+		}
+	}
+}
+
 func (s *Stats) Snapshot() StatsSnapshot {
 	return StatsSnapshot{
-		Received:      s.received.Load(),
-		Emitted:       s.emitted.Load(),
-		DeadLettered:  s.deadLettered.Load(),
-		RateLimited:   s.rateLimited.Load(),
-		Backpressured: s.backpressured.Load(),
-		SinkErrors:    s.sinkErrors.Load(),
+		Received:            s.received.Load(),
+		Emitted:             s.emitted.Load(),
+		DeadLettered:        s.deadLettered.Load(),
+		RateLimited:         s.rateLimited.Load(),
+		Backpressured:       s.backpressured.Load(),
+		SinkErrors:          s.sinkErrors.Load(),
+		SyslogEnqueued:      s.syslogEnqueued.Load(),
+		SyslogProcessed:     s.syslogProcessed.Load(),
+		SyslogDropped:       s.syslogDropped.Load(),
+		SyslogQueueDepth:    s.syslogQueueDepth.Load(),
+		SyslogQueuePeak:     s.syslogQueuePeak.Load(),
+		SyslogQueueCapacity: s.syslogQueueCapacity.Load(),
 	}
 }
 

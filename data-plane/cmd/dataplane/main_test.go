@@ -29,6 +29,28 @@ func fakeKMSConfig() config.Config {
 	}
 }
 
+func TestAutonomyAuditResultMapsToRegionAuditEnum(t *testing.T) {
+	// 区域审计表 ck_audit_record_result 仅允许 SUCCESS/FAILURE/DENIED；
+	// 自治状态与确认结果必须映射，原始值保留在 after_state JSON 中。
+	cases := map[string]string{
+		"ONLINE":       "SUCCESS",
+		"OFFLINE":      "SUCCESS",
+		"OUT_OF_SYNC":  "SUCCESS",
+		"CONFIRMED":    "SUCCESS",
+		"SUCCESS":      "SUCCESS",
+		"DENY":         "DENIED",
+		"denied":       "DENIED",
+		"ERROR":        "FAILURE",
+		"NOT_FOUND":    "FAILURE",
+		"UNRECOGNIZED": "SUCCESS",
+	}
+	for input, want := range cases {
+		if got := autonomyAuditResult(input); got != want {
+			t.Fatalf("autonomyAuditResult(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestConfigureL3FakeProvider(t *testing.T) {
 	cfg := fakeKMSConfig()
 	_, service, err := configureL3(cfg)

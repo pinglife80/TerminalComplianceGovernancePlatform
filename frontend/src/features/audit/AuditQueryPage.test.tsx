@@ -120,6 +120,60 @@ describe("审计查询页", () => {
     ).toBe(true);
   });
 
+  it("审计员可查看归档与删除证明，并经审批导出审计记录", async () => {
+    renderPortal(["/audit"], "auditor");
+
+    expect(await screen.findByRole("table", { name: "审计归档清单" })).toBeInTheDocument();
+    expect(await screen.findByText("arc-22222222-0001")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "审计删除证明" })).toBeInTheDocument();
+    expect(await screen.findByText("proof-22222222-0001")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "区域根哈希锚点" })).toBeInTheDocument();
+    expect(await screen.findByText("锚点连续")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "立即归档" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "执行到期删除" })).not.toBeInTheDocument();
+
+    const exportButton = screen.getByRole("button", { name: "导出审计" });
+    expect(exportButton).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("导出审批编号"), {
+      target: { value: "CHG-2026-099" },
+    });
+    fireEvent.change(screen.getByLabelText("导出用途"), {
+      target: { value: "监管核查" },
+    });
+    fireEvent.click(exportButton);
+
+    expect(
+      await screen.findByText(/审计已导出：exportId exp-audit-001/),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("exp-audit-001")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "审计导出记录" })).toBeInTheDocument();
+  });
+
+  it("中心管理员可触发归档、执行到期删除并查看删除结果", async () => {
+    renderPortal(["/audit"], "admin");
+
+    const runButton = await screen.findByRole("button", { name: "立即归档" });
+    fireEvent.click(runButton);
+    expect(
+      await screen.findByText(/归档任务已执行：新增归档 1 个/),
+    ).toBeInTheDocument();
+
+    const deleteButton = screen.getByRole("button", { name: "执行到期删除" });
+    expect(deleteButton).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("删除审批编号"), {
+      target: { value: "CHG-2026-032" },
+    });
+    fireEvent.change(screen.getByLabelText("删除用途"), {
+      target: { value: "留存到期清理" },
+    });
+    fireEvent.click(deleteButton);
+
+    expect(
+      await screen.findByText(/到期删除已执行：删除归档 1 个/),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("已执行删除")).toBeInTheDocument();
+  });
+
   it("哈希链校验失败时保留审计事件列表", async () => {
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://localhost");

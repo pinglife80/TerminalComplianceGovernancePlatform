@@ -100,7 +100,7 @@
 | 高风险动作审批、双人复核、生效窗口与自动到期 | 支持（M2-04 基线） | 规则 action_type/action_target/require_approval 传入 FAIL 检测结果与 compliance.result.v1（#199）；V9 迁移新增 action 审批状态/窗口/有效期与 action_approval 复核表（含租户/区域 RLS）；数据面审批门禁、2 人复核、单人替代声明、拒绝/逾期不可执行、生效窗口到期自动回滚与审批审计链；控制面 `POST /api/v1/actions/{actionId}:approve` 提供 RBAC、幂等、校验与审计；真实主链 E2E 覆盖待审批→审批/拒绝/逾期/窗口到期与故障场景；M2-01 staging 复验发现并修复已审批动作中断暂停恢复缺陷（#232/PR #233），M2-07 基线覆盖自动审批链路 | M4-08 目标环境复验（#189 关闭，见 #201/#202；本地 staging 复验见 staging-k3s §11） |
 | RATE_LIMIT / ALLOW 设备执行 | 未支持 | 规则语义可表达，但 `action.command.v1` 与适配器执行枚举不包含这两个设备动作 | 不在 M2 试点设备动作；后续按设计评审 |
 | 配置快照、差异与一键恢复（FR-ENF-07） | 未支持 | 无完整实现与验收 | 不在 M2 试点；后续 R1/P1 |
-| 准入联动（802.1X/MAB/Portal/RADIUS CoA/DHCP） | 未支持 | 属 R2/M3 | M3-06 |
+| 准入联动（802.1X/MAB/Portal/RADIUS CoA/DHCP） | M3-06 开发态已实现协议替身与 NAC 测试替身（不替代现网对接） | 属 R2/M3；现网对接与目标环境验证归 M3-10/M4-08 | M3-06、M3-10 |
 
 ### 3.5 告警、审计与报表
 

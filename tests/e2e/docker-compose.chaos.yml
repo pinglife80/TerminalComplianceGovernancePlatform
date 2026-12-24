@@ -1,0 +1,18 @@
+services:
+  data-plane:
+    environment:
+      # M3-09 混沌演练：启用自治对账与审计归档，缩短对账周期并挂载可故障注入的本地 WORM 目录。
+      AUTONOMY_ENABLED: "true"
+      AUTONOMY_CONTROL_PLANE_URL: http://control-plane:8080
+      AUTONOMY_SNAPSHOT_DIR: /tmp/autonomy
+      AUTONOMY_RECONCILE_INTERVAL: 3s
+      AUDIT_ARCHIVE_ENABLED: "true"
+      AUDIT_ARCHIVE_WORM_DIR: /tmp/audit-worm
+      AUDIT_ARCHIVE_STATE_DIR: /tmp/audit-archive
+      AUDIT_ARCHIVE_INTERVAL: 24h
+      ADMISSION_ENABLED: "false"
+      LISTS_ENABLED: "false"
+    volumes: !override
+      - "${ROOT_DIR}/tests/e2e/rules:/rules:ro"
+      - "${CHAOS_ARTIFACT_DIR}/worm:/tmp/audit-worm"
+      - "${CHAOS_ARTIFACT_DIR}/audit-state:/tmp/audit-archive"

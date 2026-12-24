@@ -60,9 +60,11 @@ type Action struct {
 	ActionType           ActionType `json:"action_type"`
 	Target               string     `json:"target"`
 	RuleVersion          string     `json:"rule_version"`
-	RequestedAt          time.Time  `json:"requested_at"`
-	IdempotencyKey       string     `json:"idempotency_key"`
-	TraceID              string     `json:"trace_id,omitempty"`
+	// RuleID 仅用于区域内部处置持久化与报表规则维度聚合，不进入 action.command.v1 对外事件契约。
+	RuleID         string    `json:"-"`
+	RequestedAt    time.Time `json:"requested_at"`
+	IdempotencyKey string    `json:"idempotency_key"`
+	TraceID        string    `json:"trace_id,omitempty"`
 }
 
 // CommandEvent 是 action.command.v1 的 CloudEvents 信封。

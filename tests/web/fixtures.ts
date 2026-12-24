@@ -122,6 +122,7 @@ interface MockOptions {
   mutationMode?: MutationMode;
   replayed?: boolean;
   oidcRoles?: string[];
+  rulesPaused?: boolean;
 }
 
 function pageBody(items: unknown[], partial = false) {
@@ -158,6 +159,66 @@ function complianceResult() {
     ruleVersion: "1",
     matchedEvidence: ["未授权 USB 存储接入"],
     evaluatedAt: NOW,
+    falsePositive: false,
+  };
+}
+
+function falsePositiveReview() {
+  return {
+    reviewId: "fp-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    resultId: RESULT_ID,
+    ruleId: RULE_ID,
+    ruleVersion: "1",
+    deviceIdHash: DEVICE_ID_HASH,
+    category: "LIST",
+    reason: "名单误命中供应商设备",
+    listUnblockRequested: true,
+    listId: "lst-e2e-001",
+    entryId: LIST_ENTRY_ID,
+    listUnblocked: true,
+    listUnblockCount: 1,
+    sampleId: "smp-e2e-001",
+    improvementId: "imp-e2e-001",
+    markedBy: "oidc-admin-001",
+    markedAt: NOW,
+  };
+}
+
+function falsePositiveSample() {
+  return {
+    sampleId: "smp-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    ruleId: RULE_ID,
+    ruleVersion: "1",
+    resultId: RESULT_ID,
+    eventId: "evt-e2e-001",
+    deviceIdHash: DEVICE_ID_HASH,
+    expectedVerdict: "PASS",
+    matchedEvidence: ["未授权 USB 存储接入"],
+    source: "FALSE_POSITIVE",
+    reason: "名单误命中供应商设备",
+    createdBy: "oidc-admin-001",
+    createdAt: NOW,
+  };
+}
+
+function improvementItem() {
+  return {
+    improvementId: "imp-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    ruleId: RULE_ID,
+    ruleVersion: "1",
+    category: "LIST",
+    status: "OPEN",
+    summary: `规则 ${RULE_ID}@1 误报复核：名单误命中供应商设备`,
+    sourceReviewId: "fp-e2e-001",
+    createdBy: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
   };
 }
 
@@ -283,6 +344,71 @@ function oidcSession(roles: string[] = ["OPERATOR"]) {
   };
 }
 
+function accessOverviewFixture(regionId: string) {
+  const viewerPermissions = [
+    "device:read",
+    "rule:read",
+    "policy:read",
+    "list:read",
+    "enforcement:read",
+    "alert:read",
+    "audit:read",
+    "false_positive:read",
+    "report:read",
+  ];
+  const operatorPermissions = [
+    ...viewerPermissions,
+    "device:write",
+    "device:sensitive:read",
+    "list:write",
+    "enforcement:execute",
+    "alert:write",
+    "false_positive:write",
+    "report:write",
+  ];
+  const auditorPermissions = [...viewerPermissions, "audit:export", "report:export"];
+  const adminPermissions = [
+    ...new Set([
+      ...operatorPermissions,
+      ...auditorPermissions,
+      "rule:write",
+      "policy:write",
+      "audit:archive",
+      "audit:archive:delete",
+      "auth:breakglass",
+      "access:read",
+    ]),
+  ];
+  return {
+    tenantId: TENANT_ID,
+    regionId,
+    userId: "oidc-admin-001",
+    roles: ["ADMIN"],
+    effectivePermissions: adminPermissions,
+    roleMatrix: [
+      { role: "VIEWER", permissions: viewerPermissions },
+      { role: "OPERATOR", permissions: operatorPermissions },
+      { role: "AUDITOR", permissions: auditorPermissions },
+      { role: "ADMIN", permissions: adminPermissions },
+    ],
+    oidcEnabled: true,
+    managementMode: "IDP_GROUP_MAPPING",
+    identitySource: "OIDC",
+    groupClaim: "groups",
+    tenantClaim: "tenant_id",
+    regionClaim: "region_ids",
+    mfaRequiredRoles: ["ADMIN", "AUDITOR"],
+    groupMappings: [
+      { group: "tcgp-auditor", role: "AUDITOR" },
+      { group: "tcgp-observer", role: "VIEWER" },
+      { group: "tcgp-operator", role: "OPERATOR" },
+      { group: "tcgp-security-admin", role: "ADMIN" },
+    ],
+    boundary:
+      "用户身份与组成员由企业 IdP 管理，平台按 OIDC 组映射授权；本接口仅返回当前租户/区域范围内的角色矩阵与组映射，不返回口令、令牌、跨租户用户或 L3 明文。",
+  };
+}
+
 function auditRecord() {
   return {
     id: AUDIT_ID,
@@ -306,10 +432,156 @@ function auditRecord() {
   };
 }
 
+function auditArchiveFixture(empty = false, overrides: Record<string, unknown> = {}) {
+  if (empty) {
+    return null;
+  }
+  return {
+    archiveId: "arc-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    chainScope: `region:${REGION_ID}`,
+    archiveDate: "2026-06-30",
+    fromSeq: 1,
+    toSeq: 100,
+    recordCount: 100,
+    prevHash: HASH,
+    rootHash: HASH,
+    objectKey: `audit-archive/${REGION_ID}/2026-06-30/arc-e2e-001.csv.gz`,
+    objectChecksum: HASH,
+    objectSize: 20480,
+    format: "CSV_GZ",
+    hotRetentionDays: 180,
+    retentionYears: 3,
+    deleteAfter: "2029-06-30T00:00:00Z",
+    watermark: `TCGP-ARCHIVE|${REGION_ID}|2026-06-30`,
+    archivedAt: NOW,
+    deletedAt: null,
+    deletionProofId: null,
+    ...overrides,
+  };
+}
+
+function auditArchiveVerifyFixture(empty = false) {
+  return {
+    valid: true,
+    chain: {
+      valid: true,
+      chainScope: `region:${REGION_ID}`,
+      length: empty ? 0 : 1,
+      rootHash: HASH,
+      problems: [],
+    },
+    archives: empty
+      ? []
+      : [
+          {
+            archiveId: "arc-e2e-001",
+            objectKey: `audit-archive/${REGION_ID}/2026-06-30/arc-e2e-001.csv.gz`,
+            deleted: false,
+            checksumValid: true,
+            chainValid: true,
+            valid: true,
+            problems: [],
+          },
+        ],
+    anchors: [
+      {
+        anchorDate: "2026-12-24",
+        chainLength: empty ? 0 : 1,
+        rootHash: HASH,
+        checksumValid: true,
+        chainMatch: true,
+        valid: true,
+        problems: [],
+      },
+    ],
+    deletionProofs: [],
+    problems: [],
+    checkedAt: NOW,
+  };
+}
+
+function auditDeletionProofFixture(approvalId = "CHG-2026-031", purpose = "到期归档清理") {
+  return {
+    proofId: "proof-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    chainScope: `region:${REGION_ID}`,
+    approvalId,
+    purpose,
+    actor: "oidc-admin-001",
+    executedAt: NOW,
+    deletedArchives: [
+      {
+        archiveId: "arc-e2e-001",
+        fromSeq: 1,
+        toSeq: 100,
+        objectKey: `audit-archive/${REGION_ID}/2026-06-30/arc-e2e-001.csv.gz`,
+        objectChecksum: HASH,
+        deleteAfter: "2029-06-30T00:00:00Z",
+        deletedAt: NOW,
+      },
+    ],
+    hotPurge: {
+      fromSeq: 1,
+      toSeq: 100,
+      deletedCount: 100,
+      checkpointSeq: 100,
+      checkpointHash: HASH,
+    },
+    anchorSnapshots: [{ anchorDate: "2026-12-24", chainLength: 1, rootHash: HASH }],
+    objectKey: `audit-deletion-proof/${REGION_ID}/proof-e2e-001.json`,
+    objectChecksum: HASH,
+  };
+}
+
+function auditExportResult(approvalId: string, purpose: string) {
+  const watermark = `TCGP-EXPORT|${TENANT_ID}|${REGION_ID}|oidc-admin-001|${purpose}|${NOW}`;
+  const record = auditRecord();
+  return {
+    exportId: "export-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    chainRoots: [
+      { source: "control-plane", chainScope: `region:${REGION_ID}`, length: 1, rootHash: HASH },
+      { source: "data-plane", chainScope: `region:${REGION_ID}`, length: 1, rootHash: HASH },
+    ],
+    watermark,
+    signatureAlgorithm: "hmac-sha256",
+    signature: HASH,
+    approvalId,
+    purpose,
+    exportedBy: "oidc-admin-001",
+    exportedAt: NOW,
+    records: [
+      {
+        id: record.id,
+        chainScope: record.chainScope,
+        seqNo: record.seqNo,
+        actor: record.actor,
+        action: record.action,
+        resource: record.resource,
+        beforeState: record.beforeState,
+        afterState: record.afterState,
+        decision: record.decision,
+        reason: record.reason,
+        requestId: record.requestId,
+        userAgent: record.userAgent,
+        at: record.at,
+        prevHash: record.prevHash,
+        hash: record.hash,
+        watermark,
+      },
+    ],
+  };
+}
+
 function ruleRelease() {
   return {
     releaseId: "release-e2e-001",
     tenantId: TENANT_ID,
+    regionId: REGION_ID,
     ruleId: RULE_ID,
     ruleVersion: 1,
     desiredVersion: 1,
@@ -318,9 +590,160 @@ function ruleRelease() {
     status: "ACTIVE",
     requiresApproval: true,
     approvedBy: "admin-e2e",
+    rolloutMode: "FULL",
+    canaryPercent: null,
+    effectiveFrom: null,
+    effectiveUntil: null,
     createdAt: NOW,
     updatedAt: NOW,
     dsl: { id: RULE_ID, version: 1 },
+  };
+}
+
+const LIST_ID = "lst-e2e-001";
+const LIST_ENTRY_ID = "ent-e2e-001";
+
+function listRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    listId: LIST_ID,
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "未授权 USB 设备名单",
+    matchType: "EXACT",
+    targetRegions: [REGION_ID],
+    state: "ACTIVE",
+    source: "MANUAL",
+    description: "E2E 演示名单（仅展示脱敏占位与 HMAC）",
+    effectiveFrom: NOW,
+    effectiveUntil: "2026-12-25T00:00:00Z",
+    expireAt: null,
+    version: 2,
+    currentDekVersion: 1,
+    createdBy: "operator-e2e",
+    updatedBy: "operator-e2e",
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function listEntry() {
+  return {
+    entryId: LIST_ENTRY_ID,
+    listId: LIST_ID,
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    matchType: "EXACT",
+    valueMasked: "已脱敏占位",
+    valueHmac: HASH,
+    source: "IMPORT",
+    state: "ACTIVE",
+    reason: "E2E 导入",
+    expireAt: null,
+    effectiveFrom: NOW,
+    effectiveUntil: "2026-12-25T00:00:00Z",
+    listVersion: 2,
+    dekVersion: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    expiredAt: null,
+  };
+}
+
+function federationAggregate(regionId: string) {
+  return {
+    tenantId: TENANT_ID,
+    regionId,
+    total: 10,
+    pass: 4,
+    fail: 5,
+    unknown: 1,
+    byRiskLevel: [
+      { riskLevel: "HIGH", count: 3 },
+      { riskLevel: "CRITICAL", count: 2 },
+    ],
+    byRule: [{ ruleId: RULE_ID, ruleVersion: "1", count: 5, failCount: 5 }],
+  };
+}
+
+function autonomyReport(state: "ONLINE" | "OFFLINE" | "OUT_OF_SYNC", empty = false) {
+  if (state === "ONLINE") {
+    return {
+      tenantId: TENANT_ID,
+      regionId: REGION_ID,
+      state: "ONLINE",
+      desiredVersion: 7,
+      actualVersion: 7,
+      cachedVersion: 7,
+      inSync: true,
+      diffs: [],
+      consecutiveFailures: 0,
+      offlineSince: null,
+      offlineDuration: 0,
+      reconciledAt: NOW,
+      alertRaised: false,
+    };
+  }
+  return {
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    state:
+      state === "OFFLINE" ? "OFFLINE" : empty ? "ONLINE" : "OUT_OF_SYNC",
+    desiredVersion: empty ? 7 : 7,
+    actualVersion: empty ? 7 : 6,
+    cachedVersion: empty ? 7 : 6,
+    inSync: empty,
+    diffs: empty
+      ? []
+      : [
+          {
+            ruleId: "R-MISSING-1",
+            kind: "MISSING",
+            desiredVersion: 7,
+            desiredChecksum: "c".repeat(64),
+            requiresManualConfirm: false,
+          },
+          {
+            ruleId: "R-CONFLICT-1",
+            kind: "CONFLICT",
+            desiredVersion: 7,
+            desiredChecksum: "d".repeat(64),
+            actualVersion: 8,
+            actualChecksum: "e".repeat(64),
+            requiresManualConfirm: true,
+          },
+        ],
+    consecutiveFailures: empty ? 0 : 3,
+    offlineSince: empty ? null : "2026-12-21T11:00:00Z",
+    offlineDuration: empty ? 0 : 3_600_000_000_000,
+    reconciledAt: NOW,
+    alertRaised: !empty,
+  };
+}
+
+function autonomyStatus(empty = false) {
+  const report = autonomyReport(empty ? "ONLINE" : "OUT_OF_SYNC", empty);
+  return {
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    state: report.state,
+    report,
+    cachedVersion: report.cachedVersion,
+    pendingConflicts: empty
+      ? []
+      : [
+          {
+            diff: {
+              ruleId: "R-CONFLICT-1",
+              kind: "CONFLICT",
+              desiredVersion: 7,
+              actualVersion: 8,
+              requiresManualConfirm: true,
+            },
+            status: "PENDING",
+          },
+        ],
+    bufferedEvents: empty ? 0 : 3,
   };
 }
 
@@ -353,10 +776,141 @@ function runtime(empty = false, partial = false) {
   };
 }
 
+
+function reportMetricsFixture() {
+  return {
+    totalDevices: 10,
+    evaluatedDevices: 8,
+    coverageRate: 0.8,
+    complianceTotal: 20,
+    pass: 15,
+    fail: 4,
+    unknown: 1,
+    complianceRate: 0.75,
+    actionTotal: 5,
+    effective: 4,
+    failed: 1,
+    rolledBack: 0,
+    otherActions: 0,
+    enforcementRate: 0.8,
+    falsePositiveRate: 0.0,
+    alertTotal: 3,
+    alertOpen: 1,
+    alertResolved: 1,
+    alertClosed: 1,
+  };
+}
+
+function reportRulesFixture() {
+  return Array.from({ length: 25 }, (_, index) => ({
+    ruleId: `R-REPORT-${String(index + 1).padStart(2, "0")}`,
+    ruleVersion: "v1",
+    total: 8,
+    pass: 6,
+    fail: 1,
+    unknown: 1,
+    complianceRate: 0.75,
+    actionTotal: 2,
+    effective: 2,
+    failed: 0,
+    rolledBack: 0,
+    enforcementRate: 1,
+    falsePositiveRate: 0,
+  }));
+}
+
+function complianceReportFixture(
+  regionId: string,
+  page: number,
+  pageSize: number,
+  timezone: string,
+  empty = false,
+) {
+  const rules = empty ? [] : reportRulesFixture();
+  return {
+    tenantId: TENANT_ID,
+    regionId,
+    from: "2026-12-20T12:00:00Z",
+    to: NOW,
+    fromLocal: "2026-12-20 20:00:00 +08:00",
+    toLocal: "2026-12-21 20:00:00 +08:00",
+    timezone,
+    generatedAt: NOW,
+    metricDefinitions: {
+      complianceRate: "PASS / 检测结果总数（PASS+FAIL+UNKNOWN）",
+      coverageRate: "窗口内有检测结果的设备数 / 区域内未删除设备总数",
+      enforcementRate: "EFFECTIVE / (EFFECTIVE+FAILED+ROLLED_BACK)",
+      falsePositiveRate: "被独立标记为误报的 FAIL 结果数 / FAIL 结果总数（false_positive=true 且原 verdict=FAIL）",
+    },
+    summary: reportMetricsFixture(),
+    byRule: rules.slice((page - 1) * pageSize, page * pageSize),
+    page,
+    pageSize,
+    total: rules.length,
+  };
+}
+
+function reportSubscriptionFixture(regionId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    subscriptionId: "sub-e2e-001",
+    tenantId: TENANT_ID,
+    regionId,
+    name: "每日合规日报",
+    schedule: "DAILY",
+    timezone: "Asia/Shanghai",
+    ruleId: null,
+    channel: "LOG",
+    target: null,
+    enabled: true,
+    createdBy: "oidc-admin-001",
+    updatedBy: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    nextRunAt: "2026-12-22T16:00:00Z",
+    lastRunAt: null,
+    lastRunStatus: null,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function reportSubscriptionRunFixture(regionId: string, subscriptionId: string) {
+  return {
+    runId: "run-e2e-001",
+    subscriptionId,
+    tenantId: TENANT_ID,
+    regionId,
+    trigger: "MANUAL",
+    status: "SUCCEEDED",
+    attempt: 1,
+    maxAttempts: 3,
+    nextAttemptAt: null,
+    from: "2026-12-20T12:00:00Z",
+    to: NOW,
+    timezone: "Asia/Shanghai",
+    capturedAt: NOW,
+    completedAt: NOW,
+    lastError: null,
+    summary: reportMetricsFixture(),
+    createdBy: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
 function successBody(path: string, url: URL, empty: boolean, auditRecorded: boolean): unknown {
   if (path === "/api/v1/devices") return pageBody(empty ? [] : [device()]);
   if (path === "/api/v1/compliance-results") {
     return pageBody(empty ? [] : [complianceResult()]);
+  }
+  if (path === "/api/v1/false-positives") {
+    return pageBody(empty ? [] : [falsePositiveReview()]);
+  }
+  if (path === "/api/v1/false-positive-samples") {
+    return pageBody(empty ? [] : [falsePositiveSample()]);
+  }
+  if (path === "/api/v1/improvement-items") {
+    return pageBody(empty ? [] : [improvementItem()]);
   }
   if (path === "/api/v1/actions") return pageBody(empty ? [] : [action(), pendingAction()]);
   if (path === "/api/v1/alerts") return pageBody(empty ? [] : [alert()]);
@@ -381,6 +935,46 @@ function successBody(path: string, url: URL, empty: boolean, auditRecorded: bool
           problems: [],
         },
       ],
+    };
+  }
+  if (path === "/api/v1/audit:archives") {
+    const archive = auditArchiveFixture(empty);
+    return { items: archive ? [archive] : [] };
+  }
+  if (path === "/api/v1/audit:archives:verify") {
+    return auditArchiveVerifyFixture(empty);
+  }
+  if (path === "/api/v1/audit:deletion-proofs") {
+    return { items: empty ? [] : [auditDeletionProofFixture()] };
+  }
+  if (path === "/api/v1/audit:region-anchors") {
+    return {
+      tenantId: TENANT_ID,
+      regionId: REGION_ID,
+      chainScope: `region:${REGION_ID}`,
+      valid: true,
+      problems: [],
+      latestAnchorDate: "2026-12-24",
+      latestRootHash: HASH,
+      latestChainLength: empty ? 0 : 1,
+      anchors: empty
+        ? []
+        : [
+            {
+              tenantId: TENANT_ID,
+              regionId: REGION_ID,
+              chainScope: `region:${REGION_ID}`,
+              anchorDate: "2026-12-24",
+              chainLength: 1,
+              rootHash: HASH,
+              objectKey: `audit-anchor/anchors/${TENANT_ID}/${REGION_ID}/2026-12-24.json`,
+              objectChecksum: HASH,
+              previousAnchorDate: null,
+              previousRootHash: null,
+              anchoredAt: NOW,
+            },
+          ],
+      checkedAt: NOW,
     };
   }
   if (path === "/api/v1/rules:releases") return empty ? [] : [ruleRelease()];
@@ -536,6 +1130,18 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         await fulfill(route, 503, apiErrorBody("DEP_503", "OIDC 认证未启用", "oidc_disabled"));
         return;
       }
+      if (path === "/api/v1/auth/access" && method === "GET") {
+        const roles = (headers["x-roles"] ?? options.oidcRoles?.join(",") ?? "")
+          .toUpperCase()
+          .split(",")
+          .map((item) => item.trim());
+        if (!roles.includes("ADMIN")) {
+          await fulfill(route, 403, apiErrorBody("AUTHZ_403", "无权限访问用户与权限管理", "access"));
+          return;
+        }
+        await fulfill(route, 200, accessOverviewFixture(headers["x-region-id"] ?? REGION_ID));
+        return;
+      }
       if (path === "/api/v1/auth/refresh" && method === "POST") {
         await fulfill(route, 200, oidcSession(options.oidcRoles));
         return;
@@ -681,6 +1287,464 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
     }
     if (mode === "partial" && path === "/api/v1/audit:verify") {
       await fulfill(route, 503, { message: "audit verification unavailable" });
+      return;
+    }
+
+
+    if (path === "/api/v1/audit:archives:run" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      await fulfill(route, 200, {
+        archived: [auditArchiveFixture(false, { archiveId: "arc-e2e-new" })],
+        anchor: { anchorDate: "2026-12-24", chainLength: 1, rootHash: HASH },
+        pending: 0,
+        dropped: 0,
+        executedAt: NOW,
+      });
+      return;
+    }
+    if (path === "/api/v1/audit:archives:delete" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        approvalId?: string;
+        purpose?: string;
+      };
+      const proof = auditDeletionProofFixture(body.approvalId ?? "", body.purpose ?? "");
+      await fulfill(route, 200, {
+        executed: true,
+        proof,
+        proofObjectKey: proof.objectKey,
+        proofChecksum: proof.objectChecksum,
+        deletedArchives: proof.deletedArchives,
+        hotPurge: proof.hotPurge,
+        executedAt: NOW,
+      });
+      return;
+    }
+    if (path === "/api/v1/audit:export" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        approvalId?: string;
+        purpose?: string;
+      };
+      await fulfill(route, 200, auditExportResult(body.approvalId ?? "", body.purpose ?? ""));
+      return;
+    }
+    if (path === "/api/v1/reports/compliance" && method === "GET") {
+      const page = Number(url.searchParams.get("page") ?? "1") || 1;
+      const pageSize = Number(url.searchParams.get("pageSize") ?? "20") || 20;
+      const timezone = url.searchParams.get("timezone") ?? "Asia/Shanghai";
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      if (mode === "empty") {
+        await fulfill(route, 200, complianceReportFixture(regionId, page, pageSize, timezone, true));
+        return;
+      }
+      await fulfill(route, 200, complianceReportFixture(regionId, page, pageSize, timezone));
+      return;
+    }
+    if (path === "/api/v1/reports/regions" && method === "GET") {
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      const roles = headers["x-roles"] ?? options.oidcRoles?.join(",") ?? "OPERATOR";
+      const tenantScope = roles.toUpperCase().includes("ADMIN");
+      const regions = tenantScope
+        ? [REGION_ID, "33333333-3333-4333-8333-333333333333"]
+        : [regionId];
+      await fulfill(route, 200, {
+        tenantId: TENANT_ID,
+        currentRegionId: regionId,
+        scope: tenantScope ? "TENANT" : "CURRENT_REGION",
+        generatedAt: NOW,
+        metricDefinitions: {
+          complianceRate: "PASS / 检测结果总数（PASS+FAIL+UNKNOWN）",
+          falsePositiveRate: "被独立标记为误报的 FAIL 结果数 / FAIL 结果总数（false_positive=true 且原 verdict=FAIL）",
+        },
+        regions: regions.map((item) => ({
+          tenantId: TENANT_ID,
+          regionId: item,
+          timezone: "Asia/Shanghai",
+          from: "2026-12-20T12:00:00Z",
+          to: NOW,
+          generatedAt: NOW,
+          capturedAt: NOW,
+          summary: reportMetricsFixture(),
+        })),
+      });
+      return;
+    }
+    if (path === "/api/v1/reports/export" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        approvalId?: string;
+        purpose?: string;
+      };
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      const watermark = `TCGP-REPORT|${TENANT_ID}|${regionId}|oidc-admin-001|${body.purpose ?? ""}|${NOW}`;
+      await fulfill(route, 200, {
+        exportId: "exp-e2e-001",
+        tenantId: TENANT_ID,
+        regionId,
+        approvalId: body.approvalId ?? "",
+        purpose: body.purpose ?? "",
+        exportedBy: "oidc-admin-001",
+        exportedAt: NOW,
+        watermark,
+        signatureAlgorithm: "hmac-sha256",
+        signature: HASH,
+        report: complianceReportFixture(regionId, 1, 25, "Asia/Shanghai"),
+      });
+      return;
+    }
+    if (path === "/api/v1/reports/subscriptions" && method === "GET") {
+      const page = Number(url.searchParams.get("page") ?? "1") || 1;
+      const pageSize = Number(url.searchParams.get("pageSize") ?? "20") || 20;
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      const items = mode === "empty" ? [] : [reportSubscriptionFixture(regionId)];
+      await fulfill(route, 200, {
+        items: items.slice((page - 1) * pageSize, page * pageSize),
+        page,
+        pageSize,
+        total: items.length,
+      });
+      return;
+    }
+    if (path === "/api/v1/reports/subscriptions" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      await fulfill(route, 201, reportSubscriptionFixture(regionId, {
+        subscriptionId: "sub-e2e-new",
+        name: body.name ?? "新建订阅",
+        schedule: body.schedule ?? "DAILY",
+        timezone: body.timezone ?? "Asia/Shanghai",
+        channel: body.channel ?? "LOG",
+        target: body.target ?? null,
+        ruleId: body.ruleId ?? null,
+        enabled: body.enabled ?? true,
+        version: 1,
+      }));
+      return;
+    }
+    const reportSubscriptionUpdateMatch = path.match(/^\/api\/v1\/reports\/subscriptions\/([^/:]+)$/);
+    if (reportSubscriptionUpdateMatch && method === "PUT") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      await fulfill(route, 200, reportSubscriptionFixture(regionId, {
+        subscriptionId: decodeURIComponent(reportSubscriptionUpdateMatch[1]),
+        name: body.name ?? "订阅",
+        schedule: body.schedule ?? "DAILY",
+        timezone: body.timezone ?? "Asia/Shanghai",
+        channel: body.channel ?? "LOG",
+        target: body.target ?? null,
+        ruleId: body.ruleId ?? null,
+        enabled: body.enabled ?? true,
+        nextRunAt: body.enabled === false ? null : "2026-12-22T16:00:00Z",
+        version: 2,
+      }));
+      return;
+    }
+    const reportSubscriptionRunMatch = path.match(/^\/api\/v1\/reports\/subscriptions\/([^/]+):run$/);
+    if (reportSubscriptionRunMatch && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      await fulfill(route, 200, reportSubscriptionRunFixture(
+        regionId,
+        decodeURIComponent(reportSubscriptionRunMatch[1]),
+      ));
+      return;
+    }
+    const reportSubscriptionRunsMatch = path.match(/^\/api\/v1\/reports\/subscriptions\/([^/]+)\/runs$/);
+    if (reportSubscriptionRunsMatch && method === "GET") {
+      const regionId = headers["x-region-id"] ?? REGION_ID;
+      const items = [reportSubscriptionRunFixture(regionId, decodeURIComponent(reportSubscriptionRunsMatch[1]))];
+      await fulfill(route, 200, pageBody(items));
+      return;
+    }
+
+    if (path === "/api/v1/rules:releases" && method === "GET") {
+      const release = ruleRelease();
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? []
+          : [
+              options.rulesPaused
+                ? {
+                    ...release,
+                    status: "PAUSED",
+                    rolloutMode: "INCREMENTAL",
+                    canaryPercent: 30,
+                    effectiveFrom: NOW,
+                    effectiveUntil: "2026-12-25T00:00:00Z",
+                  }
+                : release,
+            ],
+      );
+      return;
+    }
+    if (path === "/api/v1/rules:release" && method === "POST") {
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(route, 200, {
+        ...ruleRelease(),
+        status: "DISTRIBUTING",
+        rolloutMode: body.rolloutMode ?? "FULL",
+        canaryPercent: body.canaryPercent ?? null,
+        effectiveFrom: body.effectiveFrom ?? null,
+        effectiveUntil: body.effectiveUntil ?? null,
+      });
+      return;
+    }
+
+    if (path === "/api/v1/false-positives" && method === "GET") {
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [falsePositiveReview()]));
+      return;
+    }
+    if (path === "/api/v1/false-positive-samples" && method === "GET") {
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [falsePositiveSample()]));
+      return;
+    }
+    if (path === "/api/v1/improvement-items" && method === "GET") {
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [improvementItem()]));
+      return;
+    }
+    if (path === "/api/v1/false-positives" && method === "POST") {
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        resultId?: string;
+        reason?: string;
+        category?: string;
+        listId?: string;
+        entryId?: string;
+      };
+      const unblocked = Boolean(body.listId && body.entryId);
+      const review = {
+        ...falsePositiveReview(),
+        resultId: body.resultId ?? RESULT_ID,
+        category: body.category ?? (unblocked ? "LIST" : "RULE"),
+        reason: body.reason ?? "",
+        listUnblockRequested: unblocked,
+        ...(unblocked ? { listId: body.listId, entryId: body.entryId } : {}),
+        listUnblocked: unblocked,
+        listUnblockCount: unblocked ? 1 : 0,
+        markedBy: "oidc-admin-001",
+      };
+      await fulfill(route, 200, {
+        alreadyMarked: false,
+        review,
+        sample: {
+          ...falsePositiveSample(),
+          resultId: review.resultId,
+          reason: review.reason,
+        },
+        improvement: {
+          ...improvementItem(),
+          category: review.category,
+          summary: `规则 ${RULE_ID}@1 误报复核：${review.reason}`,
+        },
+      });
+      return;
+    }
+
+    if (path === "/api/v1/lists" && method === "GET") {
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [listRecord()]));
+      return;
+    }
+    if (path === "/api/v1/lists" && method === "POST") {
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        name?: string;
+        matchType?: string;
+        targetRegions?: string[];
+      };
+      await fulfill(route, 201, {
+        ...listRecord(),
+        listId: "lst-e2e-new",
+        name: body.name ?? "新建名单",
+        matchType: body.matchType ?? "EXACT",
+        targetRegions: body.targetRegions?.length ? body.targetRegions : [REGION_ID],
+        version: 1,
+      });
+      return;
+    }
+    if (path === "/api/v1/lists:reclaim" && method === "POST") {
+      await fulfill(route, 200, {
+        expiredEntries: 2,
+        expiredLists: 1,
+        listIds: ["lst-expired"],
+        executedAt: NOW,
+      });
+      return;
+    }
+    const listEntriesMatch = path.match(/^\/api\/v1\/lists\/([^/]+)\/entries$/);
+    if (listEntriesMatch && method === "GET") {
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [listEntry()]));
+      return;
+    }
+    const listImportMatch = path.match(/^\/api\/v1\/lists\/([^/]+)\/entries:import$/);
+    if (listImportMatch && method === "POST") {
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        format?: string;
+        mode?: string;
+      };
+      await fulfill(route, 200, {
+        reportId: "imp-e2e-001",
+        tenantId: TENANT_ID,
+        regionId: REGION_ID,
+        listId: decodeURIComponent(listImportMatch[1]),
+        format: body.format ?? "CSV",
+        mode: body.mode ?? "CREATE",
+        total: 2,
+        created: 1,
+        updated: 0,
+        skipped: 0,
+        failed: 1,
+        errors: [{ row: 2, field: "value", reason: "匹配值格式非法（不返回明文）" }],
+        importedBy: "operator-e2e",
+        importedAt: NOW,
+        listVersion: 3,
+      });
+      return;
+    }
+    const listUnblockMatch = path.match(/^\/api\/v1\/lists\/([^/]+)\/entries:unblock$/);
+    if (listUnblockMatch && method === "POST") {
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        entryId?: string;
+        reason?: string;
+      };
+      await fulfill(route, 200, {
+        listId: decodeURIComponent(listUnblockMatch[1]),
+        entryId: body.entryId ?? LIST_ENTRY_ID,
+        updated: 1,
+        state: "DISABLED",
+        reason: body.reason ?? "误报解封",
+        version: 4,
+      });
+      return;
+    }
+    const listRotateMatch = path.match(/^\/api\/v1\/lists\/([^/]+)\/dek:rotate$/);
+    if (listRotateMatch && method === "POST") {
+      await fulfill(route, 200, {
+        listId: decodeURIComponent(listRotateMatch[1]),
+        dekVersion: 2,
+        listVersion: 5,
+        regions: [REGION_ID],
+        rotatedAt: NOW,
+      });
+      return;
+    }
+
+    const federationMatch = path.match(/^\/api\/v1\/regions\/([^/]+)\/query$/);
+    if (federationMatch && method === "POST") {
+      const targetRegionId = decodeURIComponent(federationMatch[1]);
+      const currentRegionId = headers["x-region-id"] ?? REGION_ID;
+      if (targetRegionId !== currentRegionId) {
+        await fulfill(
+          route,
+          403,
+          apiErrorBody("AUTHZ_403", "无权限或越域访问", "DATA_SCOPE_MISMATCH"),
+        );
+        return;
+      }
+      await fulfill(route, 200, federationAggregate(targetRegionId));
+      return;
+    }
+    const autonomyStatusMatch = path.match(/^\/api\/v1\/regions\/([^/]+)\/autonomy\/status$/);
+    if (autonomyStatusMatch && method === "GET") {
+      const targetRegionId = decodeURIComponent(autonomyStatusMatch[1]);
+      const currentRegionId = headers["x-region-id"] ?? REGION_ID;
+      if (targetRegionId !== currentRegionId) {
+        await fulfill(
+          route,
+          403,
+          apiErrorBody("AUTHZ_403", "无权限或越域访问", "DATA_SCOPE_MISMATCH"),
+        );
+        return;
+      }
+      await fulfill(route, 200, autonomyStatus(mode === "empty"));
+      return;
+    }
+    const autonomyDiffMatch = path.match(/^\/api\/v1\/regions\/([^/]+)\/autonomy\/diff$/);
+    if (autonomyDiffMatch && method === "GET") {
+      const targetRegionId = decodeURIComponent(autonomyDiffMatch[1]);
+      const currentRegionId = headers["x-region-id"] ?? REGION_ID;
+      if (targetRegionId !== currentRegionId) {
+        await fulfill(
+          route,
+          403,
+          apiErrorBody("AUTHZ_403", "无权限或越域访问", "DATA_SCOPE_MISMATCH"),
+        );
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "text/csv; charset=utf-8",
+        headers: {
+          "Content-Disposition": 'attachment; filename="autonomy-diff.csv"',
+        },
+        body:
+          "tenantId,regionId,state,desiredVersion,actualVersion,ruleId,kind,desiredRuleVersion,actualRuleVersion,requiresManualConfirm\n" +
+          `${TENANT_ID},${currentRegionId},OUT_OF_SYNC,7,6,R-MISSING-1,MISSING,7,0,false\n` +
+          `${TENANT_ID},${currentRegionId},OUT_OF_SYNC,7,6,R-CONFLICT-1,CONFLICT,7,8,true\n`,
+      });
+      return;
+    }
+    const autonomyReconcileMatch = path.match(/^\/api\/v1\/regions\/([^/]+)\/autonomy\/reconcile$/);
+    if (autonomyReconcileMatch && method === "POST") {
+      const targetRegionId = decodeURIComponent(autonomyReconcileMatch[1]);
+      const currentRegionId = headers["x-region-id"] ?? REGION_ID;
+      if (targetRegionId !== currentRegionId) {
+        await fulfill(
+          route,
+          403,
+          apiErrorBody("AUTHZ_403", "无权限或越域访问", "DATA_SCOPE_MISMATCH"),
+        );
+        return;
+      }
+      await fulfill(route, 200, autonomyReport("ONLINE"));
+      return;
+    }
+    const autonomyConfirmMatch = path.match(
+      /^\/api\/v1\/regions\/([^/]+)\/autonomy\/conflicts\/([^/]+):confirm$/,
+    );
+    if (autonomyConfirmMatch && method === "POST") {
+      await fulfill(route, 200, {
+        diff: {
+          ruleId: decodeURIComponent(autonomyConfirmMatch[2]),
+          kind: "CONFLICT",
+          desiredVersion: 7,
+          actualVersion: 8,
+          requiresManualConfirm: true,
+        },
+        status: "CONFIRMED",
+        confirmedBy: "oidc-admin-001",
+        confirmedAt: NOW,
+      });
       return;
     }
     if (

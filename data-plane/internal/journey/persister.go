@@ -33,6 +33,7 @@ type PersistRecord struct {
 	Target       string
 	ActionState  string
 	RuleVersion  string
+	RuleID       string
 	Reason       string
 	RequestedBy  string
 	OccurredAt   time.Time
@@ -194,11 +195,11 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO action (
 			action_id, tenant_id, region_id, device_id_hash, device_id_hash_previous,
-			action_type, target, state, rule_version, command_id, idempotency_key,
+			action_type, target, state, rule_version, rule_id, command_id, idempotency_key,
 			requested_by, reason, created_at, updated_at, created_by, updated_by
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
-			$8, $9, $10, $10, $11, $12,
+			$8, $9, NULLIF($14, ''), $10, $10, $11, $12,
 			$13, $13, $11, $11
 		)
 		ON CONFLICT (tenant_id, region_id, command_id)
@@ -206,6 +207,7 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 			state = EXCLUDED.state,
 			target = EXCLUDED.target,
 			rule_version = EXCLUDED.rule_version,
+			rule_id = COALESCE(NULLIF(EXCLUDED.rule_id, ''), action.rule_id),
 			reason = EXCLUDED.reason,
 			device_id_hash_previous = COALESCE(EXCLUDED.device_id_hash_previous, action.device_id_hash_previous),
 			updated_at = EXCLUDED.updated_at,
@@ -214,7 +216,7 @@ func (p *PostgresPersister) Persist(ctx context.Context, record PersistRecord) e
 		record.CommandID, record.TenantID, record.RegionID, deviceIDHash, nullableBytes(macPrevious),
 		defaultString(record.ActionType, "BLOCK"), defaultString(record.Target, demoBlockTarget),
 		defaultString(record.ActionState, "FAILED"), defaultString(record.RuleVersion, "1"),
-		record.CommandID, actor(record.RequestedBy), record.Reason, seen); err != nil {
+		record.CommandID, actor(record.RequestedBy), record.Reason, seen, defaultString(record.RuleID, "")); err != nil {
 		return fmt.Errorf("journey: upsert action: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -19,7 +19,15 @@ public enum Permission {
     ALERT_WRITE("alert", "write"),
     AUDIT_READ("audit", "read"),
     AUDIT_EXPORT("audit", "export"),
-    AUTH_BREAKGLASS("auth", "breakglass");
+    AUDIT_ARCHIVE("audit", "archive"),
+    AUDIT_DELETE("audit", "archive:delete"),
+    FALSE_POSITIVE_READ("false_positive", "read"),
+    FALSE_POSITIVE_WRITE("false_positive", "write"),
+    REPORT_READ("report", "read"),
+    REPORT_WRITE("report", "write"),
+    REPORT_EXPORT("report", "export"),
+    AUTH_BREAKGLASS("auth", "breakglass"),
+    ACCESS_READ("access", "read");
 
     private final String resource;
     private final String action;

@@ -38,9 +38,11 @@ public class DataPlaneClient {
 
     private final RestClient defaultClient;
     private final Map<String, RestClient> regionClients;
+    private final RestClient longDefaultClient;
+    private final Map<String, RestClient> longRegionClients;
 
     public DataPlaneClient(String baseUrl) {
-        this(baseUrl, "", 1_000, 3_000);
+        this(baseUrl, "", 1_000, 3_000, 30_000);
     }
 
     @Autowired
@@ -48,10 +50,13 @@ public class DataPlaneClient {
             @Value("${app.data-plane.url:http://localhost:8081}") String baseUrl,
             @Value("${app.data-plane.routes:}") String routes,
             @Value("${app.data-plane.connect-timeout-ms:1000}") int connectTimeoutMillis,
-            @Value("${app.data-plane.read-timeout-ms:3000}") int readTimeoutMillis) {
+            @Value("${app.data-plane.read-timeout-ms:3000}") int readTimeoutMillis,
+            @Value("${app.data-plane.long-read-timeout-ms:30000}") int longReadTimeoutMillis) {
         this(
                 buildClient(baseUrl, connectTimeoutMillis, readTimeoutMillis),
-                buildRegionClients(routes, connectTimeoutMillis, readTimeoutMillis));
+                buildRegionClients(routes, connectTimeoutMillis, readTimeoutMillis),
+                buildClient(baseUrl, connectTimeoutMillis, longReadTimeoutMillis),
+                buildRegionClients(routes, connectTimeoutMillis, longReadTimeoutMillis));
     }
 
     private static RestClient buildClient(
@@ -130,8 +135,18 @@ public class DataPlaneClient {
     }
 
     DataPlaneClient(RestClient defaultClient, Map<String, RestClient> regionClients) {
+        this(defaultClient, regionClients, defaultClient, regionClients);
+    }
+
+    DataPlaneClient(
+            RestClient defaultClient,
+            Map<String, RestClient> regionClients,
+            RestClient longDefaultClient,
+            Map<String, RestClient> longRegionClients) {
         this.defaultClient = defaultClient;
         this.regionClients = Map.copyOf(regionClients);
+        this.longDefaultClient = longDefaultClient;
+        this.longRegionClients = Map.copyOf(longRegionClients);
     }
 
     RestClient clientFor(UUID regionId) {
@@ -139,6 +154,13 @@ public class DataPlaneClient {
             return defaultClient;
         }
         return regionClients.getOrDefault(regionId.toString(), defaultClient);
+    }
+
+    RestClient longClientFor(UUID regionId) {
+        if (regionId == null) {
+            return longDefaultClient;
+        }
+        return longRegionClients.getOrDefault(regionId.toString(), longDefaultClient);
     }
 
     public DataPlanePage<DeviceSummary> listDevices(
@@ -222,6 +244,89 @@ public class DataPlaneClient {
                 .body(ComplianceResult.class));
     }
 
+    /** 标记检测结果为独立误报（UC-05），由区域数据面完成复核记录、名单解封、样例与改进项。 */
+    public Map<String, Object> markFalsePositive(
+            TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/false-positives")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 分页查询误报复核记录。 */
+    public Map<String, Object> listFalsePositives(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String resultId,
+            String ruleId,
+            String category) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/false-positives")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "resultId", resultId);
+                    queryParam(builder, "ruleId", ruleId);
+                    queryParam(builder, "category", category);
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 分页查询规则样例库（误报复核反馈）。 */
+    public Map<String, Object> listFalsePositiveSamples(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String ruleId,
+            String resultId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/false-positive-samples")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "ruleId", ruleId);
+                    queryParam(builder, "resultId", resultId);
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 分页查询误报复核生成的改进项。 */
+    public Map<String, Object> listImprovementItems(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String ruleId,
+            String status) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/improvement-items")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "ruleId", ruleId);
+                    queryParam(builder, "status", status);
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
     /**
      * 区域联邦聚合查询：只传聚合过滤条件，仅接收聚合结果，明细不出域（FR-GOV-07）。
      */
@@ -259,6 +364,178 @@ public class DataPlaneClient {
                 .body(body)
                 .retrieve()
                 .body(FederationAggregate.class));
+    }
+
+    public Map<String, Object> listLists(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String state,
+            String name) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/lists")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "state", state);
+                    queryParam(builder, "name", name);
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> getList(
+            TenantContext context, UUID tenantId, UUID regionId, String listId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder.path("/api/v1/lists/{listId}").build(listId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> listListEntries(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String listId,
+            int page,
+            int pageSize,
+            String state) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/lists/{listId}/entries")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "state", state);
+                    return builder.build(listId);
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> createList(
+            TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
+        return postMap("/api/v1/lists", List.of(), context, tenantId, regionId, body);
+    }
+
+    public Map<String, Object> batchListEntries(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String listId,
+            Map<String, Object> body) {
+        return postMap(
+                "/api/v1/lists/{listId}/entries:batch",
+                List.of(listId),
+                context,
+                tenantId,
+                regionId,
+                body);
+    }
+
+    public Map<String, Object> importListEntries(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String listId,
+            Map<String, Object> body) {
+        return postMap(
+                "/api/v1/lists/{listId}/entries:import",
+                List.of(listId),
+                context,
+                tenantId,
+                regionId,
+                body);
+    }
+
+    public Map<String, Object> unblockListEntry(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String listId,
+            Map<String, Object> body) {
+        return postMap(
+                "/api/v1/lists/{listId}/entries:unblock",
+                List.of(listId),
+                context,
+                tenantId,
+                regionId,
+                body);
+    }
+
+    public Map<String, Object> rotateListDek(
+            TenantContext context, UUID tenantId, UUID regionId, String listId) {
+        return postMap(
+                "/api/v1/lists/{listId}/dek:rotate",
+                List.of(listId),
+                context,
+                tenantId,
+                regionId,
+                null);
+    }
+
+    public Map<String, Object> reclaimLists(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return postMap("/api/v1/lists:reclaim", List.of(), context, tenantId, regionId, null);
+    }
+
+    public Map<String, Object> getAutonomyStatus(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/autonomy/status")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> reconcileAutonomy(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return postMap("/api/v1/autonomy/reconcile", List.of(), context, tenantId, regionId, null);
+    }
+
+    public Map<String, Object> confirmAutonomyConflict(
+            TenantContext context, UUID tenantId, UUID regionId, String ruleId) {
+        return postMap(
+                "/api/v1/autonomy/conflicts/{ruleId}:confirm",
+                List.of(ruleId),
+                context,
+                tenantId,
+                regionId,
+                null);
+    }
+
+    public String exportAutonomyDiff(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/autonomy/diff")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .accept(MediaType.parseMediaType("text/csv"))
+                .retrieve()
+                .body(String.class));
+    }
+
+    private Map<String, Object> postMap(
+            String pathTemplate,
+            List<String> pathVariables,
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Map<String, Object> body) {
+        return execute(() -> {
+            RestClient.RequestBodySpec request = clientFor(regionId).post()
+                    .uri(builder -> builder.path(pathTemplate).build(pathVariables.toArray()))
+                    .headers(headers -> applyContext(headers, context, tenantId, regionId));
+            if (body != null) {
+                request = request.contentType(MediaType.APPLICATION_JSON).body(body);
+            }
+            return request.retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+        });
     }
 
     private static void queryParam(
@@ -418,6 +695,124 @@ public class DataPlaneClient {
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
                 .body(RegionAuditChainVerification.class));
+    }
+
+    /**
+     * 区域合规运营报表聚合（M3-08）：仅返回聚合指标与规则维度，不返回设备/IP/MAC/主机名等明细。
+     */
+    public ComplianceReport getComplianceReport(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Instant from,
+            Instant to,
+            String timezone,
+            String ruleId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/reports/compliance");
+                    if (from != null) {
+                        builder.queryParam("from", from);
+                    }
+                    if (to != null) {
+                        builder.queryParam("to", to);
+                    }
+                    queryParam(builder, "timezone", timezone);
+                    queryParam(builder, "ruleId", ruleId);
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(ComplianceReport.class));
+    }
+
+    public AdmissionStatus getAdmissionStatus(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/admission/status")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(AdmissionStatus.class));
+    }
+
+    public AdmissionSessionView getAdmissionSession(
+            TenantContext context, UUID tenantId, UUID regionId, String deviceIdHash) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder
+                        .path("/api/v1/admission/sessions/{deviceIdHash}")
+                        .build(deviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(AdmissionSessionView.class));
+    }
+
+    public AdmissionRestoreResult restoreAdmissionSession(
+            TenantContext context, UUID tenantId, UUID regionId, String deviceIdHash) {
+        return execute(() -> clientFor(regionId).post()
+                .uri(builder -> builder
+                        .path("/api/v1/admission/sessions/{deviceIdHash}/restore")
+                        .build(deviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(AdmissionRestoreResult.class));
+    }
+
+    public AdmissionEventResult ingestAdmissionEvent(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/admission/events")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(AdmissionEventResult.class));
+    }
+
+    public Map<String, Object> listAuditArchives(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return getMap("/api/v1/audit-archives", context, tenantId, regionId);
+    }
+
+    public Map<String, Object> runAuditArchive(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        // 归档/锚定可能写入 WORM 并上报控制面，使用独立长超时客户端避免与内部调用形成等时超时竞态。
+        return execute(() -> longClientFor(regionId).post()
+                .uri("/api/v1/audit-archives:run")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> verifyAuditArchives(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> longClientFor(regionId).get()
+                .uri("/api/v1/audit-archives:verify")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> deleteExpiredAuditArchives(
+            TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
+        return execute(() -> longClientFor(regionId).post()
+                .uri("/api/v1/audit-archives:delete")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> listAuditDeletionProofs(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> longClientFor(regionId).get()
+                .uri("/api/v1/audit-deletion-proofs")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
     }
 
     /**
@@ -590,6 +985,7 @@ public class DataPlaneClient {
             String riskLevel,
             Instant lastSeenAt) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ComplianceResult(
             String resultId,
             String tenantId,
@@ -600,7 +996,29 @@ public class DataPlaneClient {
             String ruleId,
             String ruleVersion,
             List<String> matchedEvidence,
-            Instant evaluatedAt) {}
+            Instant evaluatedAt,
+            Boolean falsePositive,
+            Instant falsePositiveMarkedAt,
+            String falsePositiveMarkedBy,
+            String falsePositiveReason,
+            String falsePositiveCategory,
+            String falsePositiveReviewId) {
+
+        public ComplianceResult(
+                String resultId,
+                String tenantId,
+                String regionId,
+                String deviceIdHash,
+                String verdict,
+                String riskLevel,
+                String ruleId,
+                String ruleVersion,
+                List<String> matchedEvidence,
+                Instant evaluatedAt) {
+            this(resultId, tenantId, regionId, deviceIdHash, verdict, riskLevel, ruleId,
+                    ruleVersion, matchedEvidence, evaluatedAt, Boolean.FALSE, null, null, null, null, null);
+        }
+    }
 
     public record SensitiveValue(String deviceIdHash, String field, String value) {}
 
@@ -718,4 +1136,102 @@ public class DataPlaneClient {
             long length,
             String rootHash,
             List<String> problems) {}
+
+    public record ReportMetrics(
+            int totalDevices,
+            int evaluatedDevices,
+            double coverageRate,
+            int complianceTotal,
+            int pass,
+            int fail,
+            int unknown,
+            double complianceRate,
+            int actionTotal,
+            int effective,
+            int failed,
+            int rolledBack,
+            int otherActions,
+            double enforcementRate,
+            double falsePositiveRate,
+            int alertTotal,
+            int alertOpen,
+            int alertResolved,
+            int alertClosed) {}
+
+    public record RuleReport(
+            String ruleId,
+            String ruleVersion,
+            int total,
+            int pass,
+            int fail,
+            int unknown,
+            double complianceRate,
+            int actionTotal,
+            int effective,
+            int failed,
+            int rolledBack,
+            double enforcementRate,
+            double falsePositiveRate) {}
+
+    public record ComplianceReport(
+            String tenantId,
+            String regionId,
+            Instant from,
+            Instant to,
+            String fromLocal,
+            String toLocal,
+            String timezone,
+            Instant generatedAt,
+            Map<String, String> metricDefinitions,
+            ReportMetrics summary,
+            List<RuleReport> byRule) {}
+
+    public record AdmissionDHCPLease(
+            String state, boolean blocked, String address, Instant leaseUntil) {}
+
+    public record AdmissionSessionView(
+            String tenantId,
+            String regionId,
+            String deviceIdHash,
+            String sessionId,
+            String method,
+            String nasId,
+            String state,
+            String vlan,
+            AdmissionDHCPLease dhcpLease,
+            boolean readbackVerified,
+            Instant readbackAt,
+            Instant updatedAt,
+            int revision) {}
+
+    public record AdmissionEventResult(
+            boolean accepted,
+            boolean replayed,
+            String reason,
+            AdmissionSessionView session,
+            Instant occurredAt) {}
+
+    public record AdmissionRestoreResult(
+            boolean restored,
+            boolean changed,
+            String reason,
+            AdmissionSessionView session,
+            Instant at) {}
+
+    public record AdmissionRadiusCoAStatus(
+            long requests, long acks, long naks, long failures) {}
+
+    public record AdmissionDHCPStatus(
+            int leases, int blocked, long forceRenews, long naks) {}
+
+    public record AdmissionStatus(
+            boolean enabled,
+            String mode,
+            String tenantId,
+            String regionId,
+            String authorizedVlan,
+            String quarantineVlan,
+            int activeSessions,
+            AdmissionRadiusCoAStatus radiusCoa,
+            AdmissionDHCPStatus dhcp) {}
 }

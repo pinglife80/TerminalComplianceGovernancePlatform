@@ -6,7 +6,7 @@ import { expectNoA11yViolations } from "./test/a11y";
 import { renderPortal } from "./test/renderPortal";
 
 describe("门户骨架", () => {
-  it("渲染平台标题与七个页面的主导航", async () => {
+  it("渲染平台标题与十二个页面的主导航", async () => {
     renderPortal(["/devices"]);
 
     expect(
@@ -19,7 +19,12 @@ describe("门户骨架", () => {
       "处置状态",
       "告警中心",
       "规则治理",
+      "名单管理",
+      "区域态势",
+      "自治对账",
       "审计查询",
+      "报表订阅",
+      "用户权限",
       "M1 运行验证",
     ]) {
       expect(screen.getAllByText(name).length).toBeGreaterThan(0);
@@ -64,7 +69,7 @@ describe("门户骨架", () => {
     expect(screen.queryByText(/数据范围：华东制造集团/)).not.toBeInTheDocument();
   });
 
-  it("可通过主导航切换七个页面", async () => {
+  it("可通过主导航切换十二个页面", async () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
@@ -88,16 +93,41 @@ describe("门户骨架", () => {
       await screen.findByRole("heading", { level: 2, name: /规则治理/ }),
     ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("link", { name: "名单管理" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /名单管理/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "区域态势" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /区域态势与联邦聚合/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "自治对账" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /区域自治对账/ }),
+    ).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("link", { name: "审计查询" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /审计查询/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "报表订阅" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /运营报表与订阅/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "用户权限" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /用户与权限管理/ }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("link", { name: "M1 运行验证" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /M1 运行验证/ }),
     ).toBeInTheDocument();
-  });
+  }, 15_000);
 
 
   it("L3 字段默认脱敏，查看明文前提示审计并可展示明文", async () => {
@@ -128,14 +158,18 @@ describe("门户骨架", () => {
 
 describe("关键页面可访问性", () => {
   it.each([
-    ["/devices", "设备资产", "设备摘要"],
-    ["/compliance-results", "检测结果", "结果 ID"],
-    ["/actions", "处置状态", "处置指令"],
-    ["/alerts", "告警中心", "告警 ID"],
-    ["/rules", "规则治理", "规则 ID"],
-    ["/runtime", "M1 运行验证", "控制面状态"],
-  ])("%s 通过 axe 扫描", async (path, title, tableHeader) => {
-    const { container } = renderPortal([path]);
+    ["/devices", "设备资产", "设备摘要", undefined],
+    ["/compliance-results", "检测结果", "结果 ID", undefined],
+    ["/actions", "处置状态", "处置指令", undefined],
+    ["/alerts", "告警中心", "告警 ID", undefined],
+    ["/rules", "规则治理", "规则 ID", undefined],
+    ["/lists", "名单管理", "名单名称 / ID", undefined],
+    ["/federation", "区域态势与联邦聚合", "查询条件", undefined],
+    ["/autonomy", "区域自治对账", "对账状态总览", undefined],
+    ["/access", "用户与权限管理", "角色权限矩阵", "admin"],
+    ["/runtime", "M1 运行验证", "控制面状态", undefined],
+  ])("%s 通过 axe 扫描", async (path, title, tableHeader, role) => {
+    const { container } = renderPortal([path], role === "admin" ? "admin" : undefined);
     expect(
       await screen.findByRole("heading", { level: 2, name: new RegExp(title) }),
     ).toBeInTheDocument();

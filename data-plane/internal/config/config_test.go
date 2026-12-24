@@ -89,6 +89,19 @@ func TestLoadIngestTLSConfig(t *testing.T) {
 	}
 }
 
+func TestLoadListsRegionKeyIDs(t *testing.T) {
+	t.Setenv("LISTS_ENABLED", "true")
+	t.Setenv("LISTS_REGION_KEY_ID", "")
+	t.Setenv("LISTS_REGION_KEY_IDS", "22222222-2222-4222-8222-222222222222=kek-sh;33333333-3333-4333-8333-333333333333=kek-bj")
+
+	cfg := Load()
+	if !cfg.Lists.Enabled || cfg.Lists.RegionKeyID != "" ||
+		!strings.Contains(cfg.Lists.RegionKeyIDs, "22222222-2222-4222-8222-222222222222=kek-sh") ||
+		!strings.Contains(cfg.Lists.RegionKeyIDs, "33333333-3333-4333-8333-333333333333=kek-bj") {
+		t.Fatalf("unexpected lists config: %+v", cfg.Lists)
+	}
+}
+
 func TestLoadAlertingMaintenanceAndWebhookConfig(t *testing.T) {
 	t.Setenv("ALERT_WEBHOOK_URL", "http://alert-webhook:9090/notify")
 	t.Setenv("ALERT_WEBHOOK_SECRET", "local-test-secret")

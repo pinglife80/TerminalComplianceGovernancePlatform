@@ -1,11 +1,24 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Descriptions, Input, Space, Tag, Typography, theme } from "antd";
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  deleteExpiredAuditArchives,
+  exportAuditRecords,
+  getRegionAuditAnchors,
+  listAuditArchives,
+  listAuditDeletionProofs,
   listAuditEvents,
+  runAuditArchive,
+  verifyAuditArchives,
   verifyAuditChain,
+  type AuditArchiveDeleteResult,
+  type AuditArchiveItem,
+  type AuditArchiveVerifyResult,
+  type AuditDeletionProofRecord,
   type AuditEvent,
+  type AuditExportResult,
+  type RegionAuditAnchorStatus,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
@@ -45,6 +58,83 @@ const DECISION_COLORS: Record<string, string> = {
   FAIL: "red",
 };
 
+interface ReadonlyColumn<T> {
+  key: string;
+  title: string;
+  render: (record: T) => ReactNode;
+}
+
+function ReadonlyTable<T>({
+  caption,
+  columns,
+  rows,
+  rowKey,
+  emptyText,
+}: {
+  caption: string;
+  columns: readonly ReadonlyColumn<T>[];
+  rows: readonly T[];
+  rowKey: (record: T) => string;
+  emptyText: string;
+}) {
+  const { token } = theme.useToken();
+  if (rows.length === 0) {
+    return <Typography.Text type="secondary">{emptyText}</Typography.Text>;
+  }
+  return (
+    <div
+      role="region"
+      aria-label={`${caption}，可横向滚动`}
+      tabIndex={0}
+      style={{
+        overflowX: "auto",
+        border: `1px solid ${token.colorBorderSecondary}`,
+        borderRadius: token.borderRadius,
+      }}
+    >
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: token.fontSize }}>
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr style={{ background: token.colorFillAlter, textAlign: "left" }}>
+            {columns.map((column) => (
+              <th
+                key={column.key}
+                scope="col"
+                style={{
+                  padding: "10px 12px",
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                }}
+              >
+                {column.title}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((record) => (
+            <tr key={rowKey(record)}>
+              {columns.map((column) => (
+                <td
+                  key={column.key}
+                  style={{
+                    padding: "10px 12px",
+                    borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                    verticalAlign: "top",
+                  }}
+                >
+                  {column.render(record)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function AuditQueryPage() {
   const { tenant, region, role, can } = usePortal();
   const { token } = theme.useToken();
@@ -59,6 +149,28 @@ export default function AuditQueryPage() {
   const deviceIdHash = searchParams.get("deviceIdHash") ?? undefined;
   const page = Number(searchParams.get("page") ?? "1") || 1;
   const canRead = can("audit:read");
+  const canArchive = can("audit:archive");
+  const canDelete = can("audit:archive:delete");
+  const canExport = can("audit:export");
+  const scope = { tenantId: tenant.id, regionId: region.id, role: role.id };
+  const scopeKey = `${tenant.id}:${region.id}:${role.id}`;
+
+  const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [deleteApprovalId, setDeleteApprovalId] = useState("");
+  const [deletePurpose, setDeletePurpose] = useState("");
+  const [deleteResult, setDeleteResult] = useState<{
+    scope: string;
+    data: AuditArchiveDeleteResult;
+  } | null>(null);
+  const [exportApprovalId, setExportApprovalId] = useState("");
+  const [exportPurpose, setExportPurpose] = useState("");
+  const [exportResult, setExportResult] = useState<{
+    scope: string;
+    data: AuditExportResult;
+  } | null>(null);
+  const activeDeleteResult = deleteResult?.scope === scopeKey ? deleteResult.data : null;
+  const activeExportResult = exportResult?.scope === scopeKey ? exportResult.data : null;
 
   const updateParam = (key: string, value: string | undefined) => {
     setSearchParams(
@@ -124,6 +236,106 @@ export default function AuditQueryPage() {
         role: role.id,
       }),
     enabled: canRead,
+  });
+
+  const archivesQuery = useQuery({
+    queryKey: ["audit-archives", tenant.id, region.id, role.id],
+    queryFn: () => listAuditArchives(scope),
+    enabled: canRead,
+  });
+
+  const archiveVerifyQuery = useQuery({
+    queryKey: ["audit-archives-verify", tenant.id, region.id, role.id],
+    queryFn: () => verifyAuditArchives(scope),
+    enabled: canRead,
+  });
+
+  const deletionProofsQuery = useQuery({
+    queryKey: ["audit-deletion-proofs", tenant.id, region.id, role.id],
+    queryFn: () => listAuditDeletionProofs(scope),
+    enabled: canRead,
+  });
+
+  const regionAnchorsQuery = useQuery({
+    queryKey: ["audit-region-anchors", tenant.id, region.id, role.id],
+    queryFn: () => getRegionAuditAnchors(scope),
+    enabled: canRead,
+  });
+
+  const refreshArchiveData = () => {
+    void archivesQuery.refetch();
+    void archiveVerifyQuery.refetch();
+    void deletionProofsQuery.refetch();
+    void regionAnchorsQuery.refetch();
+  };
+
+  const archiveRunMutation = useMutation({
+    mutationFn: () => runAuditArchive(scope),
+    onSuccess: (outcome) => {
+      setArchiveError(null);
+      setArchiveNotice(
+        `归档任务已执行：新增归档 ${outcome.data.archived.length} 个，待重试 ${outcome.data.pending}，丢弃 ${outcome.data.dropped}${outcome.replayed ? "（幂等重放）" : ""}。`,
+      );
+      refreshArchiveData();
+      void query.refetch();
+      void chainQuery.refetch();
+    },
+    onError: (error) => {
+      setArchiveNotice(null);
+      setArchiveError(error instanceof Error ? error.message : "归档任务执行失败");
+    },
+  });
+
+  const archiveDeleteMutation = useMutation({
+    mutationFn: () =>
+      deleteExpiredAuditArchives({
+        ...scope,
+        approvalId: deleteApprovalId,
+        purpose: deletePurpose,
+      }),
+    onSuccess: (outcome) => {
+      setArchiveError(null);
+      setDeleteResult({ scope: scopeKey, data: outcome.data });
+      setArchiveNotice(
+        outcome.data.executed
+          ? `到期删除已执行：删除归档 ${outcome.data.deletedArchives.length} 个，删除证明 ${outcome.data.proofObjectKey ?? "—"}${outcome.replayed ? "（幂等重放）" : ""}。`
+          : "到期删除已执行：当前没有到期的归档或热数据，未生成删除证明。",
+      );
+      refreshArchiveData();
+      void query.refetch();
+      void chainQuery.refetch();
+    },
+    onError: (error) => {
+      setArchiveNotice(null);
+      setArchiveError(error instanceof Error ? error.message : "到期删除执行失败");
+    },
+  });
+
+  const auditExportMutation = useMutation({
+    mutationFn: () =>
+      exportAuditRecords({
+        ...scope,
+        approvalId: exportApprovalId,
+        purpose: exportPurpose,
+        from,
+        to,
+        actor,
+        action,
+        resource,
+      }),
+    onSuccess: (outcome) => {
+      setArchiveError(null);
+      setExportResult({ scope: scopeKey, data: outcome.data });
+      setArchiveNotice(
+        `审计已导出：exportId ${outcome.data.exportId}，记录数 ${outcome.data.records.length}，审批编号 ${outcome.data.approvalId}${outcome.replayed ? "（幂等重放）" : ""}。`,
+      );
+      void query.refetch();
+      void chainQuery.refetch();
+    },
+    onError: (error) => {
+      setArchiveNotice(null);
+      setArchiveError(error instanceof Error ? error.message : "审计导出失败");
+    },
   });
 
   const inputStyle: CSSProperties = {
@@ -212,6 +424,149 @@ export default function AuditQueryPage() {
 
   const hasFilter = Boolean(from || to || actor || action || resource || traceId || deviceIdHash);
   const chain = chainQuery.data;
+  const archiveVerify: AuditArchiveVerifyResult | undefined = archiveVerifyQuery.data;
+  const archives = archivesQuery.data?.items ?? [];
+  const deletionProofs = deletionProofsQuery.data?.items ?? [];
+  const regionAnchors: RegionAuditAnchorStatus | undefined = regionAnchorsQuery.data;
+
+  const archiveColumns: readonly ReadonlyColumn<AuditArchiveItem>[] = [
+    {
+      key: "archiveId",
+      title: "归档 ID",
+      render: (record) => (
+        <Typography.Text code title={record.archiveId}>
+          {truncateHash(record.archiveId)}
+        </Typography.Text>
+      ),
+    },
+    { key: "archiveDate", title: "归档日期", render: (record) => record.archiveDate },
+    { key: "seq", title: "序号范围", render: (record) => `${record.fromSeq} - ${record.toSeq}` },
+    { key: "recordCount", title: "记录数", render: (record) => record.recordCount },
+    {
+      key: "objectKey",
+      title: "对象键",
+      render: (record) => (
+        <Typography.Text title={record.objectKey}>{record.objectKey}</Typography.Text>
+      ),
+    },
+    {
+      key: "checksum",
+      title: "对象校验和",
+      render: (record) => (
+        <Typography.Text code title={record.objectChecksum}>
+          {truncateHash(record.objectChecksum)}
+        </Typography.Text>
+      ),
+    },
+    { key: "retention", title: "保留期", render: (record) => `${record.retentionYears} 年` },
+    { key: "deleteAfter", title: "可删除时间", render: (record) => formatDateTime(record.deleteAfter) },
+    {
+      key: "status",
+      title: "状态",
+      render: (record) =>
+        record.deletedAt ? (
+          <Tag color="red" title={record.deletionProofId ?? undefined}>
+            已删除 · {record.deletionProofId ?? "—"}
+          </Tag>
+        ) : (
+          <Tag color="green">有效</Tag>
+        ),
+    },
+  ];
+
+  const deletionProofColumns: readonly ReadonlyColumn<AuditDeletionProofRecord>[] = [
+    {
+      key: "proofId",
+      title: "删除证明 ID",
+      render: (record) => (
+        <Typography.Text code title={record.proofId}>
+          {truncateHash(record.proofId)}
+        </Typography.Text>
+      ),
+    },
+    { key: "approvalId", title: "审批编号", render: (record) => record.approvalId },
+    { key: "purpose", title: "用途", render: (record) => record.purpose },
+    { key: "actor", title: "执行人", render: (record) => record.actor },
+    { key: "executedAt", title: "执行时间", render: (record) => formatDateTime(record.executedAt) },
+    {
+      key: "deletedArchives",
+      title: "删除归档",
+      render: (record) => `${record.deletedArchives.length} 个`,
+    },
+    {
+      key: "hotPurge",
+      title: "热数据清理",
+      render: (record) =>
+        `${record.hotPurge.fromSeq} - ${record.hotPurge.toSeq}（${record.hotPurge.deletedCount} 条，检查点 ${record.hotPurge.checkpointSeq}）`,
+    },
+    {
+      key: "objectKey",
+      title: "证明对象",
+      render: (record) => (
+        <Typography.Text title={record.objectKey}>{record.objectKey}</Typography.Text>
+      ),
+    },
+    {
+      key: "objectChecksum",
+      title: "证明校验和",
+      render: (record) => (
+        <Typography.Text code title={record.objectChecksum}>
+          {truncateHash(record.objectChecksum)}
+        </Typography.Text>
+      ),
+    },
+  ];
+
+  const regionAnchorColumns: readonly ReadonlyColumn<
+    RegionAuditAnchorStatus["anchors"][number]
+  >[] = [
+    { key: "anchorDate", title: "锚点日期", render: (record) => record.anchorDate },
+    { key: "chainLength", title: "链长度", render: (record) => record.chainLength },
+    {
+      key: "rootHash",
+      title: "根哈希",
+      render: (record) => (
+        <Typography.Text code title={record.rootHash}>
+          {truncateHash(record.rootHash)}
+        </Typography.Text>
+      ),
+    },
+    { key: "anchoredAt", title: "锚定时间", render: (record) => formatDateTime(record.anchoredAt) },
+  ];
+
+  const exportRecordColumns: readonly ReadonlyColumn<AuditExportResult["records"][number]>[] = [
+    {
+      key: "seqNo",
+      title: "链序号",
+      render: (record) => record.seqNo,
+    },
+    { key: "action", title: "动作", render: (record) => <Typography.Text code>{record.action}</Typography.Text> },
+    { key: "actor", title: "用户", render: (record) => record.actor ?? "—" },
+    { key: "resource", title: "资源", render: (record) => record.resource ?? "—" },
+    {
+      key: "decision",
+      title: "决策",
+      render: (record) => (
+        <Tag color={DECISION_COLORS[record.decision ?? ""] ?? "default"}>{record.decision ?? "—"}</Tag>
+      ),
+    },
+    { key: "at", title: "发生时间", render: (record) => formatDateTime(record.at) },
+    {
+      key: "hash",
+      title: "记录哈希",
+      render: (record) => (
+        <Typography.Text code title={record.hash}>
+          {truncateHash(record.hash)}
+        </Typography.Text>
+      ),
+    },
+    {
+      key: "watermark",
+      title: "水印",
+      render: (record) => <Typography.Text title={record.watermark}>{truncateHash(record.watermark)}</Typography.Text>,
+    },
+  ];
+
   const chainSegmentStatus = (segment: { valid: boolean; recordCount: number; problems: string[] }) => {
     if (!segment.valid) {
       return <Tag color="red">异常</Tag>;
@@ -415,6 +770,339 @@ export default function AuditQueryPage() {
                 },
               ]}
             />
+          ) : null}
+        </Card>
+      ) : null}
+
+      {canRead ? (
+        <Card
+          size="small"
+          title="审计归档、删除证明与导出"
+          extra={
+            <Space wrap>
+              <Button
+                size="small"
+                onClick={() => {
+                  refreshArchiveData();
+                }}
+              >
+                刷新归档
+              </Button>
+              <Button
+                size="small"
+                onClick={() => {
+                  void archiveVerifyQuery.refetch();
+                }}
+              >
+                校验归档
+              </Button>
+              {canArchive ? (
+                <Button
+                  size="small"
+                  type="primary"
+                  loading={archiveRunMutation.isPending}
+                  onClick={() => {
+                    archiveRunMutation.mutate();
+                  }}
+                >
+                  立即归档
+                </Button>
+              ) : null}
+            </Space>
+          }
+        >
+          {archiveNotice ? (
+            <Alert
+              type="success"
+              showIcon
+              message={archiveNotice}
+              style={{ marginBottom: 12 }}
+            />
+          ) : null}
+          {archiveError ? (
+            <Alert
+              type="error"
+              showIcon
+              message="归档操作失败"
+              description={archiveError}
+              style={{ marginBottom: 12 }}
+            />
+          ) : null}
+
+          <Space direction="vertical" size="small" style={{ width: "100%", marginBottom: 12 }}>
+            {archiveVerify ? (
+              <>
+                <Space wrap>
+                  <Tag color={archiveVerify.valid ? "green" : "red"}>
+                    {archiveVerify.valid ? "归档校验通过" : "归档校验未通过"}
+                  </Tag>
+                  <Typography.Text type="secondary">
+                    热链 {archiveVerify.chain.length} 条 · 归档 {archiveVerify.archives.length} 个 ·
+                    锚点 {archiveVerify.anchors.length} 个 · 删除证明 {archiveVerify.deletionProofs.length}{" "}
+                    个 · 校验时间 {formatDateTime(archiveVerify.checkedAt)}
+                  </Typography.Text>
+                </Space>
+                {archiveVerify.problems.length > 0 ? (
+                  <Typography.Text type="danger">
+                    {archiveVerify.problems.join("；")}
+                  </Typography.Text>
+                ) : null}
+              </>
+            ) : archiveVerifyQuery.error ? (
+              <Typography.Text type="secondary">
+                归档校验暂时不可用，请稍后刷新重试。
+              </Typography.Text>
+            ) : (
+              <Typography.Text type="secondary">正在加载归档校验结果…</Typography.Text>
+            )}
+          </Space>
+
+          <Space direction="vertical" size="small" style={{ width: "100%", marginBottom: 12 }}>
+            <Space wrap>
+              <Typography.Text strong>区域根哈希锚点</Typography.Text>
+              {regionAnchors ? (
+                <>
+                  <Tag color={regionAnchors.valid ? "green" : "red"}>
+                    {regionAnchors.valid ? "锚点连续" : "锚点异常"}
+                  </Tag>
+                  <Typography.Text type="secondary">
+                    最新锚点日 {regionAnchors.latestAnchorDate ?? "—"} · 链长度{" "}
+                    {regionAnchors.latestChainLength} · 锚点数 {regionAnchors.anchors.length} ·
+                    校验时间 {formatDateTime(regionAnchors.checkedAt)}
+                  </Typography.Text>
+                </>
+              ) : regionAnchorsQuery.error ? (
+                <Typography.Text type="secondary">
+                  区域锚点暂时不可用，请稍后刷新重试。
+                </Typography.Text>
+              ) : (
+                <Typography.Text type="secondary">正在加载区域锚点…</Typography.Text>
+              )}
+            </Space>
+            {regionAnchors?.problems.length ? (
+              <Typography.Text type="danger">{regionAnchors.problems.join("；")}</Typography.Text>
+            ) : null}
+            {regionAnchors && regionAnchors.anchors.length > 0 ? (
+              <ReadonlyTable<RegionAuditAnchorStatus["anchors"][number]>
+                caption="区域根哈希锚点"
+                columns={regionAnchorColumns}
+                rows={regionAnchors.anchors}
+                rowKey={(record) => `${record.anchorDate}:${record.chainLength}`}
+                emptyText="暂无区域根哈希锚点"
+              />
+            ) : null}
+          </Space>
+
+          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            {archivesQuery.isLoading ? (
+              <Typography.Text type="secondary">正在加载归档清单…</Typography.Text>
+            ) : archivesQuery.error ? (
+              <Typography.Text type="secondary">归档清单暂时不可用，请稍后刷新重试。</Typography.Text>
+            ) : (
+              <ReadonlyTable<AuditArchiveItem>
+                caption="审计归档清单"
+                columns={archiveColumns}
+                rows={archives}
+                rowKey={(record) => record.archiveId}
+                emptyText="暂无审计归档"
+              />
+            )}
+
+            {deletionProofsQuery.error ? (
+              <Typography.Text type="secondary">删除证明暂时不可用，请稍后刷新重试。</Typography.Text>
+            ) : (
+              <ReadonlyTable<AuditDeletionProofRecord>
+                caption="审计删除证明"
+                columns={deletionProofColumns}
+                rows={deletionProofs}
+                rowKey={(record) => record.proofId}
+                emptyText="暂无审计删除证明"
+              />
+            )}
+          </Space>
+
+          {canDelete ? (
+            <Card size="small" type="inner" title="到期删除审批" style={{ marginTop: 12 }}>
+              <Space wrap size={12}>
+                <Input
+                  aria-label="删除审批编号"
+                  placeholder="审批编号（必填）"
+                  style={{ width: 220 }}
+                  value={deleteApprovalId}
+                  onChange={(event) => {
+                    setDeleteApprovalId(event.target.value);
+                  }}
+                />
+                <Input
+                  aria-label="删除用途"
+                  placeholder="删除用途（必填）"
+                  style={{ width: 300 }}
+                  value={deletePurpose}
+                  onChange={(event) => {
+                    setDeletePurpose(event.target.value);
+                  }}
+                />
+                <Button
+                  danger
+                  type="primary"
+                  loading={archiveDeleteMutation.isPending}
+                  disabled={!deleteApprovalId.trim() || !deletePurpose.trim()}
+                  onClick={() => {
+                    archiveDeleteMutation.mutate();
+                  }}
+                >
+                  执行到期删除
+                </Button>
+              </Space>
+              <Typography.Text type="secondary" style={{ display: "block", marginTop: 8 }}>
+                仅 ADMIN 可执行；删除到期归档与已归档过期热数据前缀，写入不可变删除证明并记入审计。
+              </Typography.Text>
+              {activeDeleteResult ? (
+                <Descriptions
+                  size="small"
+                  column={2}
+                  style={{ marginTop: 12 }}
+                  items={[
+                    {
+                      key: "executed",
+                      label: "执行结果",
+                      children: activeDeleteResult.executed ? "已执行删除" : "无到期内容",
+                    },
+                    {
+                      key: "archiveCount",
+                      label: "删除归档数",
+                      children: activeDeleteResult.deletedArchives.length,
+                    },
+                    {
+                      key: "proofObjectKey",
+                      label: "删除证明对象",
+                      children: activeDeleteResult.proofObjectKey ?? "—",
+                    },
+                    {
+                      key: "proofChecksum",
+                      label: "证明校验和",
+                      children: activeDeleteResult.proofChecksum ? (
+                        <Typography.Text code title={activeDeleteResult.proofChecksum}>
+                          {truncateHash(activeDeleteResult.proofChecksum)}
+                        </Typography.Text>
+                      ) : (
+                        "—"
+                      ),
+                    },
+                  ]}
+                />
+              ) : null}
+            </Card>
+          ) : null}
+
+          {canExport ? (
+            <Card size="small" type="inner" title="审计导出" style={{ marginTop: 12 }}>
+              <Space wrap size={12}>
+                <Input
+                  aria-label="导出审批编号"
+                  placeholder="审批编号（必填）"
+                  style={{ width: 220 }}
+                  value={exportApprovalId}
+                  onChange={(event) => {
+                    setExportApprovalId(event.target.value);
+                  }}
+                />
+                <Input
+                  aria-label="导出用途"
+                  placeholder="导出用途（必填）"
+                  style={{ width: 300 }}
+                  value={exportPurpose}
+                  onChange={(event) => {
+                    setExportPurpose(event.target.value);
+                  }}
+                />
+                <Button
+                  type="primary"
+                  loading={auditExportMutation.isPending}
+                  disabled={!exportApprovalId.trim() || !exportPurpose.trim()}
+                  onClick={() => {
+                    auditExportMutation.mutate();
+                  }}
+                >
+                  导出审计
+                </Button>
+              </Space>
+              <Typography.Text type="secondary" style={{ display: "block", marginTop: 8 }}>
+                导出沿用当前筛选条件；必须填写审批编号与用途，结果带水印与 HMAC-SHA256 签名，导出行为写入审计链。
+              </Typography.Text>
+              {activeExportResult ? (
+                <Space
+                  direction="vertical"
+                  size="small"
+                  style={{ width: "100%", marginTop: 12 }}
+                >
+                  <Descriptions
+                    size="small"
+                    column={2}
+                    items={[
+                      { key: "exportId", label: "导出 ID", children: activeExportResult.exportId },
+                      { key: "approvalId", label: "审批编号", children: activeExportResult.approvalId },
+                      { key: "purpose", label: "用途", children: activeExportResult.purpose },
+                      { key: "exportedBy", label: "导出人", children: activeExportResult.exportedBy },
+                      {
+                        key: "exportedAt",
+                        label: "导出时间",
+                        children: formatDateTime(activeExportResult.exportedAt),
+                      },
+                      {
+                        key: "records",
+                        label: "记录数",
+                        children: activeExportResult.records.length,
+                      },
+                      {
+                        key: "watermark",
+                        label: "水印",
+                        children: (
+                          <Typography.Text code title={activeExportResult.watermark}>
+                            {truncateHash(activeExportResult.watermark)}
+                          </Typography.Text>
+                        ),
+                      },
+                      {
+                        key: "signature",
+                        label: "签名",
+                        children: (
+                          <Typography.Text
+                            code
+                            title={`${activeExportResult.signatureAlgorithm} ${activeExportResult.signature}`}
+                          >
+                            {activeExportResult.signatureAlgorithm} ·{" "}
+                            {truncateHash(activeExportResult.signature)}
+                          </Typography.Text>
+                        ),
+                      },
+                    ]}
+                  />
+                  <Space wrap size={12}>
+                    {activeExportResult.chainRoots.map((root) => (
+                      <Typography.Text key={`${root.source}:${root.chainScope}`} type="secondary">
+                        {root.source} · {root.chainScope} · {root.length} 条 · 根哈希{" "}
+                        <Typography.Text code title={root.rootHash}>
+                          {truncateHash(root.rootHash)}
+                        </Typography.Text>
+                      </Typography.Text>
+                    ))}
+                  </Space>
+                  <ReadonlyTable<AuditExportResult["records"][number]>
+                    caption="审计导出记录"
+                    columns={exportRecordColumns}
+                    rows={activeExportResult.records.slice(0, 20)}
+                    rowKey={(record) => `${record.chainScope}:${record.seqNo}`}
+                    emptyText="本次导出没有匹配的审计记录"
+                  />
+                  {activeExportResult.records.length > 20 ? (
+                    <Typography.Text type="secondary">
+                      仅预览前 20 条，共 {activeExportResult.records.length} 条导出记录。
+                    </Typography.Text>
+                  ) : null}
+                </Space>
+              ) : null}
+            </Card>
           ) : null}
         </Card>
       ) : null}

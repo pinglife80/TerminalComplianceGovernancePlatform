@@ -85,6 +85,10 @@ services:
       SPRING_PROFILES_ACTIVE: demo
       # 控制面 BFF 聚合区域数据面的只读查询接口。
       DATA_PLANE_URL: http://data-plane:8081
+      # M3-07 审计导出签名密钥（仅本地开发演示使用，禁止用于任何共享或生产环境）。
+      TCGP_AUDIT_EXPORT_SIGNING_KEY: local-demo-audit-export-signing-key-0123456789abcdef
+      # M3-08 报表导出签名密钥（仅本地开发演示使用，禁止用于任何共享或生产环境）。
+      TCGP_REPORT_EXPORT_SIGNING_KEY: local-demo-report-export-signing-key-0123456789abcdef
     ports:
       - "8080:8080"
 
@@ -105,6 +109,25 @@ services:
       POSTGRES_DSN: postgres://tcgp_app:tcgp_app_dev_only@postgres:5432/tcgp?sslmode=disable
       KAFKA_BROKERS: kafka:9092
       DETECTION_OUTBOX_TOPIC: detected.results
+      # M3-04 名单高级能力（开发态进程内 Store + 本地单 KEK 演示）。
+      LISTS_ENABLED: "true"
+      LISTS_REGION_KEY_ID: region-local-l3
+      # M3-02 区域自治对账内部端点（复用 DEMO_CONTROL_PLANE_URL 拉取期望状态）。
+      AUTONOMY_ENABLED: "true"
+      AUTONOMY_SNAPSHOT_DIR: /tmp/autonomy
+      # M3-06 准入联动（本地协议替身：802.1X/MAB/Portal、RADIUS CoA、DHCP 强制；仅开发态）。
+      ADMISSION_ENABLED: "true"
+      ADMISSION_MODE: simulator
+      ADMISSION_AUTHORIZED_VLAN: "100"
+      ADMISSION_QUARANTINE_VLAN: "999"
+      ADMISSION_NAS_ID: nas-sim-sh
+      # 仅本地开发演示使用的 RADIUS 共享密钥，禁止用于任何共享或生产环境。
+      ADMISSION_RADIUS_SECRET: local-demo-admission-radius-secret-0123456789abcdef
+      # M3-07 审计冷热分层归档与每日根哈希锚定（本地文件系统 WORM 替身，仅开发态）。
+      AUDIT_ARCHIVE_ENABLED: "true"
+      AUDIT_ARCHIVE_WORM_DIR: /tmp/audit-worm
+      AUDIT_ARCHIVE_STATE_DIR: /tmp/audit-archive
+      AUDIT_ARCHIVE_INTERVAL: 5m
     ports:
       - "8081:8081"
     volumes:

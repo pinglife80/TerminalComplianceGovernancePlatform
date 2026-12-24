@@ -1,0 +1,11 @@
+services:
+  data-plane:
+    environment:
+      # M3-09 性能基线聚焦采集/检测/处置主链，关闭非目标后台任务以降低测量噪声。
+      AUTONOMY_ENABLED: "false"
+      AUDIT_ARCHIVE_ENABLED: "false"
+      ADMISSION_ENABLED: "false"
+      LISTS_ENABLED: "false"
+      # 长窗口稳态需覆盖 mainline 的短 TTL/有效窗口，避免既有处置在 10 分钟后到期回滚。
+      ENFORCEMENT_APPROVAL_TTL: "30m"
+      ENFORCEMENT_EFFECTIVE_WINDOW: "6h"

@@ -31,7 +31,15 @@ export type PermissionId =
   | "alert:read"
   | "alert:write"
   | "audit:read"
-  | "audit:export";
+  | "audit:export"
+  | "audit:archive"
+  | "audit:archive:delete"
+  | "false_positive:read"
+  | "false_positive:write"
+  | "report:read"
+  | "report:write"
+  | "report:export"
+  | "access:read";
 
 export interface Role {
   id: RoleId;
@@ -73,7 +81,7 @@ export const ROLES: readonly Role[] = [
     id: "operator",
     name: "区域运营",
     description:
-      "对应 OPERATOR：可查看设备、检测、处置、规则与审计，可执行演示链路并查看 L3 明文（触发审计）；不可发布规则。",
+      "对应 OPERATOR：可查看设备、检测、处置、规则、审计与报表，可管理报表订阅并执行演示链路、查看 L3 明文（触发审计）；不可发布规则或导出报表。",
     permissions: [
       "device:read",
       "device:write",
@@ -87,13 +95,17 @@ export const ROLES: readonly Role[] = [
       "alert:read",
       "alert:write",
       "audit:read",
+      "false_positive:read",
+      "false_positive:write",
+      "report:read",
+      "report:write",
     ],
   },
   {
     id: "auditor",
     name: "审计员",
     description:
-      "对应 AUDITOR：可查看设备、检测、处置、规则与审计，并导出审计；不可查看 L3 明文、不可发布规则。",
+      "对应 AUDITOR：可查看设备、检测、处置、规则、审计与报表，可导出审计与报表；不可查看 L3 明文、不可发布规则或管理订阅。",
     permissions: [
       "device:read",
       "rule:read",
@@ -103,13 +115,16 @@ export const ROLES: readonly Role[] = [
       "alert:read",
       "audit:read",
       "audit:export",
+      "false_positive:read",
+      "report:read",
+      "report:export",
     ],
   },
   {
     id: "observer",
     name: "只读观察员",
     description:
-      "对应 VIEWER：可查看设备、检测、处置、规则与审计；不可查看 L3 明文、不可执行处置或发布规则。",
+      "对应 VIEWER：可查看设备、检测、处置、规则、审计与报表；不可查看 L3 明文、不可执行处置、管理订阅或导出报表。",
     permissions: [
       "device:read",
       "rule:read",
@@ -118,14 +133,17 @@ export const ROLES: readonly Role[] = [
       "enforcement:read",
       "alert:read",
       "audit:read",
+      "false_positive:read",
+      "report:read",
     ],
   },
   {
     id: "admin",
     name: "中心管理员",
     description:
-      "对应 ADMIN：拥有全部权限，可执行规则校验、发布、审批、上报、回滚与演示链路。",
+      "对应 ADMIN：拥有全部权限，可执行规则校验、发布、审批、上报、回滚、报表导出与订阅管理、用户与权限只读概览以及演示链路。",
     permissions: [
+      "access:read",
       "device:read",
       "device:write",
       "device:sensitive:read",
@@ -141,6 +159,13 @@ export const ROLES: readonly Role[] = [
       "alert:write",
       "audit:read",
       "audit:export",
+      "audit:archive",
+      "audit:archive:delete",
+      "false_positive:read",
+      "false_positive:write",
+      "report:read",
+      "report:write",
+      "report:export",
     ],
   },
 ];

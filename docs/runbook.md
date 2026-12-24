@@ -363,7 +363,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持当前数量（M2 基线 2/11；M3 新增控制面 V3 与数据面 V12 后为 3/12），并检查两类角色的表隔离（含名单 4 张表归属数据面）；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。M2 基线记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持当前数量（M2 基线 2/11；M3 新增控制面 V3/V4/V5 与数据面 V12/V13/V14/V15/V16/V17/V18 后为 5/18），并检查两类角色的表隔离（含名单 4 张表、审计归档 3 张表（含删除证明索引）、独立误报 3 张表与准入状态表归属数据面、区域锚点与报表 3 张表归属控制面）；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。M2 基线记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（真实集群入口）
 
@@ -406,6 +406,16 @@ bash scripts/release/perf-baseline.sh
 ```
 
 默认参数为 `PERF_DEVICES=2000`、`PERF_WINDOW_MS=90000`（约 22 事件/秒的 2,000 终端基线）、`PERF_ENFORCE=1`；可用 `PERF_DEVICES`、`PERF_SYSLOG_DEVICES`、`PERF_WINDOW_MS` 覆盖。`scripts/release/perf_analyze.py` 汇总检测 P50/P95/P99（事件时间→结果、入库→结果）、处置回读 P50/P95/P99（决策→生效）、Outbox 发布延迟与积压、错误率、处置成功率、API 读接口 P95 和资源峰值，并对照系统设计 NFR-PERF-01/02/04、处置成功率 ≥99% 与错误率门槛；结果写入 `.artifacts/perf/`（`perf-events.csv`、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`）。该基线为单区域本地 Compose + 模拟适配器结果，不替代 `NFR-PERF-03` 50,000 EPS 或真实集群/硬件压测；不得用 demo 12ms/25ms 数据替代。2026-12-22 已在最终代码基线 `1787fb2` 重跑 2,000 终端基线通过（检测 P95 224.383ms/P99 242.109ms、处置 P95 211.888ms、成功率 1.0000、最终 Outbox 积压 0），实测 P95/P99、积压与资源数据见 [2,000 终端性能基线报告](perf-baseline.md) 与 `.artifacts/final-1787fb2/perf-baseline.log`。
+
+### 3.6.1 M3-09 合成负载性能基线、稳态突发与混沌演练（开发态）
+
+M3-09 在既有 2,000 终端基线（§3.6）基础上新增合成负载与故障注入脚本，聚焦 10,000 终端稳态 + 3 倍突发、阶段时延/排空门槛与四类故障注入；开发态短基线用于脚本与回归验证，完整 24h/目标环境验收在 M3-10 专项窗口执行。
+
+- 合成负载基线：`scripts/release/perf-m3-baseline.sh` 调用 `tests/e2e/m3_load.py` 生成 10,000 个合成终端身份（Syslog UDP + HTTP Pull，文档保留 IP 192.0.2.0/24 与合成 MAC，不含真实终端信息）。默认稳态 600s、每终端 1 条未授权 USB 事件（16.7 EPS），随后 3 倍突发 60s（50 EPS，突发事件均匀覆盖全部终端与双入口以验证处置幂等与重复检测；`M3_SOAK_CYCLES` 可追加稳态周期用于 24h 目标窗口）；`tests/e2e/docker-compose.m3-perf.yml` 关闭非目标后台任务（自治/归档/准入/名单）以降低测量噪声，并覆盖 `ENFORCEMENT_APPROVAL_TTL=30m`/`ENFORCEMENT_EFFECTIVE_WINDOW=6h` 避免 10 分钟稳态后处置到期回滚。数据面 Syslog UDP 接入已改为读取与处理解耦（4 MiB 缓冲 + 4096 有界队列，单 worker 保序），修复 50 EPS 持续突发下同步处理短暂停顿导致内核接收队列丢包的问题（`TestUDPServerQueuesBurstWhileHandlerBlocked` 回归）；`GET /api/v1/ingest/stats` 已暴露 `syslog_enqueued/processed/dropped/queue_depth/queue_peak/queue_capacity`，队列深度达到容量 3/4 时按 5 秒限频触发 `SYSLOG_QUEUE_PRESSURE` 告警（不含原始报文）。`scripts/release/perf_analyze.py` 支持 `--expected-events`、`--expected-actions`、`--schedule-csv`、`--burst-end-ms`、`--max-outbox-drain-ms`、`--error-rate-max`、`--success-rate-min`、`--baseline-sha`、`--environment`，分别按事件/唯一动作计数并按阶段（steady/burst/soak）统计检测与处置时延。
+- 门槛与产物：对齐系统设计 §10.3：检测事件→结果 P95≤10s/P99≤30s、处置决策→生效 P95≤5s、API 读 P95 阈值、处置成功率≥99.9%（M3 口径）、端到端失败率≤0.1%（M3 口径）、死信/告警=0、Outbox 最终积压 0 且突发结束后排空 ≤600s；结果绑定当前 `git rev-parse HEAD`、运行时刻工作区哈希（`git-info.txt`）与环境边界写入 `.artifacts/perf-m3/`（`perf-report.md`、`perf-summary.json`、`m3-phases.json`、`m3-schedule.csv`、`perf-events.csv`、`timeseries.csv`、`resources.csv`、`git-info.txt`、`environment.txt`、`compose-<run>.log`）。默认参数可用 `M3_DEVICES/M3_SYSLOG_DEVICES/M3_STEADY_MS/M3_BURST_MS/M3_BURST_MULTIPLIER/M3_SOAK_CYCLES/M3_TIMEOUT_SECONDS/M3_PERF_ARTIFACT_DIR` 覆盖；`PERF_KEEP_STACK=1` 保留现场。
+- 开发态实测：2026-12-24 本地单机 8 vCPU Compose 执行默认 `M3_DEVICES=10000/steady=600000ms/burst=60000ms/3x` 短基线 PASS（基线 `main@e18107839d6cb92a86f0185c13f094ff28d1d08e`，含 M3-02 自治运行态/离线缓冲持久化与差异 CSV 导出、M3-07 门户审计锚点面板改动后的当前代码工作区 `worktree_dirty=1 worktree_hash=b9533b78450af972`，`hash_scope=code-paths`，run `20261224114626-859015`）：事件/结果 13000/13000（Syslog 6500 + HTTP Pull 6500）、唯一处置命令/生效 10000/10000、终态命令审计 10000、审计总数 30000；检测 P95 5182.7ms/P99 7381.238ms（稳态 P95 326.919ms/P99 357.777ms；3 倍突发 P95 7372.757ms/P99 7737.817ms）；处置回读 P95 363.436ms/P99 411.927ms；处置成功率 1.0000、端到端失败率 0、采集/检测/处置错误率 0、死信/动作告警 0；Syslog 队列入队/处理 6500/6500、丢弃 0、峰值深度 168/4096；Outbox 峰值积压 34 条、最终未发布 0、突发后排空 7955ms；API 读 P95 10.11ms/33.942ms；耗时约 11.2 分钟。完整阶段统计、资源峰值、产物与边界见 [perf-m3-baseline.md](perf-m3-baseline.md) 与 `.artifacts/perf-m3/`；该短基线不替代 24 小时稳态、目标环境硬件/网络与真实主备切换验收。
+- 混沌演练：`scripts/release/chaos-m3-drill.sh`（覆盖层 `tests/e2e/docker-compose.chaos.yml`，叠加 dev/mainline/recovery，控制面使用 `tcgp_control` 真实数据库并在数据面挂载可故障注入的本地 WORM 目录）覆盖并断言四类场景：区域断网/中心不可达（control-plane 停止→自治对账 `OFFLINE`→数据面继续采集/检测/处置排队且无死信→恢复控制面后对账回到非 `OFFLINE`、补审批全部生效、双链审计校验通过）；Kafka 不可用（Outbox 积压、事件/结果不丢失→恢复后积压排空、处置全部生效、双链校验通过）；PostgreSQL 故障与连接恢复（开发态数据库切换替身：故障期间 control-plane/data-plane 容器保持运行且控制面降级返回非 200→恢复后连接自动恢复、既有事件/结果完整、新事件可处理、双链校验通过）；对象存储（本地 WORM 目录）故障（目录只读后归档/锚定失败→`pending.json` 缓冲非空→`AUDIT_ARCHIVE_FAILED` 告警→恢复权限后重试成功、缓冲清空、归档校验与双链校验通过）。运行 `bash scripts/release/chaos-m3-drill.sh`，产物写入 `.artifacts/chaos-m3/`（`chaos-<run>.log`、`chaos-summary-<run>.json`、`compose-<run>.log`、`archive-run-*.json`、`archive-verify-*.json`、`verify-*.json`）；2026-12-24 实测四场景均 PASS（基线 `e18107839d6cb92a86f0185c13f094ff28d1d08e`，与当前性能基线同一 `hash_scope=code-paths` 快照复测 run `20261224120006-1009998`，运行工作区 `worktree_dirty=1 worktree_hash=b9533b78450af972`，摘要 `chaos-summary-20261224120006-1009998.json`；每次运行重建 WORM/缓冲目录避免遗留状态，PostgreSQL 场景含控制面数据库读写恢复断言）。
+- 边界：合成负载基线为单区域单机 Compose + 模拟厂商适配器 + 合成终端，边界与资源上限须绑定环境记录；不能替代目标集群/硬件压测、50,000 EPS（NFR-PERF-03）与 24h 稳态验收。混沌演练中 PostgreSQL 为停止/恢复与连接池恢复，不等同于目标环境主备自动切换；对象存储为本地文件系统 WORM 替身；区域断网为中心进程停止而非真实网络分区；目标环境主备切换、K8s 网络隔离、24h/72h 稳定性与容量验证归 M3-10/M4-08 收尾专项，不因开发态结果降低门槛。
 
 ### 3.7 本地单节点 K3s staging 访问方式
 
@@ -592,6 +602,7 @@ curl -sS -X POST "$CONTROL_URL/api/v1/rules:rollback" -H 'Content-Type: applicat
 - 发布、审批、回滚与区域上报均写审计，动作前缀 `rule.release.*`。
 - 回滚后确认 `GET /api/v1/rules:desired-state` 已返回上一版本，并等待区域 ACK。
 - M3-03 灰度/定时下发：`PublishRequest` 支持 `rolloutMode`（`FULL/INCREMENTAL/CANARY/SCHEDULED`）、`canaryPercent`（1–100，仅 `CANARY/INCREMENTAL`）与 `effectiveFrom/effectiveUntil`（`SCHEDULED` 必填 `effectiveFrom`，窗口开始须早于结束）。灰度/增量收到 `outcome=FAILED` 的 ACK 自动进入 `PAUSED` 并写 `rule.release.paused` 审计；暂停后晚到成功 ACK 不自动恢复，但可回滚；审批、幂等与回滚约束不因灰度绕过。验证：`cd control-plane && mvn -B -Dtest='RuleReleaseRolloutTest,RuleReleaseControllerIntegrationTest,PostgresRuleReleasePersistenceIntegrationTest' test`。
+- M3-06 准入联动开发态见 §4.9；M3-07 审计归档/锚定/导出开发态见 §4.7；M3-08 报表与订阅见 §4.8。
 
 ### 4.2 审计链查询与校验
 
@@ -616,32 +627,38 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 
 M3-02 开发态在数据面 `internal/autonomy` 提供区域自治核心：期望/实际快照对账、5 分钟周期调度（`DefaultReconcileInterval`）、中心不可达时保留最后已知缓存、离线事件缓冲与恢复补传、连续 3 次失败升级告警（仅触发一次）、冲突人工确认队列、差异 CSV 导出；控制面继续通过 `GET /api/v1/rules:desired-state`、`POST /api/v1/rules:ack` 与 `GET /api/v1/rules:diff` 承载期望/实际版本对账。
 
-- 启用方式（仅本地/专用测试环境）：数据面设置 `AUTONOMY_ENABLED=true`、`AUTONOMY_CONTROL_PLANE_URL`、`AUTONOMY_SNAPSHOT_DIR`、`AUTONOMY_ACTUAL_SNAPSHOT_PATH`（默认 `${AUTONOMY_SNAPSHOT_DIR}/actual.json`），并要求配置 `POSTGRES_DSN` 以写入区域审计哈希链；启动后注册内部端点：
+- 启用方式（仅本地/专用测试环境）：数据面设置 `AUTONOMY_ENABLED=true`、`AUTONOMY_CONTROL_PLANE_URL`、`AUTONOMY_SNAPSHOT_DIR`、`AUTONOMY_ACTUAL_SNAPSHOT_PATH`（默认 `${AUTONOMY_SNAPSHOT_DIR}/actual.json`），并要求配置 `POSTGRES_DSN` 以写入区域审计哈希链；本地 Compose 开发拓扑已启用 `AUTONOMY_ENABLED=true` 与 `/tmp/autonomy`（见 §4.6）；启动后注册内部端点：
   - `POST /api/v1/autonomy/reconcile`（ADMIN/OPERATOR，触发一次对账并写审计）
   - `GET /api/v1/autonomy/status`（返回最近报告、缓存版本、待确认冲突与缓冲事件数）
+  - `GET /api/v1/autonomy/diff`（ADMIN/OPERATOR/AUDITOR/VIEWER；返回 `text/csv` 附件并写 `autonomy.diff.export` 审计，角色不足写 DENY 审计）
   - `POST /api/v1/autonomy/conflicts/{ruleId}:confirm`（ADMIN + `X-User-Id`，重复确认幂等）
   - 所有请求必须携带与当前数据面一致的 `X-Tenant-Id`/`X-Region-Id`，越域返回 403 `AUTHZ_403` 并写 `autonomy.access` 审计。
+- 运行态持久化：`AUTONOMY_SNAPSHOT_DIR` 下同时保存 `*.state.json`（离线计数、`offlineSince`、告警标记、最近报告与冲突队列含已确认项；0600 原子写）与 `offline-buffer.json`（离线事件缓冲，0600 原子写），数据面重启后恢复离线对账上下文、冲突队列与未补传缓冲事件；状态文件损坏或版本不支持时启动 fail-closed。
+- 差异导出 BFF：`GET /api/v1/regions/{regionId}/autonomy/diff`（`rule:read`，跨区域 403/DENY），代理数据面 CSV 并写控制面 `autonomy.diff.export` 审计；门户 `/autonomy` 提供「导出差异 CSV」按钮并提示导出行数。
 - 本地确定性验证：
   ```bash
   cd data-plane
   go test -race -count=1 -v ./internal/autonomy/...
   ```
-  `TestOfflineAutonomyDrill72Hours` 模拟 72 小时断网、每 5 分钟尝试对账、事件缓冲、恢复后 5 分钟内版本对账与差异导出、连续失败仅一次升级告警、冲突人工确认幂等；输出 `offline=72h...` 演练记录。
+  `TestOfflineAutonomyDrill72Hours` 模拟 72 小时断网、每 5 分钟尝试对账、事件缓冲、恢复后 5 分钟内版本对账与差异导出、连续失败仅一次升级告警、冲突人工确认幂等；输出 `offline=72h...` 演练记录。另含 `TestAutonomyRuntimeStatePersistsAcrossRestart`（重启恢复离线计数/告警/冲突队列含已确认项）、`TestFileOfflineBufferPersistsAcrossRestart`（离线缓冲跨重启保留与补传清空）与 `TestAutonomyHandlerExportsDiffCSV`（CSV/角色/审计）。
 - 边界：本地确定性演练不替代目标环境 72 小时断网现场演练；真实中心-区域网络、审计链/Outbox 跨域完整性与 3 区域联合演练在 M3-10 收尾专项/M4-08 执行。
 
 ### 4.4 名单高级能力（M3-04 开发态）
 
 数据面 `internal/lists` 提供名单高级能力：精确/通配/正则/CIDR 匹配、默认 10 万条目阈值布隆过滤器（版本随名单版本重建、命中后仍精确复核）、CSV/TSV/JSON/XLSX 批量导入与 `CREATE/UPDATE/SKIP` 逐行错误回执（错误仅含行号与原因，不回显 L3 明文）、生效窗口/到期回收、自动拉黑与动态解封、按名单版本 DEK + 目标区域 KEK 封装跨域信封加密（非目标区域无法解封，DEK 轮换后历史条目可读）以及哈希链审计。
 
-- 启用方式（仅本地/专用测试环境）：设置 `LISTS_ENABLED=true`，并按需设置 `LISTS_REGION_KEY_ID`（本地单 KEK 演示；目标区域多 KEK 映射与生产 Vault/KMS 接入归 M3-10/M4-08 专项）。开发态使用进程内 Store，重启后数据不保留；`V12__lists.sql`、RLS 与 Helm Chart 迁移副本已同步，PostgreSQL Store 实体与生产持久化接入在目标环境专项前补齐。端点：`GET/POST /api/v1/lists`、`GET /api/v1/lists/{listId}`、`GET /api/v1/lists/{listId}/entries`、`POST /api/v1/lists/{listId}/entries:batch`、`POST /api/v1/lists/{listId}/entries:import`（`XLSX` 的 `content` 为工作簿 base64，支持 data URL 前缀）、`POST /api/v1/lists/{listId}/entries:unblock`、`POST /api/v1/lists/{listId}/dek:rotate`、`POST /api/v1/lists:reclaim`；写操作要求 `ADMIN`/`OPERATOR` 与 `X-User-Id`。
+- 启用方式（仅本地/专用测试环境）：设置 `LISTS_ENABLED=true`，并按需设置 `LISTS_REGION_KEY_ID`（默认区域 KEK）或 `LISTS_REGION_KEY_IDS`（`regionId=keyId;regionId=keyId` 多区域 KEK 映射；区域须为 UUID、keyId 仅允许字母/数字/`-`/`_`/`.` 且 1–128 字节，重复或格式非法启动 fail-closed；解析优先级：显式映射 > `LISTS_REGION_KEY_ID` 默认 > `regionId` 回退；两者同时配置启动失败。本地 Compose 开发拓扑使用 `LISTS_REGION_KEY_ID=region-local-l3` 单 KEK 演示，见 §4.6；目标环境 Vault/KMS 密钥域接入与联合现场验证归 M3-10/M4-08 专项）。配置 `POSTGRES_DSN` 时自动使用 PostgreSQL Store（`lists.NewPostgresStore`，持久化名单/条目密文/区域封装 DEK/导入回执，数据面重启后保留）与区域审计链日志（`lists.NewPostgresAuditLog`，名单变更写入 `audit_record` 链域 `region:<regionId>`，复用 `regionaudit.Writer` 与 `/api/v1/audit-records:verify` 校验口径）；未配置 `POSTGRES_DSN` 时回退进程内 Store 与内存审计链（仅单元测试/临时本地调试）。`V12__lists.sql` 与 `V15__lists_persistence_rls.sql`（及 Helm Chart 迁移副本）已同步：`list`/`list_import_report` 读取按租户隔离、写入要求归属区域与会话 `tcgp.region_id` 一致，`list_entry`/`list_version_key` 维持严格 `(tenant_id, region_id)` 隔离；每次读写均在事务内设置 `tcgp.tenant_id`/`tcgp.region_id`，条目仅落库 `value_cipher` 与 `value_hmac`。端点：`GET/POST /api/v1/lists`、`GET /api/v1/lists/{listId}`、`GET /api/v1/lists/{listId}/entries`、`POST /api/v1/lists/{listId}/entries:batch`、`POST /api/v1/lists/{listId}/entries:import`（`XLSX` 的 `content` 为工作簿 base64，支持 data URL 前缀）、`POST /api/v1/lists/{listId}/entries:unblock`、`POST /api/v1/lists/{listId}/dek:rotate`、`POST /api/v1/lists:reclaim`；写操作要求 `ADMIN`/`OPERATOR` 与 `X-User-Id`。
 - 本地验证：
   ```bash
   cd data-plane
   go test -race -count=1 -v ./internal/lists/...
+  # 真实 PostgreSQL 持久化、RLS 与区域审计链集成测试（需非超级用户且 NOBYPASSRLS 账号，如本地 init_roles.sql 的 tcgp_migrate/tcgp_app；未设置时自动跳过）
+  TEST_POSTGRES_DSN="postgres://tcgp_migrate:tcgp_migrate_dev_only@<pg-host>:5432/postgres?sslmode=disable" \
+    go test -race -count=1 -run 'TestPostgresStoreLifecycleAndRLSIsolation|TestPostgresAuditLogPersistsRegionalChain' -v ./internal/lists/...
   python3 scripts/contract_check.py --strict
   ```
-  覆盖 10 万条目布隆过滤、四种匹配、CSV/TSV/JSON/XLSX 导入与错误回执、生效窗口/到期回收、跨域信封加密与 DEK 轮换、租户/区域隔离与审计链校验；契约见 `contracts/openapi/lists.yaml`。
-- 边界：本地内存 Store 与固定测试 KEK 仅用于开发态验证，不宣称生产持久化、外部威胁情报或目标环境 KMS 接入已完成。
+  覆盖 10 万条目布隆过滤、四种匹配、CSV/TSV/JSON/XLSX 导入与错误回执、生效窗口/到期回收、跨域信封加密与 DEK 轮换、租户/区域隔离与审计链校验；`TestParseRegionKeyIDs` 与 `TestServiceRegionKeyMappingAndFallback` 覆盖 `LISTS_REGION_KEY_IDS` 解析校验（UUID/keyId 字符/长度/重复 fail-closed）及显式映射 > 默认 KEK > regionId 回退；集成测试进一步验证 PostgreSQL 重启后重载、（V15 策略下）跨区域目标名单匹配、版本密钥按区域隔离、冲突语义与 RLS 反例（会话区域 A 原始插入区域 B 条目被 42501 拒绝），以及名单审计写入区域 `audit_record` 链（`list.created/list.entries.batch/list.entries.import/list.dek.rotate/list.entry.unblock`）、详情不含 L3 明文、`Verify` 重算通过、跨租户不可见与篡改检测；契约见 `contracts/openapi/lists.yaml`。
+- 边界：目标环境 Vault/KMS 密钥域接入与真实多 KEK 轮换现场、真实跨域信封传输与目标环境跨域审计链联合验证仍归 M3-10/M4-08 专项；本地固定测试 KEK 与 Compose 单 KEK 演示不得用于生产，不宣称外部威胁情报接入已完成。
 
 ### 4.5 联邦查询下推（M3-05 开发态）
 
@@ -653,8 +670,181 @@ M3-02 开发态在数据面 `internal/autonomy` 提供区域自治核心：期�
   cd control-plane && mvn -B -Dtest='FederationControllerIntegrationTest,DataPlaneClientTest,ControllerOpenApiContractTest' test
   python3 scripts/contract_check.py --strict
   ```
-  契约见 `contracts/openapi/federation.yaml`；真实 PostgreSQL RLS 聚合集成测试需提供 `TEST_POSTGRES_DSN`，未提供时自动跳过。
+  契约见 `contracts/openapi/federation.yaml`；真实 PostgreSQL RLS 聚合集成测试需提供 `TEST_POSTGRES_DSN`，未提供时自动跳过（2026-12-24 已用临时 PostgreSQL 16 + `tcgp_migrate` 验证 `TestPostgresStoreAggregatesWithTenantAndRegionIsolation` 通过）。
 - 边界：本地单测/集成验证下推聚合无明细、租户/区域拒绝与超时/失败行为；真实多区域网络、目标环境 RLS 账号隔离与容量/性能专项验收归 M3-10/M4-08。
+
+### 4.6 门户治理运营页面与控制面 BFF（M3-12 开发态）
+
+M3-12 在门户补齐 M3-03/M3-04/M3-05 的治理运营页面及控制面 BFF 转发，页面只调用控制面 `/api/v1/**`，不直连区域数据面，权限不足与越域由服务端返回 403 并写入审计：
+
+| 页面 | 路径 | 所需权限 | 说明 |
+|---|---|---|---|
+| 规则治理（增强） | `/rules` | `rule:read` / `rule:write` | 发布支持 `rolloutMode`（灰度/增量/定时）、1–100 灰度比例与生效窗口；展示 `PAUSED` 自动暂停提示及 `rule.release.paused` 审计入口 |
+| 名单管理 | `/lists` | `list:read` / `list:write` | 列表/详情只展示脱敏占位与 HMAC 索引；创建（作用域/生效窗口/到期）、批量导入（CSV/TSV/JSON/XLSX base64）与错误回执、按条目/值解封、DEK 轮换、到期回收 |
+| 区域态势与联邦聚合 | `/federation` | `device:read` | 仅展示 `total/pass/fail/unknown`、风险级别与规则聚合，不请求或展示任何明细；区分 403/422/503/504 并提示审计链接 |
+| 区域自治对账 | `/autonomy` | `rule:read` / `rule:write`（对账与冲突确认） | 展示在线/离线/差异状态、缓存版本、连续失败、离线缓冲、版本差异与待确认冲突；支持导出差异 CSV（`autonomy.diff.export` 审计）；对账与冲突人工确认二次确认并提示 `autonomy.reconcile` / `autonomy.conflict.confirm` 审计 |
+| 用户与权限管理（只读） | `/access` | `access:read`（仅 ADMIN） | IdP 组映射模式只读展示当前身份/数据范围、四角色权限矩阵、OIDC 组→角色映射与 MFA 约束；不提供用户 CRUD/口令存储，不返回跨租户用户、令牌或 L3 明文；非 ADMIN 请求返回 403 并写 DENY 审计 |
+| 审计查询与归档导出（增强） | `/audit` | `audit:read` / `audit:archive`（仅 ADMIN）/ `audit:archive:delete`（仅 ADMIN）/ `audit:export` | 原有审计查询与哈希链校验之外，新增归档校验状态、归档清单、删除证明列表；立即归档（仅 ADMIN）、到期删除审批（必填审批编号与用途，仅 ADMIN）、审计导出（沿用当前筛选条件，必填审批编号与用途，展示水印/HMAC-SHA256 签名/链域根哈希/导出记录预览） |
+
+- 控制面 BFF（写请求强制 `Idempotency-Key`，审计不记录导入内容/条目明文/解封原因）：
+  - `GET/POST /api/v1/lists`、`POST /api/v1/lists:reclaim`、`GET /api/v1/lists/{listId}`、`GET /api/v1/lists/{listId}/entries`、`POST /api/v1/lists/{listId}/entries:import`、`POST /api/v1/lists/{listId}/entries:unblock`、`POST /api/v1/lists/{listId}/dek:rotate`；审计动作 `list.create`、`list.entries.import`、`list.entry.unblock`、`list.dek.rotate`、`lists.reclaim`。
+  - `GET /api/v1/regions/{regionId}/autonomy/status`、`GET .../autonomy/diff`（`rule:read`，text/csv 差异导出）、`POST .../autonomy/reconcile`（ADMIN）、`POST .../autonomy/conflicts/{ruleId}:confirm`（ADMIN，幂等）；审计动作 `autonomy.reconcile`、`autonomy.diff.export`、`autonomy.conflict.confirm`，跨区域返回 403 + DENY 审计。契约见 `contracts/openapi/autonomy.yaml`。
+  - `GET /api/v1/auth/access`（新增权限 `access:read`，仅 ADMIN）：返回当前租户/区域上下文的用户标识、角色、有效权限、内置角色-权限矩阵、OIDC 组映射与 MFA 约束（只读）；`Cache-Control: no-store`，不返回 client secret/口令/令牌/跨租户用户/L3 明文；契约见 `contracts/openapi/auth.yaml`。
+- 本地 Compose：`deploy/compose/docker-compose.dev.yml` 的 data-plane 已设置 `LISTS_ENABLED=true`、`LISTS_REGION_KEY_ID=region-local-l3`、`AUTONOMY_ENABLED=true`、`AUTONOMY_SNAPSHOT_DIR=/tmp/autonomy`（`AUTONOMY_CONTROL_PLANE_URL` 复用 `DEMO_CONTROL_PLANE_URL`）且配置 `POSTGRES_DSN`，因此名单走 PostgreSQL Store 与区域审计链（`V12`/`V15` 迁移与 `audit_record`，重启数据面后名单与条目保留）并使用单 KEK 演示；已通过创建名单/写入条目→重启数据面→读取名单与条目持久化冒烟，以及名单操作写入 `audit_record`（`list.created`/`list.entries.batch`）后 `GET /api/v1/audit-records:verify` 返回 `valid=true` 冒烟；控制面 BFF 真实链路（带 `Idempotency-Key` 经 `18080` 创建/批量/导入含重复行错误回执/查询）已验证写入 PostgreSQL 且区域审计链校验 `valid=true`。支持通过 `LISTS_REGION_KEY_IDS` 配置区域 KEK 多映射（单测与信封测试覆盖；开发 Compose 仍以单 KEK 演示）；Vault/KMS 密钥域接入与真实跨域联合验证仍归 M3-10/M4-08 专项，不得用于生产。
+- 本地验证：
+  ```bash
+  cd frontend && pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+  cd frontend && pnpm test:e2e:states   # 含 M3-12 页面场景、OIDC 角色/CSRF/幂等与 axe 扫描
+  cd control-plane && mvn -B -Dtest='ListControllerIntegrationTest,RegionAutonomyControllerIntegrationTest,AccessControllerIntegrationTest,ControllerOpenApiContractTest,PermissionCatalogTest,DataPlaneClientTest' test
+  python3 scripts/contract_check.py --strict
+  ```
+- 边界：M3-08 报表/订阅页面 `/reports` 已随 M3-08 接入（见 §4.8）；用户/权限管理页面 `/access` 已按 IdP 组映射模式以只读角色矩阵/组映射概览接入（不提供用户 CRUD 与口令存储）；用户增删改与组成员关系由企业 IdP 管理，正式豁免评审记录、后续用户管理 CRUD API（如需要）与目标环境 OIDC IdP 现场联调归 M3 收口/M4-08。
+
+### 4.7 审计冷热归档、根哈希锚定与导出（M3-07 开发态）
+
+M3-07 在数据面新增 `internal/auditarchive`，实现审计热数据 180 天 + WORM 归档默认 3 年（可配 1/3 年）分层、每日根哈希锚定、归档校验、失败有界缓冲与告警；控制面新增锚点接收/连续性校验、归档 BFF 代理与审计导出（带审批/用途/水印/签名）。
+
+- 开发态配置（数据面）：`AUDIT_ARCHIVE_ENABLED=true`、`AUDIT_ARCHIVE_WORM_DIR`（文件系统 WORM 替身目录）、`AUDIT_ARCHIVE_STATE_DIR`（失败缓冲 `pending.json`）、`AUDIT_HOT_RETENTION_DAYS`（默认 180）、`AUDIT_ARCHIVE_RETENTION_YEARS`（默认 3，仅允许 1 或 3）、`AUDIT_ARCHIVE_INTERVAL`（默认 24h；本地 Compose 开发态为 5m 便于验证）、`AUDIT_ARCHIVE_MAX_BATCH`（默认 5000）、`AUDIT_ARCHIVE_MAX_PENDING`（默认 100）、`AUDIT_ARCHIVE_CONTROL_PLANE_URL`（默认复用 `DEMO_CONTROL_PLANE_URL`）。控制面导出签名密钥 `TCGP_AUDIT_EXPORT_SIGNING_KEY` 仅通过环境变量/Secret 注入，缺失时导出返回 503 `DEP_503`，不得写入仓库或明文提交；控制面 BFF 对归档运行/校验使用独立长超时（`app.data-plane.long-read-timeout-ms`，默认 30000ms），避免与数据面向控制面上报锚点的 3s 超时形成等时竞态；控制面数据库连接池 `validation-timeout=1000ms`（小于 `connection-timeout=3000ms`）以限制数据库重启后坏连接校验阻塞。
+- 本地 Compose：`deploy/compose/docker-compose.dev.yml` 已为 data-plane 启用上述归档变量，为 control-plane 注入本地演示用导出签名密钥（仅开发态，禁止用于共享/生产）；WORM 存储为本地文件系统只追加、只读、同校验和幂等、禁止覆盖的替身实现，生产对象存储/WORM 桶接入归 M3-10/M4-08。
+- 归档行为：每次任务先重试失败缓冲，再导出 `occurred_at <= now - hotRetentionDays` 且未归档的连续序号记录为 `CSV_GZ`（每行带固定水印列），写入 WORM 桶 `audit-archive`（对象 + `.manifest.json` 清单）并回写 `audit_archive_index`（`from_seq/to_seq`、`root_hash`、对象校验和、`retention_years`、`delete_after`）；归档对象不可覆盖，同路径同校验和幂等。
+- 到期删除审批与删除证明（`V16__audit_archive_deletion.sql`）：`POST /api/v1/audit:archives:delete`（控制面需 `audit:archive:delete`，仅 ADMIN；必填 `approvalId` 与 `purpose`，写 `audit.archive.delete` 审计）代理数据面 `POST /api/v1/audit-archives:delete`。数据面清理 `delete_after<=now` 的归档对象（归档对象 + `.manifest.json`，索引标记 `deleted_at`/`deletion_proof_id`）及已归档且超过热保留期的**链首连续前缀**热记录；在数据库事务内复核热删除计数与检查点哈希后删除 `audit_record` 前缀、标记归档已删除，并生成不可变 WORM 删除证明对象（桶 `audit-deletion-proof`，路径 `proofs/<tenant>/<region>/<proofId>.json`，含 `deletedArchives` 哈希清单、`hotPurge` 检查点 `(checkpointSeq/checkpointHash)` 与受影响 `anchorSnapshots`）后写入 `audit_archive_deletion_proof` 索引；无到期内容时返回 `executed=false` 且不生成证明。`GET /api/v1/audit:deletion-proofs`（`AUDIT_READ`）查询删除证明索引。热链校验从最新删除检查点后继续并保持链长度/根哈希连续；归档校验会校验删除证明对象与索引一致、已删除归档由证明覆盖，并在锚点哈希无法由热链/归档重算时回退删除证明中的锚点快照。真实对象存储 WORM 桶接入、审批流系统对接与跨境/留存现场验证仍归 M3-10/M4-08；本地文件系统 WORM 删除替身仅用于开发态验证。
+- 有界缓冲与告警：归档、锚定或锚点上报失败时写入本地 `pending.json` 有界缓冲（超限丢弃最旧并告警 `AUDIT_ARCHIVE_BUFFER_FULL`），同时向统一告警服务写入 `AUDIT_ARCHIVE_FAILED` / `AUDIT_ANCHOR_REPORT_FAILED`（CRITICAL）；下一次任务按操作幂等重试。源数据仍在 `audit_record`，缓冲不保存 L3 明文。
+- 每日根哈希锚定：锚定前校验当前区域审计热链；通过后写入 WORM `audit-anchor` 对象与 `audit_archive_anchor`（链长度、根哈希、前序锚点日期/根哈希、`reported_to_center`），并上报控制面 `POST /api/v1/audit:region-anchors`（数据面以 `X-Roles: ADMIN` 与确定性 `Idempotency-Key` 发送）。控制面写入 `region_audit_anchor` 摘要索引并校验跨日连续性/同长度根哈希/回退；冲突返回 409、写 `audit.anchor.report` DENY 审计并触发 `AUDIT_ANCHOR_CONFLICT`（CRITICAL）告警。
+- 控制面 BFF/接口（均要求租户/区域上下文与 RBAC）：
+  - `GET /api/v1/audit:archives`（`AUDIT_READ`）查询归档索引；`POST /api/v1/audit:archives:run`（`AUDIT_ARCHIVE`，仅 ADMIN）触发归档/锚定/重试并写 `audit.archive.run` 审计；`GET /api/v1/audit:archives:verify`（`AUDIT_READ`）校验热链、归档对象校验和/内容链/水印、删除证明与锚点连续性/热链匹配。
+  - `POST /api/v1/audit:archives:delete`（`audit:archive:delete`，仅 ADMIN；`approvalId`/`purpose` 必填）执行到期清理并保留删除证明，写 `audit.archive.delete` 审计；`GET /api/v1/audit:deletion-proofs`（`AUDIT_READ`）查询删除证明索引。
+  - `GET /api/v1/audit:region-anchors`（`AUDIT_READ`）查询中心锚点与连续性结果；`POST /api/v1/audit:region-anchors`（`AUDIT_ARCHIVE`，数据面上报）接收锚点摘要。
+  - `POST /api/v1/audit:export`（`AUDIT_EXPORT`，`approvalId` 与 `purpose` 必填）导出匹配记录，返回 `watermark`、`signatureAlgorithm=hmac-sha256`、`signature`、控制面/区域链域根哈希 `chainRoots` 与逐条水印；导出行为写入 `audit.export` 审计（含审批编号/用途/导出 ID/签名，不含 L3 明文）；超过 `AUDIT_EXPORT_MAX_RECORDS`（默认 5000）返回 422。
+  - 契约见 `contracts/openapi/audit.yaml`；控制面迁移 `V4__region_audit_anchor.sql` 与数据面迁移 `V13__audit_archive.sql`、`V16__audit_archive_deletion.sql` 已同步 Helm Chart 迁移副本。
+- 门户 `/audit`：在原有审计查询与哈希链校验之外，接入 M3-07 归档管理面板——聚合归档校验状态（热链长度/归档/锚点/删除证明计数与问题列表）、区域根哈希锚点连续性（`GET /api/v1/audit:region-anchors`，锚点连续/异常、最新锚点日/链长度与锚点列表）、归档清单（归档日期/序号范围/对象键/校验和/保留期/可删除时间/状态）、删除证明列表（审批编号/用途/执行人/删除归档数/热清理检查点/证明对象）；`audit:archive` 可触发立即归档，`audit:archive:delete` 可填写审批编号与用途执行到期删除，`audit:export` 可按当前筛选条件导出审计并展示水印、签名、链域根哈希与导出记录预览（仅预览前 20 条并提示总数）。所有写操作沿用控制面 BFF 的 `Idempotency-Key`、OIDC CSRF 与租户/区域范围校验。
+- 本地验证：
+  ```bash
+  cd data-plane && go vet ./... && go test -race -count=1 ./internal/auditarchive/...
+  # 真实 PostgreSQL 删除审批/删除证明/检查点续验集成测试（需非超级用户且 NOBYPASSRLS）
+  TEST_POSTGRES_DSN="postgres://tcgp_migrate:tcgp_migrate_dev_only@<pg-host>:5432/postgres?sslmode=disable" \
+    go test -race -count=1 -run 'TestPostgresArchiveAnchorAndVerify' ./internal/auditarchive/...
+  cd control-plane && mvn -B -Dtest='RegionAuditAnchorServiceTest,AuditExportServiceTest,AuditArchiveControllerIntegrationTest,PermissionCatalogTest,DataPlaneClientTest,ControllerOpenApiContractTest' test
+  cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e:states
+  bash scripts/release/test-migrations.sh
+  python3 scripts/contract_check.py --strict
+  # Compose 开发态冒烟（ADMIN）
+  curl -sS -X POST "$CONTROL_URL/api/v1/audit:archives:run" \
+    -H "Idempotency-Key: smoke-audit-archive-1" -H "X-Tenant-Id: $TENANT" \
+    -H "X-Region-Id: $REGION" -H "X-Roles: ADMIN" -H "X-User-Id: smoke-admin"
+  curl -sS "$CONTROL_URL/api/v1/audit:archives:verify" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H "X-Roles: AUDITOR" -H "X-User-Id: smoke-auditor"
+  curl -sS "$CONTROL_URL/api/v1/audit:region-anchors" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H "X-Roles: AUDITOR" -H "X-User-Id: smoke-auditor"
+  ```
+- 边界：文件系统 WORM 与本地哈希锚定仅为开发态替身；到期删除审批与删除证明已在本地替身链路实现并通过单测/PG 集成测试（含热链检查点续验与归档删除证明覆盖），但目标对象存储/WORM 桶（S3 Object Lock 等）、真实审批流系统对接、跨境/留存策略现场验证、真实多区域锚点连续性演练归 M3-10/M4-08；审计导出签名密钥须由目标环境 Secret 管理并轮换。
+
+### 4.8 运营报表、区域对比与订阅（M3-08 开发态）
+
+M3-08 在数据面新增 `internal/reporting` 只读聚合包，在控制面新增报表 BFF、聚合快照、订阅调度与失败重试、报表导出及门户页面 `/reports`，按租户/区域/规则维度出具合规率、覆盖率、处置率、误报率与同租户区域对比；全部响应仅含聚合指标，不含设备、IP、MAC、主机名等明细，不做自定义 BI 建模与对外数据开放。
+
+- 数据面：`GET /api/v1/reports/compliance`（要求 `X-Tenant-Id`/`X-Region-Id`，角色 ADMIN/OPERATOR/AUDITOR/VIEWER）在只读事务（`ReadOnly`）内设置 `tcgp.tenant_id`/`tcgp.region_id` 后由 RLS 约束聚合 `device`/`compliance_result`/`action`/`alert`；支持 `from`/`to`（RFC3339，默认最近 24h，范围 ≤366 天）、`timezone`（IANA，默认 `Asia/Shanghai`）、`ruleId`（≤128），返回 `summary` 与按 `(rule_id, rule_version)` 聚合的 `byRule`。指标口径在响应 `metricDefinitions` 中声明：
+  - 合规率 = PASS / (PASS+FAIL+UNKNOWN)；覆盖率 = 窗口内有检测结果的设备数 / 区域未删除设备总数；
+  - 处置率 = EFFECTIVE / (EFFECTIVE+FAILED+ROLLED_BACK)；
+  - 误报率 = 被独立标记为误报的 FAIL 结果数 / FAIL 结果总数（`compliance_result.false_positive=true` 且原 `verdict=FAIL`，来自 UC-05 独立误报标记，不再以处置回滚代理；处置回滚仍单列 `rolledBack` 计数）。
+  - 迁移 `data-plane/migrations/V14__action_rule_id.sql` 为 `action` 增加可空 `rule_id` 并回填，使规则维度处置口径可用；该字段不进入 `action.command.v1` 事件契约。迁移 `V17__false_positive.sql` 增加 `compliance_result` 独立误报字段及 `false_positive_review`/`rule_sample`/`improvement_item` 表（RLS 按租户/区域隔离）。
+- 独立误报标记闭环（UC-05，`internal/falsepositive`）：数据面端点 `POST /api/v1/false-positives`（需 `X-Tenant-Id`/`X-Region-Id`/`X-User-Id` 与 ADMIN/OPERATOR 角色；只允许标记 `verdict=FAIL` 的检测结果，原因必填 ≤500 字符且禁止 L3 明文）在同一事务内回写 `compliance_result` 独立误报字段、写入 `false_positive_review` 复核记录、反馈 `rule_sample` 样例（`expectedVerdict=PASS`、仅脱敏证据）并生成 `improvement_item`（`OPEN`），重复标记幂等返回 `alreadyMarked=true`；请求同时提供 `listId`/`entryId` 时联动名单动态解封（记录解封原因与更新条目数），解封失败中止标记。复核审计写入区域审计链 `false_positive.marked`（含复核/样例/改进项 ID 与解封计数，不含明文）。查询端点 `GET /api/v1/false-positives`、`GET /api/v1/false-positive-samples`、`GET /api/v1/improvement-items`。控制面 BFF（新增权限 `false_positive:read`（四角色）/`false_positive:write`（OPERATOR/ADMIN））：`POST /api/v1/false-positives`（写 `false_positive.marked` 控制面审计）、`GET /api/v1/false-positives`、`GET /api/v1/false-positive-samples`、`GET /api/v1/improvement-items`，契约见 `contracts/openapi/false-positives.yaml`；检测结果查询响应新增 `falsePositive`/`falsePositiveMarkedAt`/`falsePositiveMarkedBy`/`falsePositiveReason`/`falsePositiveCategory`/`falsePositiveReviewId` 字段。前端 `/compliance-results` 展示误报标记、标记误报弹窗（分类/原因/可选名单解封）及复核记录/样例库/改进项三个列表。
+- 本地验证（误报闭环与报表口径）：
+  ```bash
+  cd data-plane && go test -race -count=1 ./internal/falsepositive/... ./internal/reporting/...
+  TEST_POSTGRES_DSN="postgres://tcgp_migrate:tcgp_migrate_dev_only@<pg-host>:5432/postgres?sslmode=disable" \
+    go test -race -count=1 ./internal/falsepositive/... ./internal/reporting/...
+  cd control-plane && mvn -B -Dtest='FalsePositiveControllerIntegrationTest,PermissionCatalogTest,ReportControllerIntegrationTest' test
+  python3 scripts/contract_check.py --strict
+  ```
+  覆盖误报标记主链路（复核记录/样例反馈/改进项/区域审计链）、幂等、PASS/UNKNOWN 拒绝、跨租户/区域隔离与 RLS、名单误命中动态解封及失败中止、报表误报率新口径与规则维度聚合。
+- 控制面权限：新增 `report:read`（VIEWER/OPERATOR/AUDITOR/ADMIN）、`report:write`（OPERATOR/ADMIN）、`report:export`（AUDITOR/ADMIN）；`PermissionCatalogTest` 与前端权限目录已同步。所有接口强制租户/区域范围校验，越权返回 403 `AUTHZ_403` 并写 DENY 审计。
+- 控制面接口与审计（契约见 `contracts/openapi/reports.yaml`）：
+  - `GET /api/v1/reports/compliance`（`report:read`）：代理区域报表，规则维度分页（`page`/`pageSize`，默认 1/20，最大 200），同时以租户/区域级聚合指标更新 `report_snapshot`，写 `report.compliance.query` 审计（含时间窗口、时区、规则、分页与指标值，不含明细）。
+  - `GET /api/v1/reports/regions`（`report:read`）：先刷新当前区域聚合快照再返回同租户各区域聚合快照；非 ADMIN 仅返回当前会话区域，ADMIN 可查看同租户其他区域聚合快照（`scope=TENANT`），不跨租户、不返回明细，写 `report.regions.view` 审计。
+  - `POST /api/v1/reports/export`（`report:export`）：要求 `approvalId` 与 `purpose`，返回 `watermark`（`TCGP-REPORT|tenant|region|user|purpose|exportedAt`）、`signatureAlgorithm=hmac-sha256` 与 `signature`；写 `report.export` 审计（不含明细）；签名密钥 `TCGP_REPORT_EXPORT_SIGNING_KEY` 缺失时返回 503 `DEP_503`，仅通过环境变量/Secret 注入。
+  - `GET/POST /api/v1/reports/subscriptions`、`PUT /api/v1/reports/subscriptions/{subscriptionId}`、`POST /api/v1/reports/subscriptions/{subscriptionId}:run`、`GET .../{subscriptionId}/runs`：订阅按租户/区域隔离，支持 `HOURLY/DAILY/WEEKLY`、IANA 时区与可选 `ruleId`；投递通道开发态为 `LOG`（仅日志聚合摘要）与 `WEBHOOK`（POST 聚合 JSON，禁止凭据/云元数据地址，超时与错误信息不含完整地址）。写操作要求 `report:write`，审计动作 `report.subscription.create/update/run/delivered/delivery_failed/failed`。
+  - 订阅重试与告警：`ReportSubscriptionWorker`（`REPORT_SUBSCRIPTION_WORKER_ENABLED`，默认间隔 60s、初始延迟 30s）处理到期订阅与到期的 `RETRYING` 运行；失败按尝试次数指数退避（默认 30s × 2^(attempt-1)，上限 300s，最多 3 次，可按环境变量覆盖）；耗尽后状态置 `FAILED`、写 `report.subscription.failed` 审计并经 `AuditAlertSink` 触发 `REPORT_SUBSCRIPTION_FAILED`（HIGH）告警；重试中保留脱敏 `lastError` 与下次重试时间。
+  - 数据隔离：报表快照与运行记录只存聚合摘要/脱敏错误；数据面调用由 Worker 以内部上下文（`X-Roles: ADMIN`）按订阅租户/区域发起并由数据面 RLS 再次校验；不存在跨租户/跨区域明细查询入口。
+- 迁移与配置：控制面迁移 `control-plane/V5__report_subscription.sql` 新增 `report_snapshot`、`report_subscription`、`report_subscription_run`（已同步 Helm Chart 迁移副本）；`test-migrations.sh` 断言更新为当时 5/17（V15 名单持久化 RLS 策略与 V17 独立误报标记/样例库/改进项；后续 V18 准入状态持久化后为 5/18）。配置项：`REPORT_STORE`（默认 `postgres`，测试/demo 为 `memory`）、`TCGP_REPORT_EXPORT_SIGNING_KEY`、`REPORT_MAX_RULES`（导出上限，默认 500）、`REPORT_SUBSCRIPTION_*`。本地 Compose 的 control-plane 已注入仅开发用 `TCGP_REPORT_EXPORT_SIGNING_KEY`，demo profile 使用内存仓储并启用订阅 Worker。
+- 前端：新增 `/reports` 运营报表与订阅页（查询条件/时区/规则过滤、汇总指标与口径说明、规则维度分页、区域对比聚合、导出审批/用途/水印签名、订阅创建/编辑/启停/立即投递、运行记录与重试状态、403/422/503/504 提示与审计链接）；导航更新为 11 个页面，权限按 `report:read/write/export` 控制按钮可用性；未返回任何明细字段。
+- 本地验证：
+  ```bash
+  cd data-plane && go vet ./... && go test -race -count=1 ./internal/reporting/...
+  # 真实 PostgreSQL 聚合验证（可选）
+  TEST_POSTGRES_DSN="postgres://tcgp:tcgp_dev_only@<pg-host>:5432/tcgp?sslmode=disable" \
+    go test -race -count=1 -run TestPostgresStoreAggregatesMetricsAndRuleDimensions -v ./internal/reporting/...
+  cd control-plane && mvn -B -Dtest='ReportControllerIntegrationTest,ReportSubscriptionServiceTest,ReportDeliveryServiceTest,DataPlaneClientTest,ControllerOpenApiContractTest,PermissionCatalogTest' test
+  cd frontend && pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+  cd frontend && pnpm test:e2e:states
+  bash scripts/release/test-migrations.sh
+  python3 scripts/contract_check.py --strict
+  # Compose 冒烟（重建后）
+  curl -sS "$CONTROL_URL/api/v1/reports/compliance?timezone=Asia/Shanghai" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H "X-Roles: VIEWER" -H "X-User-Id: smoke-viewer"
+  curl -sS -X POST "$CONTROL_URL/api/v1/reports/subscriptions" \
+    -H 'Content-Type: application/json' -H "Idempotency-Key: smoke-report-sub-1" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: OPERATOR' -H "X-User-Id: smoke-operator" \
+    -d '{"name":"smoke-daily","schedule":"DAILY","timezone":"Asia/Shanghai","channel":"LOG","enabled":false}'
+  curl -sS -X POST "$CONTROL_URL/api/v1/reports/subscriptions/<subscriptionId>:run" \
+    -H "Idempotency-Key: smoke-report-run-1" -H "X-Tenant-Id: $TENANT" \
+    -H "X-Region-Id: $REGION" -H 'X-Roles: OPERATOR' -H "X-User-Id: smoke-operator"
+  ```
+- 边界：WEBHOOK 投递与 LOG 摘要为开发态投递替身，目标环境邮件/IM/Webhook 渠道、签名回调与通知重试对接归 M4 专项；报表聚合当前直接查询区域业务表，`1 万终端/20 区域` 容量与大时间范围离线预聚合/归档报表优化归 M3-09/M4；误报率已切换为 UC-05 独立误报标记口径（本地闭环与报表聚合已实现），外部样例库/改进项工单系统对接与生产误报运营流程归 M4；目标环境签名密钥轮换与区域对比跨区域生产演练归 M3-10/M4-08。
+
+### 4.9 准入联动：802.1X/MAB/Portal、RADIUS CoA 与 DHCP 强制（M3-06 开发态）
+
+M3-06 在数据面新增 `internal/admission`，以协议模拟器/NAC 测试替身完成准入联动开发态闭环：802.1X/MAB/Portal 准入事件、RFC 5176 RADIUS CoA/Disconnect、RFC 2131 DHCPv4 与 RFC 3203 FORCERENEW 强制、隔离 VLAN 与恢复路径回读，并通过 `enforcement.Adapter` 接入既有处置编排，保持审批、双人复核、生效窗口、幂等与补偿语义不变。开发态仅实现 `simulator` 协议替身模式；真实现网 RADIUS/DHCP/802.1X/NAC 对接与目标环境验证归 M3-10/M4-08。
+
+- 数据面配置（仅通过环境变量或 Secret 文件注入，不写入代码或仓库）：
+  - `ADMISSION_ENABLED=true` 启用（要求配置 `POSTGRES_DSN` 以写入区域审计链，且 `DETECTION_TENANT_ID`/`REGION_ID` 为 UUID）；
+  - `ADMISSION_MODE=simulator`（开发态唯一支持模式，其他值启动 fail-closed）；
+  - `ADMISSION_AUTHORIZED_VLAN`（默认 `100`）与 `ADMISSION_QUARANTINE_VLAN`（固定 `999`，与 `QUARANTINE` 动作契约默认目标一致，且必须与授权 VLAN 不同）；
+  - `ADMISSION_NAS_ID`（默认 `nas-sim`）、`ADMISSION_TIMEOUT`（默认 `2s`）、`ADMISSION_ATTEMPTS`（默认 `3`）；
+  - `ADMISSION_RADIUS_SECRET` 或 `ADMISSION_RADIUS_SECRET_FILE`（RADIUS CoA 报文认证共享密钥，必填；`_FILE` 仅由 Kubernetes Secret/Vault 挂载，禁止提交到仓库或写入日志/状态接口）；
+  - 可选 `ENFORCEMENT_ADAPTER=admission` 让 Kafka 检测结果触发的处置动作走准入适配器；未启用准入时该配置启动失败，默认仍为 `simulator`。
+  - 本地 Compose 已在 data-plane 启用 `ADMISSION_ENABLED=true`、`ADMISSION_MODE=simulator`、VLAN `100/999` 与仅本地演示用 `ADMISSION_RADIUS_SECRET`；`deploy/helm/tcgp/values/m3-local-region-data-plane.yaml` 同步本地/专用测试值（生产环境不得复用演示密钥）。
+- 协议替身与回读：
+  - 802.1X/MAB/Portal：`NACSimulator` 维护会话（会话 ID 由租户/区域/设备 HMAC 摘要派生，仅保存 `deviceIdHash`、认证方式、NAS 标识、状态与 VLAN，不保存 MAC/IP/主机名）；认证成功进入授权 VLAN，认证失败写入 `REJECTED` 并默认阻断 DHCP 策略。
+  - 状态持久化（V18）：`POSTGRES_DSN` 配置时使用 `admission.PostgresStateStore` 将当前租户/区域的准入状态快照写入 `admission_state`（RLS 按 `(tenant_id, region_id)` 隔离；仅含会话、事件幂等结果、DHCP 模拟租约/阻断、预快照与处置映射，不含 RADIUS 密钥与客户端临时 UDP 地址）；服务启动恢复状态，状态变更后 best-effort 落库（2s 超时，失败仅日志不影响主链路），数据面重启后会话、隔离 VLAN、DHCP 阻断/恢复与 `eventId` 幂等结果保持。
+  - RADIUS CoA：loopback UDP 替身实现 RFC 5176 报文编解码与 MD5 Request/Response Authenticator 校验（CoA-Request/Disconnect-Request 及 ACK/NAK），共享密钥使用配置 Secret；错误密钥或篡改报文被丢弃/校验失败，NAK 映射为不可重试拒绝，超时映射为可重试连接超时。
+  - DHCP 强制：loopback UDP 替身实现 DHCPv4 DISCOVER/OFFER/REQUEST/ACK/NAK 与 FORCERENEW（RFC 3203）；阻断策略下强制续约后 REQUEST 返回 NAK、租约回读 `BLOCKED`；解除阻断后再次 FORCERENEW 并重新获得 ACK/ACTIVE 租约。
+  - 隔离与恢复：`QUARANTINE`/`VLAN_MOVE` 经 CoA 迁移 VLAN 并触发 DHCP 强制续约；`BLOCK`/`PORT_ISOLATE` 经 CoA Disconnect 并阻断 DHCP 租约；适配器在每次下发后回读会话 VLAN/状态与 DHCP 租约，不一致由编排层触发补偿；`Rollback` 按快照恢复原 VLAN/授权状态与 DHCP 策略并再次回读校验。
+  - 失败与补偿：下发步骤部分失败时适配器先按快照尝试补偿，补偿成功写 `admission.compensation` 审计；补偿失败写 FAILURE 审计并触发 `ADMISSION_COMPENSATION_FAILED`（CRITICAL）告警；下发失败触发 `ADMISSION_ENFORCE_FAILED`（HIGH）；恢复路径失败触发 `ADMISSION_RESTORE_FAILED`（HIGH）；认证失败触发 `ADMISSION_AUTH_FAILED`（HIGH）；DHCP 强制失败触发 `ADMISSION_DHCP_FAILED`（HIGH）。告警经统一告警服务记录（Source=ENFORCEMENT），不含 L3 明文与密钥。
+- 控制面 BFF 与接口（权限复用 `enforcement:read` / `enforcement:execute`，沿用租户/区域范围校验，不新增跨域入口）：
+  - `GET /api/v1/admission/status`（`enforcement:read`）返回当前区域准入状态与协议统计（不含地址与密钥）；
+  - `POST /api/v1/admission/events`（`enforcement:execute`，`Idempotency-Key` 必填）上报 802.1X/MAB/Portal 事件；同 `eventId` 幂等返回首次结果；写 `admission.event.ingest` 审计（拒绝写 DENY）；
+  - `GET /api/v1/admission/sessions/{deviceIdHash}`（`enforcement:read`）回读会话、VLAN、DHCP 租约与回读校验结果，写 `admission.session.view` 审计；
+  - `POST /api/v1/admission/sessions/{deviceIdHash}:restore`（`enforcement:execute`，`Idempotency-Key` 必填）执行恢复路径并回读校验，写 `admission.session.restore` 审计。
+  - 数据面内部端点：`GET /api/v1/admission/status`、`POST /api/v1/admission/events`、`GET /api/v1/admission/sessions/{deviceIdHash}`、`POST /api/v1/admission/sessions/{deviceIdHash}/restore`；请求头作用域与配置不一致、角色不足或事件字段非法时返回 403/422 并写 `admission.access`/DENY 审计；契约见 `contracts/openapi/admission.yaml`。
+- 变更窗口与回滚方式：
+  - 启用/禁用只通过环境变量与 Secret 变更（`ADMISSION_ENABLED`、`ADMISSION_RADIUS_SECRET[_FILE]`），变更窗口与审批按组织变更单执行，不在代码或仓库中保存账号/密钥/地址；
+  - 单个会话回滚优先调用 `POST /api/v1/admission/sessions/{deviceIdHash}:restore`（幂等，回读校验授权 VLAN `100` 与 DHCP 未阻断）；已生效处置动作按编排器补偿/回滚记录恢复；
+  - 需要整体回退准入联动时，将 `ADMISSION_ENABLED=false`（或移除 `ENFORCEMENT_ADAPTER=admission`）并滚动重启数据面，随后按恢复接口逐个恢复已隔离会话；禁用后准入端点返回 404，已存在动作/审计记录保留。
+- 本地验证：
+  ```bash
+  cd data-plane
+  go vet ./internal/admission/... && go test -race -count=1 -v ./internal/admission/...
+  cd ../control-plane
+  mvn -B -Dtest='AdmissionControllerIntegrationTest,DataPlaneClientTest,ControllerOpenApiContractTest,PermissionCatalogTest' test
+  cd ..
+  python3 scripts/contract_check.py --strict
+  # Compose 开发态冒烟（重建 data-plane 后；TENANT/REGION 使用当前演示上下文）
+  DEVICE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  curl -sS -X POST "$CONTROL_URL/api/v1/admission/events" \
+    -H 'Content-Type: application/json' -H "Idempotency-Key: smoke-admission-event-1" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: OPERATOR' -H 'X-User-Id: smoke-operator' \
+    -d "{\"eventId\":\"smoke-evt-1\",\"method\":\"MAB\",\"deviceIdHash\":\"$DEVICE\",\"nasId\":\"nas-sim-sh\"}"
+  curl -sS "$CONTROL_URL/api/v1/admission/sessions/$DEVICE" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWER' -H 'X-User-Id: smoke-viewer'
+  curl -sS -X POST "$CONTROL_URL/api/v1/admission/sessions/$DEVICE:restore" \
+    -H "Idempotency-Key: smoke-admission-restore-1" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: OPERATOR' -H 'X-User-Id: smoke-operator'
+  curl -sS "$CONTROL_URL/api/v1/admission/status" \
+    -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWER' -H 'X-User-Id: smoke-viewer'
+  # 重启持久化冒烟：docker restart tcgp-dev-data-plane-1 后回读会话仍 AUTHORIZED/VLAN 100，重放同 eventId 返回 replayed=true
+  ```
+  Go 测试覆盖：RADIUS RFC 5176 报文/认证器与 UDP ACK/NAK/超时/错误密钥；DHCPv4 获取、FORCERENEW、NAK 阻断与恢复；802.1X/MAB/Portal 事件与幂等；审批未通过/单人审批/生效窗口过期不执行；幂等重复处理；回读不一致触发补偿与编排告警；部分失败补偿成功与补偿失败 CRITICAL 告警；恢复失败与重试成功；作用域越域、角色与审计脱敏（无 MAC/IP/主机名/密钥泄露）；状态持久化重启恢复与 PG RLS 隔离（`TEST_POSTGRES_DSN` 时运行 `TestPostgresStateStorePersistsAndIsolates`，未设置自动跳过）。
+- 边界：本开发态使用进程内协议替身与模拟会话状态（会话/幂等/DHCP 模拟状态按租户/区域持久化到 `admission_state`，重启可恢复；不含真实 NAC 设备状态），不替代现网 NAC/RADIUS/DHCP 设备联动、802.1X/Portal 认证源建设或真实准入 VLAN 现场验证；真实协议对接、高可用/容量、1 万终端与故障注入/72 小时演练归 M3-09/M3-10/M4-08 专项。
 
 ## 5. 故障处置
 

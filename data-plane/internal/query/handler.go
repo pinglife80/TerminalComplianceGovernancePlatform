@@ -92,15 +92,30 @@ func NewComplianceResultsHandler(lister Lister) http.Handler {
 			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "startTime 必须早于或等于 endTime")
 			return
 		}
+		var falsePositive *bool
+		if raw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("falsePositive"))); raw != "" {
+			switch raw {
+			case "true":
+				value := true
+				falsePositive = &value
+			case "false":
+				value := false
+				falsePositive = &value
+			default:
+				writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "falsePositive 必须为 true 或 false")
+				return
+			}
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 		page, err := lister.ListComplianceResults(ctx, scope, paging, ComplianceFilter{
-			Verdict:      verdict,
-			RiskLevel:    riskLevel,
-			DeviceIDHash: r.URL.Query().Get("deviceIdHash"),
-			RuleID:       r.URL.Query().Get("ruleId"),
-			StartTime:    startTime,
-			EndTime:      endTime,
+			Verdict:       verdict,
+			RiskLevel:     riskLevel,
+			DeviceIDHash:  r.URL.Query().Get("deviceIdHash"),
+			RuleID:        r.URL.Query().Get("ruleId"),
+			StartTime:     startTime,
+			EndTime:       endTime,
+			FalsePositive: falsePositive,
 		})
 		writePage(w, page, err)
 	})

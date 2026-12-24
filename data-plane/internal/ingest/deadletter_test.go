@@ -57,6 +57,9 @@ func TestEventIDsStatsHandlerAndAlerters(t *testing.T) {
 	stats.MarkRateLimited()
 	stats.MarkBackpressured()
 	stats.MarkSinkError()
+	stats.MarkSyslogEnqueued(3, 4096)
+	stats.MarkSyslogProcessed(2)
+	stats.MarkSyslogDropped()
 	queue := NewMemoryDeadLetterQueue(4, 128)
 	queue.Add(DeadLetter{EventID: "evt-dead"})
 	handler := NewStatsHandler(stats, queue)
@@ -69,7 +72,12 @@ func TestEventIDsStatsHandlerAndAlerters(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/ingest/stats", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"received":1`) ||
-		!strings.Contains(recorder.Body.String(), `"dead_letter_queued":1`) {
+		!strings.Contains(recorder.Body.String(), `"dead_letter_queued":1`) ||
+		!strings.Contains(recorder.Body.String(), `"syslog_enqueued":1`) ||
+		!strings.Contains(recorder.Body.String(), `"syslog_processed":1`) ||
+		!strings.Contains(recorder.Body.String(), `"syslog_dropped":1`) ||
+		!strings.Contains(recorder.Body.String(), `"syslog_queue_peak":3`) ||
+		!strings.Contains(recorder.Body.String(), `"syslog_queue_capacity":4096`) {
 		t.Fatalf("stats response status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 

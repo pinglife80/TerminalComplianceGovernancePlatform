@@ -103,6 +103,26 @@ public class GlobalExceptionHandler {
                 .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
     }
 
+    @ExceptionHandler(com.tcgp.controlplane.audit.AuditAnchorConflictException.class)
+    public ResponseEntity<ApiError> handleAnchorConflict(
+            com.tcgp.controlplane.audit.AuditAnchorConflictException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.report.ReportNotFoundException.class)
+    public ResponseEntity<ApiError> handleReportNotFound(
+            com.tcgp.controlplane.report.ReportNotFoundException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
     @ExceptionHandler(BffUpstreamException.class)
     public ResponseEntity<ApiError> handleUpstream(
             BffUpstreamException ex, HttpServletRequest request) {

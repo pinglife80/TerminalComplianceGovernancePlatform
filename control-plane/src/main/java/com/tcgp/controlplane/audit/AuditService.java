@@ -155,6 +155,40 @@ public class AuditService {
         return report;
     }
 
+    /**
+     * 审计导出用：合并控制面与区域数据面匹配记录，按时间倒序返回。查询与导出本身均需写审计。
+     */
+    public List<AuditRecord> collectExportRecords(
+            TenantContext context,
+            Instant from,
+            Instant to,
+            String actor,
+            String action,
+            String resource) {
+        AuditQuery query = new AuditQuery(
+                context.tenantId(),
+                context.regionId(),
+                from,
+                to,
+                actor,
+                action,
+                resource,
+                1,
+                AuditQuery.MAX_PAGE_SIZE);
+        List<AuditRecord> merged = new ArrayList<>(controlPlaneRecords(context, query, null, null));
+        merged.addAll(regionRecords(context, query, null, null));
+        merged.sort(Comparator.comparing(AuditRecord::at)
+                .reversed()
+                .thenComparing(Comparator.comparingLong(AuditRecord::seqNo).reversed())
+                .thenComparing(record -> record.id().toString()));
+        return merged;
+    }
+
+    /** 控制面链导出根：按当前区域链域返回控制面审计链全部记录（用于计算根哈希）。 */
+    public List<AuditRecord> controlChainRecords(TenantContext context) {
+        return queryPort.records(context.tenantId(), context.regionId());
+    }
+
     private List<AuditRecord> controlPlaneRecords(
             TenantContext context, AuditQuery query, String traceId, String deviceIdHash) {
         String traceFilter = traceId == null ? "" : traceId.trim();

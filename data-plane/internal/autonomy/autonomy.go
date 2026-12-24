@@ -20,6 +20,7 @@ import (
 
 const (
 	defaultFailureThreshold = 3
+	autonomyStateVersion    = 1
 	StateOnline             = "ONLINE"
 	StateOffline            = "OFFLINE"
 	StateOutOfSync          = "OUT_OF_SYNC"
@@ -184,6 +185,76 @@ func (s FileSnapshotStore) path(tenantID, regionID string) string {
 	return filepath.Join(s.Dir, scopeKey(tenantID, regionID)+".json")
 }
 
+// RuntimeState 是区域自治对账器需要跨重启保留的运行态：离线计数、告警标记、最近报告与冲突队列。
+type RuntimeState struct {
+	Version             int            `json:"version"`
+	ConsecutiveFailures int            `json:"consecutiveFailures"`
+	OfflineSince        *time.Time     `json:"offlineSince,omitempty"`
+	AlertRaised         bool           `json:"alertRaised"`
+	LastReport          Report         `json:"lastReport"`
+	Conflicts           []ConflictItem `json:"conflicts,omitempty"`
+}
+
+// StateStore 持久化区域自治运行态，数据面重启后恢复冲突队列与离线对账上下文。
+type StateStore interface {
+	Load(tenantID, regionID string) (RuntimeState, bool, error)
+	Save(tenantID, regionID string, state RuntimeState) error
+}
+
+// FileStateStore 将运行态落盘到本地文件（0600），内容仅含规则版本摘要与冲突确认元数据，不含 L3 明文。
+type FileStateStore struct {
+	Dir string
+}
+
+func (s FileStateStore) Load(tenantID, regionID string) (RuntimeState, bool, error) {
+	path := s.path(tenantID, regionID)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return RuntimeState{}, false, nil
+	}
+	if err != nil {
+		return RuntimeState{}, false, err
+	}
+	var state RuntimeState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return RuntimeState{}, false, fmt.Errorf("autonomy: decode state: %w", err)
+	}
+	if state.Version != autonomyStateVersion {
+		return RuntimeState{}, false, fmt.Errorf("autonomy: unsupported state version %d", state.Version)
+	}
+	if state.LastReport.Diffs == nil {
+		state.LastReport.Diffs = []Diff{}
+	}
+	return state, true, nil
+}
+
+func (s FileStateStore) Save(tenantID, regionID string, state RuntimeState) error {
+	if strings.TrimSpace(s.Dir) == "" {
+		return errors.New("autonomy: state dir is required")
+	}
+	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+		return err
+	}
+	state.Version = autonomyStateVersion
+	if state.LastReport.Diffs == nil {
+		state.LastReport.Diffs = []Diff{}
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	path := s.path(tenantID, regionID)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func (s FileStateStore) path(tenantID, regionID string) string {
+	return filepath.Join(s.Dir, scopeKey(tenantID, regionID)+".state.json")
+}
+
 // BufferedEvent 是断网期间本地缓冲的待补传事件/审计条目。
 type BufferedEvent struct {
 	ID        string    `json:"id"`
@@ -203,15 +274,60 @@ type EventSink interface {
 type OfflineBuffer struct {
 	mu     sync.Mutex
 	events map[string]BufferedEvent
+	path   string
 }
 
 func NewOfflineBuffer() *OfflineBuffer {
 	return &OfflineBuffer{events: make(map[string]BufferedEvent)}
 }
 
-func (b *OfflineBuffer) Append(event BufferedEvent) error {
+// NewFileOfflineBuffer 创建文件持久化的离线缓冲，数据面重启后保留未补传事件。
+func NewFileOfflineBuffer(path string) (*OfflineBuffer, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil, errors.New("autonomy: offline buffer path is required")
+	}
+	buffer := &OfflineBuffer{events: make(map[string]BufferedEvent), path: path}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return buffer, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("autonomy: read offline buffer: %w", err)
+	}
+	var payload struct {
+		Version int             `json:"version"`
+		Events  []BufferedEvent `json:"events"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, fmt.Errorf("autonomy: decode offline buffer: %w", err)
+	}
+	if payload.Version != autonomyStateVersion {
+		return nil, fmt.Errorf("autonomy: unsupported offline buffer version %d", payload.Version)
+	}
+	for _, event := range payload.Events {
+		if err := validateBufferedEvent(event); err != nil {
+			return nil, err
+		}
+		key := bufferKey(event.TenantID, event.RegionID, event.ID)
+		if existing, ok := buffer.events[key]; ok && (existing.Payload != event.Payload || existing.Kind != event.Kind) {
+			return nil, fmt.Errorf("autonomy: buffered event %s conflicts with existing payload", event.ID)
+		}
+		buffer.events[key] = event
+	}
+	return buffer, nil
+}
+
+func validateBufferedEvent(event BufferedEvent) error {
 	if strings.TrimSpace(event.ID) == "" || strings.TrimSpace(event.TenantID) == "" || strings.TrimSpace(event.RegionID) == "" {
 		return errors.New("autonomy: buffered event requires id, tenant and region")
+	}
+	return nil
+}
+
+func (b *OfflineBuffer) Append(event BufferedEvent) error {
+	if err := validateBufferedEvent(event); err != nil {
+		return err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -223,6 +339,10 @@ func (b *OfflineBuffer) Append(event BufferedEvent) error {
 		return nil
 	}
 	b.events[key] = event
+	if err := b.persistLocked(); err != nil {
+		delete(b.events, key)
+		return err
+	}
 	return nil
 }
 
@@ -258,10 +378,51 @@ func (b *OfflineBuffer) Flush(ctx context.Context, tenantID, regionID string, si
 		}
 		b.mu.Lock()
 		delete(b.events, bufferKey(event.TenantID, event.RegionID, event.ID))
+		persistErr := b.persistLocked()
 		b.mu.Unlock()
+		if persistErr != nil {
+			return sent, fmt.Errorf("autonomy: persist offline buffer: %w", persistErr)
+		}
 		sent++
 	}
 	return sent, nil
+}
+
+func (b *OfflineBuffer) persistLocked() error {
+	if b == nil || strings.TrimSpace(b.path) == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(b.path), 0o750); err != nil {
+		return fmt.Errorf("autonomy: create offline buffer dir: %w", err)
+	}
+	events := make([]BufferedEvent, 0, len(b.events))
+	for _, event := range b.events {
+		events = append(events, event)
+	}
+	sort.Slice(events, func(i, j int) bool {
+		if events[i].TenantID != events[j].TenantID {
+			return events[i].TenantID < events[j].TenantID
+		}
+		if events[i].RegionID != events[j].RegionID {
+			return events[i].RegionID < events[j].RegionID
+		}
+		if !events[i].CreatedAt.Equal(events[j].CreatedAt) {
+			return events[i].CreatedAt.Before(events[j].CreatedAt)
+		}
+		return events[i].ID < events[j].ID
+	})
+	data, err := json.Marshal(struct {
+		Version int             `json:"version"`
+		Events  []BufferedEvent `json:"events"`
+	}{Version: autonomyStateVersion, Events: events})
+	if err != nil {
+		return err
+	}
+	tmp := b.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, b.path)
 }
 
 // ConflictItem 是等待人工确认的冲突项。
@@ -309,6 +470,34 @@ func (q *ConflictQueue) Pending() []ConflictItem {
 	return items
 }
 
+// All 返回全部冲突项（含已确认），用于持久化运行态。
+func (q *ConflictQueue) All() []ConflictItem {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	items := make([]ConflictItem, 0, len(q.items))
+	for _, item := range q.items {
+		items = append(items, item)
+	}
+	sort.Slice(items, func(i, j int) bool { return conflictKey(items[i].Diff) < conflictKey(items[j].Diff) })
+	return items
+}
+
+// Restore 恢复持久化的冲突队列；已确认项保留以避免重启后同一冲突重复人工确认。
+func (q *ConflictQueue) Restore(items []ConflictItem) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.items = make(map[string]ConflictItem, len(items))
+	for _, item := range items {
+		if strings.TrimSpace(item.Diff.RuleID) == "" {
+			continue
+		}
+		if item.Status == "" {
+			item.Status = "PENDING"
+		}
+		q.items[conflictKey(item.Diff)] = item
+	}
+}
+
 func (q *ConflictQueue) Confirm(ruleID, actor string, now time.Time) (ConflictItem, error) {
 	if strings.TrimSpace(ruleID) == "" || strings.TrimSpace(actor) == "" {
 		return ConflictItem{}, errors.New("autonomy: ruleId and actor are required")
@@ -338,6 +527,7 @@ type Config struct {
 	Desired          DesiredSource
 	Actual           ActualSource
 	Cache            SnapshotStore
+	State            StateStore
 	Alerts           AlertSink
 	FailureThreshold int
 	Clock            func() time.Time
@@ -350,6 +540,7 @@ type Reconciler struct {
 	desired          DesiredSource
 	actual           ActualSource
 	cache            SnapshotStore
+	state            StateStore
 	alerts           AlertSink
 	failureThreshold int
 	clock            func() time.Time
@@ -381,17 +572,38 @@ func NewReconciler(config Config) (*Reconciler, error) {
 	if cache == nil {
 		cache = NewMemorySnapshotStore()
 	}
-	return &Reconciler{
+	reconciler := &Reconciler{
 		tenantID:         config.TenantID,
 		regionID:         config.RegionID,
 		desired:          config.Desired,
 		actual:           config.Actual,
 		cache:            cache,
+		state:            config.State,
 		alerts:           config.Alerts,
 		failureThreshold: threshold,
 		clock:            clock,
 		conflicts:        NewConflictQueue(),
-	}, nil
+	}
+	if config.State != nil {
+		state, ok, err := config.State.Load(config.TenantID, config.RegionID)
+		if err != nil {
+			return nil, fmt.Errorf("autonomy: load runtime state: %w", err)
+		}
+		if ok {
+			reconciler.consecutiveFailures = state.ConsecutiveFailures
+			if state.OfflineSince != nil {
+				since := *state.OfflineSince
+				reconciler.offlineSince = &since
+			}
+			reconciler.alertRaised = state.AlertRaised
+			reconciler.lastReport = state.LastReport
+			if reconciler.lastReport.Diffs == nil {
+				reconciler.lastReport.Diffs = []Diff{}
+			}
+			reconciler.conflicts.Restore(state.Conflicts)
+		}
+	}
+	return reconciler, nil
 }
 
 // CachedSnapshot 返回最后已知期望快照；中心不可达时检测仍可使用它。
@@ -409,7 +621,8 @@ func (r *Reconciler) LastReport() Report {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	report := r.lastReport
-	report.Diffs = append([]Diff(nil), r.lastReport.Diffs...)
+	// 对外契约要求 diffs 始终为数组，避免离线/尚未对账时序列化为 null。
+	report.Diffs = append([]Diff{}, r.lastReport.Diffs...)
 	return report
 }
 
@@ -420,7 +633,16 @@ func (r *Reconciler) PendingConflicts() []ConflictItem {
 
 // ConfirmConflict 人工确认冲突；重复确认幂等，不触发重复处置。
 func (r *Reconciler) ConfirmConflict(ruleID, actor string) (ConflictItem, error) {
-	return r.conflicts.Confirm(ruleID, actor, r.clock())
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, err := r.conflicts.Confirm(ruleID, actor, r.clock())
+	if err != nil {
+		return ConflictItem{}, err
+	}
+	if err := r.persistStateLocked(); err != nil {
+		return ConflictItem{}, err
+	}
+	return item, nil
 }
 
 // Reconcile 执行一次对账；中心不可达时保持缓存可用并统计连续失败。
@@ -479,6 +701,9 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 		report.OfflineSince = nil
 	}
 	r.lastReport = report
+	if err := r.persistStateLocked(); err != nil {
+		return report, err
+	}
 	return report, nil
 }
 
@@ -497,6 +722,7 @@ func (r *Reconciler) recordFailure(ctx context.Context, now time.Time, cause err
 		RegionID:            r.regionID,
 		State:               StateOffline,
 		CachedVersion:       cachedVersion,
+		Diffs:               make([]Diff, 0),
 		ConsecutiveFailures: r.consecutiveFailures,
 		OfflineSince:        r.offlineSince,
 		OfflineDuration:     now.Sub(*r.offlineSince),
@@ -512,13 +738,35 @@ func (r *Reconciler) recordFailure(ctx context.Context, now time.Time, cause err
 		}
 		if err := r.alerts.Escalate(ctx, alert); err != nil {
 			r.lastReport = report
+			_ = r.persistStateLocked()
 			return report, fmt.Errorf("raise escalation alert: %w", err)
 		}
 		r.alertRaised = true
 		report.AlertRaised = true
 	}
 	r.lastReport = report
+	if err := r.persistStateLocked(); err != nil {
+		return report, err
+	}
 	return report, nil
+}
+
+func (r *Reconciler) persistStateLocked() error {
+	if r.state == nil {
+		return nil
+	}
+	state := RuntimeState{
+		Version:             autonomyStateVersion,
+		ConsecutiveFailures: r.consecutiveFailures,
+		OfflineSince:        r.offlineSince,
+		AlertRaised:         r.alertRaised,
+		LastReport:          r.lastReport,
+		Conflicts:           r.conflicts.All(),
+	}
+	if err := r.state.Save(r.tenantID, r.regionID, state); err != nil {
+		return fmt.Errorf("autonomy: persist state: %w", err)
+	}
+	return nil
 }
 
 // DefaultReconcileInterval 对应系统设计 §5.5 的每 5 分钟期望/实际状态对账周期。

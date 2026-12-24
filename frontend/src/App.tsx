@@ -12,6 +12,11 @@ const ActionStatusPage = lazy(() => import("./features/actions/ActionStatusPage"
 const AlertsPage = lazy(() => import("./features/alerts/AlertsPage"));
 const AuditQueryPage = lazy(() => import("./features/audit/AuditQueryPage"));
 const RulesPage = lazy(() => import("./features/rules/RulesPage"));
+const ListsPage = lazy(() => import("./features/lists/ListsPage"));
+const FederationPage = lazy(() => import("./features/federation/FederationPage"));
+const AutonomyPage = lazy(() => import("./features/autonomy/AutonomyPage"));
+const ReportsPage = lazy(() => import("./features/reports/ReportsPage"));
+const AccessPage = lazy(() => import("./features/access/AccessPage"));
 const RuntimePage = lazy(() => import("./features/operations/RuntimePage"));
 const LoginPage = lazy(() => import("./features/auth/LoginPage"));
 
@@ -107,6 +112,46 @@ export function AppRoutes() {
           element={
             <LazyPage>
               <RulesPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/lists"
+          element={
+            <LazyPage>
+              <ListsPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/federation"
+          element={
+            <LazyPage>
+              <FederationPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/autonomy"
+          element={
+            <LazyPage>
+              <AutonomyPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/reports"
+          element={
+            <LazyPage>
+              <ReportsPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/access"
+          element={
+            <LazyPage>
+              <AccessPage />
             </LazyPage>
           }
         />

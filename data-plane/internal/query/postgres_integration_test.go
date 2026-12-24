@@ -437,7 +437,13 @@ var schemaStatements = []string{
 		rule_id TEXT NOT NULL,
 		rule_version TEXT NOT NULL,
 		matched_evidence JSONB NOT NULL,
-		evaluated_at TIMESTAMPTZ NOT NULL
+		evaluated_at TIMESTAMPTZ NOT NULL,
+		false_positive BOOLEAN NOT NULL DEFAULT false,
+		false_positive_marked_at TIMESTAMPTZ,
+		false_positive_marked_by TEXT,
+		false_positive_reason TEXT,
+		false_positive_category TEXT,
+		false_positive_review_id TEXT
 	)`,
 	`CREATE TABLE action (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tcgp/data-plane/internal/ingest"
@@ -18,6 +19,12 @@ import (
 const (
 	defaultMaxDatagramBytes = 64 * 1024
 	maxTCPLineBytes         = 64 * 1024
+	// UDP 读取与处理解耦：单条事件同步落库偶发变慢时继续排空内核接收队列，避免突发期丢包。
+	udpReadBufferBytes    = 4 * 1024 * 1024
+	udpQueueLength        = 4096
+	udpQueueAlertRatio    = 3
+	udpQueueAlertDiv      = 4
+	udpQueueAlertInterval = 5 * time.Second
 )
 
 // UDPServer 接收 RFC5424 UDP 报文，每个报文按行拆分后交给 Handler。
@@ -28,6 +35,9 @@ type UDPServer struct {
 	MaxDatagramBytes int
 	Now              func() time.Time
 	Logger           *log.Logger
+	Stats            *ingest.Stats
+	Alerts           ingest.Alerter
+	lastQueueAlert   atomic.Int64
 }
 
 func (s *UDPServer) ListenAndServe(ctx context.Context) error {
@@ -40,6 +50,9 @@ func (s *UDPServer) ListenAndServe(ctx context.Context) error {
 
 func (s *UDPServer) Serve(ctx context.Context, conn net.PacketConn) error {
 	defer conn.Close()
+	if udpConn, ok := conn.(*net.UDPConn); ok {
+		_ = udpConn.SetReadBuffer(udpReadBufferBytes)
+	}
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -50,19 +63,75 @@ func (s *UDPServer) Serve(ctx context.Context, conn net.PacketConn) error {
 		}
 	}()
 
+	queue := make(chan []byte, udpQueueLength)
+	var worker sync.WaitGroup
+	worker.Add(1)
+	go func() {
+		defer worker.Done()
+		for payload := range queue {
+			if s.Stats != nil {
+				s.Stats.MarkSyslogProcessed(len(queue))
+			}
+			if ctx.Err() != nil {
+				continue
+			}
+			for _, line := range strings.Split(string(payload), "\n") {
+				s.handleLine(ctx, strings.TrimSpace(line))
+			}
+		}
+	}()
+	shutdown := func() {
+		close(queue)
+		worker.Wait()
+	}
+
 	buf := make([]byte, s.maxDatagramBytes())
 	for {
 		n, _, err := conn.ReadFrom(buf)
 		if err != nil {
+			shutdown()
 			if ctx.Err() != nil {
 				return nil
 			}
 			return fmt.Errorf("syslog udp read: %w", err)
 		}
-		for _, line := range strings.Split(string(buf[:n]), "\n") {
-			s.handleLine(ctx, strings.TrimSpace(line))
+		payload := make([]byte, n)
+		copy(payload, buf[:n])
+		select {
+		case queue <- payload:
+			if s.Stats != nil {
+				s.Stats.MarkSyslogEnqueued(len(queue), cap(queue))
+			}
+			s.maybeAlertQueue(ctx, len(queue), cap(queue))
+		case <-ctx.Done():
+			if s.Stats != nil {
+				s.Stats.MarkSyslogDropped()
+			}
+			shutdown()
+			return nil
 		}
 	}
+}
+
+// maybeAlertQueue 在队列深度达到容量 3/4 时限频告警，不携带原始报文内容。
+func (s *UDPServer) maybeAlertQueue(ctx context.Context, depth, capacity int) {
+	if s.Alerts == nil || capacity <= 0 || depth*udpQueueAlertDiv < capacity*udpQueueAlertRatio {
+		return
+	}
+	now := time.Now().UnixMilli()
+	last := s.lastQueueAlert.Load()
+	if now-last < udpQueueAlertInterval.Milliseconds() {
+		return
+	}
+	if !s.lastQueueAlert.CompareAndSwap(last, now) {
+		return
+	}
+	s.Alerts.Alert(ctx, ingest.Alert{
+		SourceID: s.SourceID,
+		Kind:     "SYSLOG_QUEUE_PRESSURE",
+		Message:  fmt.Sprintf("syslog udp queue depth=%d/%d", depth, capacity),
+		At:       time.Now().UTC(),
+	})
 }
 
 func (s *UDPServer) handleLine(ctx context.Context, line string) {
