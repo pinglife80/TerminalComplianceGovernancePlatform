@@ -576,7 +576,7 @@ curl -sS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITO
 | # | 问题 | 改进项 | Issue | 优先级 |
 |---|---|---|---|---|
 | 1 | 审计只有 API，门户没有审计页，审计员无法自助查询 | 新增审计查询页并展示链校验结果 | [#79](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/79) | `p:1` |
-| 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则（本地已完成） | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)（已关闭）；生产 APM、外部告警通道与 ServiceMonitor 现场接入见 runbook §7 与 M4-08（原 M2-03 目标环境部分） | `p:1` |
+| 2 | 指标只有 JSON 拉取端点，未接 Prometheus/告警，SLO 无法自动发现 | 接入 Prometheus/Grafana 并配置 SLO 告警规则（本地已完成） | [#80](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/80)（已关闭）；生产 APM、外部告警通道与 ServiceMonitor 现场接入见 runbook §7 与 M6（原 M2-03 目标环境部分） | `p:1` |
 | 3 | D4 真机实验环境与生产运维信息曾缺失 | 真机下发回读、生产域名/证书/值班已补齐 | [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86)（已关闭）、[#85](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/85)（已关闭） | `p:1` |
 
 ## 8. 决策收口结论

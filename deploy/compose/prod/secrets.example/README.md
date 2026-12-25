@@ -56,4 +56,4 @@ chmod 600 /etc/tcgp/secrets/*
 
 - `POSTGRES_DSN`（在 `data-plane.env`）中的口令必须与 `db_app_password` 一致；当前数据面二进制不支持 `*_FILE` 环境变量，因此该文件必须以 `0600` 保护并由 Vault/密钥系统生成。
 - TLS 私钥与数据库口令不得写入 `compose.env.example`、helm values、Git 或镜像；备份 secret 时单独加密保存，不与数据库备份混放。
-- 生产 profile 禁止 `L3_FAKE_KMS_*`、`DEMO_MODE=true`、测试身份请求头；数据面通过 Vault Transit 适配器（M2-02）接入外部 KMS，`vault_token` 为空或 Vault 不可用时 fail-closed 退出，目标环境 Vault 配置与联调归 M4-08。
+- 生产 profile 禁止 `L3_FAKE_KMS_*`、`DEMO_MODE=true`、测试身份请求头；数据面通过 Vault Transit 适配器（M2-02）接入外部 KMS，`vault_token` 为空或 Vault 不可用时 fail-closed 退出，目标环境 Vault 配置与联调归 M6。

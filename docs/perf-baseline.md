@@ -8,7 +8,7 @@
 | 运行参数 | `PERF_DEVICES=2000`；Syslog 1,000 终端 + HTTP Pull 1,000 终端；每个合成终端在 90,000 ms 窗口内产生 1 条未授权 USB 事件（约 22.2 事件/秒）；`PERF_ENFORCE=1`；`ENFORCEMENT_SINGLE_OPERATOR_MODE=true` + `CHG-PERF-<runId>` 单人替代声明；HIGH/BLOCK 动作经控制面审批接口自动审批（模拟人工审批时延），`ENFORCEMENT_APPROVAL_TTL=5m` |
 | 可重复命令 | `PERF_ARTIFACT_DIR="$PWD/.artifacts/perf-m2-1b78954" bash scripts/release/perf-baseline.sh`（不设 `PERF_ARTIFACT_DIR` 时默认写入 `.artifacts/perf/`；设备数/端口/窗口通过 `PERF_*` 覆盖） |
 | 原始产物 | `.artifacts/perf-m2-1b78954/`：`perf-events.csv`（2,000 行逐事件明细）、`timeseries.csv`、`resources.csv`、`http-inventory.csv`、`syslog-send-times.csv`、`data-plane-metrics.json`、`ingest-stats.json`、`detection-stats.json`、`enforcement-stats.json`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`、`approver.log`；命令日志副本 `.artifacts/perf-m2-1b78954.log` |
-| 结论 | 当前代码基线上本地真实主链 2,000 终端基线 PASS；本地单节点 K3s staging 的部署/主链/授权/Web/恢复验证另见 [staging-k3s.md](staging-k3s.md)，本性能报告不代表 NFR-PERF-03 50,000 EPS 目标、M3 1 万终端或 M4-08 目标环境容量结论 |
+| 结论 | 当前代码基线上本地真实主链 2,000 终端基线 PASS；本地单节点 K3s staging 的部署/主链/授权/Web/恢复验证另见 [staging-k3s.md](staging-k3s.md)，本性能报告不代表 NFR-PERF-03 50,000 EPS 目标、M3 1 万终端或 M6 目标环境容量结论 |
 
 ## 1. 实测结果（基线 `1b78954`）
 
@@ -59,20 +59,20 @@ PASS 真实主链性能基线通过（基线 1b78954c05fad310b7d85053146dd32087b
 
 ## 4. 容量模型草稿（本地/测试环境口径）
 
-以下为单机本地 Compose 实测推导的容量规划草稿，仅用于本地/测试回归与 M4-08 目标环境估算输入，**不是生产容量承诺**：
+以下为单机本地 Compose 实测推导的容量规划草稿，仅用于本地/测试回归与 M6 目标环境估算输入，**不是生产容量承诺**：
 
 | 维度 | 实测/估算 | 规划含义与余量 |
 |---|---|---|
 | 吞吐 | 90 s 窗口 2,000 事件（约 22.2 事件/秒），事件→处置端到端在 93.9 s 内完成，成功 2,000/2,000 | 当前负载模型下单区域 2,000 终端可持续处理；峰值 CPU 已用到约 5 核（Kafka + PostgreSQL 各约 2 核，控制面审批约 0.7 核），8 vCPU 下无持续压满，但余量约 30%–40%，不适合在本地单机上外推更多终端或更短事件周期 |
-| CPU | Kafka 197.16%、PostgreSQL 197.52%、控制面 72.18%、数据面 36.63%、fixture 6.22%（峰值总计约 5.1 核 / 8 vCPU） | 事件处理与审批落库主要消耗 Kafka/PostgreSQL；若审批量或事件速率线性增长，需按约 0.23 核/（事件/秒）预留并保留 ≥50% 峰值余量，M4-08 目标环境需压测校正 |
+| CPU | Kafka 197.16%、PostgreSQL 197.52%、控制面 72.18%、数据面 36.63%、fixture 6.22%（峰值总计约 5.1 核 / 8 vCPU） | 事件处理与审批落库主要消耗 Kafka/PostgreSQL；若审批量或事件速率线性增长，需按约 0.23 核/（事件/秒）预留并保留 ≥50% 峰值余量，M6 目标环境需压测校正 |
 | 内存 | 各组件峰值合计约 0.95 GiB（控制面 426.5 MiB、Kafka 390.7 MiB、PostgreSQL 97.91 MiB、数据面 16.56 MiB、fixture 12.64 MiB），宿主机 30 GiB | 内存不是当前瓶颈；需为 JVM 堆、PostgreSQL 共享缓冲、Kafka 页缓存与审计增长预留；多副本时按副本数线性增加控制面/数据面内存 |
-| 存储 | 每事件产生 1 条 `event_record`、1 条 `compliance_result`、1 条 `action`、1 条 `outbox`、1 条审批请求审计、1 条审批通过审计与 1 条 `command.completed` 审计（本基线 2,000 事件共 6,000 条审计、2,000 条审批记录） | 规划按每事件（含索引与 WAL 放大）约 10–20 KB 估算，2,000 终端若按每 90 s 一条事件约 6–12 GB/天；试点实际事件率通常远低于该合成负载。目标环境需以 `pg_total_relation_size`、审计保留 180 天与 Kafka retention 复核存储池与归档，归 M4-08 |
+| 存储 | 每事件产生 1 条 `event_record`、1 条 `compliance_result`、1 条 `action`、1 条 `outbox`、1 条审批请求审计、1 条审批通过审计与 1 条 `command.completed` 审计（本基线 2,000 事件共 6,000 条审计、2,000 条审批记录） | 规划按每事件（含索引与 WAL 放大）约 10–20 KB 估算，2,000 终端若按每 90 s 一条事件约 6–12 GB/天；试点实际事件率通常远低于该合成负载。目标环境需以 `pg_total_relation_size`、审计保留 180 天与 Kafka retention 复核存储池与归档，归 M6 |
 | 分区/消费 | `detected.results` 3 分区、单消费组，Outbox 峰值积压 5 条、末次积压 759 ms 排空 | 单区域 2,000 终端试点 3 分区满足当前负载；扩容数据面副本前需保持分区数 ≥ 消费实例数，并监控消费延迟/积压与 DLQ |
-| 连接池 | 单数据面 + 单控制面本地运行，无连接耗尽与池等待错误（采集/检测/处置错误率均 0） | PostgreSQL 默认 `max_connections=100` 仅支撑当前单副本规模；目标环境按控制面/数据面副本数 × 连接池上限并预留运维与迁移连接复核，归 M4-08 |
+| 连接池 | 单数据面 + 单控制面本地运行，无连接耗尽与池等待错误（采集/检测/处置错误率均 0） | PostgreSQL 默认 `max_connections=100` 仅支撑当前单副本规模；目标环境按控制面/数据面副本数 × 连接池上限并预留运维与迁移连接复核，归 M6 |
 
 ## 5. SLO 回归基线说明
 
-- **适用范围**：本地/测试环境 2,000 终端合成负载回归；目标环境的试点规模容量与 SLO 验收归 M4-08，完整 SLO/错误预算体系归 M4。
+- **适用范围**：本地/测试环境 2,000 终端合成负载回归；目标环境的试点规模容量与 SLO 验收归 M6，完整 SLO/错误预算体系归 M4。
 - **回归门槛（本地）**：
   - 检测：事件时间→结果 P95 ≤ 10 s、P99 ≤ 30 s（NFR-PERF-01）；
   - 处置：决策→生效（含审批链路）P95 ≤ 5 s（NFR-PERF-02）；

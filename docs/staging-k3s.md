@@ -157,7 +157,7 @@ bash scripts/release/deploy-staging.sh
 
 ## 11. M2-01 当前基线复验（2026-12-23，`main@454b479`）
 
-> 本节仅覆盖本地单节点 k3d/K3s staging 的配置/迁移/主链/Web/恢复回归；目标主机/集群、真实 TLS/Ingress、企业 IdP/KMS 与容量/SLO 验收仍归 M4-08。
+> 本节仅覆盖本地单节点 k3d/K3s staging 的配置/迁移/主链/Web/恢复回归；目标主机/集群、真实 TLS/Ingress、企业 IdP/KMS 与容量/SLO 验收仍归 M6。
 
 | 项 | 内容 |
 |---|---|
@@ -200,4 +200,4 @@ bash scripts/release/deploy-staging.sh
 ### 11.4 边界
 
 - 本地单节点 k3d 复验仅证明当前代码基线的 Helm 配置、迁移幂等、真实入口主链与重启恢复可在本地标准组件复现；不等同于托管云/生产集群、真实 TLS/Ingress、企业 IdP/Vault、HA 或容量/SLO 验收。
-- 当前基线备份-恢复演练另见 [recovery-drill.md](recovery-drill.md) §4；目标环境部署、TLS、现场接入与 HA 归 M4-08，不提前宣称生产验收。
+- 当前基线备份-恢复演练另见 [recovery-drill.md](recovery-drill.md) §4；目标环境部署、TLS、现场接入与 HA 归 M6，不提前宣称生产验收。
