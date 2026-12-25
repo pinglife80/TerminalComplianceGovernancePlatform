@@ -31,6 +31,8 @@ tcgp:
     store: memory
   slo:
     store: memory
+  portal:
+    store: memory
   audit:
     store: memory
     export-signing-key: local-demo-audit-export-signing-key-0123456789abcdef

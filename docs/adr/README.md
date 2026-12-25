@@ -14,5 +14,6 @@
 | [0009](0009-compose-single-host.md) | 新增 Compose 单机受限部署形态（D） | accepted（ADR-0010 补充） | 2026-12-23 |
 | [0010](0010-minimal-production-modes.md) | 定义最小规模生产形态（Compose 单机 D / K3s 单节点 E）及风险接受标准 | accepted（2026-12-23 M2 重新基线：D/E 为单区域试点默认最小试点形态，目标环境验收归 M6） | 2026-12-23 |
 | [0011](0011-user-management-idp-exemption.md) | 用户与权限管理采用企业 IdP 组映射替代平台内用户 CRUD（M3-12 豁免记录） | accepted（2026-12-24 M3 收口范围确认） | 2026-12-24 |
+| [0012](0012-portal-realtime-sse.md) | 门户实时推送采用 SSE 实现（FR-POR-03 开发态） | accepted（2026-12-25 M4-05 开发态） | 2026-12-25 |
 
 新增 ADR 时使用 `0000-template.md`，编号递增，并在本表登记；状态变为 `accepted` 或 `superseded` 时同步更新。

@@ -15,6 +15,7 @@ import type { components as IngestComponents } from "../../api/generated/ingest"
 import type { components as ListComponents } from "../../api/generated/lists";
 import type { components as OperationComponents } from "../../api/generated/operations";
 import type { components as PoliciesComponents } from "../../api/generated/policies";
+import type { components as PortalComponents } from "../../api/generated/portal";
 import type { components as ReportComponents } from "../../api/generated/reports";
 import type { components as RuleComponents } from "../../api/generated/rules";
 import type { RoleId } from "../portal/catalog";
@@ -3028,4 +3029,59 @@ export async function retryTaskRun(params: RetryTaskRunParams): Promise<Mutation
     { tenantId, regionId, role },
     { method: "POST", idempotencyKey },
   );
+}
+
+// ---------------------------------------------------------------------------
+// M4-05 门户品牌/主题/文案与实时事件流（FR-POR-02/03、NFR-I18N-01）
+// ---------------------------------------------------------------------------
+
+export type PortalConfig = PortalComponents["schemas"]["PortalConfig"];
+export type PortalConfigUpdateInput = PortalComponents["schemas"]["PortalConfigUpdateRequest"];
+
+export async function getPortalConfig(params: PortalRequestContext): Promise<PortalConfig> {
+  return requestJson<PortalConfig>("/api/v1/portal/config", undefined, params);
+}
+
+export interface SavePortalConfigParams extends PortalRequestContext {
+  config: PortalConfigUpdateInput;
+  idempotencyKey?: string;
+}
+
+export async function updatePortalConfig(params: SavePortalConfigParams): Promise<PortalConfig> {
+  const { tenantId, regionId, role, config, idempotencyKey } = params;
+  return requestJson<PortalConfig>(
+    "/api/v1/portal/config",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: config, idempotencyKey },
+  );
+}
+
+export async function resetPortalConfig(params: PortalRequestContext): Promise<PortalConfig> {
+  return requestJson<PortalConfig>(
+    "/api/v1/portal/config:reset",
+    undefined,
+    params,
+    { method: "POST" },
+  );
+}
+
+/** 打开 BFF SSE 实时事件流；调用方负责 AbortController 与断线指数退避重连。 */
+export async function openPortalEventStream(
+  params: PortalRequestContext,
+  signal: AbortSignal,
+): Promise<Response> {
+  const response = await fetch("/api/v1/bff/events", {
+    method: "GET",
+    credentials: "include",
+    headers: {
+      Accept: "text/event-stream",
+      ...buildIdentityHeaders(params),
+    },
+    signal,
+  });
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response);
+  }
+  return response;
 }

@@ -738,7 +738,7 @@ export default function DatasourcesPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="数据源与采集任务"
+        titleKey="page.datasources"
         description="数据源协议/模式/端点与连接级限流配置、连通性测试，以及采集任务 Cron 调度、批量参数、立即执行、执行记录与失败重试。"
         extra={
           <Button type="primary" disabled={!canWriteDatasource} onClick={openDatasourceModal}>

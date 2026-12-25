@@ -10,6 +10,7 @@ import {
   hasApiDetail,
 } from "../../shared/api/errors";
 import { PageLoading } from "../../shared/components/AsyncStates";
+import { useAppearance } from "../../shared/portal/AppearanceContext";
 import { usePortal } from "../../shared/portal/PortalContext";
 
 interface LoginFailure {
@@ -66,6 +67,7 @@ function loginFailureOf(error: unknown): LoginFailure {
 
 export default function LoginPage() {
   const { authStatus, authMessage, authError, retryAuth } = usePortal();
+  const { t } = useAppearance();
   const { token } = theme.useToken();
   const [loginPending, setLoginPending] = useState(false);
   const [loginFailure, setLoginFailure] = useState<LoginFailure | null>(null);
@@ -85,7 +87,7 @@ export default function LoginPage() {
   if (authStatus === "checking") {
     return (
       <main style={{ maxWidth: 720, margin: "48px auto", padding: "0 24px" }}>
-        <PageLoading label="正在检查登录会话…" />
+        <PageLoading label={t("login.checking")} />
       </main>
     );
   }
@@ -157,18 +159,13 @@ export default function LoginPage() {
       <Result
         status="403"
         title="未登录或会话已过期"
-        subTitle={
-          authMessage ??
-          "请使用企业身份提供商登录。登录失败可能由 IdP 拒绝、缺少授权组或 MFA 未完成导致；登录与拒绝事件均写入审计。"
-        }
+        subTitle={authMessage ?? t("login.subtitle")}
         extra={
           <Space direction="vertical" size={12}>
             <Button type="primary" loading={loginPending} onClick={() => void handleLogin()}>
-              使用 OIDC 登录
+              {t("login.button")}
             </Button>
-            <Typography.Text type="secondary">
-              登录会话由 HttpOnly Cookie 维持，前端不保存令牌；写请求自动携带双提交 CSRF 令牌。
-            </Typography.Text>
+            <Typography.Text type="secondary">{t("login.sessionHint")}</Typography.Text>
           </Space>
         }
       />
@@ -181,11 +178,11 @@ export default function LoginPage() {
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           <Space direction="vertical" size={4}>
             <Typography.Title level={1} style={{ margin: 0, fontSize: 24 }}>
-              终端合规治理平台
+              {t("login.title")}
             </Typography.Title>
             <Space size={8} wrap>
-              <Tag color="blue">统一身份认证</Tag>
-              <Typography.Text type="secondary">OIDC Authorization Code + PKCE</Typography.Text>
+              <Tag color="blue">{t("login.tag")}</Tag>
+              <Typography.Text type="secondary">{t("login.protocol")}</Typography.Text>
             </Space>
           </Space>
           {loginFailure ? (

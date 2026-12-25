@@ -560,7 +560,7 @@ export default function AlertsPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="告警中心"
+        titleKey="page.alerts"
         description={`查询区域告警并执行生命周期流转（NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED），非法迁移由服务端返回 409。当前区域：${region.name}。`}
         extra={
           <Button onClick={() => void query.refetch()} disabled={!canRead}>

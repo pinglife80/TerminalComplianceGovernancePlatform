@@ -84,14 +84,75 @@ export const ACTION_TYPE_LABELS: Record<ActionType, string> = {
   RATE_LIMIT: "限速",
 };
 
-const dateTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
-  dateStyle: "short",
-  timeStyle: "medium",
-  timeZone: "Asia/Shanghai",
-});
+interface FormattingOptions {
+  locale: string;
+  timeZone: string;
+}
 
+const DEFAULT_FORMATTING: FormattingOptions = {
+  locale: "zh-CN",
+  timeZone: "Asia/Shanghai",
+};
+
+let formatting: FormattingOptions = DEFAULT_FORMATTING;
+let cachedDateTimeFormatter: { key: string; formatter: Intl.DateTimeFormat } | null = null;
+
+export function configureFormatting(options: Partial<FormattingOptions>): void {
+  const nextLocale = options.locale ?? formatting.locale;
+  const nextTimeZone = options.timeZone ?? formatting.timeZone;
+  if (nextLocale === formatting.locale && nextTimeZone === formatting.timeZone) {
+    return;
+  }
+  formatting = { locale: nextLocale, timeZone: nextTimeZone };
+  cachedDateTimeFormatter = null;
+}
+
+export function resetFormatting(): void {
+  formatting = DEFAULT_FORMATTING;
+  cachedDateTimeFormatter = null;
+}
+
+export function timeZoneLabel(timeZone: string): string {
+  if (timeZone === "UTC" || timeZone === "Etc/UTC") {
+    return "UTC";
+  }
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "shortOffset",
+    }).formatToParts(new Date());
+    const zone = parts.find((part) => part.type === "timeZoneName")?.value ?? "";
+    if (!zone || zone === "GMT") {
+      return zone === "GMT" ? "UTC" : timeZone;
+    }
+    return zone.replace("GMT", "UTC");
+  } catch {
+    return timeZone;
+  }
+}
+
+function dateTimeFormatter(): Intl.DateTimeFormat {
+  const key = `${formatting.locale}|${formatting.timeZone}`;
+  if (!cachedDateTimeFormatter || cachedDateTimeFormatter.key !== key) {
+    cachedDateTimeFormatter = {
+      key,
+      formatter: new Intl.DateTimeFormat(formatting.locale, {
+        dateStyle: "short",
+        timeStyle: "medium",
+        timeZone: formatting.timeZone,
+      }),
+    };
+  }
+  return cachedDateTimeFormatter.formatter;
+}
+
+/** 后端与传输统一 UTC，界面按用户所选时区展示并在时间旁标注时区。 */
 export function formatDateTime(isoValue: string): string {
-  return `${dateTimeFormatter.format(new Date(isoValue))}（UTC+8）`;
+  const value = new Date(isoValue);
+  if (Number.isNaN(value.getTime())) {
+    return "—";
+  }
+  return `${dateTimeFormatter().format(value)}（${timeZoneLabel(formatting.timeZone)}）`;
 }
 
 export function truncateHash(hash: string): string {

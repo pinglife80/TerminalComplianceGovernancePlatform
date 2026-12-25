@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -70,7 +71,10 @@ public class GlobalExceptionHandler {
                         new ApiError.Detail("reason", ex.reason())),
                 requestId,
                 false);
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+        // 即使客户端仅声明 Accept: text/event-stream（如门户 SSE），授权失败也必须返回 JSON 403。
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(error);
     }
 
     @ExceptionHandler(BreakGlassException.class)

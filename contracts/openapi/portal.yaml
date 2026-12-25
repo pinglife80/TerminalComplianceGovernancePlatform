@@ -1,0 +1,136 @@
+openapi: 3.0.3
+info:
+  title: TCGP Portal Customization and Realtime Event Stream API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    门户品牌/主题/文案配置与实时事件流（FR-POR-02/03、NFR-I18N-01、系统设计 §5.12）：
+    按租户/区域读取和更新品牌名称、标识、主题色、默认语言/时区与文案覆盖；
+    读取需 config:read，更新/重置需 config:write（仅 ADMIN）并写审计。
+    实时事件流以 SSE 推送当前数据域的告警、处置与节点状态摘要，不包含 L3 明文或设备明细。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: portal
+    description: 门户品牌、主题、文案与实时事件
+paths:
+  /api/v1/portal/config:
+    get:
+      operationId: getPortalConfig
+      summary: 查询当前租户区域门户品牌/主题/文案配置
+      tags: [portal]
+      responses:
+        "200":
+          description: 门户配置（未配置时返回默认值 version=0）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfig"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: updatePortalConfig
+      summary: 更新当前租户区域门户品牌/主题/文案配置
+      tags: [portal]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PortalConfigUpdateRequest"}
+      responses:
+        "200":
+          description: 更新后的门户配置
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfig"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/portal/config:reset:
+    post:
+      operationId: resetPortalConfig
+      summary: 重置当前租户区域门户配置为默认值
+      tags: [portal]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 重置后的门户配置
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfig"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/bff/events:
+    get:
+      operationId: streamPortalEvents
+      summary: 实时事件流（SSE，当前租户/区域告警、处置与节点状态摘要）
+      tags: [portal]
+      responses:
+        "200":
+          description: SSE 事件流（ready/alert/action/node/degraded/heartbeat）
+          content:
+            text/event-stream:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口幂等键
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    PortalConfig:
+      type: object
+      required: [tenantId, regionId, brandName, logoText, themePrimaryColor, themeHeaderBg, themeSiderBg, defaultLocale, timezone, copy, version]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        brandName: {type: string, minLength: 1, maxLength: 64}
+        logoText: {type: string, minLength: 1, maxLength: 16}
+        themePrimaryColor: {type: string, pattern: "^#[0-9a-fA-F]{6}$"}
+        themeHeaderBg: {type: string, pattern: "^#[0-9a-fA-F]{6}$"}
+        themeSiderBg: {type: string, pattern: "^#[0-9a-fA-F]{6}$"}
+        defaultLocale: {type: string, enum: [zh-CN, en-US]}
+        timezone: {type: string, maxLength: 64}
+        copy:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: {type: string}
+        version: {type: integer, minimum: 0}
+        updatedBy: {type: string, nullable: true}
+        updatedAt: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    PortalConfigUpdateRequest:
+      type: object
+      required: [brandName, logoText, themePrimaryColor, themeHeaderBg, themeSiderBg, defaultLocale, timezone]
+      properties:
+        brandName: {type: string, minLength: 1, maxLength: 64}
+        logoText: {type: string, minLength: 1, maxLength: 16}
+        themePrimaryColor: {type: string, pattern: "^#[0-9a-fA-F]{6}$"}
+        themeHeaderBg: {type: string, pattern: "^#[0-9a-fA-F]{6}$"}
+        themeSiderBg: {type: string, pattern: "^#[0-9a-fA-F]{6}$"}
+        defaultLocale: {type: string, enum: [zh-CN, en-US]}
+        timezone: {type: string, minLength: 1, maxLength: 64}
+        copy:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: {type: string}
+      additionalProperties: false

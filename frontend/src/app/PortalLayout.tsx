@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Breadcrumb,
@@ -14,48 +15,36 @@ import type { CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { PortalUnauthorizedError } from "../shared/api/errors";
 import { formatDateTime } from "../shared/format";
+import { useAppearance } from "../shared/portal/AppearanceContext";
+import { PORTAL_LOCALES, TIMEZONE_OPTIONS, type PortalLocale } from "../shared/portal/i18n";
 import { usePortal } from "../shared/portal/PortalContext";
 import type { RoleId } from "../shared/portal/catalog";
+import { useRealtimeEvents } from "../shared/realtime/useRealtimeEvents";
 
 const { Header, Sider, Content } = Layout;
 
-const NAV_ITEMS = [
-  { key: "/devices", label: "设备资产" },
-  { key: "/compliance-results", label: "检测结果" },
-  { key: "/actions", label: "处置状态" },
-  { key: "/alerts", label: "告警中心" },
-  { key: "/rules", label: "规则治理" },
-  { key: "/policies", label: "策略管理" },
-  { key: "/configs", label: "配置版本" },
-  { key: "/lists", label: "名单管理" },
-  { key: "/federation", label: "区域态势" },
-  { key: "/autonomy", label: "自治对账" },
-  { key: "/audit", label: "审计查询" },
-  { key: "/reports", label: "报表订阅" },
-  { key: "/access", label: "用户权限" },
-  { key: "/datasources", label: "数据源任务" },
-  { key: "/settings", label: "系统设置" },
-  { key: "/runtime", label: "M1 运行验证" },
-];
+const NAV_PATHS = [
+  "/devices",
+  "/compliance-results",
+  "/actions",
+  "/alerts",
+  "/rules",
+  "/policies",
+  "/configs",
+  "/lists",
+  "/federation",
+  "/autonomy",
+  "/audit",
+  "/reports",
+  "/access",
+  "/datasources",
+  "/settings",
+  "/runtime",
+] as const;
 
-const PAGE_TITLES: Record<string, string> = {
-  "/devices": "设备资产",
-  "/compliance-results": "检测结果",
-  "/actions": "处置状态",
-  "/alerts": "告警中心",
-  "/rules": "规则治理",
-  "/policies": "策略管理",
-  "/configs": "配置版本管理",
-  "/lists": "名单管理",
-  "/federation": "区域态势",
-  "/autonomy": "自治对账",
-  "/audit": "审计查询",
-  "/reports": "报表订阅",
-  "/access": "用户与权限管理",
-  "/datasources": "数据源与采集任务",
-  "/settings": "系统设置",
-  "/runtime": "M1 运行验证",
-};
+function routeKey(path: string): string {
+  return path.replace(/^\//, "");
+}
 
 export default function PortalLayout() {
   const {
@@ -76,9 +65,14 @@ export default function PortalLayout() {
     logout,
     logoutPending,
   } = usePortal();
+  const { t, locale, setLocale, timezone, setTimezone } = useAppearance();
+  const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const location = useLocation();
-  const pageTitle = PAGE_TITLES[location.pathname] ?? "门户";
+  const pageKey = routeKey(location.pathname);
+  const pageTitle = NAV_PATHS.includes(location.pathname as (typeof NAV_PATHS)[number])
+    ? t(`page.${pageKey}`)
+    : t("app.title");
   const headerTextStyle = { color: token.colorTextLightSolid };
   const selectStyle: CSSProperties = {
     height: 32,
@@ -89,22 +83,45 @@ export default function PortalLayout() {
     borderRadius: token.borderRadius,
   };
   const oidcSession = authStatus === "authenticated";
+  const realtimeEnabled = authStatus === "authenticated" || authStatus === "dev-headers";
+  const realtime = useRealtimeEvents({
+    context: { tenantId: tenant.id, regionId: region.id, role: role.id },
+    enabled: realtimeEnabled,
+    onEvent: (event) => {
+      if (event.type === "alert") {
+        void queryClient.invalidateQueries({ queryKey: ["alerts"] });
+      } else if (event.type === "action") {
+        void queryClient.invalidateQueries({ queryKey: ["actions"] });
+      } else if (event.type === "node") {
+        void queryClient.invalidateQueries({ queryKey: ["nodes"] });
+      }
+    },
+    onFallback: () => {
+      // SSE 断线三次后降级为轮询：周期性刷新核心查询，恢复后 SSE 自动接管。
+      void queryClient.invalidateQueries({ queryKey: ["alerts"] });
+      void queryClient.invalidateQueries({ queryKey: ["actions"] });
+    },
+  });
+  const timezoneOptions = TIMEZONE_OPTIONS.some((option) => option.value === timezone)
+    ? TIMEZONE_OPTIONS
+    : [...TIMEZONE_OPTIONS, { value: timezone, label: timezone }];
+  const noticeBanner = t("notice.banner");
 
   const handleRegionChange = (nextRegionId: string) => {
     void setRegion(nextRegionId).catch((error: unknown) => {
-      message.error(error instanceof Error ? error.message : "切换区域失败");
+      message.error(error instanceof Error ? error.message : t("header.regionFailed"));
     });
   };
 
   const handleRefresh = async () => {
     try {
       await refreshSession();
-      message.success("会话已刷新");
+      message.success(t("header.refreshDone"));
     } catch (error) {
       if (error instanceof PortalUnauthorizedError) {
         return;
       }
-      message.error(error instanceof Error ? error.message : "会话刷新失败");
+      message.error(error instanceof Error ? error.message : t("header.refreshFailed"));
     }
   };
 
@@ -112,7 +129,7 @@ export default function PortalLayout() {
     try {
       await logout();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "退出登录失败");
+      message.error(error instanceof Error ? error.message : t("header.logoutFailed"));
     }
   };
 
@@ -120,19 +137,67 @@ export default function PortalLayout() {
     <Layout style={{ minHeight: "100vh" }}>
       <Header>
         <a className="skip-link" href="#main-content">
-          跳到主内容
+          {t("header.skipToMain")}
         </a>
         <Flex justify="space-between" align="center" gap={16} wrap>
           <Typography.Title level={1} style={{ ...headerTextStyle, fontSize: 18, margin: 0 }}>
-            终端合规治理平台
+            {t("app.title")}
           </Typography.Title>
           <Space wrap size={12}>
+            <Flex align="center" gap={4}>
+              <label htmlFor="locale-switch" style={headerTextStyle}>
+                {t("header.locale")}
+              </label>
+              <select
+                id="locale-switch"
+                aria-label={t("header.locale")}
+                value={locale}
+                onChange={(event) => setLocale(event.target.value as PortalLocale)}
+                style={{ ...selectStyle, width: 100 }}
+              >
+                {PORTAL_LOCALES.map((item) => (
+                  <option key={item} value={item}>
+                    {item === "zh-CN" ? "中文" : "English"}
+                  </option>
+                ))}
+              </select>
+            </Flex>
+            <Flex align="center" gap={4}>
+              <label htmlFor="timezone-switch" style={headerTextStyle}>
+                {t("header.timezone")}
+              </label>
+              <select
+                id="timezone-switch"
+                aria-label={t("header.timezone")}
+                value={timezone}
+                onChange={(event) => setTimezone(event.target.value)}
+                style={{ ...selectStyle, width: 190 }}
+              >
+                {timezoneOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </Flex>
+            <Tag
+              color={
+                realtime.status === "connected"
+                  ? "green"
+                  : realtime.status === "polling"
+                    ? "orange"
+                    : "blue"
+              }
+              title={`${t("realtime.label")}: ${realtime.status} / events=${realtime.eventCount}`}
+            >
+              {t(`realtime.${realtime.status}`)}
+            </Tag>
             {isDevIdentity ? (
               <>
-                <Tag color="blue">本地开发身份（非生产）</Tag>
+                <Tag color="blue">{t("header.localDevIdentity")}</Tag>
                 <Flex align="center" gap={4}>
                   <label htmlFor="tenant-switch" style={headerTextStyle}>
-                    租户
+                    {t("header.tenant")}
                   </label>
                   <select
                     id="tenant-switch"
@@ -149,7 +214,7 @@ export default function PortalLayout() {
                 </Flex>
                 <Flex align="center" gap={4}>
                   <label htmlFor="region-switch" style={headerTextStyle}>
-                    区域
+                    {t("header.region")}
                   </label>
                   <select
                     id="region-switch"
@@ -166,7 +231,7 @@ export default function PortalLayout() {
                 </Flex>
                 <Flex align="center" gap={4}>
                   <label htmlFor="role-switch" style={headerTextStyle}>
-                    身份
+                    {t("header.identity")}
                   </label>
                   <select
                     id="role-switch"
@@ -185,12 +250,14 @@ export default function PortalLayout() {
             ) : (
               <>
                 <Space size={4} wrap>
-                  <span style={headerTextStyle}>租户：{tenant.name}</span>
+                  <span style={headerTextStyle}>
+                    {t("header.tenant")}：{tenant.name}
+                  </span>
                   <Tag>{tenant.id}</Tag>
                 </Space>
                 <Flex align="center" gap={4}>
                   <label htmlFor="region-switch" style={headerTextStyle}>
-                    区域
+                    {t("header.region")}
                   </label>
                   <select
                     id="region-switch"
@@ -206,7 +273,9 @@ export default function PortalLayout() {
                   </select>
                 </Flex>
                 <Space size={4} wrap>
-                  <Tag color="blue">角色：{role.name}</Tag>
+                  <Tag color="blue">
+                    {t("header.role")}：{role.name}
+                  </Tag>
                   {session ? (
                     <Tag color={session.mfaVerified ? "green" : "red"}>
                       MFA {session.mfaVerified ? "已验证" : "未验证"}
@@ -216,7 +285,7 @@ export default function PortalLayout() {
                 {oidcSession && session ? (
                   <>
                     <Button size="small" loading={refreshPending} onClick={() => void handleRefresh()}>
-                      刷新会话
+                      {t("header.refresh")}
                     </Button>
                     <Button
                       size="small"
@@ -224,7 +293,7 @@ export default function PortalLayout() {
                       loading={logoutPending}
                       onClick={() => void handleLogout()}
                     >
-                      退出登录
+                      {t("header.logout")}
                     </Button>
                   </>
                 ) : null}
@@ -236,10 +305,10 @@ export default function PortalLayout() {
       <Layout>
         <Sider width={208} theme="dark">
           <nav aria-label="主导航" style={{ paddingTop: 8 }}>
-            {NAV_ITEMS.map((item) => (
+            {NAV_PATHS.map((path) => (
               <NavLink
-                key={item.key}
-                to={item.key}
+                key={path}
+                to={path}
                 style={({ isActive }) => ({
                   display: "block",
                   padding: "10px 24px",
@@ -248,7 +317,7 @@ export default function PortalLayout() {
                   textDecoration: "none",
                 })}
               >
-                {item.label}
+                {t(`nav.${routeKey(path)}`)}
               </NavLink>
             ))}
           </nav>
@@ -257,19 +326,21 @@ export default function PortalLayout() {
           <Space direction="vertical" size={16} style={{ width: "100%" }}>
             <Breadcrumb
               items={[
-                { title: <Link to="/devices">首页</Link> },
+                { title: <Link to="/devices">{t("breadcrumb.home")}</Link> },
                 { title: tenant.name },
                 { title: region.name },
                 { title: pageTitle },
               ]}
             />
+            {noticeBanner ? <Alert type="info" showIcon message={noticeBanner} /> : null}
             <Alert
               type="info"
               showIcon
               message={
                 <Space wrap size={8}>
                   <span>
-                    数据范围：{tenant.name} / {region.name}
+                    {t("header.dataScope")}
+                    {tenant.name} / {region.name}
                   </span>
                   <Tag>tenant_id={tenant.id}</Tag>
                   <Tag>region_id={region.id}</Tag>
@@ -278,13 +349,18 @@ export default function PortalLayout() {
               }
               description={
                 isDevIdentity
-                  ? `当前身份：${role.name}。本地开发模式使用测试身份请求头，仅限本地/测试环境；生产构建不会启用该选择器。切换租户或区域后标题、面包屑与本数据范围提示会同步更新，且不保留上一区域数据。`
+                  ? t("header.devHint", { role: role.name })
                   : session
-                    ? `当前身份由服务端 OIDC 会话派生：用户 ${session.userId}，角色 ${session.roles.join("、")}。前端不保存令牌，写操作携带双提交 CSRF 令牌；会话绝对过期 ${formatDateTime(session.absoluteExpiresAt)}，空闲过期 ${formatDateTime(session.idleExpiresAt)}。切换区域会在会话授权范围内校验。`
-                    : "当前身份由服务端会话派生。"
+                    ? t("header.oidcHint", {
+                        user: session.userId,
+                        roles: session.roles.join("、"),
+                        absolute: formatDateTime(session.absoluteExpiresAt),
+                        idle: formatDateTime(session.idleExpiresAt),
+                      })
+                    : t("header.sessionHint")
               }
             />
-            <Outlet />
+            <Outlet key={`${locale}|${timezone}`} />
           </Space>
         </Content>
       </Layout>

@@ -408,7 +408,7 @@ export default function ConfigsPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="配置版本管理"
+        titleKey="page.configs"
         description="配置按类型与范围版本化（版本号单调递增）、规范化 checksum 与内容引用、全量/增量/灰度/定时下发元数据与发布轨迹审计。"
         extra={
           <Button type="primary" disabled={!canWrite} onClick={openModal}>

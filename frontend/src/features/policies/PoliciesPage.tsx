@@ -528,7 +528,7 @@ export default function PoliciesPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="策略管理"
+        titleKey="page.policies"
         description={`策略定义对谁、在哪个区域、命中哪些规则/风险后执行什么动作与审批约束；按优先级数值小者优先、冲突时拒绝优先于放行。当前区域：${region.name}。`}
         extra={
           <Space wrap>

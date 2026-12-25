@@ -31,6 +31,8 @@ tcgp:
   slo:
     store: memory
     worker-enabled: false
+  portal:
+    store: memory
   audit:
     store: memory
     export-signing-key: local-test-audit-export-signing-key-0123456789abcdef

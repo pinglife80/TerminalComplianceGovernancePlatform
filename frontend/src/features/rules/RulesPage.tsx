@@ -672,7 +672,7 @@ export default function RulesPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="规则治理"
+        titleKey="page.rules"
         description={`规则 DSL 校验、发布审批、灰度/定时下发、生效窗口、期望状态对账、区域 ACK 与版本回滚。当前区域：${region.name}。`}
         extra={
           <Button onClick={onRetry} disabled={!canRead}>

@@ -580,7 +580,7 @@ export default function AuditQueryPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="审计查询"
+        titleKey="page.audit"
         description={`审计记录按区域链域隔离，查询行为本身也会写入审计。当前区域：${region.name}。`}
         extra={
           <Button

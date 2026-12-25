@@ -241,7 +241,7 @@ export default function RuntimePage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="M1 运行验证"
+        titleKey="page.runtime"
         description={`聚合控制面与区域数据面的健康、采集、检测、处置、指标与审计能力，并可从 Web 触发端到端演示链路。当前区域：${region.name}。`}
         extra={
           <Button onClick={() => void query.refetch()} disabled={!canRead}>

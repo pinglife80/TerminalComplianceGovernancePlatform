@@ -706,7 +706,7 @@ export default function ListsPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="名单管理"
+        titleKey="page.lists"
         description={`名单定义、批量导入错误回执、自动拉黑/解封、生效窗口与跨域信封加密（仅展示脱敏占位与 HMAC）。当前区域：${region.name}。`}
         extra={
           <Space wrap>

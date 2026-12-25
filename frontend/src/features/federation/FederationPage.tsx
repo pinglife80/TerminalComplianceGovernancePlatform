@@ -175,7 +175,7 @@ export default function FederationPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="区域态势与联邦聚合"
+        titleKey="page.federation"
         description={`聚合查询下推到目标区域执行，仅返回聚合指标，设备/IP/MAC/主机名等明细不出域。当前数据范围：${tenant.name} / ${region.name}。`}
         extra={
           <Button

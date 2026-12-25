@@ -120,6 +120,9 @@ tcgp:
   model:
     # M4-02 模型治理：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${MODEL_STORE:postgres}
+  portal:
+    # M4-05 门户品牌/主题/文案配置：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${PORTAL_STORE:postgres}
   slo:
     # M4-04 SLO 与发布冻结：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${SLO_STORE:postgres}

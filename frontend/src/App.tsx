@@ -3,6 +3,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import PortalLayout from "./app/PortalLayout";
 import { PageLoading } from "./shared/components/AsyncStates";
+import { PortalAppearanceProvider } from "./shared/portal/AppearanceContext";
 import { PortalProvider, usePortal } from "./shared/portal/PortalContext";
 import type { RoleId } from "./shared/portal/catalog";
 
@@ -45,7 +46,9 @@ export function AppProviders({ children, initialRole }: AppProvidersProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <PortalProvider initialRole={initialRole}>{children}</PortalProvider>
+      <PortalProvider initialRole={initialRole}>
+        <PortalAppearanceProvider>{children}</PortalAppearanceProvider>
+      </PortalProvider>
     </QueryClientProvider>
   );
 }
