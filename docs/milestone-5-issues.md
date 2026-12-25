@@ -3,14 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M5-001 |
-| 版本 | V0.1 |
+| 版本 | V0.2 |
 | 里程碑 | M5：开发测试环境系统设计符合性验收（全量重审 M1–M4 功能实现与系统设计 V1.4 FR/NFR 的满足程度） |
-| 当前状态 | 规划级（planned）；M3 已于 2026-12-25 开发态收口（dev-done），M4 保持 planned（R3 开发态功能）；M5 在 M4 开发态功能完成后进入 active，详细 Issue 在 M5 启动前冻结 |
-| 当前事实基线 | M1 已冻结（代码验证基线 `main@1787fb2`）；M2 已验收归档（代码验证基线 `main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)）；M3 开发态收口（代码基线 `main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 规划中（[milestone-4-issues.md](milestone-4-issues.md)）；生产级与目标环境验收由 M6 承接（[milestone-6-issues.md](milestone-6-issues.md)），不阻塞 M5 |
+| 当前状态 | **入口条件已满足，待入口冻结进入 active**（planned）：M3 于 2026-12-25 开发态收口（dev-done），M4 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）并移交 M5（含开发态遗留 #306 门户明细双语/FR-POR-03 SSE 等价性复核）；详细工作包、owner、验收命令与缺口规则在 M5 入口冻结后进入 active |
+| 当前事实基线 | M1 已冻结（代码验证基线 `main@1787fb2`）；M2 已验收归档（代码验证基线 `main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)）；M3 开发态收口（代码基线 `main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；生产级与目标环境验收由 M6 承接（[milestone-6-issues.md](milestone-6-issues.md)），不阻塞 M5 |
 | 目标 | 在开发/测试环境（本地 Compose、单节点 K3s、临时 PostgreSQL 16、协议模拟器与测试替身）对 M1–M4 已交付功能与系统设计 FR/NFR 的满足程度做全量、可执行、可追溯的核对与验收：重建 FR/NFR 追溯矩阵，重放自动化门禁与关键功能/安全/边界用例，关闭开发态缺口，明确残余风险并移交 M6 生产级输入 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D5 合规口径、D8 外部评审触发条件在 M5 入口复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；系统设计 V1.4 §3.2、§3.3、§3.5、§14.1、§15；playbook V2.0；STD-QA-001、STD-DOC-001、STD-BE-001、STD-FE-001、STD-DATA-001、STD-OPS-001；M1/M2/M3 验收报告与性能基线 |
-| 修订记录 | 2026-12-25 V0.1 建立 M5 清单：新增开发测试环境系统设计符合性验收里程碑，全量重审 M1–M4 FR/NFR；与新增 M6 生产级验收里程碑及 M4 剥离生产验证同步（见 roadmap V3.6） |
+| 修订记录 | 2026-12-25 V0.1 建立 M5 清单：新增开发测试环境系统设计符合性验收里程碑，全量重审 M1–M4 FR/NFR；与新增 M6 生产级验收里程碑及 M4 剥离生产验证同步（见 roadmap V3.6）；2026-12-25 V0.2 同步 M4 开发态收口（dev-done，`main@98acf2f`）与移交输入，M5 入口条件已满足待入口冻结（见 roadmap V3.8） |
 
 ## 1. 范围与定位
 
