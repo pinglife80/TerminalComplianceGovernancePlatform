@@ -32,11 +32,11 @@
 | 区域对账差异 | 0 条未解释 | 控制面 `tcgp_reconciliation_diff`；数据面 `enforcement_reconciliation_differences_total` |
 | 审计链校验 | 每日通过 | `GET /api/v1/audit:verify`，定时任务每小时执行 |
 
-## 目标生产环境指标接入准备（M2-03 #212 本地/标准组件验证；目标集群验证归 M4-08）
+## 目标生产环境指标接入准备（M2-03 #212 本地/标准组件验证；目标集群验证归 M6）
 
-Helm Chart 提供可选 Prometheus Operator `ServiceMonitor`（`tcgp.serviceMonitor.*` / values `serviceMonitor`）：control-plane 采集 `/actuator/prometheus`、data-plane 采集 `/metrics`，通过同命名空间 `http` Service 端口抓取，frontend 不提供指标端点不得启用。默认 `serviceMonitor.enabled=false`，目标集群安装 `monitoring.coreos.com` CRD 后按 Prometheus 选择器配置 `additionalLabels` 再开启。`serviceMonitor.path`、`interval`、`scrapeTimeout`、`relabelings`/`metricRelabelings` 可按环境覆盖；模板、selector 与正反例由 `helm lint` 与 `scripts/release/test_helm.py` 静态验证。目标环境 APM/ServiceMonitor 接入、采集脱敏与告警演练由 M4-08 验收（原 M2-03 #183 目标环境部分），本地模板不替代目标环境证据。
+Helm Chart 提供可选 Prometheus Operator `ServiceMonitor`（`tcgp.serviceMonitor.*` / values `serviceMonitor`）：control-plane 采集 `/actuator/prometheus`、data-plane 采集 `/metrics`，通过同命名空间 `http` Service 端口抓取，frontend 不提供指标端点不得启用。默认 `serviceMonitor.enabled=false`，目标集群安装 `monitoring.coreos.com` CRD 后按 Prometheus 选择器配置 `additionalLabels` 再开启。`serviceMonitor.path`、`interval`、`scrapeTimeout`、`relabelings`/`metricRelabelings` 可按环境覆盖；模板、selector 与正反例由 `helm lint` 与 `scripts/release/test_helm.py` 静态验证。目标环境 APM/ServiceMonitor 接入、采集脱敏与告警演练由 M6 验收（原 M2-03 #183 目标环境部分），本地模板不替代目标环境证据。
 
-### M2-03 本地可观测与告警证据（2026-12-23，本地 Compose + 本地 k3d；目标环境归 M4-08）
+### M2-03 本地可观测与告警证据（2026-12-23，本地 Compose + 本地 k3d；目标环境归 M6）
 
 - **可重复演练**：`bash scripts/release/observability-drill.sh`（本地 Compose `tcgp-obs-drill` 项目，合成数据，无真实凭证），原始输出与产物归档 `.artifacts/m2-03-obs/`（`webhook-requests.jsonl`、`trace-chain.txt`、`prometheus-targets.json`、`prometheus-rules.json`、`prometheus-alerts.json`、`alertmanager-alerts.json`、`alertmanager-silence.json`、`data-plane.log`、`data-plane-metrics.txt` 等）。
 - **指标与抓取**：Prometheus `data-plane`、`control-plane-runtime`、`control-plane-business` 三个 job UP；规则加载 15 条告警（可用性、检测时延/错误/Outbox 投递、处置成功率、区域对账、接入容量）；数据面 `/metrics`、`/api/v1/metrics` 与控制面 `/actuator/prometheus`、`/api/v1/metrics:prometheus` 返回检测时延、处置成功率、对账差异与接入计数，且不含 MAC/IP/hostname 等 L3 明文。
@@ -45,7 +45,7 @@ Helm Chart 提供可选 Prometheus Operator `ServiceMonitor`（`tcgp.serviceMoni
 - **Webhook 与失败降级**：通知配置 `ALERT_WEBHOOK_SECRET`（本地演练使用合成测试密钥）时输出 `X-TCGP-Timestamp`/`X-TCGP-Signature` HMAC-SHA256；演练中 `EXECUTION_FAILED` Webhook 持续返回 500，按 `ALERT_NOTIFY_MAX_ATTEMPTS=3` 与退避重试后通知状态 `FAILED`、降级到日志渠道写入摘要、生成 `NOTIFICATION_FAILED` 告警并写 `alert.notification.failed` 审计；接收器记录 3 次均带合法签名。
 - **维护窗口/静默**：`ALERT_MAINTENANCE_WINDOWS`（JSON，支持来源/级别/类型过滤）命中容量告警时仍持久化 `alert/alert_event` 与 `alert.created` 审计，通知保持 `PENDING` 且不消耗重试次数，写 `alert.notification.deferred` 审计并在窗口结束后补发成功；Prometheus 侧通过 Alertmanager Silence API 创建/查询/删除静默（runbook §5.1/§5.1.1）。
 - **ServiceMonitor 本地 k3d**：在本地单节点 k3d `tcgp-staging` 临时安装 `servicemonitors.monitoring.coreos.com` CRD，使用 staging values 渲染并 server-side dry-run/apply control-plane/data-plane `ServiceMonitor`（control-plane `/actuator/prometheus`、data-plane `/metrics`，`release: monitoring`），查询对象后清理临时命名空间与 CRD；frontend 开启 `serviceMonitor.enabled=true` 按预期渲染失败；`test_helm.py` 25 项与 `test_observability.py` 通过。
-- **边界**：以上为本地 Compose/本地 k3d 标准组件与签名 Webhook 夹具演练，不包含商业 APM/日志平台、真实外部告警通道可达性、目标集群 Prometheus Operator 采集或多副本 HA 告警验证；上述目标环境项归 M4-08 现场验收，不将本地结果外推为生产就绪证据。
+- **边界**：以上为本地 Compose/本地 k3d 标准组件与签名 Webhook 夹具演练，不包含商业 APM/日志平台、真实外部告警通道可达性、目标集群 Prometheus Operator 采集或多副本 HA 告警验证；上述目标环境项归 M6 现场验收，不将本地结果外推为生产就绪证据。
 
 ## M1 真实主链当前证据（2026-12-22，代码验证基线 `main@1787fb2`，M1 已完成）
 

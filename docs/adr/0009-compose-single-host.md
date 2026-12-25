@@ -7,8 +7,8 @@
 | 决策者 | 项目负责人 |
 | 关联 Issue | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)；生产 Compose 实现工作包待拆分 |
 | 适用基线 | 系统设计方案 V1.4 第 12 章；ADR-0005、ADR-0007、ADR-0008 |
-| 实施状态 | 2026-12-23：已实现生产 Compose 配置、生产 profile、TLS/Secret 模板、校验与备份恢复脚本（`deploy/compose/prod/`、`scripts/release/validate-compose-prod.sh`、`backup-compose.sh`、`restore-compose.sh`）；M2 验证本地/静态/模拟可复现配置与脚本；目标主机启动/恢复/容量验收、#182 外部 KMS 现场适配与 Kafka SASL/TLS 适配归 M4-08 |
-| 修订记录 | 2026-12-23：[ADR-0010](0010-minimal-production-modes.md) 将形态 D 纳入最小规模生产层级，定义与 K3s 单节点 E 共用的最低生产要求、单机风险后果及逐环境风险接受流程；同日按 M2 重新基线，D 明确为单区域试点默认最小规模生产形态之一，原 M2-01/M2-05 目标环境验收迁移至 M4-08，M2 仅验证本地/标准组件可复现的配置与代码路径 |
+| 实施状态 | 2026-12-23：已实现生产 Compose 配置、生产 profile、TLS/Secret 模板、校验与备份恢复脚本（`deploy/compose/prod/`、`scripts/release/validate-compose-prod.sh`、`backup-compose.sh`、`restore-compose.sh`）；M2 验证本地/静态/模拟可复现配置与脚本；目标主机启动/恢复/容量验收、#182 外部 KMS 现场适配与 Kafka SASL/TLS 适配归 M6 |
+| 修订记录 | 2026-12-23：[ADR-0010](0010-minimal-production-modes.md) 将形态 D 纳入最小规模生产层级，定义与 K3s 单节点 E 共用的最低生产要求、单机风险后果及逐环境风险接受流程；同日按 M2 重新基线，D 明确为单区域试点默认最小规模生产形态之一，原 M2-01/M2-05 目标环境验收迁移至 M6，M2 仅验证本地/标准组件可复现的配置与代码路径 |
 
 ## 背景
 
@@ -68,7 +68,7 @@ ADR-0008 已支持 A/B/C 三种基于 Kubernetes/K3s 的真实部署形态，并
 ### 4. 验收与 M2 口径
 
 - 形态 D 的验收证据至少包括：生产 Compose 配置静态校验、生产 profile 无测试桩断言、主链 smoke、迁移幂等、重复部署、重启恢复、备份/恢复演练、TLS/证书验证、RLS/审计/L3 反例、目标硬件性能与容量记录。
-- 2026-12-23 M2 重新基线后，形态 D 明确为单区域试点默认最小规模生产形态之一（与 K3s E 并列），在 M4-08 目标主机验收时必须按 ADR-0010 完成逐环境风险接受、单主机风险与 RPO/RTO 边界记录；M2 仅验证生产 Compose 配置、脚本与本地静态/模拟回归，不再承担目标环境验收与试点上线 Go/No-Go。需要高可用或中大规模时仍按 ADR-0008 的 A/B/C 执行。
+- 2026-12-23 M2 重新基线后，形态 D 明确为单区域试点默认最小规模生产形态之一（与 K3s E 并列），在 M6 目标主机验收时必须按 ADR-0010 完成逐环境风险接受、单主机风险与 RPO/RTO 边界记录；M2 仅验证生产 Compose 配置、脚本与本地静态/模拟回归，不再承担目标环境验收与试点上线 Go/No-Go。需要高可用或中大规模时仍按 ADR-0008 的 A/B/C 执行。
 - 形态 D 通过验收后，只能在其定义的“单机受限部署”范围内宣称支持，不能外推为高可用、多节点或中大规模已支持。
 
 ### 5. 后续工作包（本次 ADR 不实现）

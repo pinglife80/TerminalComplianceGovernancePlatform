@@ -18,4 +18,4 @@ M1 使用脚本 + docker compose 故障注入；K8s 阶段再引入 Chaos Mesh�
   3. PostgreSQL 故障与连接恢复（开发态数据库切换替身）：停止 postgres 期间 control-plane/data-plane 容器保持运行且控制面降级返回非 200；恢复后连接自动恢复、控制面数据库读写恢复（锚点状态可读）、既有事件/结果数据不变、新事件可正常处理，双链审计校验通过。
   4. 对象存储（本地 WORM 目录）故障：目录只读后触发 `POST /api/v1/audit:archives:run` 返回失败、`pending.json` 缓冲非空并触发 `AUDIT_ARCHIVE_FAILED` 告警；恢复目录权限后重试成功、缓冲清空、归档校验与双链审计校验通过。
 - 产物：`.artifacts/chaos-m3/chaos-<run>.log`、`chaos-summary-<run>.json`（绑定基线 SHA、场景结论与环境边界）、`compose-<run>.log`、`verify-*.json`、`archive-run-*.json`、`archive-verify-*.json`。
-- 边界：本地单机 Compose 与协议/适配器替身；PostgreSQL 场景为重启与连接池恢复，不等同于目标环境主备自动切换；对象存储为本地文件系统 WORM 替身；真实主备切换、K8s 网络隔离、24h/72h 稳定性与容量验证在 M3-10/M4-08 目标环境窗口执行。
+- 边界：本地单机 Compose 与协议/适配器替身；PostgreSQL 场景为重启与连接池恢复，不等同于目标环境主备自动切换；对象存储为本地文件系统 WORM 替身；真实主备切换、K8s 网络隔离、24h/72h 稳定性与容量验证在 M3-10/M6 目标环境窗口执行。
