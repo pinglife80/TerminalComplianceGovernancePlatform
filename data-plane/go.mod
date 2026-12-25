@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/klauspost/compress v1.20.2
+	github.com/klauspost/compress v1.21.0
 	github.com/segmentio/kafka-go v0.4.51
 	golang.org/x/crypto v0.60.0
 	google.golang.org/grpc v1.86.0
