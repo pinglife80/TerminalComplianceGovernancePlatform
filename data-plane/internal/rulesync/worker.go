@@ -147,10 +147,17 @@ type actualConfigSnapshot struct {
 	RolloutMode string `json:"rolloutMode,omitempty"`
 }
 
+type actualPolicySnapshot struct {
+	PolicyID    string `json:"policyId"`
+	DeviceGroup string `json:"deviceGroup"`
+	Version     int    `json:"version"`
+}
+
 type actualSnapshotFile struct {
 	Version    int64                  `json:"version"`
 	Checksum   string                 `json:"checksum,omitempty"`
 	Rules      []actualRuleSnapshot   `json:"rules"`
+	Policies   []actualPolicySnapshot `json:"policies"`
 	Configs    []actualConfigSnapshot `json:"configs"`
 	CapturedAt time.Time              `json:"capturedAt"`
 }
@@ -173,6 +180,7 @@ type Worker struct {
 	configs    map[string]appliedConfigState
 	alerts     AlertSink
 	mappings   MappingApplier
+	policyAck  string
 }
 
 // NewWorker 加载并校验本地规则同步状态，立即把“基础规则 + 上次已生效下发规则”装入引擎，
@@ -487,7 +495,45 @@ func (w *Worker) SyncOnce(ctx context.Context) error {
 	if err := w.persistState(newAcked); err != nil {
 		return err
 	}
+	w.ackAppliedPolicies(ctx)
 	return errors.Join(ackErrors...)
+}
+
+// ackAppliedPolicies 向中心上报当前区域实际生效策略版本（FR-GOV-05 对账）；
+// 上报失败不阻塞规则同步，下一周期会按幂等键重试。
+func (w *Worker) ackAppliedPolicies(ctx context.Context) {
+	if len(w.policies) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(w.policies))
+	for key := range w.policies {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	items := make([]PolicyAckItem, 0, len(keys))
+	var signature strings.Builder
+	for _, key := range keys {
+		item := w.policies[key]
+		items = append(items, PolicyAckItem{
+			PolicyID: item.PolicyID, DeviceGroup: item.DeviceGroup, Version: item.Version,
+		})
+		signature.WriteString(item.PolicyID)
+		signature.WriteString("|")
+		signature.WriteString(item.DeviceGroup)
+		signature.WriteString("|")
+		signature.WriteString(strconv.Itoa(item.Version))
+		signature.WriteString("\n")
+	}
+	if signature.String() == w.policyAck {
+		return
+	}
+	sum := sha256.Sum256([]byte("policy-ack|" + w.client.RegionID + "|" + signature.String()))
+	key := "policy-ack-" + hex.EncodeToString(sum[:12])
+	if err := w.client.AckPolicies(ctx, PolicyAckRequest{Items: items}, key); err != nil {
+		w.logger.Printf("policy ack failed: %v", err)
+		return
+	}
+	w.policyAck = signature.String()
 }
 
 func (w *Worker) reportRejection(ctx context.Context, rejection Rejection) {
@@ -605,10 +651,22 @@ func (w *Worker) persistActual(now time.Time) error {
 		configKeys = append(configKeys, key)
 	}
 	sort.Strings(configKeys)
+	policyKeys := make([]string, 0, len(w.policies))
+	for key := range w.policies {
+		policyKeys = append(policyKeys, key)
+	}
+	sort.Strings(policyKeys)
 	snapshot := actualSnapshotFile{
 		Rules:      make([]actualRuleSnapshot, 0, len(ids)),
+		Policies:   make([]actualPolicySnapshot, 0, len(policyKeys)),
 		Configs:    make([]actualConfigSnapshot, 0, len(configKeys)),
 		CapturedAt: now,
+	}
+	for _, key := range policyKeys {
+		item := w.policies[key]
+		snapshot.Policies = append(snapshot.Policies, actualPolicySnapshot{
+			PolicyID: item.PolicyID, DeviceGroup: item.DeviceGroup, Version: item.Version,
+		})
 	}
 	for _, key := range configKeys {
 		item := w.configs[key]
@@ -846,6 +904,11 @@ func toDetectionPolicy(desired DesiredPolicy) detection.Policy {
 		value := *desired.RequireApproval
 		approval = &value
 	}
+	var canary *int
+	if desired.CanaryPercent != nil {
+		value := *desired.CanaryPercent
+		canary = &value
+	}
 	return detection.Policy{
 		PolicyID:        strings.TrimSpace(desired.PolicyID),
 		Name:            desired.Name,
@@ -860,6 +923,8 @@ func toDetectionPolicy(desired DesiredPolicy) detection.Policy {
 		EffectiveUntil:  cloneTime(desired.EffectiveUntil),
 		Version:         desired.Version,
 		UpdatedAt:       desired.UpdatedAt.UTC(),
+		RolloutMode:     strings.ToUpper(strings.TrimSpace(desired.RolloutMode)),
+		CanaryPercent:   canary,
 	}
 }
 

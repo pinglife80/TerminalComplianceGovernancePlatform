@@ -66,6 +66,18 @@ public final class AuditHashChain {
             write(out, record.reason());
             write(out, record.requestId());
             write(out, record.userAgent());
+            // 兼容 V2 迁移存量记录：仅当新增字段存在时才追加到规范序列化；
+            // 新记录一旦写入会话/变更字段，篡改或剥离字段都会导致哈希不匹配。
+            if (record.sessionId() != null
+                    || (record.changedFields() != null && !record.changedFields().isEmpty())) {
+                write(out, record.sessionId());
+                out.writeInt(record.changedFields() == null ? 0 : record.changedFields().size());
+                if (record.changedFields() != null) {
+                    for (String field : record.changedFields()) {
+                        write(out, field);
+                    }
+                }
+            }
             write(out, record.at() == null ? null : record.at().toString());
             out.flush();
             return buffer.toByteArray();

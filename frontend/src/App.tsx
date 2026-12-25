@@ -6,6 +6,7 @@ import { PageLoading } from "./shared/components/AsyncStates";
 import { PortalAppearanceProvider } from "./shared/portal/AppearanceContext";
 import { PortalProvider, usePortal } from "./shared/portal/PortalContext";
 import type { RoleId } from "./shared/portal/catalog";
+import { tr } from "./shared/portal/text";
 
 const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
 const DeviceListPage = lazy(() => import("./features/devices/DeviceListPage"));
@@ -56,7 +57,7 @@ export function AppProviders({ children, initialRole }: AppProvidersProps) {
 }
 
 function LazyPage({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<PageLoading label="正在加载页面模块…" />}>{children}</Suspense>;
+  return <Suspense fallback={<PageLoading label={tr("正在加载页面模块…")} />}>{children}</Suspense>;
 }
 
 export function AppRoutes() {
@@ -224,9 +225,9 @@ export function AppRoutes() {
           path="*"
           element={
             <div>
-              <h2>页面不存在</h2>
-              <p>请从左侧主导航选择页面。</p>
-              <Link to="/devices">返回设备资产</Link>
+              <h2>{tr("页面不存在")}</h2>
+              <p>{tr("请从左侧主导航选择页面。")}</p>
+              <Link to="/devices">{tr("返回设备资产")}</Link>
             </div>
           }
         />

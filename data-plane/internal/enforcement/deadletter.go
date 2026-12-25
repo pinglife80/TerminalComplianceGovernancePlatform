@@ -87,6 +87,7 @@ type Alert struct {
 	CommandID    string    `json:"command_id"`
 	DeviceIDHash string    `json:"device_id_hash"`
 	RuleID       string    `json:"rule_id,omitempty"`
+	ActionType   string    `json:"action_type,omitempty"`
 	Message      string    `json:"message"`
 	At           time.Time `json:"at"`
 }

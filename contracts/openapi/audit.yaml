@@ -238,6 +238,15 @@ components:
         reason: {type: string, nullable: true}
         requestId: {type: string, nullable: true}
         userAgent: {type: string, nullable: true}
+        sessionId:
+          type: string
+          nullable: true
+          description: 派生会话指纹（不返回原始会话令牌）
+        changedFields:
+          type: array
+          items: {type: string}
+          description: 结构化变更字段（由前后快照推导或显式提供）
+          default: []
         at: {type: string, format: date-time}
         prevHash: {type: string}
         hash: {type: string}
@@ -559,6 +568,11 @@ components:
         reason: {type: string, nullable: true}
         requestId: {type: string, nullable: true}
         userAgent: {type: string, nullable: true}
+        sessionId: {type: string, nullable: true}
+        changedFields:
+          type: array
+          items: {type: string}
+          default: []
         at: {type: string, format: date-time}
         prevHash: {type: string}
         hash: {type: string}

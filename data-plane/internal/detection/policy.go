@@ -25,6 +25,8 @@ type Policy struct {
 	EffectiveUntil  *time.Time  `json:"effectiveUntil"`
 	Version         int         `json:"version"`
 	UpdatedAt       time.Time   `json:"updatedAt"`
+	RolloutMode     string      `json:"rolloutMode,omitempty"`
+	CanaryPercent   *int        `json:"canaryPercent,omitempty"`
 }
 
 // CompiledPolicy 是完成语义校验后的策略；匹配与裁决为纯计算。
@@ -44,6 +46,8 @@ type CompiledPolicy struct {
 	inherit         bool
 	version         int
 	updatedAt       time.Time
+	rolloutMode     string
+	canaryPercent   int
 }
 
 // CompilePolicies 校验策略字段并拒绝重复绑定键（policyId + deviceGroup）。
@@ -100,6 +104,27 @@ func compilePolicy(policy Policy) (*CompiledPolicy, error) {
 		!policy.EffectiveUntil.After(*policy.EffectiveFrom) {
 		return nil, fmt.Errorf("effectiveUntil must be after effectiveFrom")
 	}
+	rolloutMode := strings.ToUpper(strings.TrimSpace(policy.RolloutMode))
+	if rolloutMode == "" {
+		rolloutMode = "FULL"
+	}
+	switch rolloutMode {
+	case "FULL", "INCREMENTAL", "CANARY", "SCHEDULED":
+	default:
+		return nil, fmt.Errorf("unsupported rolloutMode %q", policy.RolloutMode)
+	}
+	canaryPercent := 0
+	if rolloutMode == "CANARY" || rolloutMode == "INCREMENTAL" {
+		if policy.CanaryPercent == nil || *policy.CanaryPercent < 1 || *policy.CanaryPercent > 100 {
+			return nil, fmt.Errorf("canaryPercent must be between 1 and 100 for %s", rolloutMode)
+		}
+		canaryPercent = *policy.CanaryPercent
+	} else if policy.CanaryPercent != nil {
+		return nil, fmt.Errorf("canaryPercent is only allowed for CANARY or INCREMENTAL")
+	}
+	if rolloutMode == "SCHEDULED" && policy.EffectiveFrom == nil {
+		return nil, fmt.Errorf("SCHEDULED policy requires effectiveFrom")
+	}
 	ruleIDs := make(map[string]struct{}, len(policy.MatchRuleIDs))
 	for _, raw := range policy.MatchRuleIDs {
 		ruleID := strings.TrimSpace(raw)
@@ -143,6 +168,8 @@ func compilePolicy(policy Policy) (*CompiledPolicy, error) {
 		inherit:         actionType == "INHERIT",
 		version:         policy.Version,
 		updatedAt:       policy.UpdatedAt,
+		rolloutMode:     rolloutMode,
+		canaryPercent:   canaryPercent,
 	}, nil
 }
 
@@ -154,11 +181,14 @@ func clonePolicyTime(value *time.Time) *time.Time {
 	return &copied
 }
 
-func (p *CompiledPolicy) applies(rule *CompiledRule, resultRisk RiskLevel, fields map[string]any, now time.Time) bool {
+func (p *CompiledPolicy) applies(rule *CompiledRule, resultRisk RiskLevel, fields map[string]any, now time.Time, deviceHash string) bool {
 	if p.from != nil && now.Before(*p.from) {
 		return false
 	}
 	if p.to != nil && !now.Before(*p.to) {
+		return false
+	}
+	if !rolloutAllows(p.rolloutMode, p.canaryPercent, p.policyID, deviceHash) {
 		return false
 	}
 	if p.deviceGroup != "" && p.deviceGroup != "*" {
@@ -198,10 +228,10 @@ func (p *CompiledPolicy) outranks(other *CompiledPolicy) bool {
 	return p.deviceGroup < other.deviceGroup
 }
 
-func selectPolicy(policies []*CompiledPolicy, rule *CompiledRule, resultRisk RiskLevel, fields map[string]any, now time.Time) *CompiledPolicy {
+func selectPolicy(policies []*CompiledPolicy, rule *CompiledRule, resultRisk RiskLevel, fields map[string]any, now time.Time, deviceHash string) *CompiledPolicy {
 	var selected *CompiledPolicy
 	for _, policy := range policies {
-		if !policy.applies(rule, resultRisk, fields, now) {
+		if !policy.applies(rule, resultRisk, fields, now, deviceHash) {
 			continue
 		}
 		if selected == nil || policy.outranks(selected) {

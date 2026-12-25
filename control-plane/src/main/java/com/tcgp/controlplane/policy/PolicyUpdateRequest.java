@@ -12,4 +12,6 @@ public record PolicyUpdateRequest(
         Boolean requireApproval,
         List<String> matchRuleIds,
         List<String> matchRiskLevels,
-        String status) {}
+        String status,
+        String rolloutMode,
+        Integer canaryPercent) {}

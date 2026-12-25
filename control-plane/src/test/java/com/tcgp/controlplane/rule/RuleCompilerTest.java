@@ -512,6 +512,54 @@ class RuleCompilerTest {
         assertThat(RuleCidr.contains("2001:db8:1::1", "2001:db8::/32")).isTrue();
     }
 
+    @Test
+    void evaluatesFrDet03FunctionAliasesAndRelativeTime() {
+        String event = "{ \"device\": { \"ip\": \"10.20.30.40\", \"mac\": \"00:00:5E:00:53:01\" },"
+                + " \"event\": { \"timestamp\": \"2026-06-01T10:00:00Z\" } }";
+
+        assertThat(evaluate(
+                        "{ \"field\": \"device.ip\", \"op\": \"ip_in_range\", \"value\": \"10.20.30.0/24\" }",
+                        event))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(
+                        "{ \"field\": \"device.ip\", \"op\": \"ip_in_range\", \"value\": \"198.51.100.0/24\" }",
+                        event))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluate(
+                        "{ \"field\": \"device.mac\", \"op\": \"mac_oui\", \"value\": \"00:00:5E\" }",
+                        event))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluate(
+                        "{ \"field\": \"device.mac\", \"op\": \"mac_oui\", \"value\": \"00:1a:2b\" }",
+                        event))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateTimestamp("eq", "\"2026-06-01T10:00:00Z\"", "{ \"fn\": \"now\" }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateTimestamp("ge", "\"2026-06-01T10:00:00Z\"", "{ \"fn\": \"ago\", \"duration\": \"1h\" }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateTimestamp("lt", "\"2026-06-01T10:00:00Z\"", "{ \"fn\": \"ago\", \"duration\": \"1h\" }"))
+                .isEqualTo(PredicateVerdict.NO_MATCH);
+        assertThat(evaluateTimestamp("ge", "\"2026-06-01T10:00:00Z\"", "{ \"fn\": \"today\" }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+        assertThat(evaluateTimestamp(
+                        "ge", "\"2026-06-01T10:00:00Z\"", "{ \"fn\": \"today\", \"timezone\": \"Asia/Shanghai\" }"))
+                .isEqualTo(PredicateVerdict.MATCH);
+    }
+
+    @Test
+    void rejectsInvalidFrDet03ExpressionsAtCompileTime() {
+        for (String condition : List.of(
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"yesterday\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"now\", \"timezone\": \"UTC\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"today\", \"duration\": \"1h\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"ago\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"today\", \"timezone\": \"Mars/Olympus\" } }",
+                "{ \"field\": \"device.mac\", \"op\": \"mac_oui\", \"value\": \"zz:zz:zz\" }")) {
+            assertThatThrownBy(() -> compile(RuleFixtures.ruleWithCondition(condition)))
+                    .isInstanceOfAny(IllegalStateException.class, IllegalArgumentException.class);
+        }
+    }
+
     private PredicateVerdict evaluate(String condition, String event) {
         return compile(RuleFixtures.ruleWithCondition(condition)).predicate()
                 .evaluate(RuleExecutionContext.of(RuleFixtures.json(event)));

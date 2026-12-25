@@ -47,6 +47,8 @@ func TestSyncPoliciesHotReplacePersistAndRestoreOffline(t *testing.T) {
 	}
 	var mu sync.Mutex
 	currentPolicies := []DesiredPolicy{policy}
+	var policyAcks []PolicyAckRequest
+	var policyAckKeys []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -65,6 +67,17 @@ func TestSyncPoliciesHotReplacePersistAndRestoreOffline(t *testing.T) {
 			})
 		case "/api/v1/rules:ack":
 			_, _ = w.Write([]byte(`{"status":"DISTRIBUTING"}`))
+		case "/api/v1/policies:ack":
+			var ack PolicyAckRequest
+			if err := json.NewDecoder(r.Body).Decode(&ack); err != nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			policyAcks = append(policyAcks, ack)
+			policyAckKeys = append(policyAckKeys, r.Header.Get("Idempotency-Key"))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"accepted":1}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -92,6 +105,22 @@ func TestSyncPoliciesHotReplacePersistAndRestoreOffline(t *testing.T) {
 	}
 	if applier.policyCount() != 1 {
 		t.Fatalf("applied policies=%d, want 1", applier.policyCount())
+	}
+	mu.Lock()
+	if len(policyAcks) != 1 || len(policyAcks[0].Items) != 1 ||
+		policyAcks[0].Items[0].PolicyID != policy.PolicyID ||
+		policyAcks[0].Items[0].DeviceGroup != "office" ||
+		policyAcks[0].Items[0].Version != 1 {
+		t.Fatalf("policy acks = %+v", policyAcks)
+	}
+	if len(policyAckKeys) != 1 || policyAckKeys[0] == "" || len(policyAckKeys[0]) > 200 {
+		t.Fatalf("policy ack idempotency keys = %v", policyAckKeys)
+	}
+	mu.Unlock()
+	actual := readActual(t, actualPath)
+	if len(actual.Policies) != 1 || actual.Policies[0].PolicyID != policy.PolicyID ||
+		actual.Policies[0].DeviceGroup != "office" || actual.Policies[0].Version != 1 {
+		t.Fatalf("actual policy snapshot = %+v", actual.Policies)
 	}
 
 	// 非法策略被拒绝且保留上一生效策略，不影响规则同步。

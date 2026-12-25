@@ -175,6 +175,7 @@ type Alert struct {
 	DeviceIDHash    string       `json:"deviceIdHash,omitempty"`
 	RuleID          string       `json:"ruleId,omitempty"`
 	CommandID       string       `json:"commandId,omitempty"`
+	ActionType      string       `json:"actionType,omitempty"`
 	DedupKey        string       `json:"-"`
 	Occurrences     int          `json:"occurrences"`
 	Owner           string       `json:"owner,omitempty"`
@@ -219,6 +220,7 @@ type AlertInput struct {
 	DeviceIDHash string
 	RuleID       string
 	CommandID    string
+	ActionType   string
 	DedupKey     string
 	// SourceKey 是来源事件幂等键；相同 SourceKey 重复上报不重复计数，
 	// 不同 SourceKey 在同一聚合窗口内命中同设备/规则/告警维度时合并计数。
@@ -247,6 +249,8 @@ func (in AlertInput) Validate() error {
 		return invalidInput("sourceKey 不能超过 256 字符")
 	case len(in.AlertID) > 128:
 		return invalidInput("alertId 不能超过 128 字符")
+	case len(in.ActionType) > 64:
+		return invalidInput("actionType 不能超过 64 字符")
 	case len(in.DeviceIDHash) > 0 && len(in.DeviceIDHash) != 64:
 		return invalidInput("deviceIdHash 必须为 64 位十六进制")
 	}
@@ -610,6 +614,7 @@ type ActionAlert struct {
 	CommandID    string
 	DeviceIDHash string
 	RuleID       string
+	ActionType   string
 	Message      string
 	At           time.Time
 }

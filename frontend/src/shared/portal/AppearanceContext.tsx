@@ -89,7 +89,7 @@ export function PortalAppearanceProvider({ children }: { children: ReactNode }) 
     staleTime: 60_000,
   });
 
-  const config = useMemo(
+  const rawConfig = useMemo(
     () => query.data ?? fallbackConfig(tenant.id, region.id),
     [query.data, tenant.id, region.id],
   );
@@ -113,8 +113,15 @@ export function PortalAppearanceProvider({ children }: { children: ReactNode }) 
   }, [timezoneOverride]);
 
   const locale: PortalLocale =
-    localeOverride ?? normalizeLocale(config.defaultLocale) ?? "zh-CN";
-  const timezone = timezoneOverride ?? config.timezone ?? "Asia/Shanghai";
+    localeOverride ?? normalizeLocale(rawConfig.defaultLocale) ?? "zh-CN";
+  const timezone = timezoneOverride ?? rawConfig.timezone ?? "Asia/Shanghai";
+  const config = useMemo<PortalConfig>(
+    () =>
+      query.data
+        ? rawConfig
+        : { ...rawConfig, brandName: translate(locale, "app.title") },
+    [query.data, rawConfig, locale],
+  );
   configureFormatting({ locale, timeZone: timezone });
   setActiveLocale(locale);
 

@@ -24,6 +24,7 @@ import (
 	"github.com/tcgp/data-plane/internal/admission"
 	"github.com/tcgp/data-plane/internal/alerting"
 	"github.com/tcgp/data-plane/internal/auditarchive"
+	"github.com/tcgp/data-plane/internal/autoblock"
 	"github.com/tcgp/data-plane/internal/autonomy"
 	"github.com/tcgp/data-plane/internal/behavior"
 	"github.com/tcgp/data-plane/internal/config"
@@ -143,6 +144,7 @@ func main() {
 	}
 	var behaviorMonitor *behavior.Monitor
 	var behaviorObserver pipeline.EventObserver
+	var behaviorSink *behaviorAlertSink
 	if strings.TrimSpace(cfg.Behavior.URL) != "" {
 		behaviorMonitor = behavior.NewMonitor(behavior.Options{
 			URL:           cfg.Behavior.URL,
@@ -295,11 +297,12 @@ func main() {
 		log.Fatalf("build alerting runtime: %v", err)
 	}
 	if behaviorMonitor != nil && alertRuntime != nil {
-		behaviorMonitor.SetAlertSink(&behaviorAlertSink{
+		behaviorSink = &behaviorAlertSink{
 			service:  alertRuntime.service,
 			tenantID: cfg.Detection.TenantID,
 			regionID: cfg.RegionID,
-		})
+		}
+		behaviorMonitor.SetAlertSink(behaviorSink)
 		start("behavior-monitor", behaviorMonitor.Run)
 		log.Printf("behavior baseline monitor enabled url=%s model=%s timeout=%s batchSize=%d flushInterval=%s",
 			cfg.Behavior.URL, cfg.Behavior.ModelName, cfg.Behavior.Timeout,
@@ -652,7 +655,9 @@ func main() {
 		mux.Handle("POST /api/v1/alerts/", alerting.NewTransitionHandler(alertRuntime.service))
 		mux.Handle("/api/v1/alert-maintenance-windows", alertRuntime.maintenanceHandler)
 		mux.Handle("/api/v1/alert-maintenance-windows/", alertRuntime.maintenanceHandler)
-		log.Print("alert maintenance window endpoints enabled: alert-maintenance-windows (V19 migration)")
+		mux.Handle("/api/v1/alert-suppression-rules", alertRuntime.suppressionHandler)
+		mux.Handle("/api/v1/alert-suppression-rules/", alertRuntime.suppressionHandler)
+		log.Print("alert maintenance/suppression endpoints enabled: alert-maintenance-windows, alert-suppression-rules (V19/V36 migrations)")
 	}
 	if auditArchiveHandler != nil {
 		mux.Handle("GET /api/v1/audit-archives", auditArchiveHandler)
@@ -908,6 +913,32 @@ func main() {
 		mux.Handle("/api/v1/lists/", listHandler)
 		log.Printf("lists endpoints enabled (%s; V12/V15 migrations; local LRU=%d redis=%t)",
 			storeMode, cfg.Lists.CacheSize, listCacheSync != nil)
+	}
+	if cfg.AutoBlock.Enabled {
+		if listService == nil {
+			log.Fatal("auto-block requires LISTS_ENABLED=true")
+		}
+		autoBlockConfig, err := autoblock.ParseConfig(
+			cfg.AutoBlock.ListID, cfg.AutoBlock.Field, cfg.AutoBlock.TTL,
+			cfg.AutoBlock.Compliance, cfg.AutoBlock.ThreatRulePrefixes,
+			cfg.AutoBlock.BehaviorAnomaly, cfg.AutoBlock.Enabled)
+		if err != nil {
+			log.Fatalf("configure auto-block: %v", err)
+		}
+		autoBlockService, err := autoblock.NewService(autoBlockConfig, listService,
+			cfg.Detection.TenantID, cfg.RegionID, log.Default(), time.Now)
+		if err != nil {
+			log.Fatalf("configure auto-block service: %v", err)
+		}
+		if detectionRuntime != nil {
+			detectionRuntime.SetResultObserver(autoBlockService)
+		}
+		if behaviorSink != nil {
+			behaviorSink.SetAnomalyObserver(autoBlockService)
+		}
+		log.Printf("auto-block enabled list=%s field=%s ttl=%s compliance=%t threatRulePrefixes=%v behaviorAnomaly=%t",
+			autoBlockConfig.ListID, autoBlockConfig.Field, autoBlockConfig.TTL,
+			autoBlockConfig.Compliance, autoBlockConfig.ThreatRulePrefixes, autoBlockConfig.BehaviorAnomaly)
 	}
 	if cfg.Datasource.Enabled {
 		var dsStore datasource.Store = datasource.NewMemoryStore()
@@ -1620,6 +1651,7 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 type alertingRuntime struct {
 	service            *alerting.Service
 	maintenanceHandler http.Handler
+	suppressionHandler http.Handler
 	worker             func(context.Context) error
 }
 
@@ -1644,7 +1676,7 @@ func (s actionAlertSource) ListActionAlerts(
 		alerts = append(alerts, alerting.ActionAlert{
 			Kind: string(row.Kind), CommandID: row.CommandID,
 			DeviceIDHash: row.DeviceIDHash, RuleID: row.RuleID,
-			Message: row.Message, At: row.At,
+			ActionType: row.ActionType, Message: row.Message, At: row.At,
 		})
 	}
 	return alerts, nil
@@ -1807,11 +1839,14 @@ func buildAlerting(
 		},
 		MaintenanceWindows: maintenanceWindows,
 		WindowStore:        store,
+		SuppressionRules:   store,
 		PrimaryAdapter:     primary, FallbackAdapter: fallback,
 		WorkerID: cfg.RegionID + "-alert-worker",
 	})
 	maintenanceHandler := alerting.NewMaintenanceWindowHandler(
 		alerting.NewMaintenanceWindowService(store, regionaudit.NewWriter(pool), time.Now))
+	suppressionHandler := alerting.NewSuppressionRuleHandler(
+		alerting.NewSuppressionRuleService(store, regionaudit.NewWriter(pool), time.Now))
 	log.Printf("alert notification channels=%s", strings.Join(order, ","))
 	targets := make([]alerting.CertificateTarget, 0, 2)
 	if cfg.Ingest.SyslogTLSCertFile != "" {
@@ -1886,7 +1921,10 @@ func buildAlerting(
 			}
 		}
 	}
-	return &alertingRuntime{service: service, maintenanceHandler: maintenanceHandler, worker: worker}, nil
+	return &alertingRuntime{
+		service: service, maintenanceHandler: maintenanceHandler,
+		suppressionHandler: suppressionHandler, worker: worker,
+	}, nil
 }
 
 func parseDiskPaths(raw string) []string {
@@ -2123,11 +2161,28 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 	return processor, detectionStats, detectionRuntime, detectionEngine, outboxRelay, closeAll, nil
 }
 
-// behaviorAlertSink 将行为基线异常写入告警中心（FR-AI-04：仅告警与审计，不产生自动阻断动作）。
+type behaviorAnomalyObserver interface {
+	ObserveAnomaly(ctx context.Context, alert behavior.AnomalyAlert) error
+}
+
+// behaviorAlertSink 将行为基线异常写入告警中心（FR-AI-04：默认仅告警与审计；
+// 自动拉黑只在显式启用 AUTO_BLOCK_BEHAVIOR_ANOMALY 时由观察者执行）。
 type behaviorAlertSink struct {
 	service  *alerting.Service
 	tenantID string
 	regionID string
+
+	mu      sync.RWMutex
+	anomaly behaviorAnomalyObserver
+}
+
+func (s *behaviorAlertSink) SetAnomalyObserver(observer behaviorAnomalyObserver) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.anomaly = observer
+	s.mu.Unlock()
 }
 
 func (s *behaviorAlertSink) RecordAlert(ctx context.Context, alert behavior.AnomalyAlert) error {
@@ -2156,7 +2211,18 @@ func (s *behaviorAlertSink) RecordAlert(ctx context.Context, alert behavior.Anom
 		Actor:      "behavior-baseline",
 		TraceID:    alert.TraceID,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	s.mu.RLock()
+	observer := s.anomaly
+	s.mu.RUnlock()
+	if observer != nil {
+		if observeErr := observer.ObserveAnomaly(ctx, alert); observeErr != nil {
+			log.Printf("behavior auto-block observer failed: %v", observeErr)
+		}
+	}
+	return nil
 }
 
 type autonomyAuditSink struct {

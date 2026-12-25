@@ -256,6 +256,37 @@ class RuleDslValidatorTest {
         assertThat(validator.validate(context, rule)).isEmpty();
     }
 
+    @Test
+    void acceptsFrDet03FunctionAliasesAndRelativeTimeExpressions() {
+        for (String condition : List.of(
+                "{ \"field\": \"device.ip\", \"op\": \"ip_in_range\", \"value\": \"10.0.0.0/8\" }",
+                "{ \"field\": \"device.mac\", \"op\": \"mac_oui\", \"value\": \"00:00:5E\" }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"now\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"today\", \"timezone\": \"Asia/Shanghai\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"lt\", \"value\": { \"fn\": \"ago\", \"duration\": \"24h\" } }")) {
+            assertThat(validator.validate(context, RuleFixtures.ruleWithCondition(condition))).isEmpty();
+        }
+    }
+
+    @Test
+    void rejectsInvalidFrDet03FunctionArguments() {
+        List<String> conditions = List.of(
+                "{ \"field\": \"device.type\", \"op\": \"ip_in_range\", \"value\": \"10.0.0.0/8\" }",
+                "{ \"field\": \"device.ip\", \"op\": \"ip_in_range\", \"value\": \"not-cidr\" }",
+                "{ \"field\": \"device.type\", \"op\": \"mac_oui\", \"value\": \"00:00:5e\" }",
+                "{ \"field\": \"device.mac\", \"op\": \"mac_oui\", \"value\": \"zz:zz:zz\" }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"yesterday\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"now\", \"timezone\": \"UTC\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"today\", \"duration\": \"1h\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"ago\" } }",
+                "{ \"field\": \"event.timestamp\", \"op\": \"ge\", \"value\": { \"fn\": \"today\", \"timezone\": \"Mars/Olympus\" } }");
+        for (String condition : conditions) {
+            assertThat(validator.validate(context, RuleFixtures.ruleWithCondition(condition)))
+                    .as(condition)
+                    .isNotEmpty();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"1m", "59s", "2h"})
     void cooldownBoundary(String cooldown) {

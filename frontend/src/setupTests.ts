@@ -45,12 +45,14 @@ testMessage.destroy = destroyTestMessages;
 // 清理同步提示节点并卸载组件，等待懒加载路由模块落地，避免测试间相互污染。
 let emergencyStopStatus: Record<string, unknown> | null = null;
 let alertMaintenanceWindows: Record<string, unknown>[] | null = null;
+let alertSuppressionRules: Record<string, unknown>[] | null = null;
 let ipPools: Record<string, unknown>[] | null = null;
 let portalConfigs: Map<string, Record<string, unknown>> | null = null;
 
 afterEach(async () => {
   emergencyStopStatus = null;
   alertMaintenanceWindows = null;
+  alertSuppressionRules = null;
   ipPools = null;
   portalConfigs = null;
   try {
@@ -233,6 +235,8 @@ function auditRecords(regionId: string) {
       reason: "mock",
       requestId: `req-${seqNo}`,
       userAgent: "vitest",
+      sessionId: "sess-abc123def4567890",
+      changedFields: ["priority", "status"],
       at: new Date(Date.now() - index * 60_000).toISOString(),
       prevHash: hex64(`prev-${seqNo}`),
       hash: hex64(`hash-${seqNo}`),
@@ -398,6 +402,8 @@ function policyRecord(regionId: string, overrides: Record<string, unknown> = {})
     createdAt: now,
     updatedAt: now,
     version: 2,
+    rolloutMode: "FULL",
+    canaryPercent: null,
     ...overrides,
   };
 }
@@ -2145,6 +2151,49 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     return json({ deleted: true, windowId });
   }
 
+  if (url.pathname === "/api/v1/alert-suppression-rules") {
+    if (alertSuppressionRules === null) {
+      alertSuppressionRules = [];
+    }
+    if (method === "GET") {
+      return json({ items: alertSuppressionRules, total: alertSuppressionRules.length });
+    }
+    if (method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const rule = {
+        suppressionId: `sr-mock-${alertSuppressionRules.length + 1}`,
+        name: String(body.name ?? ""),
+        deviceIdHash: body.deviceIdHash ? String(body.deviceIdHash) : undefined,
+        ruleId: body.ruleId ? String(body.ruleId) : undefined,
+        actionType: body.actionType ? String(body.actionType) : undefined,
+        enabled: body.enabled === undefined ? true : Boolean(body.enabled),
+        startsAt: body.startsAt ? String(body.startsAt) : undefined,
+        endsAt: body.endsAt ? String(body.endsAt) : undefined,
+        note: String(body.note ?? ""),
+        createdBy: "portal-demo",
+      };
+      alertSuppressionRules.push(rule);
+      return json(rule, 201);
+    }
+  }
+  const alertSuppressionDeleteMatch = url.pathname.match(
+    /^\/api\/v1\/alert-suppression-rules\/([^/]+)$/,
+  );
+  if (alertSuppressionDeleteMatch && method === "DELETE") {
+    const suppressionId = decodeURIComponent(alertSuppressionDeleteMatch[1]);
+    const items = alertSuppressionRules ?? [];
+    const index = items.findIndex((item) => item.suppressionId === suppressionId);
+    if (index < 0) {
+      return json(
+        { code: "RES_404", message: "抑制规则不存在", details: [], traceId: "mock", retryable: false },
+        404,
+      );
+    }
+    items.splice(index, 1);
+    alertSuppressionRules = items;
+    return json({ deleted: true, suppressionId });
+  }
+
   if (url.pathname === "/api/v1/alerts") {
     const stateFilter = url.searchParams.get("state");
     const levelFilter = url.searchParams.get("level");
@@ -2416,9 +2465,25 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
         matchRiskLevels: body.matchRiskLevels ?? [],
         status: body.status ?? "ACTIVE",
         version: 1,
+        rolloutMode: body.rolloutMode ?? "FULL",
+        canaryPercent: body.canaryPercent ?? null,
       }),
       201,
     );
+  }
+  if (url.pathname === "/api/v1/policies:diff" && method === "GET") {
+    return json([
+      {
+        policyId: "pol-demo-001",
+        name: "办公区 USB 隔离策略",
+        deviceGroup: "*",
+        desiredVersion: 2,
+        actualVersion: 2,
+        inSync: true,
+        status: "ACTIVE",
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
   }
   const policyDetailMatch = url.pathname.match(/^\/api\/v1\/policies\/([^/]+)$/);
   if (policyDetailMatch && method === "GET") {
@@ -2438,6 +2503,26 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       matchRuleIds: body.matchRuleIds ?? [],
       matchRiskLevels: body.matchRiskLevels ?? [],
       status: body.status ?? base.status,
+      version: base.version + 1,
+      rolloutMode: body.rolloutMode ?? base.rolloutMode,
+      canaryPercent: body.canaryPercent ?? null,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  const policyVersionsMatch = url.pathname.match(/^\/api\/v1\/policies\/([^/]+)\/versions$/);
+  if (policyVersionsMatch && method === "GET") {
+    const base = policyRecord(regionId, { policyId: decodeURIComponent(policyVersionsMatch[1]) });
+    const { version, updatedAt, ...snapshot } = base;
+    return json([
+      { ...snapshot, version, createdAt: updatedAt },
+      { ...snapshot, version: Math.max(version - 1, 1), createdAt: updatedAt },
+    ]);
+  }
+  const policyRollbackMatch = url.pathname.match(/^\/api\/v1\/policies\/([^/]+)\/rollback$/);
+  if (policyRollbackMatch && method === "POST") {
+    const base = policyRecord(regionId, { policyId: decodeURIComponent(policyRollbackMatch[1]) });
+    return json({
+      ...base,
       version: base.version + 1,
       updatedAt: new Date().toISOString(),
     });

@@ -16,9 +16,12 @@ import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   createAlertMaintenanceWindow,
+  createAlertSuppressionRule,
   deleteAlertMaintenanceWindow,
+  deleteAlertSuppressionRule,
   generateIdempotencyKey,
   listAlertMaintenanceWindows,
+  listAlertSuppressionRules,
   listAlerts,
   transitionAlert,
   type Alert,
@@ -27,6 +30,7 @@ import {
   type AlertMaintenanceWindow,
   type AlertSource,
   type AlertState,
+  type AlertSuppressionRule,
   type AlertTransitionAction,
 } from "../../shared/api/bffClient";
 import {
@@ -219,6 +223,15 @@ export default function AlertsPage() {
   const [windowKinds, setWindowKinds] = useState("");
   const [windowNote, setWindowNote] = useState("");
   const [windowFormError, setWindowFormError] = useState<string | null>(null);
+  const [suppressionModalOpen, setSuppressionModalOpen] = useState(false);
+  const [suppressionName, setSuppressionName] = useState("");
+  const [suppressionDeviceHash, setSuppressionDeviceHash] = useState("");
+  const [suppressionRuleId, setSuppressionRuleId] = useState("");
+  const [suppressionActionType, setSuppressionActionType] = useState("");
+  const [suppressionStartsAt, setSuppressionStartsAt] = useState("");
+  const [suppressionEndsAt, setSuppressionEndsAt] = useState("");
+  const [suppressionNote, setSuppressionNote] = useState("");
+  const [suppressionFormError, setSuppressionFormError] = useState<string | null>(null);
 
   const updateParam = (key: string, value: string | undefined) => {
     setSearchParams(
@@ -264,6 +277,117 @@ export default function AlertsPage() {
       }),
     enabled: canRead,
   });
+
+  const suppressionsQuery = useQuery({
+    queryKey: ["alert-suppression-rules", tenant.id, region.id, role.id],
+    queryFn: () =>
+      listAlertSuppressionRules({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+      }),
+    enabled: canRead,
+  });
+
+  const createSuppressionMutation = useMutation({
+    mutationFn: (fields: {
+      name: string;
+      deviceIdHash?: string;
+      ruleId?: string;
+      actionType?: string;
+      startsAt?: string;
+      endsAt?: string;
+      note?: string;
+    }) =>
+      createAlertSuppressionRule({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+        ...fields,
+      }),
+    onSuccess: (outcome) => {
+      setSuppressionModalOpen(false);
+      setSuppressionName("");
+      setSuppressionDeviceHash("");
+      setSuppressionRuleId("");
+      setSuppressionActionType("");
+      setSuppressionStartsAt("");
+      setSuppressionEndsAt("");
+      setSuppressionNote("");
+      setSuppressionFormError(null);
+      message.success(tr("抑制规则已创建：__p0__（__p1__）", { p0: outcome.data.suppressionId, p1: outcome.data.name }));
+      void queryClient.invalidateQueries({ queryKey: ["alert-suppression-rules"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+    onError: (error) =>
+      message.error(error instanceof Error ? error.message : tr("抑制规则创建失败")),
+  });
+
+  const deleteSuppressionMutation = useMutation({
+    mutationFn: (suppressionId: string) =>
+      deleteAlertSuppressionRule({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+        suppressionId,
+      }),
+    onSuccess: (outcome) => {
+      message.success(tr("抑制规则已删除：__p0__", { p0: outcome.data.suppressionId }));
+      void queryClient.invalidateQueries({ queryKey: ["alert-suppression-rules"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+    onError: (error) =>
+      message.error(error instanceof Error ? error.message : tr("抑制规则删除失败")),
+  });
+
+  const openSuppressionModal = () => {
+    setSuppressionName("");
+    setSuppressionDeviceHash("");
+    setSuppressionRuleId("");
+    setSuppressionActionType("");
+    setSuppressionStartsAt("");
+    setSuppressionEndsAt("");
+    setSuppressionNote("");
+    setSuppressionFormError(null);
+    setSuppressionModalOpen(true);
+  };
+
+  const submitSuppression = () => {
+    const name = suppressionName.trim();
+    const deviceIdHash = suppressionDeviceHash.trim();
+    const ruleId = suppressionRuleId.trim();
+    const actionType = suppressionActionType.trim();
+    if (!name) {
+      setSuppressionFormError(tr("请填写抑制规则名称。"));
+      return;
+    }
+    if (!deviceIdHash && !ruleId && !actionType) {
+      setSuppressionFormError(tr("至少填写设备摘要、规则 ID 或动作类型之一。"));
+      return;
+    }
+    if (deviceIdHash && !/^[0-9a-fA-F]{64}$/.test(deviceIdHash)) {
+      setSuppressionFormError(tr("设备摘要必须为 64 位十六进制。"));
+      return;
+    }
+    if ((suppressionStartsAt.trim() && !suppressionEndsAt.trim()) || (!suppressionStartsAt.trim() && suppressionEndsAt.trim())) {
+      setSuppressionFormError(tr("开始时间与结束时间必须同时填写或同时留空。"));
+      return;
+    }
+    if (suppressionNote.trim().length > 500) {
+      setSuppressionFormError(tr("说明不能超过 500 字符。"));
+      return;
+    }
+    setSuppressionFormError(null);
+    createSuppressionMutation.mutate({
+      name,
+      deviceIdHash: deviceIdHash || undefined,
+      ruleId: ruleId || undefined,
+      actionType: actionType || undefined,
+      startsAt: suppressionStartsAt.trim() || undefined,
+      endsAt: suppressionEndsAt.trim() || undefined,
+      note: suppressionNote.trim() || undefined,
+    });
+  };
 
   const createWindowMutation = useMutation({
     mutationFn: (fields: {
@@ -651,6 +775,63 @@ export default function AlertsPage() {
         </Space>
       </Card>
 
+      <Card
+        size="small"
+        title={tr("告警抑制规则")}
+        extra={
+          <Button size="small" disabled={!canWrite} onClick={openSuppressionModal}>
+            {tr("新增抑制规则")}</Button>
+        }
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <Typography.Text type="secondary">
+            {tr("按设备摘要、规则 ID 或动作类型维度抑制通知（至少一项），保留告警记录与审计；写操作需 alert:write 并写审计。")}</Typography.Text>
+          {suppressionsQuery.error ? (
+            <AntdAlert
+              type="error"
+              showIcon
+              message={tr("抑制规则加载失败")}
+              description={
+                suppressionsQuery.error instanceof Error
+                  ? suppressionsQuery.error.message
+                  : tr("请稍后重试")
+              }
+            />
+          ) : null}
+          {(suppressionsQuery.data?.items ?? []).length === 0 ? (
+            <Typography.Text type="secondary">{tr("暂无抑制规则。")}</Typography.Text>
+          ) : (
+            <Space wrap size={[12, 8]}>
+              {(suppressionsQuery.data?.items ?? []).map((rule: AlertSuppressionRule) => (
+                <Space key={rule.suppressionId} wrap size={6} className="suppression-rule-item">
+                  <Tag color={rule.enabled ? "blue" : "default"}>{rule.name}</Tag>
+                  {rule.deviceIdHash ? (
+                    <Typography.Text type="secondary">{tr("设备：")}{truncateHash(rule.deviceIdHash)}</Typography.Text>
+                  ) : null}
+                  {rule.ruleId ? <Typography.Text type="secondary">{tr("规则：")}{rule.ruleId}</Typography.Text> : null}
+                  {rule.actionType ? <Typography.Text type="secondary">{tr("动作：")}{rule.actionType}</Typography.Text> : null}
+                  {rule.startsAt && rule.endsAt ? (
+                    <Typography.Text type="secondary">
+                      {formatDateTime(rule.startsAt)} ~ {formatDateTime(rule.endsAt)}
+                    </Typography.Text>
+                  ) : null}
+                  {rule.note ? <Typography.Text type="secondary">{rule.note}</Typography.Text> : null}
+                  <Button
+                    size="small"
+                    danger
+                    disabled={!canWrite}
+                    loading={deleteSuppressionMutation.isPending}
+                    aria-label={tr("删除抑制规则 __p0__", { p0: rule.name })}
+                    onClick={() => deleteSuppressionMutation.mutate(rule.suppressionId)}
+                  >
+                    {tr("删除")}</Button>
+                </Space>
+              ))}
+            </Space>
+          )}
+        </Space>
+      </Card>
+
       <Modal
         title={tr("新增告警静默/维护窗口")}
         open={windowModalOpen}
@@ -721,6 +902,80 @@ export default function AlertsPage() {
           />
           {windowFormError ? (
             <AntdAlert type="warning" showIcon message={windowFormError} />
+          ) : null}
+        </Space>
+      </Modal>
+
+      <Modal
+        title={tr("新增告警抑制规则")}
+        open={suppressionModalOpen}
+        onCancel={() => setSuppressionModalOpen(false)}
+        onOk={submitSuppression}
+        okText={tr("创建抑制规则")}
+        confirmLoading={createSuppressionMutation.isPending}
+        okButtonProps={{ disabled: !canWrite }}
+        destroyOnHidden
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <label htmlFor="alert-suppression-name">{tr("抑制规则名称")}</label>
+          <Input
+            id="alert-suppression-name"
+            aria-label={tr("抑制规则名称")}
+            value={suppressionName}
+            maxLength={128}
+            onChange={(event) => setSuppressionName(event.target.value)}
+          />
+          <label htmlFor="alert-suppression-device">{tr("设备摘要（可选，64 位十六进制）")}</label>
+          <Input
+            id="alert-suppression-device"
+            aria-label={tr("抑制规则设备摘要")}
+            placeholder={tr("填写 64 位十六进制设备摘要")}
+            value={suppressionDeviceHash}
+            onChange={(event) => setSuppressionDeviceHash(event.target.value)}
+          />
+          <label htmlFor="alert-suppression-rule">{tr("规则 ID（可选）")}</label>
+          <Input
+            id="alert-suppression-rule"
+            aria-label={tr("抑制规则规则 ID")}
+            placeholder="R-USB-001"
+            value={suppressionRuleId}
+            onChange={(event) => setSuppressionRuleId(event.target.value)}
+          />
+          <label htmlFor="alert-suppression-action">{tr("动作类型（可选）")}</label>
+          <Input
+            id="alert-suppression-action"
+            aria-label={tr("抑制规则动作类型")}
+            placeholder="BLOCK"
+            value={suppressionActionType}
+            onChange={(event) => setSuppressionActionType(event.target.value)}
+          />
+          <label htmlFor="alert-suppression-starts">{tr("开始时间（可选，RFC3339）")}</label>
+          <Input
+            id="alert-suppression-starts"
+            aria-label={tr("抑制规则开始时间")}
+            placeholder="2026-12-24T09:00:00Z"
+            value={suppressionStartsAt}
+            onChange={(event) => setSuppressionStartsAt(event.target.value)}
+          />
+          <label htmlFor="alert-suppression-ends">{tr("结束时间（可选，RFC3339）")}</label>
+          <Input
+            id="alert-suppression-ends"
+            aria-label={tr("抑制规则结束时间")}
+            placeholder="2026-12-24T11:00:00Z"
+            value={suppressionEndsAt}
+            onChange={(event) => setSuppressionEndsAt(event.target.value)}
+          />
+          <label htmlFor="alert-suppression-note">{tr("说明（可选，最多 500 字符）")}</label>
+          <Input.TextArea
+            id="alert-suppression-note"
+            aria-label={tr("抑制规则说明")}
+            value={suppressionNote}
+            maxLength={500}
+            rows={2}
+            onChange={(event) => setSuppressionNote(event.target.value)}
+          />
+          {suppressionFormError ? (
+            <AntdAlert type="warning" showIcon message={suppressionFormError} />
           ) : null}
         </Space>
       </Modal>

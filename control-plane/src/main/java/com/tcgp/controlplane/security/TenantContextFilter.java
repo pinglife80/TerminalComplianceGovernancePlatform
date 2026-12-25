@@ -1,6 +1,7 @@
 package com.tcgp.controlplane.security;
 
 import com.tcgp.controlplane.api.ApiError;
+import com.tcgp.controlplane.audit.AuditRequestContext;
 import com.tcgp.controlplane.security.breakglass.BreakGlassService;
 import com.tcgp.controlplane.security.oidc.AuthAuditLogger;
 import com.tcgp.controlplane.security.oidc.OidcAuthProperties;
@@ -48,6 +49,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     public static final String HEADER_USER = "X-User-Id";
     public static final String HEADER_ROLES = "X-Roles";
     public static final String HEADER_API_KEY = "X-Api-Key";
+    public static final String HEADER_SESSION_ID = "X-Session-Id";
     public static final String HEADER_REQUEST_ID = "X-Request-Id";
     public static final String HEADER_TRACE_PARENT = "traceparent";
     public static final String HEADER_TRACE_ID = "X-Trace-Id";
@@ -185,13 +187,18 @@ public class TenantContextFilter extends OncePerRequestFilter {
         }
 
         String userId = firstNonBlank(request.getHeader(HEADER_USER));
+        String sessionHeader = firstNonBlank(request.getHeader(HEADER_SESSION_ID));
+        String sessionId = sessionHeader == null
+                ? null
+                : sessionHeader.length() <= 128 ? sessionHeader : sessionHeader.substring(0, 128);
         TenantContext context = new TenantContext(
                 tenantId,
                 regionId,
                 userId == null ? DEFAULT_USER : userId,
                 roles,
                 requestId,
-                firstNonBlank(request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT)));
+                firstNonBlank(request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT)),
+                sessionId);
         proceed(filterChain, request, response, context, requestId);
     }
 
@@ -384,7 +391,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 session.identity().userId(),
                 session.identity().roles(),
                 requestId,
-                userAgent);
+                userAgent,
+                session.auditSessionId());
         if (session.identity().breakGlass()) {
             proceedBreakGlass(filterChain, request, response, context, requestId, session);
         } else {
@@ -456,10 +464,21 @@ public class TenantContextFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         request.setAttribute(TenantContext.ATTRIBUTE, context);
         MDC.put("traceId", requestId);
+        String previousSession = MDC.get(AuditRequestContext.SESSION_MDC_KEY);
+        if (context.sessionId() != null) {
+            MDC.put(AuditRequestContext.SESSION_MDC_KEY, context.sessionId());
+        }
         try {
             filterChain.doFilter(request, response);
         } finally {
             MDC.remove("traceId");
+            if (context.sessionId() != null) {
+                if (previousSession == null) {
+                    MDC.remove(AuditRequestContext.SESSION_MDC_KEY);
+                } else {
+                    MDC.put(AuditRequestContext.SESSION_MDC_KEY, previousSession);
+                }
+            }
             request.removeAttribute(TenantContext.ATTRIBUTE);
         }
     }
@@ -474,6 +493,10 @@ public class TenantContextFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         request.setAttribute(TenantContext.ATTRIBUTE, context);
         MDC.put("traceId", requestId);
+        String previousSession = MDC.get(AuditRequestContext.SESSION_MDC_KEY);
+        if (context.sessionId() != null) {
+            MDC.put(AuditRequestContext.SESSION_MDC_KEY, context.sessionId());
+        }
         int status = 500;
         try {
             filterChain.doFilter(request, response);
@@ -484,6 +507,13 @@ public class TenantContextFilter extends OncePerRequestFilter {
                         session, context, request.getMethod(), request.getRequestURI(), status);
             } finally {
                 MDC.remove("traceId");
+                if (context.sessionId() != null) {
+                    if (previousSession == null) {
+                        MDC.remove(AuditRequestContext.SESSION_MDC_KEY);
+                    } else {
+                        MDC.put(AuditRequestContext.SESSION_MDC_KEY, previousSession);
+                    }
+                }
                 request.removeAttribute(TenantContext.ATTRIBUTE);
             }
         }

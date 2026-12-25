@@ -25,12 +25,15 @@ public record Policy(
         String updatedBy,
         Instant createdAt,
         Instant updatedAt,
-        int version) {
+        int version,
+        String rolloutMode,
+        Integer canaryPercent) {
 
     public Policy {
         matchRuleIds = matchRuleIds == null ? List.of() : List.copyOf(matchRuleIds);
         matchRiskLevels = matchRiskLevels == null ? List.of() : List.copyOf(matchRiskLevels);
         bindings = bindings == null ? List.of() : List.copyOf(bindings);
+        rolloutMode = rolloutMode == null || rolloutMode.isBlank() ? "FULL" : rolloutMode;
     }
 
     public boolean boundToRegion(UUID regionId) {

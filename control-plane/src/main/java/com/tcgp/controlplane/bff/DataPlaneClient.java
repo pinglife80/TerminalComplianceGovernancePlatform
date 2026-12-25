@@ -738,6 +738,40 @@ public class DataPlaneClient {
                 .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
     }
 
+    public Map<String, Object> listAlertSuppressionRules(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/alert-suppression-rules")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> createAlertSuppressionRule(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/alert-suppression-rules")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> deleteAlertSuppressionRule(
+            TenantContext context, UUID tenantId, UUID regionId, String suppressionId) {
+        return execute(() -> clientFor(regionId).delete()
+                .uri(builder -> builder
+                        .path("/api/v1/alert-suppression-rules/{suppressionId}")
+                        .build(suppressionId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
     /** 区域统一告警中心记录/恢复平台 SLO 告警（内部系统身份，固定 ADMIN 角色与审计主体）。 */
     public Map<String, Object> recordPlatformAlert(
             TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {

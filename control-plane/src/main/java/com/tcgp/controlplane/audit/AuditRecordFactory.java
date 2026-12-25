@@ -29,6 +29,8 @@ final class AuditRecordFactory {
                 event.reason(),
                 event.requestId(),
                 event.userAgent(),
+                event.sessionId(),
+                event.changedFields(),
                 occurredAt,
                 prevHash,
                 null);
@@ -48,6 +50,8 @@ final class AuditRecordFactory {
                 draft.reason(),
                 draft.requestId(),
                 draft.userAgent(),
+                draft.sessionId(),
+                draft.changedFields(),
                 draft.at(),
                 draft.prevHash(),
                 AuditHashChain.computeHash(draft));

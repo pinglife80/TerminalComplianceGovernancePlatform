@@ -208,7 +208,7 @@ func (e *Engine) Evaluate(ctx context.Context, event ingest.NormalizedEvent) ([]
 			result.DeviceGroup = stringify(group)
 		}
 		if result.Verdict == VerdictFail && len(policies) > 0 {
-			applyPolicy(selectPolicy(policies, rule, result.RiskLevel, fields, evaluatedAt), &result)
+			applyPolicy(selectPolicy(policies, rule, result.RiskLevel, fields, evaluatedAt, deviceHash), &result)
 		}
 		results = append(results, result)
 	}
