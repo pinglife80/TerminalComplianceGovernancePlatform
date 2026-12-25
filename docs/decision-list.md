@@ -12,13 +12,13 @@
 
 > 决策关闭不等于生产接入：D1 于 2026-12-23 由 [ADR-0008](adr/0008-deployment-topologies.md) 修订为支持 A/B/C 三种部署形态、默认推荐 C（详见 [deployment-topologies.md](deployment-topologies.md)），并由 [ADR-0009](adr/0009-compose-single-host.md) 新增 Compose 单机形态 D、[ADR-0010](adr/0010-minimal-production-modes.md) 定义 D 与 K3s 单节点 E 为最小规模生产形态及逐环境风险接受标准；D3 同步扩展为按部署形态选择中间件，默认仍为中心托管 + 区域自建单机；本地单节点 K3s staging 已验证单区域 staging 子集（见 [staging-k3s.md](staging-k3s.md)），不代表任何目标生产形态或多节点高可用已验证；D2 仅确认身份方案，不代表 OIDC 已实现；D4/#86 仅覆盖 `docs/device-lab.md` 登记的首个华为 VRP 档位；#85 关闭表示域名/证书/值班约定已收口，不代表外部告警通道或真实生产证书已落地。外部未就绪项按 [roadmap.md](roadmap.md) §7、[M2 清单](milestone-2-issues.md) §4 与 [M3 清单](milestone-3-issues.md) §4 单列，不能通过“仅替换配置”宣称能力完成。
 
-> 2026-12-23 M2 重新基线：M2 聚焦 R1 功能完备与本地/标准组件可验证的生产级代码路径；原 M2-01/03/05/07/08 中依赖目标生产环境的部署、企业 IdP/KMS/APM 现场接入、HA/灾备、容量/SLO 与单区域试点上线验证统一迁移至 [M4-08](milestone-4-issues.md)；D/E 明确为单区域试点默认最小规模生产形态（M4-08 目标主机验收 + 逐环境风险接受），A/B/C 用于需要高可用或中大规模的场景。D2/D5 的安全与数据主权要求不下移。
+> 2026-12-23 M2 重新基线：M2 聚焦 R1 功能完备与本地/标准组件可验证的生产级代码路径；原 M2-01/03/05/07/08 中依赖目标生产环境的部署、企业 IdP/KMS/APM 现场接入、HA/灾备、容量/SLO 与单区域试点上线验证统一迁移至 [M6](milestone-4-issues.md)；D/E 明确为单区域试点默认最小规模生产形态（M6 目标主机验收 + 逐环境风险接受），A/B/C 用于需要高可用或中大规模的场景。D2/D5 的安全与数据主权要求不下移。
 
 ## 总览
 
 | 编号 | 决策项 | 阻塞范围 | 建议结论 | 状态 | 关闭期限 |
 |---|---|---|---|---|---|
-| D1 | 部署形态 | Terraform、Helm、网络、成本 | 支持 A/B/C 三种真实部署形态，默认推荐 C（中心托管 + 区域 K3s）；最小规模生产定义 Compose 单机 D 与 K3s 单节点 E，单机接受风险接受；D/E 为单区域试点默认最小试点形态（M4-08 验证） | 已确认（2026-12-19 选择 C；2026-12-23 ADR-0008 修订为 A/B/C 均支持；ADR-0009 新增 D；ADR-0010 定义 D/E 最小生产与风险接受；同日 M2 重新基线明确目标环境验收归 M4-08） | 已关闭 |
+| D1 | 部署形态 | Terraform、Helm、网络、成本 | 支持 A/B/C 三种真实部署形态，默认推荐 C（中心托管 + 区域 K3s）；最小规模生产定义 Compose 单机 D 与 K3s 单节点 E，单机接受风险接受；D/E 为单区域试点默认最小试点形态（M6 验证） | 已确认（2026-12-19 选择 C；2026-12-23 ADR-0008 修订为 A/B/C 均支持；ADR-0009 新增 D；ADR-0010 定义 D/E 最小生产与风险接受；同日 M2 重新基线明确目标环境验收归 M6） | 已关闭 |
 | D2 | 身份源与登录方式 | 认证、RBAC、门户 | OIDC 为主 + AD/LDAP 联邦，本地账号仅应急 | 已确认（2026-12-19，ADR-0006 选项 B） | 已关闭 |
 | D3 | 中间件选型（PG/Kafka/Redis） | 数据模型、部署、运维 | 按部署形态选择：A 全托管，B 全自建 HA，C 中心托管 + 区域自建单机（默认推荐）；D/E 单机中间件按 ADR-0010 风险接受 | 已确认（2026-12-19 选择 C；2026-12-23 ADR-0008 修订） | 已关闭 |
 | D4 | 设备与实验环境 | 适配器、E2E、容量验证 | 1 台真实交换机 + 模拟适配器 | 已确认（2026-12-19，选项 B） | 已关闭（2026-12-21，真机验证完成） |
@@ -55,7 +55,7 @@
 | 影响 | 决定 Terraform provider、镜像仓库、网络专线/VPN、备份与灾备方案、成本模型 |
 | 验收 | 产出 ADR-0005，明确中心/区域集群形态、网络连通方式与灾备 RPO/RTO 落地手段 |
 | 决策记录 | 2026-12-19 确认按选项 C 执行：中心托管 K8s + 区域 K3s；云厂商、机房与专线在采购阶段补充，ADR-0005 状态置为 accepted。2026-12-23 由 ADR-0008 扩展为支持 A/B/C 三种真实部署形态，默认推荐 C，详见 [deployment-topologies.md](deployment-topologies.md) |
-| 当前产出 | `docs/adr/0005-deployment-topology.md`（accepted，ADR-0008 修订）、`docs/adr/0008-deployment-topologies.md`、`docs/adr/0009-compose-single-host.md`、`docs/adr/0010-minimal-production-modes.md`；目标环境验收归 M4-08 |
+| 当前产出 | `docs/adr/0005-deployment-topology.md`（accepted，ADR-0008 修订）、`docs/adr/0008-deployment-topologies.md`、`docs/adr/0009-compose-single-host.md`、`docs/adr/0010-minimal-production-modes.md`；目标环境验收归 M6 |
 | 不做范围 | 不决定机房选址与硬件采购 |
 
 ## D2 身份源与登录方式

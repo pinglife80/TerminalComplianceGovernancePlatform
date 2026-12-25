@@ -116,6 +116,6 @@ cmd-acd7a8f30226980c1086a72e23d7fffa|ROLLED_BACK|1|readback mismatch
 
 ### 4.2 形态 D 与 A/B/C 覆盖说明
 
-- 形态 D：`backup-compose.sh`/`restore-compose.sh` 使用 Compose 内 PostgreSQL 管理账号执行逻辑备份/`pg_restore --clean --if-exists`，已由 `python3 scripts/release/test_compose_prod.py`（5 tests）覆盖备份目录/checksum/确认开关/拒绝篡改与失败路径；本地完整 D 栈目标主机演练归 M4-08。
-- A/B/C：目标环境按 [runbook.md](runbook.md) §5.2 的 PostgreSQL `pg_dump`/`pg_restore`（或托管 PITR/快照）、Kafka 位点记录、故障切换与恢复后验证清单执行，目标环境执行与 RPO/RTO 证据归 M4-08。
+- 形态 D：`backup-compose.sh`/`restore-compose.sh` 使用 Compose 内 PostgreSQL 管理账号执行逻辑备份/`pg_restore --clean --if-exists`，已由 `python3 scripts/release/test_compose_prod.py`（5 tests）覆盖备份目录/checksum/确认开关/拒绝篡改与失败路径；本地完整 D 栈目标主机演练归 M6。
+- A/B/C：目标环境按 [runbook.md](runbook.md) §5.2 的 PostgreSQL `pg_dump`/`pg_restore`（或托管 PITR/快照）、Kafka 位点记录、故障切换与恢复后验证清单执行，目标环境执行与 RPO/RTO 证据归 M6。
 - 关键区域/中心单点风险清单与补偿措施见 [runbook.md](runbook.md) §5.5；本演练不等同多节点高可用或目标主机灾备验收。

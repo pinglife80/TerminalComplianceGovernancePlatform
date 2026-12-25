@@ -9,7 +9,7 @@
 | 运行参数 | `M3_DEVICES=10000`（Syslog 5,000 + HTTP Pull 5,000）；稳态 600,000 ms 内每终端 1 条未授权 USB 事件（16.667 EPS，共 10,000 条）；随后 60,000 ms 3 倍突发（50 EPS，共 3,000 条，突发事件均匀复用 3,000 个终端并覆盖双入口，验证检测与处置幂等）；`M3_SOAK_CYCLES=1`；`M3_ENFORCE=1`；预期事件 13,000、预期唯一动作 10,000 |
 | 可重复命令 | `M3_PERF_ARTIFACT_DIR="$PWD/.artifacts/perf-m3" bash scripts/release/perf-m3-baseline.sh`（设备数/阶段窗口/端口/产物目录通过 `M3_*` 环境变量覆盖） |
 | 原始产物 | `.artifacts/perf-m3/`：`perf-events.csv`（13,000 行逐事件明细）、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`m3-schedule.csv`、`m3-phases.json`、`syslog-send-times.csv`、`data-plane-metrics.json`、`ingest-stats.json`、`detection-stats.json`、`enforcement-stats.json`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`git-info.txt`、`environment.txt`、`run-params.json`、`compose-<run>.log`、`approver.log` |
-| 结论 | 当前已合入的 `main@2f324b0` 本地真实主链 10,000 终端稳态 + 3 倍突发短时基线 PASS；不代表 24 小时稳定性、目标环境硬件/网络、真实主备切换、真实对象存储/WORM 或 50,000 EPS 已验收，上述纳入项目收尾阶段统一规划（执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)） |
+| 结论 | 当前已合入的 `main@2f324b0` 本地真实主链 10,000 终端稳态 + 3 倍突发短时基线 PASS；不代表 24 小时稳定性、目标环境硬件/网络、真实主备切换、真实对象存储/WORM 或 50,000 EPS 已验收，上述纳入 M6 生产级验收（执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)） |
 
 ## 1. 实测结果（基线 `main@2f324b0`，run `20261225145535-1933749`）
 
@@ -75,4 +75,4 @@ PASS M3 合成负载性能基线完成（基线 2f324b0cc294c7e08d63d3c11354d242
 
 - 本基线验证 10,000 合成终端、稳态 16.667 EPS 与 3 倍突发 50 EPS 的本地单机 Compose 短时行为；突发检测 P95 为 736.554 ms、处置 P95 为 404.815 ms，相对 NFR-PERF-01/02 门槛留有充足余量；目标环境仍须结合真实硬件/网络与 24 小时稳态复验并保留余量。
 - 资源峰值主要来自 Kafka（约 1.97 核/591.4 MiB）、PostgreSQL（约 1.08 核/255.2 MiB）与控制面（约 1.07 核/369.6 MiB）；8 vCPU 单机下短时峰值未打满，但不外推为多区域/目标环境容量或 24 小时持续负载结论。
-- 开发态使用模拟厂商适配器、单机 Compose 与合成终端；24 小时稳定性、真实主备数据库自动切换、K8s 网络隔离、真实对象存储/WORM、现网准入与 50,000 EPS（NFR-PERF-03，属 R3/M4）不在本基线结论内，统一由项目收尾阶段统一规划承接，不静默降低门槛；改进项跟踪见 Issue #269（Syslog 队列目标硬件复验）、#270（主备切换连接池/超时复验）、#271（项目收尾阶段 owner/输入/窗口冻结）；目标环境执行步骤见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)。
+- 开发态使用模拟厂商适配器、单机 Compose 与合成终端；24 小时稳定性、真实主备数据库自动切换、K8s 网络隔离、真实对象存储/WORM、现网准入与 50,000 EPS（NFR-PERF-03，属 R3/M4）不在本基线结论内，统一由 M6 生产级验收承接，不静默降低门槛；改进项跟踪见 Issue #269（Syslog 队列目标硬件复验）、#270（主备切换连接池/超时复验）、#271（M6 生产级验收 owner/输入/窗口冻结）；目标环境执行步骤见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)。
