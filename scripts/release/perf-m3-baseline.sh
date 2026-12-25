@@ -21,6 +21,7 @@ STEADY_MS="${M3_STEADY_MS:-600000}"
 BURST_MS="${M3_BURST_MS:-60000}"
 BURST_MULTIPLIER="${M3_BURST_MULTIPLIER:-3}"
 SOAK_CYCLES="${M3_SOAK_CYCLES:-1}"
+RATE_EPS="${M3_RATE_EPS:-0}"
 TIMEOUT_SECONDS="${M3_TIMEOUT_SECONDS:-1800}"
 ENFORCE="${M3_ENFORCE:-1}"
 COUNT_STEP_SECONDS="${M3_STATS_INTERVAL_SECONDS:-0.5}"
@@ -45,6 +46,14 @@ docker info >/dev/null 2>&1 || { echo "FAIL Docker daemon 不可用" >&2; exit 1
   echo "FAIL 阶段参数非法: steady=${STEADY_MS} burst=${BURST_MS} multiplier=${BURST_MULTIPLIER} soak=${SOAK_CYCLES}" >&2
   exit 1
 }
+[[ "${RATE_EPS}" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
+  echo "FAIL M3_RATE_EPS 必须为非负数字: ${RATE_EPS}" >&2
+  exit 1
+}
+RATE_NOTE=""
+if [[ "${RATE_EPS}" != "0" ]]; then
+  RATE_NOTE="; rate_eps=${RATE_EPS}"
+fi
 
 COMPOSE_FILE="deploy/compose/docker-compose.dev.yml"
 COMPOSE_MAINLINE="tests/e2e/docker-compose.mainline.yml"
@@ -64,7 +73,7 @@ WORKTREE_HASH="$( { git diff --binary -- "${CODE_PATHS[@]}"; git ls-files --othe
   echo "hash_scope=code-paths (${CODE_PATHS[*]})"
   git status --short -- "${CODE_PATHS[@]}"
 } > "${ARTIFACT_DIR}/git-info.txt"
-echo "==> M3 合成负载基线 SHA=${SHA} worktree_dirty=${WORKTREE_DIRTY} worktree_hash=${WORKTREE_HASH} devices=${DEVICES} (syslog=${SYSLOG_DEVICES}, http=${HTTP_DEVICES}) steady_ms=${STEADY_MS} burst_ms=${BURST_MS} burst_multiplier=${BURST_MULTIPLIER} soak_cycles=${SOAK_CYCLES}"
+echo "==> M3/M4 合成负载基线 SHA=${SHA} worktree_dirty=${WORKTREE_DIRTY} worktree_hash=${WORKTREE_HASH} devices=${DEVICES} (syslog=${SYSLOG_DEVICES}, http=${HTTP_DEVICES}) steady_ms=${STEADY_MS} burst_ms=${BURST_MS} burst_multiplier=${BURST_MULTIPLIER} soak_cycles=${SOAK_CYCLES} rate_eps=${RATE_EPS}"
 
 cleanup() {
   local status=$?
@@ -95,12 +104,12 @@ wait_http() {
 }
 
 python3 - "${ARTIFACT_DIR}/run-params.json" "${RUN_ID}" "${SHA}" "${DEVICES}" "${SYSLOG_DEVICES}" "${HTTP_DEVICES}" \
-  "${STEADY_MS}" "${BURST_MS}" "${BURST_MULTIPLIER}" "${SOAK_CYCLES}" "${TENANT_ID}" "${REGION_ID}" <<'PY'
+  "${STEADY_MS}" "${BURST_MS}" "${BURST_MULTIPLIER}" "${SOAK_CYCLES}" "${TENANT_ID}" "${REGION_ID}" "${RATE_EPS}" <<'PY'
 import json
 import sys
 
 (path, run_id, sha, devices, syslog_devices, http_devices, steady_ms,
- burst_ms, burst_multiplier, soak_cycles, tenant, region) = sys.argv[1:13]
+ burst_ms, burst_multiplier, soak_cycles, tenant, region, rate_eps) = sys.argv[1:14]
 payload = {
     "runId": run_id,
     "baselineSha": sha,
@@ -111,9 +120,10 @@ payload = {
     "burstMs": int(burst_ms),
     "burstMultiplier": int(burst_multiplier),
     "soakCycles": int(soak_cycles),
+    "rateEps": float(rate_eps) if float(rate_eps) > 0 else None,
     "tenantId": tenant,
     "regionId": region,
-    "loadModel": "M3: all synthetic terminals emit 1 steady event across steadyMs; burst emits burstMultiplier x steady rate for burstMs; optional soak cycles repeat steady",
+    "loadModel": "M4/M3: all synthetic terminals emit 1 steady event across steadyMs unless rateEps override; burst emits burstMultiplier x steady rate for burstMs; optional soak cycles repeat steady",
 }
 with open(path, "w", encoding="utf-8") as handle:
     json.dump(payload, handle, ensure_ascii=False, indent=2)
@@ -307,6 +317,7 @@ python3 tests/e2e/m3_load.py write-http \
   --devices "${DEVICES}" --syslog-devices "${SYSLOG_DEVICES}" \
   --steady-ms "${STEADY_MS}" --burst-ms "${BURST_MS}" \
   --burst-multiplier "${BURST_MULTIPLIER}" --soak-cycles "${SOAK_CYCLES}" \
+  --rate-eps "${RATE_EPS}" \
   --start-ms "${START_MS}" --artifact-dir "${ARTIFACT_DIR}" --output "${ARTIFACT_DIR}/http-records.json"
 EXPECTED_EVENTS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["expectedEvents"])' "${ARTIFACT_DIR}/m3-phases.json")"
 EXPECTED_ACTIONS="${DEVICES}"
@@ -320,6 +331,7 @@ rm -f "${SENDER_RC_FILE}"
     --devices "${DEVICES}" --syslog-devices "${SYSLOG_DEVICES}" \
     --steady-ms "${STEADY_MS}" --burst-ms "${BURST_MS}" \
     --burst-multiplier "${BURST_MULTIPLIER}" --soak-cycles "${SOAK_CYCLES}" \
+    --rate-eps "${RATE_EPS}" \
     --start-ms "${START_MS}" \
     --port "${E2E_SYSLOG_PORT}" --artifact-dir "${ARTIFACT_DIR}" \
     > "${ARTIFACT_DIR}/syslog-sender.log" 2>&1
@@ -475,8 +487,8 @@ python3 scripts/release/perf_analyze.py --artifact-dir "${ARTIFACT_DIR}" --devic
   --burst-end-ms "${BURST_END_MS}" --max-outbox-drain-ms 600000 \
   --error-rate-max 0.001 --success-rate-min 0.999 \
   --baseline-sha "${SHA}" \
-  --environment "dev-compose 单机本地合成负载（10k 终端口径；24h 稳态与目标环境上限在 M3-10 收尾专项）；代码工作区快照 worktree_dirty=${WORKTREE_DIRTY} worktree_hash=${WORKTREE_HASH}（不含 docs/README）" \
-  --title "M3-09 合成负载性能基线摘要（${DEVICES} 终端/稳态+${BURST_MULTIPLIER}倍突发）"
+  --environment "dev-compose 单机本地合成负载（${DEVICES} 终端口径${RATE_NOTE}；24h 稳态与目标环境容量/50,000 EPS 验收归 M6-05）；代码工作区快照 worktree_dirty=${WORKTREE_DIRTY} worktree_hash=${WORKTREE_HASH}（不含 docs/README）" \
+  --title "M4-01/M3-09 合成负载性能基线摘要（${DEVICES} 终端/稳态${RATE_NOTE}+${BURST_MULTIPLIER}倍突发）"
 echo "PERF_ARTIFACTS=${ARTIFACT_DIR}"
 echo "PERF_SHA=${SHA}"
-echo "PASS M3 合成负载性能基线完成（基线 ${SHA}，devices=${DEVICES}，事件=${EXPECTED_EVENTS}）"
+echo "PASS 合成负载性能基线完成（基线 ${SHA}，devices=${DEVICES}，事件=${EXPECTED_EVENTS}）"

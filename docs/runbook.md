@@ -1403,6 +1403,15 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 本地验证：`python3 scripts/release/cost_model.py --format markdown`、`python3 scripts/release/cost_model.py --format json --regions 2 --terminals-per-region 50000 --reserve-ratio 0.15 --environment staging`、`python3 -m unittest scripts/release/test_cost_model.py`、`python3 scripts/check_docs.py`、`make verify-strict`。
 - 边界：开发态仅提供参数化核算模型、分摊口径与优化清单，不采集目标环境真实账单/报价；目标环境真实成本数据核算、单终端年化成本目标评审与采购决策归 M6-08；`docs/cost-model.md` 由脚本生成，修改默认配置后需重新生成以保持文档同步（单测校验一致）。
 
+### 4.61 10 万终端/50,000 EPS 开发态容量模型与合成负载基线（M4-01、NFR-PERF-01~05、系统设计 §10）
+
+- 容量模型：`scripts/release/capacity_model.py` 读取 `scripts/release/capacity-model.default.json`，按系统设计 §10.1 计算 100,000 终端/区域、平均 33,333.33 EPS、3× 设计峰值 100,000 EPS 与 50,000 EPS 目标峰值下的分区、存储、连接池、数据面流水线 CPU 余量、瓶颈定位与灵敏度；报告由脚本生成至 [capacity-model-m4.md](capacity-model-m4.md)（单测校验文档与输出一致）。支持 `--terminals-per-region`、`--peak-eps`、`--reserve-ratio` 覆盖与 `--format json|markdown`。
+- 默认模型结论（20% 余量）：分区按写带宽 12 / 消费并行 60 / 最小 64 取 64（扩容目标 128），承载峰值 128,000 EPS（扩容后 256,000 EPS），相对 10 万终端 ×3 峰值余量 28.0%；Kafka 保留 3 天 ×3 副本需 5,932.62 GiB（现有 3×1TB=3,072 GiB，瓶颈，需单节点 ≥2TB 或等效分层存储）；对象存储 30 天需 19,775.39 GiB（约 19.3 TiB，按容量规划）；PG 热数据按 2,048 B/事件、1 天需 6,591.80 GiB（现有 500 GiB，仅约 1.82 小时热数据，瓶颈，需 TTL/分区归档到对象存储或时序库并校准保留窗口）；连接池按 18 副本 ×20 +20 运维预留 =380 连接、推荐 `max_connections` 475（现有 100，瓶颈，需 PgBouncer 或调大上限并复核内存约 3.71 GiB）；数据面流水线规划 46 vCPU，目标 50,000 EPS 需 30 vCPU（含余量，利用率 54.4%、余量 34.8%，标准化/检测 4 副本，满足），10 万终端 ×3 峰值 100,000 EPS 需 60 vCPU（瓶颈，标准化/检测需扩容至 12 副本）。全部瓶颈项标注缓解措施并移交 M6-05。
+- 可配置合成负载：`tests/e2e/m3_load.py` 新增 `--rate-eps`（稳态总 EPS；须覆盖全部终端）并与 `--devices`/`--syslog-devices`/`--steady-ms`/`--burst-ms`/`--burst-multiplier`/`--soak-cycles` 组合；`scripts/release/perf-m3-baseline.sh` 支持 `M3_DEVICES`、`M3_RATE_EPS`、`M3_STEADY_MS`、`M3_BURST_MS`、`M3_BURST_MULTIPLIER`、`M3_SOAK_CYCLES`、`M3_TIMEOUT_SECONDS` 等环境变量，输出逐事件明细、P50/P95/P99、错误率、成功率、Outbox 积压与排空时间、资源采样与 API 读时延；默认参数保持 M3-09 的 10,000 终端/600s/3× 突发口径。
+- 开发态短时验证：在干净代码基线 `d5fef1b`（`worktree_dirty=0`、`worktree_hash=e3b0c44298fc1c14`）上完成两次可配置短时运行（原始产物 `.artifacts/perf-m4-baseline/`、`.artifacts/perf-m4-probe/`，未纳入 Git）：① 基线（1000 终端、20 EPS 稳态 60s + 2× 突发 10s，共 1600 事件/1000 唯一动作）PASS：检测 P95 354.063ms/P99 438.705ms、处置 P95 2027.551ms、API 读 P95 7.42/13.009ms、成功率 1.0、错误率 0、Outbox 峰值积压 11/排空 909ms；② 速率探测（2000 终端、100 EPS 稳态 30s + 3× 突发 10s，共 6000 事件/2000 唯一动作）正确性/API/积压排空正常但延迟门槛 FAIL：检测 P95 32,682ms/P99 35,522ms、处置 P95 64,002ms，定位为本地单机 PostgreSQL CPU 354.74% 与 Kafka 203.26% 饱和（规则评估管道 P95 25.011ms 未饱和），已按未达标项移交 M6-05，不在 M4 宣称达标。完整命令、环境与数据见 [perf-m4-baseline.md](perf-m4-baseline.md)，开发态结果不外推为目标环境验证。
+- 本地验证：`python3 -m unittest scripts/release/test_capacity_model.py`、`python3 scripts/release/capacity_model.py --format markdown`、`bash scripts/release/perf-m3-baseline.sh`（或按 `M3_*` 参数短时验证）、`python3 scripts/check_docs.py`、`make verify-strict`。
+- 边界：本模型与本地短时验证仅用于 M4 开发态容量规划、瓶颈定位与 M6 移交输入；不得外推为 100,000 终端/50,000 EPS 已在目标环境验证或作为硬件采购承诺；目标环境真实压测、参数校准与 NFR-PERF-01~05 达标验收归 M6-05。
+
 ## 5. 故障处置
 
 | 现象 | 首查 | 处置 |

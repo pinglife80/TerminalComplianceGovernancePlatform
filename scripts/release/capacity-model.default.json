@@ -1,0 +1,71 @@
+{
+  "version": "1.0",
+  "target": {
+    "terminalsPerRegion": 100000,
+    "regionsTarget": 20,
+    "peakEpsTarget": 50000,
+    "onlineRate": 0.6,
+    "eventsPerDeviceHour": 2000,
+    "peakMultiplier": 3,
+    "eventSizeKb": 1,
+    "compressionRatio": 5,
+    "reserveRatio": 0.2,
+    "latencyP95Ms": 10000,
+    "latencyP99Ms": 30000,
+    "enforcementP95Ms": 5000,
+    "readApiP95Ms": 300,
+    "errorRateMax": 0.001
+  },
+  "partitions": {
+    "minPartitions": 64,
+    "expandTargetPartitions": 128,
+    "writeBandwidthMbPerSec": 10,
+    "consumeEpsPerPartition": 2000,
+    "kafkaRetentionDays": 3,
+    "replicationFactor": 3
+  },
+  "storage": {
+    "objectRetentionDays": 30,
+    "pgHotRetentionDays": 1,
+    "pgBytesPerEvent": 2048,
+    "provisionedKafkaStorageGib": 3072,
+    "provisionedPostgresStorageGib": 500,
+    "provisionedTsdbStorageGib": 2048
+  },
+  "pipeline": {
+    "epsPerVcpu": 2000,
+    "groups": [
+      {
+        "id": "ingest",
+        "name": "接入服务",
+        "replicas": 4,
+        "coresPerReplica": 2
+      },
+      {
+        "id": "normalization-detection",
+        "name": "标准化与检测",
+        "replicas": 8,
+        "coresPerReplica": 4
+      },
+      {
+        "id": "enforcement",
+        "name": "执行服务",
+        "replicas": 3,
+        "coresPerReplica": 2
+      }
+    ]
+  },
+  "connectionPool": {
+    "poolMaxPerReplica": 20,
+    "opsReserveConnections": 20,
+    "maxUtilization": 0.8,
+    "memoryPerConnectionMb": 10,
+    "provisionedMaxConnections": 100,
+    "replicas": {
+      "ingest": 4,
+      "normalization-detection": 8,
+      "enforcement": 3,
+      "control-plane": 3
+    }
+  }
+}
