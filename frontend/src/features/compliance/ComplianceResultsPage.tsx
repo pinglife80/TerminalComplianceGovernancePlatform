@@ -533,7 +533,7 @@ export default function ComplianceResultsPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="检测结果"
+        titleKey="page.compliance-results"
         description={`检测结果按区域隔离展示，证据字段已在服务端脱敏。当前区域：${region.name}。`}
         extra={
           <Button

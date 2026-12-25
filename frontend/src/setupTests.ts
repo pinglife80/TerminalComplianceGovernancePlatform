@@ -46,11 +46,19 @@ testMessage.destroy = destroyTestMessages;
 let emergencyStopStatus: Record<string, unknown> | null = null;
 let alertMaintenanceWindows: Record<string, unknown>[] | null = null;
 let ipPools: Record<string, unknown>[] | null = null;
+let portalConfigs: Map<string, Record<string, unknown>> | null = null;
 
 afterEach(async () => {
   emergencyStopStatus = null;
   alertMaintenanceWindows = null;
   ipPools = null;
+  portalConfigs = null;
+  try {
+    window.localStorage.removeItem("tcgp.portal.locale");
+    window.localStorage.removeItem("tcgp.portal.timezone");
+  } catch {
+    // 忽略禁用存储环境
+  }
   destroyTestMessages();
   cleanup();
   await vi.dynamicImportSettled();
@@ -921,11 +929,148 @@ function demoRun(regionId: string, taskId: string, overrides: Record<string, unk
   };
 }
 
+function portalConfigFixture(
+  tenantId: string,
+  regionId: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    tenantId,
+    regionId,
+    brandName: "终端合规治理平台",
+    logoText: "TCGP",
+    themePrimaryColor: "#1f5eff",
+    themeHeaderBg: "#0b1b3a",
+    themeSiderBg: "#0b1b3a",
+    defaultLocale: "zh-CN",
+    timezone: "Asia/Shanghai",
+    copy: {},
+    version: 0,
+    updatedBy: null,
+    updatedAt: null,
+    ...overrides,
+  };
+}
+
+function portalConfigFor(tenantId: string, regionId: string) {
+  portalConfigs ??= new Map<string, Record<string, unknown>>();
+  const key = `${tenantId}:${regionId}`;
+  let config = portalConfigs.get(key);
+  if (!config) {
+    config = portalConfigFixture(tenantId, regionId);
+    portalConfigs.set(key, config);
+  }
+  return config;
+}
+
+function eventStreamResponse(init?: RequestInit, tenantId?: string, regionId?: string): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const ready = {
+        eventId: "evt-ready",
+        type: "ready",
+        tenantId,
+        regionId,
+        at: new Date().toISOString(),
+      };
+      controller.enqueue(
+        encoder.encode(`event: ready\ndata: ${JSON.stringify(ready)}\n\n`),
+      );
+      const signal = init?.signal;
+      const abort = () => {
+        try {
+          controller.error(new DOMException("Aborted", "AbortError"));
+        } catch {
+          // 流已关闭
+        }
+      };
+      if (signal) {
+        if (signal.aborted) {
+          abort();
+          return;
+        }
+        signal.addEventListener("abort", abort, { once: true });
+      }
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), "http://localhost");
   const regionId = regionOf(init, url);
   const { page, pageSize } = pagingOf(url);
   const method = (init?.method ?? "GET").toUpperCase();
+  const tenantId = tenantOf(regionId);
+
+  if (url.pathname === "/api/v1/bff/events" && method === "GET") {
+    return eventStreamResponse(init, tenantId, regionId);
+  }
+
+  if (url.pathname === "/api/v1/portal/config" && method === "GET") {
+    return json(portalConfigFor(tenantId, regionId));
+  }
+  if (url.pathname === "/api/v1/portal/config" && method === "POST") {
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+      string,
+      unknown
+    >;
+    const colorPattern = /^#[0-9a-fA-F]{6}$/;
+    const colors = [
+      body.themePrimaryColor,
+      body.themeHeaderBg,
+      body.themeSiderBg,
+    ].map((value) => String(value ?? ""));
+    if (
+      !String(body.brandName ?? "").trim() ||
+      colors.some((value) => !colorPattern.test(value)) ||
+      (body.defaultLocale !== "zh-CN" && body.defaultLocale !== "en-US")
+    ) {
+      return json(
+        {
+          code: "VAL_422",
+          message: "请求参数或正文校验失败",
+          details: [{ field: "brandName", reason: "门户配置参数非法" }],
+          traceId: "mock-trace-val",
+          retryable: false,
+        },
+        422,
+      );
+    }
+    const current = portalConfigFor(tenantId, regionId);
+    const saved = {
+      ...current,
+      brandName: String(body.brandName).trim(),
+      logoText: String(body.logoText ?? current.logoText),
+      themePrimaryColor: String(body.themePrimaryColor).toLowerCase(),
+      themeHeaderBg: String(body.themeHeaderBg).toLowerCase(),
+      themeSiderBg: String(body.themeSiderBg).toLowerCase(),
+      defaultLocale: body.defaultLocale,
+      timezone: String(body.timezone ?? current.timezone),
+      copy: (body.copy ?? {}) as Record<string, Record<string, string>>,
+      version: Number(current.version ?? 0) + 1,
+      updatedBy: "portal-demo",
+      updatedAt: new Date().toISOString(),
+    };
+    portalConfigs ??= new Map();
+    portalConfigs.set(`${tenantId}:${regionId}`, saved);
+    return json(saved);
+  }
+  if (url.pathname === "/api/v1/portal/config:reset" && method === "POST") {
+    const current = portalConfigFor(tenantId, regionId);
+    const reset = portalConfigFixture(tenantId, regionId, {
+      version: Number(current.version ?? 0) + 1,
+      updatedBy: "portal-demo",
+      updatedAt: new Date().toISOString(),
+    });
+    portalConfigs ??= new Map();
+    portalConfigs.set(`${tenantId}:${regionId}`, reset);
+    return json(reset);
+  }
 
   if (url.pathname === "/api/v1/auth/session" && method === "GET") {
     // 单测默认模拟本地 dev 后端（OIDC 未启用），门户回退到测试身份选择器。

@@ -799,7 +799,7 @@ export default function DeviceListPage() {
     <AntdApp>
       <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="设备资产"
+        titleKey="page.devices"
         description={`设备列表按当前租户与区域收敛，L3 字段默认脱敏。当前区域：${region.name}。`}
         extra={
           <Space wrap>

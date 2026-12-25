@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import {
+  COPY_KEYS,
+  MESSAGES,
+  PORTAL_LOCALES,
+  interpolate,
+  normalizeLocale,
+  translate,
+} from "./i18n";
+
+describe("门户国际化与文案覆盖（NFR-I18N-01、FR-POR-03）", () => {
+  it("仅接受受支持的两种语言", () => {
+    expect(normalizeLocale("zh-CN")).toBe("zh-CN");
+    expect(normalizeLocale("en-US")).toBe("en-US");
+    expect(normalizeLocale("en")).toBeNull();
+    expect(normalizeLocale("")).toBeNull();
+    expect(normalizeLocale(null)).toBeNull();
+    expect([...PORTAL_LOCALES]).toEqual(["zh-CN", "en-US"]);
+  });
+
+  it("两种语言的内置文案键集合完整且导航可翻译", () => {
+    for (const locale of PORTAL_LOCALES) {
+      for (const key of [
+        "app.title",
+        "nav.devices",
+        "nav.alerts",
+        "page.settings",
+        "header.locale",
+        "header.timezone",
+        "realtime.connected",
+        "realtime.polling",
+        "login.button",
+        ...COPY_KEYS.map((item) => `portal.copyKey.${item}`),
+      ]) {
+        expect(MESSAGES[locale][key], `${locale}:${key}`).toBeTruthy();
+      }
+    }
+    expect(translate("zh-CN", "nav.devices")).toBe("设备资产");
+    expect(translate("en-US", "nav.devices")).toBe("Devices");
+  });
+
+  it("文案覆盖优先于内置文案与品牌名称", () => {
+    const copy = {
+      "zh-CN": {
+        "app.title": "园区合规门户",
+        "notice.banner": "计划维护窗口：周六 02:00-03:00",
+      },
+    };
+    expect(translate("zh-CN", "app.title", { copy, brandName: "华东制造集团" })).toBe(
+      "园区合规门户",
+    );
+    expect(translate("zh-CN", "notice.banner", { copy })).toBe(
+      "计划维护窗口：周六 02:00-03:00",
+    );
+  });
+
+  it("未覆盖标题时使用租户品牌名称，缺失键回退中文", () => {
+    expect(translate("zh-CN", "app.title", { brandName: "ACME 合规云" })).toBe("ACME 合规云");
+    expect(translate("en-US", "login.title", { brandName: "ACME Cloud" })).toBe("ACME Cloud");
+    expect(translate("en-US", "app.title")).toBe(MESSAGES["en-US"]["app.title"]);
+    expect(translate("en-US", "unknown.key")).toBe("unknown.key");
+    expect(translate("en-US", "nav.devices", { copy: { "en-US": { "nav.devices": "" } } })).toBe(
+      "Devices",
+    );
+  });
+
+  it("支持占位符插值且保留未知占位符", () => {
+    expect(interpolate("当前身份：{role}，区域：{region}", { role: "区域运营" })).toBe(
+      "当前身份：区域运营，区域：{region}",
+    );
+    expect(interpolate("无占位符", { role: "x" })).toBe("无占位符");
+  });
+});

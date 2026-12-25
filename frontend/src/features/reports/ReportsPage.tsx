@@ -673,7 +673,7 @@ export default function ReportsPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="运营报表与订阅"
+        titleKey="page.reports"
         description={`按租户/区域/规则维度出具合规率、覆盖率、处置率与误报率，支持同租户区域对比聚合与定时订阅投递。当前数据范围：${tenant.name} / ${region.name}。`}
         extra={
           <Button

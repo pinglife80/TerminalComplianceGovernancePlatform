@@ -474,7 +474,7 @@ export default function ActionStatusPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="处置状态"
+        titleKey="page.actions"
         description={`跟踪异步处置指令状态机与审批流程：待审批动作、双人复核/单人替代、生效窗口与逾期状态。当前区域：${region.name}。`}
         extra={
           <Button onClick={() => void query.refetch()} disabled={!canRead}>

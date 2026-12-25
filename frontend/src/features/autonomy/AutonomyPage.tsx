@@ -307,7 +307,7 @@ export default function AutonomyPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="区域自治对账"
+        titleKey="page.autonomy"
         description={`区域期望/实际版本对账、离线缓存与事件缓冲、连续失败升级告警与冲突人工确认。当前区域：${region.name}。`}
         extra={
           <Space wrap>

@@ -884,6 +884,25 @@ function configVersionFixture(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function portalConfigFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    brandName: "终端合规治理平台",
+    logoText: "TCGP",
+    themePrimaryColor: "#1f5eff",
+    themeHeaderBg: "#0b1b3a",
+    themeSiderBg: "#0b1b3a",
+    defaultLocale: "zh-CN",
+    timezone: "Asia/Shanghai",
+    copy: {},
+    version: 0,
+    updatedBy: null,
+    updatedAt: null,
+    ...overrides,
+  };
+}
+
 function tenantGovernanceFixture(overrides: Record<string, unknown> = {}) {
   return {
     tenantId: TENANT_ID,
@@ -1482,6 +1501,7 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
   const mode = options.mode ?? "success";
   const authMode = options.authMode ?? "dev";
   const mutationMode = options.mutationMode ?? "success";
+  const portalConfigs = new Map<string, Record<string, unknown>>();
   let openGate: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
     openGate = () => resolve();
@@ -1827,6 +1847,96 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         return;
       }
       await fulfill(route, 404, apiErrorBody("RES_404", "认证端点不存在", "not_found"));
+      return;
+    }
+
+    if (path === "/api/v1/bff/events" && method === "GET") {
+      // 模拟保持打开的 SSE 连接，避免测试期间触发无意义断线重连与轮询降级。
+      await new Promise<void>((resolve) => {
+        if (page.isClosed()) {
+          resolve();
+          return;
+        }
+        page.once("close", () => resolve());
+      });
+      try {
+        await route.abort();
+      } catch {
+        // 页面已关闭时路由可能已被销毁
+      }
+      return;
+    }
+
+    const portalTenantId = headers["x-tenant-id"] ?? TENANT_ID;
+    const portalRegionId = headers["x-region-id"] ?? REGION_ID;
+    const portalKey = `${portalTenantId}:${portalRegionId}`;
+    const currentPortalConfig = () => {
+      let config = portalConfigs.get(portalKey);
+      if (!config) {
+        config = portalConfigFixture({ tenantId: portalTenantId, regionId: portalRegionId });
+        portalConfigs.set(portalKey, config);
+      }
+      return config;
+    };
+
+    if (path === "/api/v1/portal/config" && method === "GET") {
+      await fulfill(route, 200, currentPortalConfig());
+      return;
+    }
+    if (path === "/api/v1/portal/config" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const colorPattern = /^#[0-9a-fA-F]{6}$/;
+      const colors = [body.themePrimaryColor, body.themeHeaderBg, body.themeSiderBg].map((value) =>
+        String(value ?? ""),
+      );
+      if (
+        !String(body.brandName ?? "").trim() ||
+        colors.some((value) => !colorPattern.test(value)) ||
+        (body.defaultLocale !== "zh-CN" && body.defaultLocale !== "en-US")
+      ) {
+        await fulfill(route, 422, apiErrorBody("VAL_422", "请求参数或正文校验失败", "portal_config"));
+        return;
+      }
+      const current = currentPortalConfig();
+      const saved = {
+        ...current,
+        brandName: String(body.brandName).trim(),
+        logoText: String(body.logoText ?? current.logoText),
+        themePrimaryColor: String(body.themePrimaryColor).toLowerCase(),
+        themeHeaderBg: String(body.themeHeaderBg).toLowerCase(),
+        themeSiderBg: String(body.themeSiderBg).toLowerCase(),
+        defaultLocale: body.defaultLocale,
+        timezone: String(body.timezone ?? current.timezone),
+        copy: (body.copy ?? {}) as Record<string, Record<string, string>>,
+        version: Number(current.version ?? 0) + 1,
+        updatedBy: "oidc-admin-001",
+        updatedAt: NOW,
+      };
+      portalConfigs.set(portalKey, saved);
+      await fulfill(route, 200, saved);
+      return;
+    }
+    if (path === "/api/v1/portal/config:reset" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const current = currentPortalConfig();
+      const reset = portalConfigFixture({
+        tenantId: portalTenantId,
+        regionId: portalRegionId,
+        version: Number(current.version ?? 0) + 1,
+        updatedBy: "oidc-admin-001",
+        updatedAt: NOW,
+      });
+      portalConfigs.set(portalKey, reset);
+      await fulfill(route, 200, reset);
       return;
     }
 

@@ -34,6 +34,7 @@ import { DataTable, type DataTableColumn } from "../../shared/components/DataTab
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
+import PortalAppearancePanel from "./PortalAppearancePanel";
 
 const CROSS_BORDER_OPTIONS: { value: CrossBorderPolicy; label: string }[] = [
   { value: "ALLOW", label: "允许（ALLOW）" },
@@ -317,7 +318,7 @@ export default function SettingsPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="系统设置"
+        titleKey="page.settings"
         description="租户与区域治理配置：时区、数据留存天数、跨境策略与启停状态；跨区域访问受数据域约束并写入审计。"
         extra={
           <Button
@@ -331,6 +332,7 @@ export default function SettingsPage() {
       />
       {readOnly ? <Alert type="info" showIcon message="当前角色只读：仅可查看租户与区域治理配置。" /> : null}
       {notice ? <Alert type="success" showIcon message={notice} /> : null}
+      <PortalAppearancePanel key={`${tenant.id}-${region.id}`} />
       <Card title="租户与区域治理">
         <AsyncPage
           loading={canRead && query.isPending}

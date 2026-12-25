@@ -147,7 +147,7 @@ export default function AccessPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
-        title="用户与权限管理"
+        titleKey="page.access"
         description={`企业 IdP 管理用户与组成员，平台按 OIDC 组映射授权；本页只读展示当前租户/区域的角色-权限矩阵与组映射。当前数据范围：${tenant.name} / ${region.name}。`}
       />
 
