@@ -45,9 +45,10 @@ func (w *PostgresAuditWriter) RecordConfigSnapshotCreated(
 			var exists bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (
 				SELECT 1 FROM audit_record
-				WHERE tenant_id = $1 AND chain_scope = $2 AND action = $3
-				  AND after_state->>'snapshot_id' = $4)`,
+				WHERE tenant_id = $1 AND chain_scope = $2 AND resource = $3 AND action = $4
+				  AND after_state->>'snapshot_id' = $5)`,
 				scope.TenantID, "region:"+scope.RegionID,
+				"device:"+snapshot.DeviceIDHash,
 				"device.config_snapshot.create", snapshot.SnapshotID).Scan(&exists); err != nil {
 				return false, err
 			}
@@ -101,9 +102,10 @@ func (w *PostgresAuditWriter) RecordConfigSnapshotRestored(
 			var exists bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (
 				SELECT 1 FROM audit_record
-				WHERE tenant_id = $1 AND chain_scope = $2 AND action = $3
-				  AND after_state->>'pre_restore_snapshot_id' = $4)`,
+				WHERE tenant_id = $1 AND chain_scope = $2 AND resource = $3 AND action = $4
+				  AND after_state->>'pre_restore_snapshot_id' = $5)`,
 				scope.TenantID, "region:"+scope.RegionID,
+				"device:"+snapshot.DeviceIDHash,
 				"device.config_snapshot.restore", result.PreRestoreSnapshotID).Scan(&exists); err != nil {
 				return false, err
 			}
