@@ -79,9 +79,6 @@ func parseBeatsPluginConfig(cfg map[string]any) (beatsPluginConfig, error) {
 		return config, errors.New("beats plugin: maxUnackedFrames must be between 1 and 65536")
 	}
 	config.MaxUnackedFrames = maxUnacked
-	if config.TLS, err = parseAdapterTLSConfig(cfg, "beats"); err != nil {
-		return config, err
-	}
 	return config, nil
 }
 
@@ -110,6 +107,9 @@ func (p *BeatsPlugin) Initialize(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if parsed.TLS, err = parseAdapterTLSConfig(cfg, "beats"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.cfg = parsed
 	p.initialized = true
@@ -123,11 +123,15 @@ func (p *BeatsPlugin) UpdateConfig(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAdapterTLSUpdateAllowed(cfg, "beats"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	if !p.initialized {
 		p.mu.Unlock()
 		return errors.New("beats plugin: not initialized")
 	}
+	parsed.TLS = p.cfg.TLS
 	p.cfg = parsed
 	if p.running && p.updateCh != nil {
 		select {

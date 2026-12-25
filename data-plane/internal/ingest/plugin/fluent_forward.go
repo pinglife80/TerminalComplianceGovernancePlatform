@@ -62,9 +62,6 @@ func parseFluentForwardPluginConfig(cfg map[string]any) (fluentForwardPluginConf
 	if config.ReadTimeout <= 0 {
 		return config, errors.New("fluent_forward plugin: readTimeout must be positive")
 	}
-	if config.TLS, err = parseAdapterTLSConfig(cfg, "fluent_forward"); err != nil {
-		return config, err
-	}
 	return config, nil
 }
 
@@ -94,6 +91,9 @@ func (p *FluentForwardPlugin) Initialize(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if parsed.TLS, err = parseAdapterTLSConfig(cfg, "fluent_forward"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.cfg = parsed
 	p.initialized = true
@@ -107,11 +107,15 @@ func (p *FluentForwardPlugin) UpdateConfig(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAdapterTLSUpdateAllowed(cfg, "fluent_forward"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	if !p.initialized {
 		p.mu.Unlock()
 		return errors.New("fluent_forward plugin: not initialized")
 	}
+	parsed.TLS = p.cfg.TLS
 	p.cfg = parsed
 	if p.running && p.updateCh != nil {
 		select {

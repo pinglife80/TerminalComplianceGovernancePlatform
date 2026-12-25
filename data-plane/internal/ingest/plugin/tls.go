@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 )
 
@@ -38,6 +39,23 @@ func parseAdapterTLSConfig(cfg map[string]any, pluginName string) (adapterTLSCon
 	return config, nil
 }
 
+// ensureAdapterTLSUpdateAllowed 拒绝通过运行期配置热更新（HTTP PUT /api/v1/ingest/plugins/{name}/config）
+// 修改 TLS 证书/私钥/客户端 CA 文件路径：这些路径只能来自启动环境变量与 Secret 挂载，
+// 运行期证书轮换通过替换磁盘文件触发进程内热加载完成。
+func ensureAdapterTLSUpdateAllowed(cfg map[string]any, pluginName string) error {
+	for _, key := range []string{"tlsCertFile", "tlsKeyFile", "tlsClientCAFile"} {
+		value, exists := cfg[key]
+		if !exists || value == nil {
+			continue
+		}
+		text, ok := value.(string)
+		if !ok || strings.TrimSpace(text) != "" {
+			return fmt.Errorf("%s plugin: %s cannot be changed via runtime config; rotate certificate files on disk instead", pluginName, key)
+		}
+	}
+	return nil
+}
+
 func (config adapterTLSConfig) Enabled() bool {
 	return config.CertFile != "" || config.KeyFile != "" || config.ClientCAFile != ""
 }
@@ -46,12 +64,10 @@ func (config adapterTLSConfig) Validate() error {
 	if config.CertFile == "" || config.KeyFile == "" {
 		return errors.New("tlsCertFile and tlsKeyFile are required together")
 	}
-	// lgtm[go/path-injection] 证书路径来自受信任的运维配置，不来自请求输入。
 	if _, err := tls.LoadX509KeyPair(config.CertFile, config.KeyFile); err != nil {
 		return fmt.Errorf("load TLS server certificate: %w", err)
 	}
 	if config.ClientCAFile != "" {
-		// lgtm[go/path-injection] CA 路径来自受信任的运维配置，不来自请求输入。
 		caPEM, err := os.ReadFile(config.ClientCAFile)
 		if err != nil {
 			return fmt.Errorf("read TLS client CA: %w", err)
@@ -100,17 +116,14 @@ func (config adapterTLSConfig) ServerConfig(logger *log.Logger) (*tls.Config, er
 }
 
 func (reloader *tlsReloader) load() (tlsSnapshot, error) {
-	// lgtm[go/path-injection] 证书路径来自受信任的运维配置，不来自请求输入。
 	certFileInfo, err := os.Stat(reloader.config.CertFile)
 	if err != nil {
 		return tlsSnapshot{}, fmt.Errorf("stat TLS certificate: %w", err)
 	}
-	// lgtm[go/path-injection] 证书路径来自受信任的运维配置，不来自请求输入。
 	keyFileInfo, err := os.Stat(reloader.config.KeyFile)
 	if err != nil {
 		return tlsSnapshot{}, fmt.Errorf("stat TLS key: %w", err)
 	}
-	// lgtm[go/path-injection] 证书路径来自受信任的运维配置，不来自请求输入。
 	certificate, err := tls.LoadX509KeyPair(reloader.config.CertFile, reloader.config.KeyFile)
 	if err != nil {
 		return tlsSnapshot{}, fmt.Errorf("load TLS server certificate: %w", err)
@@ -119,12 +132,10 @@ func (reloader *tlsReloader) load() (tlsSnapshot, error) {
 		keyFileInfo.ModTime().UnixNano(), keyFileInfo.Size())
 	var pool *x509.CertPool
 	if reloader.config.ClientCAFile != "" {
-		// lgtm[go/path-injection] CA 路径来自受信任的运维配置，不来自请求输入。
 		caInfo, err := os.Stat(reloader.config.ClientCAFile)
 		if err != nil {
 			return tlsSnapshot{}, fmt.Errorf("stat TLS client CA: %w", err)
 		}
-		// lgtm[go/path-injection] CA 路径来自受信任的运维配置，不来自请求输入。
 		caPEM, err := os.ReadFile(reloader.config.ClientCAFile)
 		if err != nil {
 			return tlsSnapshot{}, fmt.Errorf("read TLS client CA: %w", err)
@@ -141,12 +152,10 @@ func (reloader *tlsReloader) load() (tlsSnapshot, error) {
 func (reloader *tlsReloader) clientConfig() (*tls.Config, error) {
 	reloader.mu.Lock()
 	defer reloader.mu.Unlock()
-	// lgtm[go/path-injection] 证书路径来自受信任的运维配置，不来自请求输入。
 	certInfo, err := os.Stat(reloader.config.CertFile)
 	if err != nil {
 		return nil, fmt.Errorf("stat TLS certificate: %w", err)
 	}
-	// lgtm[go/path-injection] 证书路径来自受信任的运维配置，不来自请求输入。
 	keyInfo, err := os.Stat(reloader.config.KeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("stat TLS key: %w", err)
@@ -154,7 +163,6 @@ func (reloader *tlsReloader) clientConfig() (*tls.Config, error) {
 	signature := fmt.Sprintf("%d:%d|%d:%d", certInfo.ModTime().UnixNano(), certInfo.Size(),
 		keyInfo.ModTime().UnixNano(), keyInfo.Size())
 	if reloader.config.ClientCAFile != "" {
-		// lgtm[go/path-injection] CA 路径来自受信任的运维配置，不来自请求输入。
 		caInfo, err := os.Stat(reloader.config.ClientCAFile)
 		if err != nil {
 			return nil, fmt.Errorf("stat TLS client CA: %w", err)

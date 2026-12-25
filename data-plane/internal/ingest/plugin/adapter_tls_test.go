@@ -26,28 +26,22 @@ func TestParseAdapterTLSConfigValidation_STD_ING_03(t *testing.T) {
 	const token = "adapter-tls-token-0123456789"
 	parsers := map[string]func(map[string]any) error{
 		"webhook": func(cfg map[string]any) error {
-			_, err := parseWebhookPluginConfig(cfg)
-			return err
+			return NewWebhookPlugin(nil).Initialize(cfg)
 		},
 		"prometheus_write": func(cfg map[string]any) error {
-			_, err := parsePrometheusWritePluginConfig(cfg)
-			return err
+			return NewPrometheusWritePlugin(nil).Initialize(cfg)
 		},
 		"otel_http": func(cfg map[string]any) error {
-			_, err := parseOTelHTTPPluginConfig(cfg)
-			return err
+			return NewOTelHTTPPlugin(nil).Initialize(cfg)
 		},
 		"influx_write": func(cfg map[string]any) error {
-			_, err := parseInfluxWritePluginConfig(cfg)
-			return err
+			return NewInfluxWritePlugin(nil).Initialize(cfg)
 		},
 		"fluent_forward": func(cfg map[string]any) error {
-			_, err := parseFluentForwardPluginConfig(cfg)
-			return err
+			return NewFluentForwardPlugin(nil).Initialize(cfg)
 		},
 		"beats": func(cfg map[string]any) error {
-			_, err := parseBeatsPluginConfig(cfg)
-			return err
+			return NewBeatsPlugin(nil).Initialize(cfg)
 		},
 	}
 	base := map[string]func() map[string]any{
@@ -99,6 +93,80 @@ func TestParseAdapterTLSConfigValidation_STD_ING_03(t *testing.T) {
 		if err := parse(badCA); err == nil {
 			t.Fatalf("%s: missing client CA must fail", name)
 		}
+	}
+}
+
+// STD-ING-03：TLS 证书/私钥/客户端 CA 路径只能来自启动配置，运行期热更新必须拒绝修改路径，
+// 未携带 TLS 字段的合法更新保留原有 TLS 配置。
+func TestAdapterUpdateConfigRejectsTLSPathChanges_STD_ING_03(t *testing.T) {
+	dir := t.TempDir()
+	bundle, err := testpki.Generate(dir, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("generate test pki: %v", err)
+	}
+	otherDir := t.TempDir()
+	otherBundle, err := testpki.Generate(otherDir, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("generate other pki: %v", err)
+	}
+	const token = "adapter-tls-token-0123456789"
+	factories := map[string]func() Plugin{
+		"webhook":          func() Plugin { return NewWebhookPlugin(nil) },
+		"prometheus_write": func() Plugin { return NewPrometheusWritePlugin(nil) },
+		"otel_http":        func() Plugin { return NewOTelHTTPPlugin(nil) },
+		"influx_write":     func() Plugin { return NewInfluxWritePlugin(nil) },
+		"fluent_forward":   func() Plugin { return NewFluentForwardPlugin(nil) },
+		"beats":            func() Plugin { return NewBeatsPlugin(nil) },
+	}
+	base := map[string]func() map[string]any{
+		"webhook":          func() map[string]any { return map[string]any{"addr": "127.0.0.1:0", "token": token} },
+		"prometheus_write": func() map[string]any { return map[string]any{"addr": "127.0.0.1:0", "token": token} },
+		"otel_http":        func() map[string]any { return map[string]any{"addr": "127.0.0.1:0", "token": token} },
+		"influx_write":     func() map[string]any { return map[string]any{"addr": "127.0.0.1:0", "token": token} },
+		"fluent_forward":   func() map[string]any { return map[string]any{"addr": "127.0.0.1:0"} },
+		"beats":            func() map[string]any { return map[string]any{"addr": "127.0.0.1:0"} },
+	}
+	for name, factory := range factories {
+		instance := factory()
+		initial := base[name]()
+		initial["tlsCertFile"] = bundle.ServerCertFile
+		initial["tlsKeyFile"] = bundle.ServerKeyFile
+		initial["tlsClientCAFile"] = bundle.CAFile
+		if err := instance.Initialize(initial); err != nil {
+			t.Fatalf("%s: initialize TLS plugin: %v", name, err)
+		}
+		attempt := base[name]()
+		attempt["tlsCertFile"] = otherBundle.ServerCertFile
+		attempt["tlsKeyFile"] = otherBundle.ServerKeyFile
+		attempt["tlsClientCAFile"] = otherBundle.CAFile
+		if err := instance.UpdateConfig(attempt); err == nil {
+			t.Fatalf("%s: runtime TLS path change must be rejected", name)
+		}
+		if err := instance.UpdateConfig(base[name]()); err != nil {
+			t.Fatalf("%s: runtime update without TLS keys must succeed: %v", name, err)
+		}
+		if got := adapterTLSForTest(instance); got.ClientCAFile != bundle.CAFile || got.CertFile != bundle.ServerCertFile {
+			t.Fatalf("%s: runtime update must preserve startup TLS config, got %+v", name, got)
+		}
+	}
+}
+
+func adapterTLSForTest(instance Plugin) adapterTLSConfig {
+	switch p := instance.(type) {
+	case *WebhookPlugin:
+		return p.cfg.TLS
+	case *PrometheusWritePlugin:
+		return p.cfg.TLS
+	case *OTelHTTPPlugin:
+		return p.cfg.TLS
+	case *InfluxWritePlugin:
+		return p.cfg.TLS
+	case *FluentForwardPlugin:
+		return p.cfg.TLS
+	case *BeatsPlugin:
+		return p.cfg.TLS
+	default:
+		return adapterTLSConfig{}
 	}
 }
 

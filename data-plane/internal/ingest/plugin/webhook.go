@@ -70,9 +70,6 @@ func parseWebhookPluginConfig(cfg map[string]any) (webhookPluginConfig, error) {
 		return config, errors.New("webhook plugin: maxBodyBytes must be between 1024 and 8388608")
 	}
 	config.MaxBodyBytes = int64(maxBody)
-	if config.TLS, err = parseAdapterTLSConfig(cfg, "webhook"); err != nil {
-		return config, err
-	}
 	return config, nil
 }
 
@@ -101,6 +98,9 @@ func (p *WebhookPlugin) Initialize(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if parsed.TLS, err = parseAdapterTLSConfig(cfg, "webhook"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.cfg = parsed
 	p.initialized = true
@@ -114,11 +114,15 @@ func (p *WebhookPlugin) UpdateConfig(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAdapterTLSUpdateAllowed(cfg, "webhook"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	if !p.initialized {
 		p.mu.Unlock()
 		return errors.New("webhook plugin: not initialized")
 	}
+	parsed.TLS = p.cfg.TLS
 	p.cfg = parsed
 	if p.running && p.updateCh != nil {
 		select {

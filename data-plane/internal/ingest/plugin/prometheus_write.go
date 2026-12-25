@@ -70,9 +70,6 @@ func parsePrometheusWritePluginConfig(cfg map[string]any) (prometheusWritePlugin
 		return config, errors.New("prometheus_write plugin: maxBodyBytes must be between 1024 and 16777216")
 	}
 	config.MaxBodyBytes = int64(maxBody)
-	if config.TLS, err = parseAdapterTLSConfig(cfg, "prometheus_write"); err != nil {
-		return config, err
-	}
 	return config, nil
 }
 
@@ -101,6 +98,9 @@ func (p *PrometheusWritePlugin) Initialize(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if parsed.TLS, err = parseAdapterTLSConfig(cfg, "prometheus_write"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.cfg = parsed
 	p.initialized = true
@@ -114,11 +114,15 @@ func (p *PrometheusWritePlugin) UpdateConfig(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAdapterTLSUpdateAllowed(cfg, "prometheus_write"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	if !p.initialized {
 		p.mu.Unlock()
 		return errors.New("prometheus_write plugin: not initialized")
 	}
+	parsed.TLS = p.cfg.TLS
 	p.cfg = parsed
 	if p.running && p.updateCh != nil {
 		select {
