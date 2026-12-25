@@ -448,7 +448,7 @@ bash scripts/release/smoke-staging.sh
 
 - 主链：`tests/e2e/staging-journey.sh`（已部署集群内真实 Syslog UDP + HTTP Pull、重复幂等、PostgreSQL/Outbox/Kafka、设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→删除数据面 Pod→RecoverPending 重试、审计与关联产物）；
 - 授权：`tests/e2e/staging-auth.sh`（租户/区域上下文、角色矩阵、规则写权限、L3 明文授权与审计、双链校验）；
-- Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程与门户页面五态/axe/安全回归；生产构建不启用测试身份选择器，需按目标环境 OIDC 或测试注入方式配置）；
+- Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程，并对本地 Vite dev 服务按 CI 同口径执行门户页面五态/axe/安全回归；本地 staging 浏览器 smoke 的已部署前端需显式 `--build-arg VITE_AUTH_MODE=dev-headers`，仅限本地测试身份注入，生产/发布流水线不得传入，见 [staging-k3s.md](staging-k3s.md) §12；目标环境按 OIDC 正式登录验收）；
 - 恢复：`tests/e2e/staging-recovery.sh`（控制面/数据面 Pod 真实重启后规则状态、持久数据与审计链保持）。
 
 四类命令均可用 `STAGING_MAINLINE_SMOKE_CMD`、`AUTHORIZATION_SMOKE_CMD`、`WEB_SMOKE_CMD`、`RECOVERY_SMOKE_CMD` 覆盖为真实等价命令，经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。脚本名称或最终 PASS 文案本身不构成证据；执行后必须留存当前 SHA、集群版本、values、digest 与四类检查的原始输出（本地单节点 K3s 验证记录与边界见 [staging-k3s.md](staging-k3s.md) 与 [final-acceptance.md](final-acceptance.md)）。
@@ -524,7 +524,7 @@ M3-09 在既有 2,000 终端基线（§3.6）基础上新增合成负载与故�
 5. 数据面 API 与指标：`http://127.0.0.1:18081/api/v1/health`、`http://127.0.0.1:18081/api/v1/metrics`。Syslog UDP/TCP 入口 `tcgp-data-plane:5514` 为集群内 ClusterIP 服务，未暴露 NodePort/LoadBalancer；当前通过集群内 `pull-fixture` Pod 或 `kubectl -n tcgp-staging exec` 发送。
 6. 可重复 staging smoke 见 §3.4；`deploy-staging.sh` 只在自身执行期间临时建立 18080/18081/18082 端口转发并在退出时清理，人工访问需自行保持上述 port-forward。
 
-**本地基础设施边界**：当前 K3s staging 的 PostgreSQL/Kafka StatefulSet、`postgres-credentials` Secret、预创建 `detected.results` topic、`pull-fixture`、本地 registry mirror 与 staging-only NetworkPolicy 来自本地 `.artifacts/staging/k8s/` 编排产物（仓库忽略、不在 Chart 与仓库中）；仅按本 Runbook 的 Helm 步骤无法重建出相同的本地集群，正式 staging/生产需使用目标环境中间件与镜像仓库。完整清单与验证记录见 [staging-k3s.md](staging-k3s.md)。
+**本地基础设施边界**：当前 K3s staging 的 PostgreSQL/Kafka StatefulSet、`postgres-credentials` Secret、预创建 `detected.results` topic、`pull-fixture`、本地 registry mirror 与 staging-only NetworkPolicy 来自本地 `.artifacts/staging/k8s/` 编排产物（仓库忽略、不在 Chart 与仓库中）；仅按本 Runbook 的 Helm 步骤无法重建出相同的本地集群，正式 staging/生产需使用目标环境中间件与镜像仓库。本地 staging 的 `tcgp-data-plane-secrets` 需额外注入 `INGEST_PULL_URL=http://pull-fixture:9000/records`、`INGEST_PULL_SOURCE_ID=http-pull-staging`、`INGEST_PULL_INTERVAL=200ms` 以启用 HTTP Pull fixture；本地 staging 前端镜像为浏览器 smoke 以 `--build-arg VITE_AUTH_MODE=dev-headers` 显式构建，禁止用于生产/发布镜像。完整清单与验证记录见 [staging-k3s.md](staging-k3s.md)（M5-02/#318 复验见 §12）。
 
 **本地 Compose E2E 残留清理**：`make smoke` 使用的 `tcgp-mainline-e2e` Compose 栈不会自动销毁，验证完成后执行：
 
