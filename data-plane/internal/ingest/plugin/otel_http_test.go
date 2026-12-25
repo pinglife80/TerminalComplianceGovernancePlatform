@@ -163,9 +163,9 @@ func TestOTelHTTPPluginLogsMetricsAndAuth_STD_ING_03(t *testing.T) {
 	if response.StatusCode != http.StatusUnsupportedMediaType {
 		t.Fatalf("missing content-type status=%d, want 415", response.StatusCode)
 	}
-	response, _ = postOTel(t, logsURL, token, "", "application/x-protobuf", []byte{0x0a, 0x00})
-	if response.StatusCode != http.StatusUnsupportedMediaType {
-		t.Fatalf("protobuf content-type status=%d, want 415", response.StatusCode)
+	response, _ = postOTel(t, logsURL, token, "", "application/x-protobuf", []byte{0x0a, 0x05, 0x01})
+	if response.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid protobuf status=%d, want 422", response.StatusCode)
 	}
 	response, _ = postOTel(t, logsURL, token, "", "application/json", []byte(`{"resourceLogs":[`))
 	if response.StatusCode != http.StatusUnprocessableEntity {

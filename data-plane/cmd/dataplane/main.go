@@ -1183,6 +1183,10 @@ func configureIngestPlugins(cfg config.Config, manager *plugin.Manager) error {
 		}
 	}
 	webhookConfigured := strings.TrimSpace(cfg.Ingest.WebhookAddr) != ""
+	webhookTLS := cfg.Ingest.WebhookTLSCertFile != "" || cfg.Ingest.WebhookTLSKeyFile != "" || cfg.Ingest.WebhookTLSClientCA != ""
+	if !webhookConfigured && webhookTLS {
+		return fmt.Errorf("INGEST_WEBHOOK_ADDR is required when webhook TLS files are configured")
+	}
 	if webhookConfigured {
 		if strings.TrimSpace(cfg.Ingest.WebhookToken) == "" {
 			return fmt.Errorf("INGEST_WEBHOOK_TOKEN is required when INGEST_WEBHOOK_ADDR is configured")
@@ -1191,6 +1195,8 @@ func configureIngestPlugins(cfg config.Config, manager *plugin.Manager) error {
 			"addr": cfg.Ingest.WebhookAddr, "path": cfg.Ingest.WebhookPath,
 			"sourceId": cfg.Ingest.WebhookSourceID, "sourceType": ingest.SourceTypeHTTPPush,
 			"token": cfg.Ingest.WebhookToken, "maxBodyBytes": cfg.Ingest.WebhookMaxBodyBytes,
+			"tlsCertFile": cfg.Ingest.WebhookTLSCertFile, "tlsKeyFile": cfg.Ingest.WebhookTLSKeyFile,
+			"tlsClientCAFile": cfg.Ingest.WebhookTLSClientCA,
 		}, true); err != nil {
 			return err
 		}
@@ -1276,34 +1282,53 @@ func configureIngestPlugins(cfg config.Config, manager *plugin.Manager) error {
 		}
 	}
 	promWriteConfigured := strings.TrimSpace(cfg.Ingest.PrometheusWriteAddr) != ""
+	promWriteTLS := cfg.Ingest.PrometheusWriteTLSCertFile != "" || cfg.Ingest.PrometheusWriteTLSKeyFile != "" ||
+		cfg.Ingest.PrometheusWriteTLSClientCA != ""
+	if !promWriteConfigured && promWriteTLS {
+		return fmt.Errorf("INGEST_PROMETHEUS_WRITE_ADDR is required when prometheus write TLS files are configured")
+	}
 	if promWriteConfigured {
 		if strings.TrimSpace(cfg.Ingest.PrometheusWriteToken) == "" {
 			return fmt.Errorf("INGEST_PROMETHEUS_WRITE_TOKEN is required when INGEST_PROMETHEUS_WRITE_ADDR is configured")
 		}
 		if err := manager.Load("prometheus_write", map[string]any{
 			"addr": cfg.Ingest.PrometheusWriteAddr, "path": cfg.Ingest.PrometheusWritePath,
-			"token":        cfg.Ingest.PrometheusWriteToken,
-			"maxBodyBytes": cfg.Ingest.PrometheusWriteMaxBodyBytes,
-			"sourceId":     cfg.Ingest.PrometheusWriteSourceID,
-			"sourceType":   ingest.SourceTypePrometheus,
+			"token":           cfg.Ingest.PrometheusWriteToken,
+			"maxBodyBytes":    cfg.Ingest.PrometheusWriteMaxBodyBytes,
+			"sourceId":        cfg.Ingest.PrometheusWriteSourceID,
+			"sourceType":      ingest.SourceTypePrometheus,
+			"tlsCertFile":     cfg.Ingest.PrometheusWriteTLSCertFile,
+			"tlsKeyFile":      cfg.Ingest.PrometheusWriteTLSKeyFile,
+			"tlsClientCAFile": cfg.Ingest.PrometheusWriteTLSClientCA,
 		}, true); err != nil {
 			return err
 		}
 	}
-	otelConfigured := strings.TrimSpace(cfg.Ingest.OTelAddr) != ""
+	otelConfigured := strings.TrimSpace(cfg.Ingest.OTelAddr) != "" || strings.TrimSpace(cfg.Ingest.OTelGrpcAddr) != ""
+	otelTLS := cfg.Ingest.OTelTLSCertFile != "" || cfg.Ingest.OTelTLSKeyFile != "" || cfg.Ingest.OTelTLSClientCA != ""
+	if !otelConfigured && otelTLS {
+		return fmt.Errorf("INGEST_OTEL_ADDR or INGEST_OTEL_GRPC_ADDR is required when otel TLS files are configured")
+	}
 	if otelConfigured {
 		if strings.TrimSpace(cfg.Ingest.OTelToken) == "" {
-			return fmt.Errorf("INGEST_OTEL_TOKEN is required when INGEST_OTEL_ADDR is configured")
+			return fmt.Errorf("INGEST_OTEL_TOKEN is required when INGEST_OTEL_ADDR or INGEST_OTEL_GRPC_ADDR is configured")
 		}
 		if err := manager.Load("otel_http", map[string]any{
-			"addr": cfg.Ingest.OTelAddr, "token": cfg.Ingest.OTelToken,
+			"addr": cfg.Ingest.OTelAddr, "grpcAddr": cfg.Ingest.OTelGrpcAddr, "token": cfg.Ingest.OTelToken,
 			"maxBodyBytes": cfg.Ingest.OTelMaxBodyBytes, "sourceId": cfg.Ingest.OTelSourceID,
-			"sourceType": ingest.SourceTypeOTel,
+			"sourceType":      ingest.SourceTypeOTel,
+			"tlsCertFile":     cfg.Ingest.OTelTLSCertFile,
+			"tlsKeyFile":      cfg.Ingest.OTelTLSKeyFile,
+			"tlsClientCAFile": cfg.Ingest.OTelTLSClientCA,
 		}, true); err != nil {
 			return err
 		}
 	}
 	influxConfigured := strings.TrimSpace(cfg.Ingest.InfluxAddr) != ""
+	influxTLS := cfg.Ingest.InfluxTLSCertFile != "" || cfg.Ingest.InfluxTLSKeyFile != "" || cfg.Ingest.InfluxTLSClientCA != ""
+	if !influxConfigured && influxTLS {
+		return fmt.Errorf("INGEST_INFLUX_ADDR is required when influx TLS files are configured")
+	}
 	if influxConfigured {
 		if strings.TrimSpace(cfg.Ingest.InfluxToken) == "" {
 			return fmt.Errorf("INGEST_INFLUX_TOKEN is required when INGEST_INFLUX_ADDR is configured")
@@ -1312,28 +1337,54 @@ func configureIngestPlugins(cfg config.Config, manager *plugin.Manager) error {
 			"addr": cfg.Ingest.InfluxAddr, "path": cfg.Ingest.InfluxPath,
 			"token": cfg.Ingest.InfluxToken, "maxBodyBytes": cfg.Ingest.InfluxMaxBodyBytes,
 			"sourceId": cfg.Ingest.InfluxSourceID, "sourceType": ingest.SourceTypeInflux,
+			"tlsCertFile": cfg.Ingest.InfluxTLSCertFile, "tlsKeyFile": cfg.Ingest.InfluxTLSKeyFile,
+			"tlsClientCAFile": cfg.Ingest.InfluxTLSClientCA,
 		}, true); err != nil {
 			return err
 		}
 	}
 	fluentConfigured := strings.TrimSpace(cfg.Ingest.FluentTCPAddr) != ""
+	fluentTLS := cfg.Ingest.FluentTLSCertFile != "" || cfg.Ingest.FluentTLSKeyFile != "" || cfg.Ingest.FluentTLSClientCA != ""
+	if !fluentConfigured && fluentTLS {
+		return fmt.Errorf("INGEST_FLUENT_TCP_ADDR is required when fluent TLS files are configured")
+	}
 	if fluentConfigured {
 		if err := manager.Load("fluent_forward", map[string]any{
 			"addr": cfg.Ingest.FluentTCPAddr, "sourceId": cfg.Ingest.FluentSourceID,
-			"maxFrameBytes": cfg.Ingest.FluentMaxFrameBytes,
-			"readTimeout":   cfg.Ingest.FluentReadTimeout.String(),
-			"sourceType":    ingest.SourceTypeFluent,
+			"maxFrameBytes":   cfg.Ingest.FluentMaxFrameBytes,
+			"readTimeout":     cfg.Ingest.FluentReadTimeout.String(),
+			"sourceType":      ingest.SourceTypeFluent,
+			"tlsCertFile":     cfg.Ingest.FluentTLSCertFile,
+			"tlsKeyFile":      cfg.Ingest.FluentTLSKeyFile,
+			"tlsClientCAFile": cfg.Ingest.FluentTLSClientCA,
 		}, true); err != nil {
 			return err
 		}
 	}
 	beatsConfigured := strings.TrimSpace(cfg.Ingest.BeatsTCPAddr) != ""
+	beatsTLS := cfg.Ingest.BeatsTLSCertFile != "" || cfg.Ingest.BeatsTLSKeyFile != "" || cfg.Ingest.BeatsTLSClientCA != ""
+	if !beatsConfigured && beatsTLS {
+		return fmt.Errorf("INGEST_BEATS_TCP_ADDR is required when beats TLS files are configured")
+	}
 	if beatsConfigured {
+		beatsAckFlush := cfg.Ingest.BeatsAckFlush
+		if beatsAckFlush <= 0 {
+			beatsAckFlush = 100 * time.Millisecond
+		}
+		beatsMaxUnacked := cfg.Ingest.BeatsMaxUnacked
+		if beatsMaxUnacked <= 0 {
+			beatsMaxUnacked = 1024
+		}
 		if err := manager.Load("beats", map[string]any{
 			"addr": cfg.Ingest.BeatsTCPAddr, "sourceId": cfg.Ingest.BeatsSourceID,
-			"maxFrameBytes": cfg.Ingest.BeatsMaxFrameBytes,
-			"readTimeout":   cfg.Ingest.BeatsReadTimeout.String(),
-			"sourceType":    ingest.SourceTypeBeats,
+			"maxFrameBytes":    cfg.Ingest.BeatsMaxFrameBytes,
+			"readTimeout":      cfg.Ingest.BeatsReadTimeout.String(),
+			"ackFlushInterval": beatsAckFlush.String(),
+			"maxUnackedFrames": beatsMaxUnacked,
+			"sourceType":       ingest.SourceTypeBeats,
+			"tlsCertFile":      cfg.Ingest.BeatsTLSCertFile,
+			"tlsKeyFile":       cfg.Ingest.BeatsTLSKeyFile,
+			"tlsClientCAFile":  cfg.Ingest.BeatsTLSClientCA,
 		}, true); err != nil {
 			return err
 		}

@@ -3,10 +3,12 @@ package plugin
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"strings"
@@ -24,6 +26,7 @@ type prometheusWritePluginConfig struct {
 	SourceID     string
 	SourceType   string
 	MaxBodyBytes int64
+	TLS          adapterTLSConfig
 }
 
 func parsePrometheusWritePluginConfig(cfg map[string]any) (prometheusWritePluginConfig, error) {
@@ -70,8 +73,8 @@ func parsePrometheusWritePluginConfig(cfg map[string]any) (prometheusWritePlugin
 	return config, nil
 }
 
-// PrometheusWritePlugin 提供 Prometheus Remote Write v1 接收端点（FR-ING-03）：
-// 校验 Bearer/专属令牌，解压 Snappy 并解析 WriteRequest，将每个样本转换为事件交给管线。
+// PrometheusWritePlugin 提供 Prometheus Remote Write v1/v2 接收端点（FR-ING-03）：
+// 校验 Bearer/专属令牌，解压 Snappy 并解析 WriteRequest（v2 支持符号表与原生直方图），将每个样本转换为事件交给管线。
 type PrometheusWritePlugin struct {
 	logger *log.Logger
 
@@ -95,6 +98,9 @@ func (p *PrometheusWritePlugin) Initialize(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if parsed.TLS, err = parseAdapterTLSConfig(cfg, "prometheus_write"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.cfg = parsed
 	p.initialized = true
@@ -108,11 +114,15 @@ func (p *PrometheusWritePlugin) UpdateConfig(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAdapterTLSUpdateAllowed(cfg, "prometheus_write"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	if !p.initialized {
 		p.mu.Unlock()
 		return errors.New("prometheus_write plugin: not initialized")
 	}
+	parsed.TLS = p.cfg.TLS
 	p.cfg = parsed
 	if p.running && p.updateCh != nil {
 		select {
@@ -158,6 +168,17 @@ func (p *PrometheusWritePlugin) Start(ctx context.Context, handler ingest.Handle
 		p.mu.Unlock()
 		mux := http.NewServeMux()
 		mux.HandleFunc(cfg.Path, p.writeHandler(cfg, handler))
+		tlsConfig, err := cfg.TLS.ServerConfig(p.logger)
+		if err != nil {
+			return err
+		}
+		listener, err := net.Listen("tcp", cfg.Addr)
+		if err != nil {
+			return err
+		}
+		if tlsConfig != nil {
+			listener = tls.NewListener(listener, tlsConfig)
+		}
 		server := &http.Server{
 			Addr:              cfg.Addr,
 			Handler:           mux,
@@ -168,7 +189,7 @@ func (p *PrometheusWritePlugin) Start(ctx context.Context, handler ingest.Handle
 		}
 		errCh := make(chan error, 1)
 		go func() {
-			if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- err
 			}
 		}()
@@ -214,10 +235,20 @@ func (p *PrometheusWritePlugin) writeHandler(
 			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Remote Write 请求体超过大小限制")
 			return
 		}
-		samples, err := prometheus.DecodeWriteRequest(body)
+		v2 := isPrometheusRemoteWriteV2(r)
+		var samples []prometheus.Sample
+		if v2 {
+			samples, err = prometheus.DecodeWriteRequestV2(body)
+		} else {
+			samples, err = prometheus.DecodeWriteRequest(body)
+		}
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "VAL_422", "Remote Write 报文解析失败")
 			return
+		}
+		format := "prometheus_remote_write"
+		if v2 {
+			format = "prometheus_remote_write_v2"
 		}
 		receivedAt := time.Now().UTC()
 		remoteAddr := remoteAddress(r)
@@ -241,7 +272,21 @@ func (p *PrometheusWritePlugin) writeHandler(
 				"prometheus.write_time":  receivedAt.Format(time.RFC3339Nano),
 				"prometheus.remote_addr": remoteAddr,
 			}
-			if sample.SpecialValue() {
+			if sample.Help != "" {
+				record["prometheus.help"] = sample.Help
+			}
+			if sample.Unit != "" {
+				record["prometheus.unit"] = sample.Unit
+			}
+			if sample.MetricType != "" {
+				record["prometheus.metric_type"] = sample.MetricType
+			}
+			if sample.HasStartTimestamp {
+				record["prometheus.start_timestamp_ms"] = sample.StartTimestamp.UnixMilli()
+			}
+			if sample.Histogram != nil {
+				record["prometheus.histogram"] = promHistogramPayload(sample.Histogram)
+			} else if sample.SpecialValue() {
 				record["prometheus.value"] = sample.ValueText
 			} else {
 				record["prometheus.value"] = sample.Value
@@ -260,7 +305,7 @@ func (p *PrometheusWritePlugin) writeHandler(
 				Protocol:   "prometheus-remote-write",
 				ReceivedAt: receivedAt,
 				Payload:    encoded,
-				Metadata:   map[string]string{"format": "prometheus_remote_write"},
+				Metadata:   map[string]string{"format": format},
 			}
 			if _, err := handler.Handle(r.Context(), raw); err != nil {
 				writeError(w, http.StatusServiceUnavailable, "DEP_503", "事件进入接入管线失败")
@@ -284,6 +329,91 @@ func prometheusWriteAuthorized(r *http.Request, token string) bool {
 		provided = strings.TrimSpace(r.Header.Get("X-Prometheus-Token"))
 	}
 	return provided != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1
+}
+
+func isPrometheusRemoteWriteV2(r *http.Request) bool {
+	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.Contains(contentType, "io.prometheus.write.v2.request") {
+		return true
+	}
+	version := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Prometheus-Remote-Write-Version")))
+	return strings.HasPrefix(version, "2")
+}
+
+func promSampleNumber(value float64) any {
+	switch {
+	case math.IsNaN(value):
+		return "NaN"
+	case math.IsInf(value, 1):
+		return "+Inf"
+	case math.IsInf(value, -1):
+		return "-Inf"
+	default:
+		return value
+	}
+}
+
+func promHistogramPayload(histogram *prometheus.HistogramSample) map[string]any {
+	if histogram == nil {
+		return nil
+	}
+	payload := map[string]any{
+		"sum":            promSampleNumber(histogram.Sum),
+		"schema":         histogram.Schema,
+		"zero_threshold": histogram.ZeroThreshold,
+		"reset_hint":     histogram.ResetHint,
+	}
+	if histogram.CountIsFloat {
+		payload["count"] = promSampleNumber(histogram.CountFloat)
+	} else {
+		payload["count"] = histogram.Count
+	}
+	if histogram.ZeroIsFloat {
+		payload["zero_count"] = promSampleNumber(histogram.ZeroCountFloat)
+	} else {
+		payload["zero_count"] = histogram.ZeroCount
+	}
+	payload["negative_spans"] = histogramSpansPayload(histogram.NegativeSpans)
+	payload["positive_spans"] = histogramSpansPayload(histogram.PositiveSpans)
+	if len(histogram.NegativeDeltas) > 0 {
+		payload["negative_deltas"] = histogram.NegativeDeltas
+	}
+	if len(histogram.NegativeCounts) > 0 {
+		values := make([]any, 0, len(histogram.NegativeCounts))
+		for _, value := range histogram.NegativeCounts {
+			values = append(values, promSampleNumber(value))
+		}
+		payload["negative_counts"] = values
+	}
+	if len(histogram.PositiveDeltas) > 0 {
+		payload["positive_deltas"] = histogram.PositiveDeltas
+	}
+	if len(histogram.PositiveCounts) > 0 {
+		values := make([]any, 0, len(histogram.PositiveCounts))
+		for _, value := range histogram.PositiveCounts {
+			values = append(values, promSampleNumber(value))
+		}
+		payload["positive_counts"] = values
+	}
+	if len(histogram.CustomValues) > 0 {
+		values := make([]any, 0, len(histogram.CustomValues))
+		for _, value := range histogram.CustomValues {
+			values = append(values, promSampleNumber(value))
+		}
+		payload["custom_values"] = values
+	}
+	if histogram.HasTimestamp {
+		payload["timestamp_ms"] = histogram.Timestamp.UnixMilli()
+	}
+	return payload
+}
+
+func histogramSpansPayload(spans []prometheus.BucketSpan) []map[string]any {
+	payload := make([]map[string]any, 0, len(spans))
+	for _, span := range spans {
+		payload = append(payload, map[string]any{"offset": span.Offset, "length": span.Length})
+	}
+	return payload
 }
 
 func remoteAddress(r *http.Request) string {

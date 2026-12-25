@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,6 +25,7 @@ type influxWritePluginConfig struct {
 	SourceID     string
 	SourceType   string
 	MaxBodyBytes int64
+	TLS          adapterTLSConfig
 }
 
 func parseInfluxWritePluginConfig(cfg map[string]any) (influxWritePluginConfig, error) {
@@ -95,6 +97,9 @@ func (p *InfluxWritePlugin) Initialize(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if parsed.TLS, err = parseAdapterTLSConfig(cfg, "influx_write"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.cfg = parsed
 	p.initialized = true
@@ -108,11 +113,15 @@ func (p *InfluxWritePlugin) UpdateConfig(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAdapterTLSUpdateAllowed(cfg, "influx_write"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	if !p.initialized {
 		p.mu.Unlock()
 		return errors.New("influx_write plugin: not initialized")
 	}
+	parsed.TLS = p.cfg.TLS
 	p.cfg = parsed
 	if p.running && p.updateCh != nil {
 		select {
@@ -166,6 +175,17 @@ func (p *InfluxWritePlugin) Start(ctx context.Context, handler ingest.Handler) e
 			registered[path] = true
 			mux.HandleFunc(path, handlerFunc)
 		}
+		tlsConfig, err := cfg.TLS.ServerConfig(p.logger)
+		if err != nil {
+			return err
+		}
+		listener, err := net.Listen("tcp", cfg.Addr)
+		if err != nil {
+			return err
+		}
+		if tlsConfig != nil {
+			listener = tls.NewListener(listener, tlsConfig)
+		}
 		server := &http.Server{
 			Addr:              cfg.Addr,
 			Handler:           mux,
@@ -176,7 +196,7 @@ func (p *InfluxWritePlugin) Start(ctx context.Context, handler ingest.Handler) e
 		}
 		errCh := make(chan error, 1)
 		go func() {
-			if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- err
 			}
 		}()

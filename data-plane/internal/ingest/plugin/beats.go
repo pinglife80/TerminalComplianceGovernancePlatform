@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,11 +20,14 @@ import (
 )
 
 type beatsPluginConfig struct {
-	Addr          string
-	SourceID      string
-	SourceType    string
-	MaxFrameBytes int
-	ReadTimeout   time.Duration
+	Addr             string
+	SourceID         string
+	SourceType       string
+	MaxFrameBytes    int
+	ReadTimeout      time.Duration
+	AckFlushInterval time.Duration
+	MaxUnackedFrames int
+	TLS              adapterTLSConfig
 }
 
 func parseBeatsPluginConfig(cfg map[string]any) (beatsPluginConfig, error) {
@@ -61,6 +65,20 @@ func parseBeatsPluginConfig(cfg map[string]any) (beatsPluginConfig, error) {
 	if config.ReadTimeout <= 0 {
 		return config, errors.New("beats plugin: readTimeout must be positive")
 	}
+	if config.AckFlushInterval, err = configDuration(cfg, "ackFlushInterval", 100*time.Millisecond); err != nil {
+		return config, err
+	}
+	if config.AckFlushInterval <= 0 {
+		return config, errors.New("beats plugin: ackFlushInterval must be positive")
+	}
+	maxUnacked, err := configInteger(cfg, "maxUnackedFrames", 1024)
+	if err != nil {
+		return config, err
+	}
+	if maxUnacked < 1 || maxUnacked > 65536 {
+		return config, errors.New("beats plugin: maxUnackedFrames must be between 1 and 65536")
+	}
+	config.MaxUnackedFrames = maxUnacked
 	return config, nil
 }
 
@@ -89,6 +107,9 @@ func (p *BeatsPlugin) Initialize(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if parsed.TLS, err = parseAdapterTLSConfig(cfg, "beats"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.cfg = parsed
 	p.initialized = true
@@ -102,11 +123,15 @@ func (p *BeatsPlugin) UpdateConfig(cfg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAdapterTLSUpdateAllowed(cfg, "beats"); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	if !p.initialized {
 		p.mu.Unlock()
 		return errors.New("beats plugin: not initialized")
 	}
+	parsed.TLS = p.cfg.TLS
 	p.cfg = parsed
 	if p.running && p.updateCh != nil {
 		select {
@@ -153,6 +178,14 @@ func (p *BeatsPlugin) Start(ctx context.Context, handler ingest.Handler) error {
 		listener, err := net.Listen("tcp", cfg.Addr)
 		if err != nil {
 			return err
+		}
+		tlsConfig, err := cfg.TLS.ServerConfig(p.logger)
+		if err != nil {
+			_ = listener.Close()
+			return err
+		}
+		if tlsConfig != nil {
+			listener = tls.NewListener(listener, tlsConfig)
 		}
 		runCtx, cancel := context.WithCancel(ctx)
 		var connectionsMu sync.Mutex
@@ -216,16 +249,46 @@ func (p *BeatsPlugin) handleConn(
 	defer conn.Close()
 	decoder := beats.NewDecoder(conn, cfg.MaxFrameBytes)
 	remoteAddr := fluentRemoteAddress(conn.RemoteAddr())
+	var (
+		windowSize     uint32
+		pendingCount   int
+		pendingLastSeq uint32
+	)
+	flushAck := func() error {
+		if pendingCount == 0 {
+			return nil
+		}
+		if _, err := conn.Write(beats.EncodeAck(pendingLastSeq)); err != nil {
+			return fmt.Errorf("ack write failed: %w", err)
+		}
+		pendingCount = 0
+		pendingLastSeq = 0
+		return nil
+	}
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(cfg.ReadTimeout))
+		readTimeout := cfg.ReadTimeout
+		if pendingCount > 0 && cfg.AckFlushInterval < readTimeout {
+			readTimeout = cfg.AckFlushInterval
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
 		frame, err := decoder.Next()
 		if err != nil {
-			if !errors.Is(err, io.EOF) && ctx.Err() == nil {
+			if isTimeoutError(err) && pendingCount > 0 {
+				if flushErr := flushAck(); flushErr != nil {
+					if ctx.Err() == nil {
+						p.logDrop(remoteAddr, flushErr)
+					}
+					return
+				}
+				continue
+			}
+			if !errors.Is(err, io.EOF) && ctx.Err() == nil && !isTimeoutError(err) {
 				p.logDrop(remoteAddr, err)
 			}
 			return
 		}
 		if frame.Type == beats.FrameWindow {
+			windowSize = frame.WindowSize
 			continue
 		}
 		receivedAt := time.Now().UTC()
@@ -290,13 +353,24 @@ func (p *BeatsPlugin) handleConn(
 				p.logger.Printf("beats: handle event failed: %v", err)
 			}
 		}
-		if _, err := conn.Write(beats.EncodeAck(frame.Sequence)); err != nil {
-			if ctx.Err() == nil {
-				p.logDrop(remoteAddr, fmt.Errorf("ack write failed: %w", err))
+		pendingLastSeq = frame.Sequence
+		pendingCount++
+		// 未收到 W 窗口帧时保持逐帧 ACK；收到窗口后按窗口批量 ACK，
+		// 达到窗口大小或未确认积压上限时立即刷新确认。
+		if windowSize == 0 || pendingCount >= int(windowSize) || pendingCount >= cfg.MaxUnackedFrames {
+			if err := flushAck(); err != nil {
+				if ctx.Err() == nil {
+					p.logDrop(remoteAddr, err)
+				}
+				return
 			}
-			return
 		}
 	}
+}
+
+func isTimeoutError(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 func beatsEventTime(record map[string]any, fallback time.Time) time.Time {

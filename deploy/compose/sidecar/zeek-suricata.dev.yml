@@ -1,0 +1,60 @@
+# 第三方旁路采集编排开发态模板（Zeek/Suricata + Fluent Bit 转发）。
+# 仅用于开发/本地验证；平台不托管第三方采集进程，生产级部署、TLS 与现网联调纳入 M6。
+# 启动前先确保主 Compose 已创建 tcgp-dev 网络，并导出 TCGP_INGEST_TOKEN：
+#   docker compose -f deploy/compose/docker-compose.dev.yml up -d
+#   TCGP_INGEST_TOKEN=<webhook token> docker compose -f deploy/compose/sidecar/zeek-suricata.dev.yml up -d
+name: tcgp-sidecar-dev
+
+services:
+  zeek:
+    image: zeek/zeek:6.0.5
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    environment:
+      ZEEK_IFACE: "${ZEEK_IFACE:-eth0}"
+    command: ["-i", "${ZEEK_IFACE:-eth0}", "local"]
+    volumes:
+      - zeek-logs:/var/log/zeek
+    restart: unless-stopped
+
+  suricata:
+    image: jasonish/suricata:7.0.6
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_NICE
+    environment:
+      SURICATA_IFACE: "${SURICATA_IFACE:-eth0}"
+    command: ["-i", "${SURICATA_IFACE:-eth0}"]
+    volumes:
+      - suricata-logs:/var/log/suricata
+    restart: unless-stopped
+
+  sidecar-forwarder:
+    image: fluent/fluent-bit:3.1.9
+    depends_on:
+      - zeek
+      - suricata
+    environment:
+      TCGP_INGEST_HOST: "${TCGP_INGEST_HOST:-data-plane}"
+      TCGP_INGEST_PORT: "${TCGP_INGEST_PORT:-8081}"
+      TCGP_INGEST_PATH: "${TCGP_INGEST_PATH:-/api/v1/ingest/webhook}"
+      TCGP_INGEST_TOKEN: "${TCGP_INGEST_TOKEN:?set TCGP_INGEST_TOKEN for webhook forwarding}"
+    volumes:
+      - ./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - zeek-logs:/var/log/zeek:ro
+      - suricata-logs:/var/log/suricata:ro
+    networks:
+      - tcgp-dev
+    restart: unless-stopped
+
+networks:
+  tcgp-dev:
+    external: true
+
+volumes:
+  zeek-logs:
+  suricata-logs:

@@ -12,14 +12,49 @@ import (
 
 const maxTextLineLength = 64 * 1024
 
-// Sample 是单个 Prometheus 指标样本。
+// Sample 是单个 Prometheus 指标样本；Histogram 非空时表示 Remote Write v2 原生直方图。
 type Sample struct {
-	Metric       string
-	Labels       map[string]string
-	Value        float64
-	ValueText    string
-	Timestamp    time.Time
-	HasTimestamp bool
+	Metric            string
+	Labels            map[string]string
+	Value             float64
+	ValueText         string
+	Timestamp         time.Time
+	HasTimestamp      bool
+	StartTimestamp    time.Time
+	HasStartTimestamp bool
+	Help              string
+	Unit              string
+	MetricType        string
+	Histogram         *HistogramSample
+}
+
+// BucketSpan 是原生直方图连续桶跨度（offset 为相对前一个跨度的间隔）。
+type BucketSpan struct {
+	Offset int32
+	Length uint32
+}
+
+// HistogramSample 是 Prometheus Remote Write v2 原生直方图（整数或浮点计数）。
+type HistogramSample struct {
+	Count          uint64
+	CountFloat     float64
+	CountIsFloat   bool
+	Sum            float64
+	Schema         int32
+	ZeroThreshold  float64
+	ZeroCount      uint64
+	ZeroCountFloat float64
+	ZeroIsFloat    bool
+	NegativeSpans  []BucketSpan
+	NegativeDeltas []int64
+	NegativeCounts []float64
+	PositiveSpans  []BucketSpan
+	PositiveDeltas []int64
+	PositiveCounts []float64
+	ResetHint      int32
+	CustomValues   []float64
+	Timestamp      time.Time
+	HasTimestamp   bool
 }
 
 // SpecialValue 表示样本值为 NaN/+Inf/-Inf，必须保留文本形式而不能作为数值落库。

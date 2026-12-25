@@ -362,12 +362,27 @@ func TestSNMPTrapPluginAuthPriv_USM_STD_ING_01(t *testing.T) {
 		},
 		"unsupported priv protocol": {
 			"udpAddr": addr, "v3User": "privuser", "v3AuthPassphrase": "authpass123",
-			"v3PrivPassphrase": "privpass123", "v3PrivProtocol": "DES",
+			"v3PrivPassphrase": "privpass123", "v3PrivProtocol": "AES256",
 		},
 	} {
 		instance := NewSNMPTrapPlugin(nil)
 		if err := instance.Initialize(invalid); err == nil {
 			t.Fatalf("%s: invalid SNMP v3 config must fail initialization", name)
+		}
+	}
+
+	for name, valid := range map[string]map[string]any{
+		"SHA224-DES": {
+			"udpAddr": addr, "v3User": "privuser", "v3AuthProtocol": "SHA-224",
+			"v3AuthPassphrase": "authpass123", "v3PrivProtocol": "DES", "v3PrivPassphrase": "privpass123",
+		},
+		"SHA384-3DES": {
+			"udpAddr": addr, "v3User": "privuser", "v3AuthProtocol": "SHA384",
+			"v3AuthPassphrase": "authpass123", "v3PrivProtocol": "3DES", "v3PrivPassphrase": "privpass123",
+		},
+	} {
+		if err := NewSNMPTrapPlugin(nil).Initialize(valid); err != nil {
+			t.Fatalf("%s: valid SNMP v3 config must initialize: %v", name, err)
 		}
 	}
 

@@ -3,6 +3,7 @@ package snmp
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/des"
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/sha1"
@@ -24,12 +25,20 @@ const (
 	AuthProtocolMD5 = "MD5"
 	// AuthProtocolSHA 对应 HMAC-SHA-96（12 字节认证参数）。
 	AuthProtocolSHA = "SHA"
+	// AuthProtocolSHA224 对应 HMAC-SHA-224-128（16 字节认证参数，RFC 7860）。
+	AuthProtocolSHA224 = "SHA224"
 	// AuthProtocolSHA256 对应 HMAC-SHA-256-192（24 字节认证参数，RFC 7860）。
 	AuthProtocolSHA256 = "SHA256"
+	// AuthProtocolSHA384 对应 HMAC-SHA-384-256（32 字节认证参数，RFC 7860）。
+	AuthProtocolSHA384 = "SHA384"
 	// AuthProtocolSHA512 对应 HMAC-SHA-512-384（48 字节认证参数，RFC 7860）。
 	AuthProtocolSHA512 = "SHA512"
 	// PrivProtocolAES 对应 AES-128-CFB（RFC 3826）。
 	PrivProtocolAES = "AES"
+	// PrivProtocolDES 对应 DES-CBC（RFC 3414 §8.1.1.1）。
+	PrivProtocolDES = "DES"
+	// PrivProtocol3DES 对应 3DES-EDE-CBC（USM 3DES 扩展，24 字节密钥 + 8 字节 pre-IV）。
+	PrivProtocol3DES = "3DES"
 
 	usmKeyExpansionLength = 1048576
 	usmDefaultTimeWindow  = 150 * time.Second
@@ -54,8 +63,12 @@ func NormalizeAuthProtocol(name string) (string, error) {
 		return AuthProtocolSHA, nil
 	case "MD5":
 		return AuthProtocolMD5, nil
+	case "SHA224", "SHA-224":
+		return AuthProtocolSHA224, nil
 	case "SHA256", "SHA-256":
 		return AuthProtocolSHA256, nil
+	case "SHA384", "SHA-384":
+		return AuthProtocolSHA384, nil
 	case "SHA512", "SHA-512":
 		return AuthProtocolSHA512, nil
 	default:
@@ -63,11 +76,16 @@ func NormalizeAuthProtocol(name string) (string, error) {
 	}
 }
 
-// NormalizePrivProtocol 归一 v3 加密协议名称（空值对应 AES/AES-128）；仅支持 RFC 3826 AES-128-CFB。
+// NormalizePrivProtocol 归一 v3 加密协议名称（空值对应 AES/AES-128）；
+// 支持 RFC 3826 AES-128-CFB、RFC 3414 DES-CBC 与 USM 3DES-EDE-CBC。
 func NormalizePrivProtocol(name string) (string, error) {
 	switch strings.ToUpper(strings.TrimSpace(name)) {
 	case "", "AES", "AES128", "AES-128":
 		return PrivProtocolAES, nil
+	case "DES":
+		return PrivProtocolDES, nil
+	case "3DES", "DES3", "TRIPLEDES", "TRIPLE-DES":
+		return PrivProtocol3DES, nil
 	default:
 		return "", fmt.Errorf("snmp: unsupported v3 priv protocol %q", name)
 	}
@@ -83,8 +101,12 @@ func authAlgorithm(protocol string) (func() hash.Hash, int, error) {
 		return md5.New, 12, nil
 	case AuthProtocolSHA:
 		return sha1.New, 12, nil
+	case AuthProtocolSHA224:
+		return sha256.New224, 16, nil
 	case AuthProtocolSHA256:
 		return sha256.New, 24, nil
+	case AuthProtocolSHA384:
+		return sha512.New384, 32, nil
 	case AuthProtocolSHA512:
 		return sha512.New, 48, nil
 	default:
@@ -145,7 +167,8 @@ func verifyUSMAuthentication(packet []byte, usm berValue, security Security, eng
 func decryptUSMScopedPDU(
 	ciphertext []byte, security Security, engineID []byte, boots, engineTime int64, privParams []byte,
 ) ([]byte, error) {
-	if _, err := NormalizePrivProtocol(security.V3PrivProtocol); err != nil {
+	protocol, err := NormalizePrivProtocol(security.V3PrivProtocol)
+	if err != nil {
 		return nil, err
 	}
 	if len(privParams) != 8 {
@@ -156,20 +179,66 @@ func decryptUSMScopedPDU(
 		return nil, err
 	}
 	key := localizedKey(newHash, security.V3PrivPassphrase, engineID)
-	if len(key) < aes.BlockSize {
-		return nil, errors.New("snmp: derived USM privacy key too short")
+	switch protocol {
+	case PrivProtocolAES:
+		if len(key) < aes.BlockSize {
+			return nil, errors.New("snmp: derived USM privacy key too short")
+		}
+		block, err := aes.NewCipher(key[:aes.BlockSize])
+		if err != nil {
+			return nil, fmt.Errorf("snmp: init AES cipher: %w", err)
+		}
+		iv := make([]byte, aes.BlockSize)
+		binary.BigEndian.PutUint32(iv[0:4], uint32(boots))
+		binary.BigEndian.PutUint32(iv[4:8], uint32(engineTime))
+		copy(iv[8:16], privParams)
+		plaintext := make([]byte, len(ciphertext))
+		cipher.NewCFBDecrypter(block, iv).XORKeyStream(plaintext, ciphertext)
+		return plaintext, nil
+	case PrivProtocolDES, PrivProtocol3DES:
+		if len(ciphertext) == 0 || len(ciphertext)%des.BlockSize != 0 {
+			return nil, fmt.Errorf("snmp: invalid %s ciphertext length %d", protocol, len(ciphertext))
+		}
+		var (
+			block              cipher.Block
+			keyBytes, preIVPos int
+		)
+		switch protocol {
+		case PrivProtocolDES:
+			keyBytes, preIVPos = 8, 8
+			if len(key) < preIVPos+des.BlockSize {
+				return nil, errors.New("snmp: derived USM privacy key too short")
+			}
+			block, err = des.NewCipher(key[:keyBytes])
+		case PrivProtocol3DES:
+			keyBytes, preIVPos = 24, 24
+			if len(key) < preIVPos+des.BlockSize {
+				return nil, errors.New("snmp: derived USM privacy key too short")
+			}
+			block, err = des.NewTripleDESCipher(key[:keyBytes])
+		}
+		if err != nil {
+			return nil, fmt.Errorf("snmp: init %s cipher: %w", protocol, err)
+		}
+		iv := make([]byte, des.BlockSize)
+		for index := 0; index < des.BlockSize; index++ {
+			iv[index] = key[preIVPos+index] ^ privParams[index]
+		}
+		plaintext := make([]byte, len(ciphertext))
+		cipher.NewCBCDecrypter(block, iv).CryptBlocks(plaintext, ciphertext)
+		return plaintext, nil
+	default:
+		return nil, fmt.Errorf("snmp: unsupported v3 priv protocol %q", security.V3PrivProtocol)
 	}
-	block, err := aes.NewCipher(key[:aes.BlockSize])
+}
+
+// usmPrivacyAllowsPadding 报告加密协议是否允许 DES/3DES CBC 的块填充尾部。
+func usmPrivacyAllowsPadding(security Security) bool {
+	protocol, err := NormalizePrivProtocol(security.V3PrivProtocol)
 	if err != nil {
-		return nil, fmt.Errorf("snmp: init AES cipher: %w", err)
+		return false
 	}
-	iv := make([]byte, aes.BlockSize)
-	binary.BigEndian.PutUint32(iv[0:4], uint32(boots))
-	binary.BigEndian.PutUint32(iv[4:8], uint32(engineTime))
-	copy(iv[8:16], privParams)
-	plaintext := make([]byte, len(ciphertext))
-	cipher.NewCFBDecrypter(block, iv).XORKeyStream(plaintext, ciphertext)
-	return plaintext, nil
+	return protocol == PrivProtocolDES || protocol == PrivProtocol3DES
 }
 
 type usmClockEntry struct {

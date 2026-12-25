@@ -339,6 +339,9 @@ type Ingest struct {
 	WebhookSourceID     string
 	WebhookToken        string
 	WebhookMaxBodyBytes int
+	WebhookTLSCertFile  string
+	WebhookTLSKeyFile   string
+	WebhookTLSClientCA  string
 	// DHCPUDPAddr/DHCPSourceID 配置内置 DHCPv4 UDP 原生接入插件（FR-ING-01）。
 	DHCPUDPAddr  string
 	DHCPSourceID string
@@ -378,12 +381,20 @@ type Ingest struct {
 	BeatsTCPAddr       string
 	BeatsMaxFrameBytes int
 	BeatsReadTimeout   time.Duration
+	BeatsAckFlush      time.Duration
+	BeatsMaxUnacked    int
 	BeatsSourceID      string
+	BeatsTLSCertFile   string
+	BeatsTLSKeyFile    string
+	BeatsTLSClientCA   string
 	// Fluent* 配置 Fluentd Forward v1 协议 TCP 接入适配器（FR-ING-03，兼容 Fluentd/Vector/Logstash）。
 	FluentTCPAddr       string
 	FluentMaxFrameBytes int
 	FluentReadTimeout   time.Duration
 	FluentSourceID      string
+	FluentTLSCertFile   string
+	FluentTLSKeyFile    string
+	FluentTLSClientCA   string
 	// Influx* 配置 InfluxDB 行协议 HTTP 接收适配器（FR-ING-03，兼容 Telegraf/Vector/自定义 SDK）；
 	// Token 仅由环境变量或 Secret 注入，配置监听地址时必须提供。
 	InfluxAddr         string
@@ -391,19 +402,29 @@ type Ingest struct {
 	InfluxToken        string
 	InfluxMaxBodyBytes int
 	InfluxSourceID     string
-	// OTel* 配置 OpenTelemetry OTLP/HTTP JSON 接收适配器（FR-ING-03）；
+	InfluxTLSCertFile  string
+	InfluxTLSKeyFile   string
+	InfluxTLSClientCA  string
+	// OTel* 配置 OpenTelemetry OTLP/HTTP JSON、Protobuf 与 gRPC 接收适配器（FR-ING-03）；
 	// Token 仅由环境变量或 Secret 注入，配置监听地址时必须提供。
 	OTelAddr         string
+	OTelGrpcAddr     string
 	OTelToken        string
 	OTelMaxBodyBytes int
 	OTelSourceID     string
-	// PrometheusWrite* 配置 Prometheus Remote Write v1 接收适配器（FR-ING-03）；
+	OTelTLSCertFile  string
+	OTelTLSKeyFile   string
+	OTelTLSClientCA  string
+	// PrometheusWrite* 配置 Prometheus Remote Write v1/v2 接收适配器（FR-ING-03）；
 	// Token 仅由环境变量或 Secret 注入，配置监听地址时必须提供。
 	PrometheusWriteAddr         string
 	PrometheusWritePath         string
 	PrometheusWriteToken        string
 	PrometheusWriteMaxBodyBytes int
 	PrometheusWriteSourceID     string
+	PrometheusWriteTLSCertFile  string
+	PrometheusWriteTLSKeyFile   string
+	PrometheusWriteTLSClientCA  string
 }
 
 func Load() Config {
@@ -446,6 +467,9 @@ func Load() Config {
 			WebhookSourceID:             env("INGEST_WEBHOOK_SOURCE_ID", "webhook-default"),
 			WebhookToken:                os.Getenv("INGEST_WEBHOOK_TOKEN"),
 			WebhookMaxBodyBytes:         intEnvExact("INGEST_WEBHOOK_MAX_BODY_BYTES", 1<<20),
+			WebhookTLSCertFile:          env("INGEST_WEBHOOK_TLS_CERT_FILE", ""),
+			WebhookTLSKeyFile:           env("INGEST_WEBHOOK_TLS_KEY_FILE", ""),
+			WebhookTLSClientCA:          env("INGEST_WEBHOOK_TLS_CLIENT_CA_FILE", ""),
 			DHCPUDPAddr:                 os.Getenv("INGEST_DHCP_UDP_ADDR"),
 			DHCPSourceID:                env("INGEST_DHCP_SOURCE_ID", "dhcp-default"),
 			DNSUDPAddr:                  os.Getenv("INGEST_DNS_UDP_ADDR"),
@@ -476,23 +500,41 @@ func Load() Config {
 			PrometheusWriteToken:        os.Getenv("INGEST_PROMETHEUS_WRITE_TOKEN"),
 			PrometheusWriteMaxBodyBytes: intEnvExact("INGEST_PROMETHEUS_WRITE_MAX_BODY_BYTES", 4<<20),
 			PrometheusWriteSourceID:     env("INGEST_PROMETHEUS_WRITE_SOURCE_ID", "prometheus-write"),
+			PrometheusWriteTLSCertFile:  env("INGEST_PROMETHEUS_WRITE_TLS_CERT_FILE", ""),
+			PrometheusWriteTLSKeyFile:   env("INGEST_PROMETHEUS_WRITE_TLS_KEY_FILE", ""),
+			PrometheusWriteTLSClientCA:  env("INGEST_PROMETHEUS_WRITE_TLS_CLIENT_CA_FILE", ""),
 			OTelAddr:                    os.Getenv("INGEST_OTEL_ADDR"),
+			OTelGrpcAddr:                os.Getenv("INGEST_OTEL_GRPC_ADDR"),
 			OTelToken:                   os.Getenv("INGEST_OTEL_TOKEN"),
 			OTelMaxBodyBytes:            intEnvExact("INGEST_OTEL_MAX_BODY_BYTES", 4<<20),
 			OTelSourceID:                env("INGEST_OTEL_SOURCE_ID", "otel-http"),
+			OTelTLSCertFile:             env("INGEST_OTEL_TLS_CERT_FILE", ""),
+			OTelTLSKeyFile:              env("INGEST_OTEL_TLS_KEY_FILE", ""),
+			OTelTLSClientCA:             env("INGEST_OTEL_TLS_CLIENT_CA_FILE", ""),
 			InfluxAddr:                  os.Getenv("INGEST_INFLUX_ADDR"),
 			InfluxPath:                  env("INGEST_INFLUX_PATH", "/api/v1/ingest/influx"),
 			InfluxToken:                 os.Getenv("INGEST_INFLUX_TOKEN"),
 			InfluxMaxBodyBytes:          intEnvExact("INGEST_INFLUX_MAX_BODY_BYTES", 4<<20),
 			InfluxSourceID:              env("INGEST_INFLUX_SOURCE_ID", "influx-write"),
+			InfluxTLSCertFile:           env("INGEST_INFLUX_TLS_CERT_FILE", ""),
+			InfluxTLSKeyFile:            env("INGEST_INFLUX_TLS_KEY_FILE", ""),
+			InfluxTLSClientCA:           env("INGEST_INFLUX_TLS_CLIENT_CA_FILE", ""),
 			FluentTCPAddr:               os.Getenv("INGEST_FLUENT_TCP_ADDR"),
 			FluentMaxFrameBytes:         intEnvExact("INGEST_FLUENT_MAX_FRAME_BYTES", 4<<20),
 			FluentReadTimeout:           durationEnv("INGEST_FLUENT_READ_TIMEOUT", 60*time.Second),
 			FluentSourceID:              env("INGEST_FLUENT_SOURCE_ID", "fluent-forward"),
+			FluentTLSCertFile:           env("INGEST_FLUENT_TLS_CERT_FILE", ""),
+			FluentTLSKeyFile:            env("INGEST_FLUENT_TLS_KEY_FILE", ""),
+			FluentTLSClientCA:           env("INGEST_FLUENT_TLS_CLIENT_CA_FILE", ""),
 			BeatsTCPAddr:                os.Getenv("INGEST_BEATS_TCP_ADDR"),
 			BeatsMaxFrameBytes:          intEnvExact("INGEST_BEATS_MAX_FRAME_BYTES", 4<<20),
 			BeatsReadTimeout:            durationEnv("INGEST_BEATS_READ_TIMEOUT", 60*time.Second),
+			BeatsAckFlush:               durationEnv("INGEST_BEATS_ACK_FLUSH_INTERVAL", 100*time.Millisecond),
+			BeatsMaxUnacked:             intEnv("INGEST_BEATS_MAX_UNACKED_FRAMES", 1024),
 			BeatsSourceID:               env("INGEST_BEATS_SOURCE_ID", "beats"),
+			BeatsTLSCertFile:            env("INGEST_BEATS_TLS_CERT_FILE", ""),
+			BeatsTLSKeyFile:             env("INGEST_BEATS_TLS_KEY_FILE", ""),
+			BeatsTLSClientCA:            env("INGEST_BEATS_TLS_CLIENT_CA_FILE", ""),
 		},
 		Detection: Detection{
 			TenantID:       env("DETECTION_TENANT_ID", "tenant-local"),
