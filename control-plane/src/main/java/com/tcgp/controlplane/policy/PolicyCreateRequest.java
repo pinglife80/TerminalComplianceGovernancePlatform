@@ -13,4 +13,6 @@ public record PolicyCreateRequest(
         List<String> matchRuleIds,
         List<String> matchRiskLevels,
         String status,
-        List<PolicyBindingRequest> bindings) {}
+        List<PolicyBindingRequest> bindings,
+        String rolloutMode,
+        Integer canaryPercent) {}

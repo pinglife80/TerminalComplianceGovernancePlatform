@@ -45,6 +45,8 @@ type DesiredPolicy struct {
 	EffectiveUntil  *time.Time `json:"effectiveUntil"`
 	Version         int        `json:"version"`
 	UpdatedAt       time.Time  `json:"updatedAt"`
+	RolloutMode     string     `json:"rolloutMode,omitempty"`
+	CanaryPercent   *int       `json:"canaryPercent,omitempty"`
 }
 
 // DesiredConfig 是控制面下发的已发布配置版本期望项（FR-GOV-05 配置版本化与对账）。
@@ -80,6 +82,18 @@ type AckRequest struct {
 	ActualVersion  int    `json:"actualVersion"`
 	Outcome        string `json:"outcome,omitempty"`
 	Checksum       string `json:"checksum"`
+}
+
+// PolicyAckItem 是区域实际生效策略版本上报项（FR-GOV-05 策略对账）。
+type PolicyAckItem struct {
+	PolicyID    string `json:"policyId"`
+	DeviceGroup string `json:"deviceGroup"`
+	Version     int    `json:"version"`
+}
+
+// PolicyAckRequest 是区域上报实际生效策略版本集合的请求体。
+type PolicyAckRequest struct {
+	Items []PolicyAckItem `json:"items"`
 }
 
 // Client 访问中心规则期望状态与 ACK 接口。
@@ -180,6 +194,31 @@ func (c *Client) Ack(ctx context.Context, ack AckRequest, idempotencyKey string)
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("rulesync: ack rule %s returned HTTP %d", ack.RuleID, response.StatusCode)
+	}
+	return nil
+}
+
+// AckPolicies 上报当前区域实际生效策略版本用于中心对账；同 key 幂等重试。
+func (c *Client) AckPolicies(ctx context.Context, ack PolicyAckRequest, idempotencyKey string) error {
+	body, err := json.Marshal(ack)
+	if err != nil {
+		return fmt.Errorf("rulesync: encode policy ack: %w", err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/policies:ack",
+		strings.NewReader(string(body)))
+	if err != nil {
+		return fmt.Errorf("rulesync: build policy ack request: %w", err)
+	}
+	c.headers(request)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", idempotencyKey)
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		return fmt.Errorf("rulesync: ack policies: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("rulesync: ack policies returned HTTP %d", response.StatusCode)
 	}
 	return nil
 }

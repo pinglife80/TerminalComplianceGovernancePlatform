@@ -141,7 +141,18 @@ public class RuleCompiler {
             }
         }
         Pattern regex = "matches".equals(op) ? Pattern.compile(expected.asText()) : null;
-        String cidr = "cidr".equals(op) ? expected.asText() : null;
+        String cidr = ("cidr".equals(op) || "ip_in_range".equals(op)) ? expected.asText() : null;
+        String macOui = "mac_oui".equals(op)
+                ? RuleMacOui.normalize(expected.asText())
+                        .orElseThrow(() -> new IllegalStateException("mac_oui 非法: " + expected.asText()))
+                : null;
+        RuleTimeExpression timeExpression =
+                type == RuleField.FieldType.DATETIME
+                                && expected != null
+                                && expected.isObject()
+                                && Set.of("eq", "ne", "gt", "ge", "lt", "le").contains(op)
+                        ? RuleTimeExpression.parse(expected)
+                        : null;
 
         Set<String> inValues = enumerated;
         return context -> {
@@ -157,6 +168,9 @@ public class RuleCompiler {
             if (actual == null || actual.isNull()) {
                 return PredicateVerdict.UNKNOWN;
             }
+            if (timeExpression != null) {
+                return compareTimeExpression(actual, op, timeExpression, context);
+            }
             return switch (op) {
                 case "eq" -> scalarEquals(actual, expected, type)
                         ? PredicateVerdict.MATCH
@@ -171,12 +185,55 @@ public class RuleCompiler {
                 case "matches" -> regex.matcher(actual.asText()).matches()
                         ? PredicateVerdict.MATCH
                         : PredicateVerdict.NO_MATCH;
-                case "cidr" -> RuleCidr.contains(actual.asText(), cidr)
+                case "cidr", "ip_in_range" -> RuleCidr.contains(actual.asText(), cidr)
+                        ? PredicateVerdict.MATCH
+                        : PredicateVerdict.NO_MATCH;
+                case "mac_oui" -> RuleMacOui.matches(actual.asText(), macOui)
                         ? PredicateVerdict.MATCH
                         : PredicateVerdict.NO_MATCH;
                 default -> PredicateVerdict.UNKNOWN;
             };
         };
+    }
+
+    private static PredicateVerdict compareTimeExpression(
+            JsonNode actual, String op, RuleTimeExpression expression, RuleExecutionContext context) {
+        if (!actual.isTextual()) {
+            return PredicateVerdict.UNKNOWN;
+        }
+        Instant actualInstant;
+        try {
+            actualInstant = Instant.parse(actual.asText());
+        } catch (RuntimeException ex) {
+            return PredicateVerdict.UNKNOWN;
+        }
+        Instant reference = eventReference(context);
+        Instant expected = expression.resolve(reference);
+        int comparison = actualInstant.compareTo(expected);
+        boolean matched = switch (op) {
+            case "eq" -> comparison == 0;
+            case "ne" -> comparison != 0;
+            case "gt" -> comparison > 0;
+            case "ge" -> comparison >= 0;
+            case "lt" -> comparison < 0;
+            case "le" -> comparison <= 0;
+            default -> false;
+        };
+        return matched ? PredicateVerdict.MATCH : PredicateVerdict.NO_MATCH;
+    }
+
+    private static Instant eventReference(RuleExecutionContext context) {
+        if (context != null && context.event() != null) {
+            JsonNode timestamp = fieldValue(context.event(), "event.timestamp");
+            if (timestamp != null && timestamp.isTextual()) {
+                try {
+                    return Instant.parse(timestamp.asText());
+                } catch (RuntimeException ignored) {
+                    // 时间戳非法时回落到当前时间
+                }
+            }
+        }
+        return Instant.now();
     }
 
     private static PredicateVerdict combineAll(List<RulePredicate> children, RuleExecutionContext context) {

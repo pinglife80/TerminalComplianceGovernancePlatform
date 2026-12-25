@@ -16,11 +16,56 @@ import org.springframework.stereotype.Component;
 public class InMemoryPolicyStore implements PolicyStore {
 
     private final Map<UUID, Policy> policies = new LinkedHashMap<>();
+    private final Map<String, PolicyVersion> versions = new LinkedHashMap<>();
+    private final Map<String, PolicyRegionState> regionStates = new LinkedHashMap<>();
 
     @Override
     public synchronized Policy save(Policy policy) {
         policies.put(policy.policyId(), policy);
+        versions.putIfAbsent(policy.tenantId() + "|" + policy.policyId() + "|" + policy.version(), toVersion(policy));
         return policy;
+    }
+
+    private static PolicyVersion toVersion(Policy policy) {
+        return new PolicyVersion(
+                policy.policyId(), policy.tenantId(), policy.version(), policy.name(),
+                policy.description(), policy.priority(), policy.actionType(), policy.actionTarget(),
+                policy.requireApproval(), policy.matchRuleIds(), policy.matchRiskLevels(),
+                policy.status(), policy.rolloutMode(), policy.canaryPercent(), policy.bindings(),
+                policy.updatedBy(), policy.updatedAt());
+    }
+
+    @Override
+    public synchronized List<PolicyVersion> listVersions(UUID tenantId, UUID policyId) {
+        return versions.values().stream()
+                .filter(version -> version.tenantId().equals(tenantId) && version.policyId().equals(policyId))
+                .sorted(Comparator.comparingInt(PolicyVersion::version).reversed())
+                .toList();
+    }
+
+    @Override
+    public synchronized PolicyVersion findVersion(UUID tenantId, UUID policyId, int version) {
+        return versions.get(tenantId + "|" + policyId + "|" + version);
+    }
+
+    @Override
+    public synchronized void saveRegionState(PolicyRegionState state) {
+        regionStates.put(state.tenantId() + "|" + state.regionId() + "|" + state.policyId()
+                + "|" + state.deviceGroup(), state);
+    }
+
+    @Override
+    public synchronized List<PolicyRegionState> listRegionStates(UUID tenantId, UUID regionId) {
+        return regionStates.values().stream()
+                .filter(state -> state.tenantId().equals(tenantId) && state.regionId().equals(regionId))
+                .toList();
+    }
+
+    @Override
+    public synchronized Optional<PolicyRegionState> findRegionState(
+            UUID tenantId, UUID regionId, UUID policyId, String deviceGroup) {
+        return Optional.ofNullable(regionStates.get(
+                tenantId + "|" + regionId + "|" + policyId + "|" + deviceGroup));
     }
 
     @Override

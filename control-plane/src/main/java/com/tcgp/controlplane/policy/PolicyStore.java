@@ -16,4 +16,15 @@ public interface PolicyStore {
     long countByRegion(UUID tenantId, UUID regionId, String status);
 
     List<Policy> listActiveByRegion(UUID tenantId, UUID regionId);
+
+    List<PolicyVersion> listVersions(UUID tenantId, UUID policyId);
+
+    PolicyVersion findVersion(UUID tenantId, UUID policyId, int version);
+
+    void saveRegionState(PolicyRegionState state);
+
+    List<PolicyRegionState> listRegionStates(UUID tenantId, UUID regionId);
+
+    Optional<PolicyRegionState> findRegionState(
+            UUID tenantId, UUID regionId, UUID policyId, String deviceGroup);
 }

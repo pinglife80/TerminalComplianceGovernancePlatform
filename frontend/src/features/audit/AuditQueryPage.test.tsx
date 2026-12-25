@@ -23,6 +23,8 @@ describe("审计查询页", () => {
     expect(screen.getByText("1 - 24")).toBeInTheDocument();
     expect(screen.getAllByText("24").length).toBeGreaterThan(0);
     expect((await screen.findAllByText("rule.release.publish")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/变更字段：priority、status/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/会话：sess-abc123def4567890/)).length).toBeGreaterThan(0);
   });
 
   it("按用户与动作组合过滤并收敛结果", async () => {

@@ -132,6 +132,10 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `DETECTION_EVENT_PATH` | 空 | 未配置 Outbox 时的事件 NDJSON；为空时仅计数 |
 | `DETECTION_BUDGET` / `DETECTION_P95_BUDGET` | `2s` / `100ms` | 单事件评估预算与 P95 基线 |
 | `DETECTION_RISK_WINDOW` | `5m` | 风险累计评估窗口（FR-DET-04，§5.4）：窗口内按风险权重（低1/中2/高3/严重5）× 置信度累加，同规则仅取最大贡献，阈值映射 CRITICAL≥10、HIGH≥6、MEDIUM≥3；非正值回落默认 5m |
+| `AUTO_BLOCK_ENABLED` / `AUTO_BLOCK_LIST_ID` | `false` / 空 | FR-POL-05 自动拉黑总开关与目标名单 ID；启用时 `AUTO_BLOCK_LIST_ID` 必填且非空，默认关闭，见 §4.64 |
+| `AUTO_BLOCK_FIELD` / `AUTO_BLOCK_TTL` | `ip` / `24h` | 自动拉黑写入字段（`ip` 或 `mac`）与条目到期时长（`1m`–`30d`），见 §4.64 |
+| `AUTO_BLOCK_COMPLIANCE` / `AUTO_BLOCK_THREAT_RULES` | `true` / 空 | 合规失败触发自动拉黑开关；IDS/威胁检测规则 ID 前缀列表（逗号分隔，仅命中前缀的规则才归类为 `THREAT` 触发，其余为 `COMPLIANCE`） |
+| `AUTO_BLOCK_BEHAVIOR_ANOMALY` | `false` | 行为异常触发自动拉黑显式开关；默认 false 以遵守 FR-AI-04“模型异常默认只告警不直接阻断”，见 ADR-0013/§4.64 |
 | `ENFORCEMENT_APPROVAL_TTL` | `24h` | 待审批决策截止时长；逾期动作转 `REJECTED/EXPIRED` 并写审计，不可执行 |
 | `ENFORCEMENT_EFFECTIVE_WINDOW` | `24h` | 审批通过后的默认生效窗口；到期自动回滚并写审计，续期必须重新审批 |
 | `ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS` | `2` | 双人复核所需不同审批人数（仅支持 1 或 2；同一审批人重复提交幂等） |
@@ -429,7 +433,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持当前数量（M2 基线 2/11；M3 新增控制面 V3/V4/V5/V6/V7/V8/V9/V10/V11/V12/V13 与数据面 V12/V13/V14/V15/V16/V17/V18/V19/V20/V21/V22/V23/V24/V25/V26/V27/V28/V29/V30/V31/V32/V33/V34/V35，M4-03 新增控制面 V14 合规标准库表与 RLS、M4-02 新增控制面 V15 模型治理表与 RLS（`model_version`/`model_routing`/`model_drift_record`）、M4-04 新增控制面 V16 发布冻结状态表 `release_freeze_state` 与 RLS、M4-05 新增控制面 V17 门户品牌/主题/文案配置表 `portal_config` 与 RLS 后为 17/35；V31 为 device HMAC 轮换列与身份匹配表达式索引，V32 为审计链幂等去重查询索引，V33 为同设备同规则动作冷却窗口索引，V34 为未关联设备检测结果的身份回填部分索引，V35 为 Outbox 未发布记录的批次与同设备顺序检查部分索引，分别加速事件入库身份查询、审计写入、动作冷却判断、检测结果设备回填与 Outbox 发布），并检查两类角色的表隔离、`action.action_type` 约束包含 `RATE_LIMIT`、`compliance_result.risk_score/risk_contribution` 列（含风险累计索引）、`alert_event.seq` 事件顺序列及 `device.open_ports` 画像列（仅数据面）（含名单 4 张表、审计归档 3 张表（含删除证明索引）、独立误报 3 张表、准入状态表、告警维护窗口表、告警来源事件键映射表 `alert_occurrence`、数据源/采集任务/执行记录 3 张表与设备合并历史表/配置快照表/指纹规则与复核表/IP 池表/身份冲突队列表归属数据面、区域锚点与报表 3 张表、API Key 表、策略/绑定 2 张表、急停开关表与应急模式表 `emergency_mode`、节点与一次性注册令牌 2 张表、租户与区域治理 2 张表与配置版本表、合规标准/条款/规则模板/Profile/ProfileVersion 5 张表、模型治理 `model_version`/`model_routing`/`model_drift_record` 3 张表、SLO 发布冻结表 `release_freeze_state`、门户配置表 `portal_config` 归属控制面）；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。M2 基线记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持当前数量（M2 基线 2/11；M3 新增控制面 V3/V4/V5/V6/V7/V8/V9/V10/V11/V12/V13 与数据面 V12/V13/V14/V15/V16/V17/V18/V19/V20/V21/V22/V23/V24/V25/V26/V27/V28/V29/V30/V31/V32/V33/V34/V35，M4-03 新增控制面 V14 合规标准库表与 RLS、M4-02 新增控制面 V15 模型治理表与 RLS（`model_version`/`model_routing`/`model_drift_record`）、M4-04 新增控制面 V16 发布冻结状态表 `release_freeze_state` 与 RLS、M4-05 新增控制面 V17 门户品牌/主题/文案配置表 `portal_config` 与 RLS，M5 补口新增控制面 V18 策略发布模式 `policy.rollout_mode/canary_percent` 与策略版本/区域对账表 `policy_version`/`policy_region_state`、控制面 V19 操作审计 `audit_record/audit_pending_event.session_id/changed_fields`、数据面 V36 告警抑制规则表 `alert_suppression_rule` 与 `alert.action_type` 后为 19/36；V31 为 device HMAC 轮换列与身份匹配表达式索引，V32 为审计链幂等去重查询索引，V33 为同设备同规则动作冷却窗口索引，V34 为未关联设备检测结果的身份回填部分索引，V35 为 Outbox 未发布记录的批次与同设备顺序检查部分索引，分别加速事件入库身份查询、审计写入、动作冷却判断、检测结果设备回填与 Outbox 发布），并检查两类角色的表隔离、`action.action_type` 约束包含 `RATE_LIMIT`、`compliance_result.risk_score/risk_contribution` 列（含风险累计索引）、`alert_event.seq` 事件顺序列及 `device.open_ports` 画像列（仅数据面）（含名单 4 张表、审计归档 3 张表（含删除证明索引）、独立误报 3 张表、准入状态表、告警维护窗口表、告警来源事件键映射表 `alert_occurrence`、数据源/采集任务/执行记录 3 张表与设备合并历史表/配置快照表/指纹规则与复核表/IP 池表/身份冲突队列表归属数据面、区域锚点与报表 3 张表、API Key 表、策略/绑定 2 张表、急停开关表与应急模式表 `emergency_mode`、节点与一次性注册令牌 2 张表、租户与区域治理 2 张表与配置版本表、合规标准/条款/规则模板/Profile/ProfileVersion 5 张表、模型治理 `model_version`/`model_routing`/`model_drift_record` 3 张表、SLO 发布冻结表 `release_freeze_state`、门户配置表 `portal_config`、策略版本/区域对账表 `policy_version`/`policy_region_state` 归属控制面，告警抑制规则表 `alert_suppression_rule` 归属数据面）；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。M2 基线记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（真实集群入口）
 
@@ -1380,7 +1384,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 错误预算冻结：任一 SLO 30d 达标比例低于目标即耗尽，`POST /api/v1/slos:evaluate` 或周期评估自动置冻结 `source=SLO_ERROR_BUDGET`（写 `slo.freeze.activate` 审计），达到 10% 剩余额度滞回阈值后自动解除（`slo.freeze.release`）；冻结期间规则发布、配置发布与模型发布返回 `409 RELEASE_FROZEN` 并写 `release.freeze.blocked` 审计，回滚接口保持可用。紧急发布需同时满足 ADMIN 角色、`X-Emergency-Release: true` 与非空 `X-Change-Ticket` 变更单号，放行写 `release.freeze.override` 审计。ADMIN 可通过 `POST /api/v1/release-freeze` 手动冻结/解除（需原因与变更单，写 `slo.freeze.manual_activate` / `slo.freeze.manual_release`），状态按租户/区域写入 V16 `release_freeze_state` 并启用 RLS。
 - SLO 告警接入统一告警中心：控制面评估器检出燃烧率/预算越界后调用区域数据面 `POST /api/v1/alerts:record`（仅 ADMIN 内部系统身份，固定 `PLATFORM` 来源，`SLO_BURN_RATE_FAST/SLOW` 与 `SLO_BUDGET_EXHAUSTED`），按 `slo:<id>:<kind>` 稳定去重键创建告警，条件恢复后按去重键自动恢复（`RESOLVED` + 审计 + 恢复通知）；消息仅含指标、窗口、规则与 `action=ALERT_ONLY`，不含设备明细或 L3 明文。
 - 灾备演练与恢复手册：`bash scripts/release/disaster-recovery-drill.sh` 覆盖控制面重启、PostgreSQL 故障/恢复、控制面逻辑备份-恢复（RPO/RTO）、Kafka 与 Redis 故障恢复，产物 `.artifacts/dr-drill/`；步骤与边界见 [disaster-recovery.md](disaster-recovery.md)（§3.5.1 为本次开发态结果）。
-- 配置：`SLO_STORE`（默认 `postgres`，demo/测试为 `memory`）、`SLO_PROMETHEUS_URL`（如 `http://prometheus:9090`）、`SLO_EVALUATION_SCOPES`、`SLO_WORKER_ENABLED`、`SLO_EVALUATION_INTERVAL_MS`；`docs/runbook.md` 迁移计数更新为 17/35。
+- 配置：`SLO_STORE`（默认 `postgres`，demo/测试为 `memory`）、`SLO_PROMETHEUS_URL`（如 `http://prometheus:9090`）、`SLO_EVALUATION_SCOPES`、`SLO_WORKER_ENABLED`、`SLO_EVALUATION_INTERVAL_MS`；`docs/runbook.md` 迁移计数更新为 19/36（M5 补口 V18/V19/V36 后）。
 - 本地验证：`cd control-plane && mvn -B test -Dtest=SloControllerIntegrationTest,PostgresSloFreezeStoreIntegrationTest,PrometheusSloMetricsSourceTest,ControllerOpenApiContractTest`；`cd data-plane && go test -race -count=1 ./internal/metrics/... ./internal/alerting/... ./cmd/dataplane/...`；`python3 -m unittest scripts/release/test_observability.py`；`bash scripts/release/test-migrations.sh`；`bash scripts/release/disaster-recovery-drill.sh`；`make contract-check`、`make verify-strict`、`python3 scripts/check_docs.py`。
 - 边界：开发态仅验证代码路径、记录规则、看板/告警联动、冻结闸门与本地恢复脚本；目标环境 APM/外部告警通道、真实流量下的 SLO 校准、主备自动切换与 `RTO ≤ 30min / RPO ≤ 5min` 达标验收归 M6-04/M6-06，不因本地结果降低门槛。
 
@@ -1436,13 +1440,41 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 ### 4.63 门户业务明细中英双语与 FR-POR-03 SSE 等价性复核（#306、FR-POR-02/03、NFR-I18N-01、ADR-0012）
 
 - **业务明细双语接入**：
-  - 新增业务文案翻译入口 `frontend/src/shared/portal/text.ts`（`tr(source, values)`、`localized(value)`、`setActiveLocale(locale)`）与英文词典 `frontend/src/shared/portal/messages-en.ts`（以稳定中文源文案为 key，覆盖 1884 条页面/弹窗/表格/错误提示/枚举标签文案，术语口径：region/alert/enforcement/policy/compliance result/false positive/device/masked）。
+  - 新增业务文案翻译入口 `frontend/src/shared/portal/text.ts`（`tr(source, values)`、`localized(value)`、`setActiveLocale(locale)`）与英文词典 `frontend/src/shared/portal/messages-en.ts`（以稳定中文源文案为 key，M5 补口后覆盖 1959 条页面/弹窗/表格/错误提示/枚举标签文案，术语口径：region/alert/enforcement/policy/compliance result/false positive/device/masked；`i18n.test.ts` 另扫描源码全部 `tr("...")` key 覆盖）。
   - 默认 `zh-CN` 直接返回中文源文案（现有中文测试与门禁行为不变）；切换 `en-US` 时由 `AppearanceContext` 同步 `activeLocale`，组件渲染与事件处理中的 `tr` 立即读取英文词典；模块级标签映射与筛选项通过 `localized()` 只读代理按当前 locale 动态翻译，避免初始化固化为中文。
   - 页面业务明细（设备/告警/策略/名单/规则/审计/报表/配置/数据源/自治对账/用户权限/系统设置/运行验证/态势总览/模型治理/联邦聚合/检测结果/处置状态/登录页与共享五态组件）的表格列头、筛选条件、弹窗、详情字段、行内按钮、错误提示与状态标签均通过 `tr`/`localized` 接入词典；API 返回的业务数据（如设备主机名脱敏值、告警标题、租户/区域名称）保持原样不翻译。
   - 模板占位符统一为 `__p0__` 形式并由 `tr` 插值，保留首尾空白以兼容 JSX 文本拼接；`i18n.test.ts` 校验英文词典无中文残留、占位符与源文案一致；`BusinessI18n.test.tsx` 覆盖主要业务页面切换英文后的表格/按钮文案；Playwright 门户定制用例扩展英文业务明细与切回中文断言，并新增英文态势总览 axe 扫描。
 - **FR-POR-03 / ADR-0012 SSE 等价性结论**：按 [ADR-0012](adr/0012-portal-realtime-sse.md) “M5-05 / #306 等价性复核结论”：SSE 已等价覆盖告警/处置/节点三类单向事件、eventId 去重、按租户/区域过滤、1s–30s 指数退避重连与连续 3 次失败轮询降级；当前无双向浏览器实时命令需求，保留 SSE 选型并关闭设计“WebSocket”文字差异受控偏差，不升级双通道；目标环境代理长连接/心跳现场联调仍归 M6-08。
-- **本地验证**：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（154 tests，含 i18n 词典完整性与业务页面双语回归）；`cd frontend && pnpm test:e2e:states -- --workers=2`（含门户英文业务明细与英文 axe 用例）；`make verify-strict`、`python3 scripts/check_docs.py`。
+- **本地验证**：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（157 tests，含 i18n 词典完整性、源码 key 扫描与业务页面双语回归）；`cd frontend && pnpm test:e2e:states -- --workers=2`（含门户英文业务明细与英文 axe 用例）；`make verify-strict`、`python3 scripts/check_docs.py`。
 - **边界**：本次仅覆盖门户前端静态 UI 文案与既有 BFF/SSE 接口，不改后端/契约/数据库；英文译文以开发态人工校对稿维护，后续新增页面文案需同步向 `messages-en.ts` 补充 key 并保持 `i18n.test.ts` 校验通过；真实企业 IdP 语言偏好与浏览器兼容矩阵归 M6-08。
+
+### 4.64 M5 逐条符合性缺口补齐（FR-POL-05/FR-ALT-03/FR-DET-03/FR-GOV-05/FR-AUD-01/#306 边缘，ADR-0013）
+
+> 本节记录 M5-05/M5-06 逐条符合性复核发现并补齐的开发态能力；目标环境/外部资源与真实多厂商设备/企业 IdP/KMS/WORM/APM 仍归 M6，不在本节宣称生产验收。
+
+- **FR-POL-05 自动拉黑链路**：
+  - 数据面新增 `internal/autoblock`，数据流为检测结果/行为异常告警 → `autoblock.Service` → `lists.Service.AutoBlockEntry`（UPSERT 写入指定名单并设置 `ExpireAt`、`Source=AUTO_BLOCK`；默认小时级 TTL 可配置）；写区域审计 `list.entries.auto_block`（只记 counts/source/version，不落 L3 明文值）。
+  - 配置 `AUTO_BLOCK_ENABLED=false` 为默认总开关；启用后须提供 `AUTO_BLOCK_LIST_ID`，`AUTO_BLOCK_FIELD=ip|mac`，`AUTO_BLOCK_TTL`（1m–30d）。检测结果 FAIL 且规则 ID 命中 `AUTO_BLOCK_THREAT_RULES` 逗号前缀归类为 `THREAT`（IDS/威胁检测），其余合规失败在 `AUTO_BLOCK_COMPLIANCE=true` 时归类为 `COMPLIANCE`；人工/API 触发继续经名单导入/解封 API。
+  - **FR-AI-04 冲突消解**：行为异常触发默认关闭（`AUTO_BLOCK_BEHAVIOR_ANOMALY=false`），即使总开关开启也只在显式开启该配置时由行为异常告警写入名单；默认保持“模型异常仅告警不自动阻断”，见 [ADR-0013](adr/0013-m5-requirements-closure.md)。
+  - 动态解封沿用误报复核/名单解封与关联告警自动关闭链路（§4.27）。
+- **FR-ALT-03 可配置告警抑制规则**：
+  - V36 迁移新增 `alert_suppression_rule`（租户+区域 FORCE RLS）与 `alert.action_type`（来自处置动作表，支持动作维度匹配/展示）。
+  - 接口 `GET /api/v1/alert-suppression-rules`、`POST /api/v1/alert-suppression-rules`、`DELETE /api/v1/alert-suppression-rules/{suppressionId}`（需 `alert:read`/`alert:write`，写控制面 `alert.suppression_rule.create/delete` 审计）；规则至少选择设备摘要 `deviceIdHash`、规则 ID `ruleId`、动作类型 `actionType` 之一，可选 `sources/levels/kinds/enabled/startsAt/endsAt/note`。
+  - 数据面在告警记录与审计完成后评估活跃规则，命中时仅设置 `SuppressNotification=true` 并在审计 detail 写 `suppressed_by`，保留告警记录/事件与通知降级；规则查询失败按 fail-open 保持原通知行为，避免漏报。门户 `/alerts` 增补抑制规则列表、创建与删除表单（双语词典同步）。
+- **FR-DET-03 规则函数库补齐**：
+  - `contracts/rules/rule-dsl.v1.schema.json` 与双端校验器/编译器新增算子 `ip_in_range`（与 `cidr` 同义，仅 IP 字段）与 `mac_oui`（仅 MAC 字段，归一化后比较前 6 位），新增相对时间值对象 `{"fn":"now"|"today"|"ago","timezone":"IANA","duration":"24h"}`（仅 DATETIME 字段）。
+  - 参考时刻取 `event.timestamp`（缺失回退当前 UTC）；`today` 返回指定 IANA 时区（默认 UTC）当日 00:00 的瞬时；`ago` 为参考时刻减 duration；Go 编译内置 `time/tzdata`，非法属性/时区/时长在编译/校验期拒绝。控制面 `RuleDslValidator`/`RuleCompiler` 与数据面 `detection` 语义一致，测试覆盖相对时间与函数别名。
+- **FR-GOV-05 策略版本化/回滚/灰度/定时与对账**：
+  - 控制面 V18：`policy` 增加 `rollout_mode`（FULL/INCREMENTAL/CANARY/SCHEDULED）与 `canary_percent`（CANARY/INCREMENTAL 必填 1-100，其余禁止）；新增不可变 `policy_version`（保存/绑定/回滚自动写快照，租户 RLS）与 `policy_region_state`（区域实际版本，租户+区域 RLS）。
+  - 新接口：`GET /api/v1/policies/{policyId}/versions`、`POST /api/v1/policies/{policyId}/rollback`（生成新版本并写 `policy.rollback` 审计）、`GET /api/v1/policies:diff`（期望版本 vs 区域实际版本）、`POST /api/v1/policies:ack`（数据面上报实际生效策略版本，写 `policy.ack` 审计）。SCHEDULED 模式要求绑定设置 `effectiveFrom`。
+  - 数据面 `rulesync` 下发 `rolloutMode`/`canaryPercent`，策略按 `policyId + deviceIdHash` 稳定分桶；同步成功后按幂等键调用 `AckPolicies` 并在 actual 快照记录策略版本，ACK 失败仅日志重试不阻塞规则同步；策略校验失败保留上一已生效策略。
+  - 门户 `/policies` 增加发布模式/灰度比例/定时生效时间字段、版本历史与回滚按钮、区域对账列表（基于 `policies:diff`）。
+- **FR-AUD-01 操作审计会话与变更字段**：
+  - 控制面 V19 为 `audit_record`/`audit_pending_event` 增加 `session_id`（派生会话指纹，不落原始 Cookie 令牌）与 `changed_fields`（结构化变更字段，逗号分隔）；`TenantContext` 增加会话字段：OIDC/break-glass 记录 `SHA-256(sessionId)` 前 16 位 `sess-...`，API Key 为空，受信任请求头开发模式接受 `X-Session-Id`；请求处理期间经 `AuditRequestContext` MDC 透传。
+  - `changedFields` 由 `key=value;...` 前后快照自动推导差异字段，非结构化快照变化回落为 `state`；审计查询/导出/门户 `/audit` 详情展示“变更字段/会话”。
+  - 哈希链规范序列化仅在新增字段非空时追加（长度前缀），V2 存量记录哈希保持有效；新记录写入新增字段后篡改/剥离字段会导致哈希不匹配；待补写队列重放同步恢复字段。
+- **#306 边缘 i18n 与覆盖测试**：`App.tsx` 加载/404 文案、`AppearanceContext` 默认品牌与新增业务文案接入 `tr()`/`messages-en.ts`；`i18n.test.ts` 新增源码 `tr("...")` key 全量扫描（Vite raw glob），确保业务文案 key 与英文词典一致。
+- **验证命令**：`make verify-strict`、`make contract-check`、`helm lint deploy/helm/*`、`bash scripts/release/test-migrations.sh`（19/36）、`python3 scripts/check_docs.py`；定向：`cd data-plane && go test -race ./internal/autoblock/... ./internal/alerting/... ./internal/detection/... ./internal/rulesync/... ./internal/lists/...`、`cd control-plane && mvn -B -Dtest=RuleDslValidatorTest,RuleCompilerTest,PolicyControllerIntegrationTest,AuditOperationFieldsFrAud01Test test`、`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e:states -- --workers=2`。
 
 ## 5. 故障处置
 

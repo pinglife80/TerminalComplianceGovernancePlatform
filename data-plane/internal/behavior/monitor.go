@@ -87,6 +87,7 @@ type AnomalyAlert struct {
 	RegionID      string
 	DeviceIDHash  string
 	DeviceGroup   string
+	DeviceKeys    []ingest.DeviceKey
 	ModelName     string
 	ModelVersion  int
 	Score         float64
@@ -165,6 +166,7 @@ type deviceKey struct {
 type deviceBuffer struct {
 	events  []Sample
 	history []Sample
+	keys    []ingest.DeviceKey
 	traceID string
 }
 
@@ -283,6 +285,9 @@ func (m *Monitor) Observe(event ingest.NormalizedEvent) {
 		buffer.events = append([]Sample(nil), buffer.events[dropped:]...)
 		m.stats.Dropped.Add(uint64(dropped))
 	}
+	if len(event.DeviceKeys) > 0 {
+		buffer.keys = append(buffer.keys[:0], event.DeviceKeys...)
+	}
 	if event.TraceID != "" {
 		buffer.traceID = event.TraceID
 	}
@@ -321,6 +326,7 @@ func (m *Monitor) flush(ctx context.Context, onlyReady bool) {
 		deviceHash string
 		events     []Sample
 		history    []Sample
+		keys       []ingest.DeviceKey
 		traceID    string
 	}
 	m.mu.Lock()
@@ -345,18 +351,19 @@ func (m *Monitor) flush(ctx context.Context, onlyReady bool) {
 		}
 		events := append([]Sample(nil), buf.events...)
 		history := append([]Sample(nil), buf.history...)
+		keys := append([]ingest.DeviceKey(nil), buf.keys...)
 		buf.history = append(buf.history, events...)
 		if len(buf.history) > maxHistory {
 			buf.history = append([]Sample(nil), buf.history[len(buf.history)-maxHistory:]...)
 		}
 		buf.events = nil
-		batches = append(batches, batch{key.group, key.deviceHash, events, history, buf.traceID})
+		batches = append(batches, batch{key.group, key.deviceHash, events, history, keys, buf.traceID})
 		buf.traceID = ""
 	}
 	m.mu.Unlock()
 
 	for _, item := range batches {
-		m.scoreBatch(ctx, item.groupKey, item.deviceHash, item.events, item.history, item.traceID)
+		m.scoreBatch(ctx, item.groupKey, item.deviceHash, item.events, item.history, item.keys, item.traceID)
 	}
 }
 
@@ -364,6 +371,7 @@ func (m *Monitor) scoreBatch(
 	ctx context.Context,
 	group, deviceHash string,
 	events, history []Sample,
+	keys []ingest.DeviceKey,
 	traceID string,
 ) {
 	requestCtx, cancel := context.WithTimeout(ctx, m.timeout)
@@ -409,6 +417,7 @@ func (m *Monitor) scoreBatch(
 		RegionID:      m.regionID,
 		DeviceIDHash:  deviceHash,
 		DeviceGroup:   group,
+		DeviceKeys:    append([]ingest.DeviceKey(nil), keys...),
 		ModelName:     response.ModelName,
 		ModelVersion:  response.ModelVersion,
 		Score:         response.Score,

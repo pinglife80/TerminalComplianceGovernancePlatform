@@ -18,10 +18,16 @@ import { Link } from "react-router-dom";
 import {
   addPolicyBinding,
   createPolicy,
+  getPolicyDiff,
   listPolicies,
+  listPolicyVersions,
+  rollbackPolicy,
   updatePolicy,
   type PolicyActionType,
+  type PolicyDiff,
   type PolicyRecord,
+  type PolicyRolloutMode,
+  type PolicyVersion,
   type RiskLevel,
 } from "../../shared/api/bffClient";
 import {
@@ -68,6 +74,13 @@ const STATUS_OPTIONS = localized([
   { value: "DISABLED", label: "已禁用（DISABLED）" },
 ]);
 
+const ROLLOUT_MODE_OPTIONS: { value: PolicyRolloutMode; label: string }[] = localized([
+  { value: "FULL", label: "全量生效（FULL）" },
+  { value: "INCREMENTAL", label: "增量生效（INCREMENTAL）" },
+  { value: "CANARY", label: "灰度生效（CANARY）" },
+  { value: "SCHEDULED", label: "定时生效（SCHEDULED）" },
+]);
+
 type ApprovalMode = "INHERIT" | "REQUIRE" | "SKIP";
 
 interface PolicyFormState {
@@ -80,6 +93,9 @@ interface PolicyFormState {
   ruleIds: string;
   riskLevels: RiskLevel[];
   status: "ACTIVE" | "DISABLED";
+  rolloutMode: PolicyRolloutMode;
+  canaryPercent: string;
+  scheduledFrom: string;
 }
 
 interface BindingFormState {
@@ -99,6 +115,9 @@ function initialForm(): PolicyFormState {
     ruleIds: "",
     riskLevels: [],
     status: "ACTIVE",
+    rolloutMode: "FULL",
+    canaryPercent: "",
+    scheduledFrom: "",
   };
 }
 
@@ -118,7 +137,27 @@ function formFromPolicy(policy: PolicyRecord): PolicyFormState {
     ruleIds: policy.matchRuleIds.join(", "),
     riskLevels: [...policy.matchRiskLevels],
     status: policy.status,
+    rolloutMode: policy.rolloutMode ?? "FULL",
+    canaryPercent:
+      policy.canaryPercent === null || policy.canaryPercent === undefined
+        ? ""
+        : String(policy.canaryPercent),
+    scheduledFrom: "",
   };
+}
+
+function isCanaryMode(mode: PolicyRolloutMode): boolean {
+  return mode === "CANARY" || mode === "INCREMENTAL";
+}
+
+function rolloutSummary(policy: Pick<PolicyRecord, "rolloutMode" | "canaryPercent">): string {
+  if (isCanaryMode(policy.rolloutMode)) {
+    return tr("按设备摘要灰度 __p0__%", { p0: policy.canaryPercent ?? 0 });
+  }
+  if (policy.rolloutMode === "SCHEDULED") {
+    return tr("按生效窗口定时生效");
+  }
+  return tr("全量生效");
 }
 
 function approvalValue(mode: ApprovalMode): boolean | null {
@@ -207,10 +246,30 @@ export default function PoliciesPage() {
     enabled: canRead,
   });
 
+  const versionsQuery = useQuery({
+    queryKey: ["policy-versions", tenant.id, region.id, role.id, selectedPolicy?.policyId],
+    queryFn: () =>
+      listPolicyVersions({ ...context, policyId: selectedPolicy?.policyId ?? "" }),
+    enabled: canRead && !!selectedPolicy,
+  });
+
+  const diffQuery = useQuery({
+    queryKey: ["policy-diff", tenant.id, region.id, role.id],
+    queryFn: () => getPolicyDiff(context),
+    enabled: canRead,
+  });
+
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["policies"] });
+    void queryClient.invalidateQueries({ queryKey: ["policy-versions"] });
+    void queryClient.invalidateQueries({ queryKey: ["policy-diff"] });
     void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
   };
+
+  const rolloutPayload = () => ({
+    rolloutMode: form.rolloutMode,
+    canaryPercent: isCanaryMode(form.rolloutMode) ? Number(form.canaryPercent) : null,
+  });
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -225,6 +284,11 @@ export default function PoliciesPage() {
         matchRuleIds: parseRuleIds(form.ruleIds),
         matchRiskLevels: form.riskLevels,
         status: form.status,
+        ...rolloutPayload(),
+        bindings:
+          form.rolloutMode === "SCHEDULED"
+            ? [{ deviceGroup: "*", effectiveFrom: form.scheduledFrom.trim() }]
+            : undefined,
       }),
     onSuccess: (outcome) => {
       setFormOpen(false);
@@ -257,6 +321,7 @@ export default function PoliciesPage() {
         matchRuleIds: parseRuleIds(form.ruleIds),
         matchRiskLevels: form.riskLevels,
         status: form.status,
+        ...rolloutPayload(),
       }),
     onSuccess: (outcome) => {
       setFormOpen(false);
@@ -290,6 +355,8 @@ export default function PoliciesPage() {
         matchRuleIds: target.matchRuleIds,
         matchRiskLevels: target.matchRiskLevels,
         status: target.status === "ACTIVE" ? "DISABLED" : "ACTIVE",
+        rolloutMode: target.rolloutMode,
+        canaryPercent: target.canaryPercent,
       }),
     onSuccess: (outcome) => {
       setSelectedPolicy(outcome.data);
@@ -328,6 +395,24 @@ export default function PoliciesPage() {
     },
   });
 
+  const rollbackMutation = useMutation({
+    mutationFn: (targetVersion: number) =>
+      rollbackPolicy({
+        ...context,
+        policyId: selectedPolicy?.policyId ?? "",
+        version: targetVersion,
+      }),
+    onSuccess: (outcome, targetVersion) => {
+      setSelectedPolicy(outcome.data);
+      setNotice(
+        tr("策略 __p0__ 已回滚到 v__p1__（生成新版本 v__p2__）。", { p0: outcome.data.name, p1: targetVersion, p2: outcome.data.version }),
+      );
+      message.success(tr("策略已回滚"));
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, tr("策略回滚失败"))),
+  });
+
   const openCreate = () => {
     setEditing(null);
     setForm(initialForm());
@@ -359,6 +444,24 @@ export default function PoliciesPage() {
     if (form.actionType === "ALLOW" && form.approvalMode === "REQUIRE") {
       setFormError(tr("ALLOW 策略不得要求审批。"));
       return;
+    }
+    if (isCanaryMode(form.rolloutMode)) {
+      const percent = Number(form.canaryPercent);
+      if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
+        setFormError(tr("灰度/增量发布模式必须填写 1-100 的灰度比例。"));
+        return;
+      }
+    }
+    if (form.rolloutMode === "SCHEDULED") {
+      if (editing) {
+        if (editing.bindings.some((binding) => !binding.effectiveFrom)) {
+          setFormError(tr("定时发布要求所有绑定填写生效开始时间，请先通过“添加绑定”设置生效开始时间。"));
+          return;
+        }
+      } else if (!form.scheduledFrom.trim() || Number.isNaN(Date.parse(form.scheduledFrom.trim()))) {
+        setFormError(tr("定时发布必须填写合法的生效开始时间（RFC3339）。"));
+        return;
+      }
     }
     for (const [field, label] of [
       [bindingForm.effectiveFrom, tr("生效开始时间")],
@@ -457,6 +560,12 @@ export default function PoliciesPage() {
       ),
     },
     {
+      key: "rollout",
+      title: tr("发布模式"),
+      width: 150,
+      render: (record) => <Tag color={record.rolloutMode === "FULL" ? "default" : "geekblue"}>{rolloutSummary(record)}</Tag>,
+    },
+    {
       key: "bindings",
       title: tr("绑定"),
       width: 80,
@@ -519,6 +628,113 @@ export default function PoliciesPage() {
     },
   ];
 
+  const versionColumns: DataTableColumn<PolicyVersion>[] = [
+    {
+      key: "version",
+      title: tr("版本"),
+      width: 100,
+      render: (record) => (
+        <Space size={4}>
+          <span>v{record.version}</span>
+          {selectedPolicy?.version === record.version ? <Tag color="green">{tr("当前版本")}</Tag> : null}
+        </Space>
+      ),
+    },
+    {
+      key: "name",
+      title: tr("策略名称"),
+      render: (record) => record.name,
+    },
+    {
+      key: "action",
+      title: tr("动作"),
+      width: 160,
+      render: (record) => record.actionType,
+    },
+    {
+      key: "rollout",
+      title: tr("发布模式"),
+      width: 150,
+      render: (record) => rolloutSummary(record),
+    },
+    {
+      key: "status",
+      title: tr("状态"),
+      width: 100,
+      render: (record) => record.status,
+    },
+    {
+      key: "created",
+      title: tr("创建时间"),
+      width: 180,
+      render: (record) => formatDateTime(record.createdAt),
+    },
+    {
+      key: "actions",
+      title: tr("操作"),
+      width: 130,
+      render: (record) => (
+        <Button
+          size="small"
+          disabled={!canWrite || record.version === selectedPolicy?.version}
+          loading={rollbackMutation.isPending}
+          onClick={() => rollbackMutation.mutate(record.version)}
+        >
+          {tr("回滚到此版本")}</Button>
+      ),
+    },
+  ];
+
+  const diffColumns: DataTableColumn<PolicyDiff>[] = [
+    {
+      key: "policy",
+      title: tr("策略"),
+      render: (record) => (
+        <Space direction="vertical" size={0}>
+          <span>{record.name}</span>
+          <Typography.Text type="secondary">{record.policyId}</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "deviceGroup",
+      title: tr("设备组"),
+      width: 140,
+      render: (record) => record.deviceGroup,
+    },
+    {
+      key: "desired",
+      title: tr("期望版本"),
+      width: 100,
+      render: (record) => `v${record.desiredVersion}`,
+    },
+    {
+      key: "actual",
+      title: tr("区域实际版本"),
+      width: 120,
+      render: (record) =>
+        record.actualVersion === null ? tr("未上报") : `v${record.actualVersion}`,
+    },
+    {
+      key: "sync",
+      title: tr("对账状态"),
+      width: 110,
+      render: (record) => (
+        <Tag color={record.inSync ? "green" : "orange"}>
+          {record.inSync ? tr("一致") : tr("待同步")}
+        </Tag>
+      ),
+    },
+    {
+      key: "status",
+      title: tr("状态"),
+      width: 100,
+      render: (record) => record.status,
+    },
+  ];
+
+  const versions = versionsQuery.data ?? [];
+  const diffs = diffQuery.data ?? [];
   const policies = policiesQuery.data?.items ?? [];
   const total = policiesQuery.data?.total ?? 0;
   const loading = policiesQuery.isLoading;
@@ -674,6 +890,9 @@ export default function PoliciesPage() {
               <Descriptions.Item label={tr("版本")}>
                 v{selectedPolicy.version}
               </Descriptions.Item>
+              <Descriptions.Item label={tr("发布模式")}>
+                {rolloutSummary(selectedPolicy)}
+              </Descriptions.Item>
               <Descriptions.Item label={tr("匹配规则")} span={2}>
                 {selectedPolicy.matchRuleIds.length
                   ? selectedPolicy.matchRuleIds.join("、")
@@ -698,9 +917,86 @@ export default function PoliciesPage() {
               total={selectedPolicy.bindings.length}
               onPageChange={() => undefined}
             />
+            <Card
+              size="small"
+              title={tr("策略版本历史与回滚")}
+              extra={
+                <Button
+                  size="small"
+                  disabled={!canRead}
+                  onClick={() => void versionsQuery.refetch()}
+                >
+                  {tr("刷新版本")}</Button>
+              }
+            >
+              <Typography.Paragraph type="secondary">
+                {tr("每次创建、更新、绑定与回滚都会生成不可变版本快照；回滚会基于历史版本生成新版本并写入 policy.rollback 审计。")}
+              </Typography.Paragraph>
+              {versionsQuery.isLoading ? (
+                <Typography.Text type="secondary">{tr("正在加载策略版本历史…")}</Typography.Text>
+              ) : versionsQuery.error ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  message={errorMessage(versionsQuery.error, tr("策略版本历史加载失败"))}
+                />
+              ) : versions.length === 0 ? (
+                <Typography.Text type="secondary">{tr("暂无历史版本快照。")}</Typography.Text>
+              ) : (
+                <DataTable
+                  caption={tr("策略版本历史")}
+                  columns={versionColumns}
+                  rows={versions}
+                  rowKey={(record) => `${record.policyId}:${record.version}`}
+                  page={1}
+                  pageSize={Math.max(versions.length, 1)}
+                  total={versions.length}
+                  onPageChange={() => undefined}
+                />
+              )}
+            </Card>
           </Space>
         </Card>
       ) : null}
+
+      <Card
+        size="small"
+        title={tr("策略区域对账")}
+        extra={
+          <Button
+            size="small"
+            disabled={!canRead}
+            onClick={() => void diffQuery.refetch()}
+          >
+            {tr("刷新对账")}</Button>
+        }
+      >
+        <Typography.Paragraph type="secondary">
+          {tr("期望版本来自控制面策略版本，区域实际版本由数据面 ACK 上报；不一致表示待同步或灰度尚未完成。")}
+        </Typography.Paragraph>
+        {diffQuery.isLoading ? (
+          <Typography.Text type="secondary">{tr("正在加载策略对账…")}</Typography.Text>
+        ) : diffQuery.error ? (
+          <Alert
+            type="error"
+            showIcon
+            message={errorMessage(diffQuery.error, tr("策略对账查询失败"))}
+          />
+        ) : diffs.length === 0 ? (
+          <Typography.Text type="secondary">{tr("当前区域暂无需要核对的生效策略。")}</Typography.Text>
+        ) : (
+          <DataTable
+            caption={tr("策略区域对账列表")}
+            columns={diffColumns}
+            rows={diffs}
+            rowKey={(record) => `${record.policyId}:${record.deviceGroup}`}
+            page={1}
+            pageSize={Math.max(diffs.length, 1)}
+            total={diffs.length}
+            onPageChange={() => undefined}
+          />
+        )}
+      </Card>
 
       <Modal
         title={editing ? tr("编辑策略：__p0__", { p0: editing.name }) : tr("新建策略")}
@@ -813,6 +1109,54 @@ export default function PoliciesPage() {
               ))}
             </div>
           </div>
+          <label>
+            <span>{tr("发布模式")}</span>
+            <select
+              aria-label={tr("发布模式")}
+              value={form.rolloutMode}
+              onChange={(event) =>
+                setForm({ ...form, rolloutMode: event.target.value as PolicyRolloutMode })
+              }
+              style={{ width: "100%", height: 32 }}
+            >
+              {ROLLOUT_MODE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {isCanaryMode(form.rolloutMode) ? (
+            <label>
+              <span>{tr("灰度比例（1-100%）")}</span>
+              <Input
+                aria-label={tr("灰度比例")}
+                type="number"
+                min={1}
+                max={100}
+                value={form.canaryPercent}
+                onChange={(event) => setForm({ ...form, canaryPercent: event.target.value })}
+              />
+            </label>
+          ) : null}
+          {form.rolloutMode === "SCHEDULED" && !editing ? (
+            <label>
+              <span>{tr("定时生效开始时间（RFC3339）")}</span>
+              <Input
+                aria-label={tr("定时生效开始时间")}
+                value={form.scheduledFrom}
+                placeholder="2026-12-24T00:00:00Z"
+                onChange={(event) => setForm({ ...form, scheduledFrom: event.target.value })}
+              />
+            </label>
+          ) : null}
+          {form.rolloutMode === "SCHEDULED" && editing ? (
+            <Alert
+              type="info"
+              showIcon
+              message={tr("定时发布依赖每个绑定的生效开始时间；请确保所有绑定已设置生效开始时间。")}
+            />
+          ) : null}
           {editing ? (
             <label>
               <span>{tr("状态")}</span>

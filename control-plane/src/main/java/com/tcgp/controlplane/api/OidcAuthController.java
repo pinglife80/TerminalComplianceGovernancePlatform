@@ -1,5 +1,6 @@
 package com.tcgp.controlplane.api;
 
+import com.tcgp.controlplane.audit.AuditRequestContext;
 import com.tcgp.controlplane.security.TenantContext;
 import com.tcgp.controlplane.security.TenantContextFilter;
 import com.tcgp.controlplane.security.oidc.AuthAuditLogger;
@@ -30,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.MDC;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -211,8 +213,18 @@ public class OidcAuthController {
         }
         AuthenticatedIdentity identity = ((OidcAuthenticationResult.Allowed) mapped).identity();
         OidcSession session = sessionService.create(identity, tokens, pending.nonce());
-        authAuditLogger.loginAllowed(
-                identity, requestId, userAgent, "mfa=" + identity.mfaVerified());
+        String previousSession = MDC.get(AuditRequestContext.SESSION_MDC_KEY);
+        MDC.put(AuditRequestContext.SESSION_MDC_KEY, session.auditSessionId());
+        try {
+            authAuditLogger.loginAllowed(
+                    identity, requestId, userAgent, "mfa=" + identity.mfaVerified());
+        } finally {
+            if (previousSession == null) {
+                MDC.remove(AuditRequestContext.SESSION_MDC_KEY);
+            } else {
+                MDC.put(AuditRequestContext.SESSION_MDC_KEY, previousSession);
+            }
+        }
 
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.LOCATION, properties.getPostLoginRedirect());
@@ -383,7 +395,8 @@ public class OidcAuthController {
                 context.userId(),
                 session.identity().roles(),
                 requestId,
-                context.userAgent());
+                context.userAgent(),
+                session.auditSessionId());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .headers(headers)

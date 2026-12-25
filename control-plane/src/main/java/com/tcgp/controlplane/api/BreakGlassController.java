@@ -73,7 +73,8 @@ public class BreakGlassController {
                 result.identity().userId(),
                 result.identity().roles(),
                 requestId,
-                userAgent);
+                userAgent,
+                result.session().auditSessionId());
         Duration remaining = Duration.between(clock.instant(), result.expiresAt());
         if (remaining.isNegative() || remaining.isZero()) {
             remaining = Duration.ofSeconds(1);

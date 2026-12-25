@@ -236,13 +236,48 @@ public class RuleDslValidator {
 
         RuleField.FieldType type = field.get().type();
         switch (op) {
-            case "eq", "ne" -> validateScalarValue(value, type, path + ".value", errors);
-            case "gt", "ge", "lt", "le" -> validateOrderingValue(value, type, op, path + ".value", errors);
+            case "eq", "ne" -> {
+                if (type == RuleField.FieldType.DATETIME && value.isObject()) {
+                    validateTimeExpression(value, path + ".value", errors);
+                } else {
+                    validateScalarValue(value, type, path + ".value", errors);
+                }
+            }
+            case "gt", "ge", "lt", "le" -> {
+                if (type == RuleField.FieldType.DATETIME && value.isObject()) {
+                    validateTimeExpression(value, path + ".value", errors);
+                } else {
+                    validateOrderingValue(value, type, op, path + ".value", errors);
+                }
+            }
             case "in" -> validateInValue(value, type, path + ".value", errors);
             case "matches" -> validateMatchesValue(value, type, path + ".value", errors);
-            case "cidr" -> validateCidrValue(value, type, path + ".value", errors);
+            case "cidr", "ip_in_range" -> validateCidrValue(value, type, op, path + ".value", errors);
+            case "mac_oui" -> validateMacOuiValue(value, type, path + ".value", errors);
             default -> errors.add(new RuleValidationError(
                     path + ".op", "UNKNOWN_OPERATOR", "未知算子: " + op));
+        }
+    }
+
+    private void validateTimeExpression(
+            JsonNode value, String path, List<RuleValidationError> errors) {
+        try {
+            RuleTimeExpression.parse(value);
+        } catch (IllegalArgumentException ex) {
+            errors.add(new RuleValidationError(path, "INVALID_TIME_EXPRESSION", ex.getMessage()));
+        }
+    }
+
+    private void validateMacOuiValue(
+            JsonNode value, RuleField.FieldType type, String path, List<RuleValidationError> errors) {
+        if (type != RuleField.FieldType.MAC) {
+            errors.add(new RuleValidationError(
+                    path, "OPERATOR_NOT_APPLICABLE", "算子 mac_oui 仅适用于 MAC 字段"));
+            return;
+        }
+        if (!value.isTextual() || RuleMacOui.normalize(value.asText()).isEmpty()) {
+            errors.add(new RuleValidationError(
+                    path, "INVALID_MAC_OUI", "mac_oui 的 value 必须为 6 位十六进制 OUI"));
         }
     }
 
@@ -322,10 +357,14 @@ public class RuleDslValidator {
     }
 
     private void validateCidrValue(
-            JsonNode value, RuleField.FieldType type, String path, List<RuleValidationError> errors) {
+            JsonNode value,
+            RuleField.FieldType type,
+            String op,
+            String path,
+            List<RuleValidationError> errors) {
         if (type != RuleField.FieldType.IP) {
             errors.add(new RuleValidationError(
-                    path, "OPERATOR_NOT_APPLICABLE", "算子 cidr 仅适用于 IP 字段"));
+                    path, "OPERATOR_NOT_APPLICABLE", "算子 " + op + " 仅适用于 IP 字段"));
             return;
         }
         if (!value.isTextual() || !RuleCidr.isValid(value.asText())) {

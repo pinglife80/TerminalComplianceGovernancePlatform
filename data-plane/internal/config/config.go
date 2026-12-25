@@ -24,6 +24,7 @@ type Config struct {
 	Node            Node
 	Datasource      Datasource
 	Lists           Lists
+	AutoBlock       AutoBlock
 	AuditArchive    AuditArchive
 	Admission       Admission
 	DeviceLifecycle DeviceLifecycle
@@ -127,6 +128,18 @@ type Lists struct {
 	RedisPassword     string
 	RedisPasswordFile string
 	RedisDB           int
+}
+
+// AutoBlock 配置自动拉黑链路（FR-POL-05）：合规失败与威胁检测规则触发名单自动写入；
+// 行为异常自动拉黑默认关闭（FR-AI-04 默认仅告警，需显式策略开启）。
+type AutoBlock struct {
+	Enabled            bool
+	ListID             string
+	Field              string
+	TTL                time.Duration
+	Compliance         bool
+	ThreatRulePrefixes string
+	BehaviorAnomaly    bool
 }
 
 // Autonomy 配置区域自治对账：中心期望状态来源、本地快照缓存与实际生效快照路径。
@@ -738,6 +751,15 @@ func Load() Config {
 			RedisPassword:     os.Getenv("LISTS_REDIS_PASSWORD"),
 			RedisPasswordFile: os.Getenv("LISTS_REDIS_PASSWORD_FILE"),
 			RedisDB:           intEnv("LISTS_REDIS_DB", 0),
+		},
+		AutoBlock: AutoBlock{
+			Enabled:            envBool("AUTO_BLOCK_ENABLED", false),
+			ListID:             env("AUTO_BLOCK_LIST_ID", ""),
+			Field:              env("AUTO_BLOCK_FIELD", "ip"),
+			TTL:                durationEnv("AUTO_BLOCK_TTL", 24*time.Hour),
+			Compliance:         envBool("AUTO_BLOCK_COMPLIANCE", true),
+			ThreatRulePrefixes: env("AUTO_BLOCK_THREAT_RULES", ""),
+			BehaviorAnomaly:    envBool("AUTO_BLOCK_BEHAVIOR_ANOMALY", false),
 		},
 		AuditArchive: AuditArchive{
 			Enabled:               envBool("AUDIT_ARCHIVE_ENABLED", false),
