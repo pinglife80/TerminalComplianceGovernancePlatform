@@ -6,6 +6,13 @@ services:
       AUDIT_ARCHIVE_ENABLED: "false"
       ADMISSION_ENABLED: "false"
       LISTS_ENABLED: "false"
+      DEVICE_LIFECYCLE_ENABLED: "false"
+      DATASOURCE_ENABLED: "false"
+      NODE_REGISTRY_ENABLED: "false"
+      INSPECTION_ENABLED: "false"
+      EMERGENCY_STOP_SYNC_ENABLED: "false"
+      ALERT_PLATFORM_OPS_INTERVAL: "24h"
+      ALERT_DISK_PATHS: ""
       # 长窗口稳态需覆盖 mainline 的短 TTL/有效窗口，避免既有处置在 10 分钟后到期回滚。
       ENFORCEMENT_APPROVAL_TTL: "30m"
       ENFORCEMENT_EFFECTIVE_WINDOW: "6h"
