@@ -1,0 +1,261 @@
+{
+  "version": "1.0",
+  "currency": "CNY",
+  "environment": "production",
+  "deployment": {
+    "regions": 1,
+    "terminalsPerRegion": 100000,
+    "reserveRatio": 0.2,
+    "environmentScales": {
+      "production": 1.0,
+      "staging": 0.25,
+      "development": 0.1
+    }
+  },
+  "workload": {
+    "onlineRate": 0.6,
+    "eventsPerDeviceHour": 2000,
+    "peakMultiplier": 3,
+    "eventSizeKb": 1,
+    "compressionRatio": 5,
+    "objectRetentionDays": 30
+  },
+  "unitPrices": {
+    "vcpuMonth": 100.0,
+    "memoryGiBMonth": 25.0,
+    "ssdGiBMonth": 1.2,
+    "objectStorageGiBMonth": 0.15
+  },
+  "tenants": [
+    {
+      "id": "tenant-default",
+      "name": "默认租户",
+      "share": 1.0
+    }
+  ],
+  "components": [
+    {
+      "id": "center-gateway-bff",
+      "name": "网关与 BFF",
+      "scope": "center",
+      "replicas": 3,
+      "vcpu": 1,
+      "memoryGiB": 2,
+      "ssdGiB": 0,
+      "source": "系统设计 §10.1 中心控制面容量 / §12.2 组件清单"
+    },
+    {
+      "id": "center-governance-ops",
+      "name": "治理与运营服务",
+      "scope": "center",
+      "replicas": 3,
+      "vcpu": 2,
+      "memoryGiB": 4,
+      "ssdGiB": 0,
+      "source": "系统设计 §10.1 中心控制面容量 / §12.2 组件清单"
+    },
+    {
+      "id": "center-postgres",
+      "name": "中心关系库（1 主 1 备）",
+      "scope": "center",
+      "replicas": 2,
+      "vcpu": 8,
+      "memoryGiB": 32,
+      "ssdGiB": 1024,
+      "source": "系统设计 §10.1 中心控制面容量（8C32G 主备 + 1TB）"
+    },
+    {
+      "id": "center-redis",
+      "name": "中心缓存（3 主 3 从）",
+      "scope": "center",
+      "replicas": 6,
+      "vcpu": 4,
+      "memoryGiB": 16,
+      "ssdGiB": 0,
+      "source": "系统设计 §10.1 中心控制面容量（Redis 4C16G 3 主 3 从）"
+    },
+    {
+      "id": "center-monitoring",
+      "name": "监控",
+      "scope": "center",
+      "replicas": 2,
+      "vcpu": 4,
+      "memoryGiB": 8,
+      "ssdGiB": 0,
+      "source": "系统设计 §12.2 组件与资源清单"
+    },
+    {
+      "id": "center-visualization",
+      "name": "可视化",
+      "scope": "center",
+      "replicas": 1,
+      "vcpu": 1,
+      "memoryGiB": 2,
+      "ssdGiB": 0,
+      "source": "系统设计 §12.2 组件与资源清单"
+    },
+    {
+      "id": "region-ingest",
+      "name": "接入服务（按协议，默认 4 副本）",
+      "scope": "region",
+      "replicas": 4,
+      "vcpu": 2,
+      "memoryGiB": 4,
+      "ssdGiB": 0,
+      "source": "系统设计 §10.1 资源规格 / §12.2 组件清单（每协议 2–4 副本取上限）"
+    },
+    {
+      "id": "region-normalization-detection",
+      "name": "标准化与检测",
+      "scope": "region",
+      "replicas": 8,
+      "vcpu": 4,
+      "memoryGiB": 8,
+      "ssdGiB": 0,
+      "source": "系统设计 §10.1 资源规格 / §12.2 组件清单（4–8 副本取上限）"
+    },
+    {
+      "id": "region-enforcement",
+      "name": "执行服务",
+      "scope": "region",
+      "replicas": 3,
+      "vcpu": 2,
+      "memoryGiB": 4,
+      "ssdGiB": 0,
+      "source": "系统设计 §10.1 资源规格 / §12.2 组件清单"
+    },
+    {
+      "id": "region-kafka",
+      "name": "区域消息中间件（3 节点）",
+      "scope": "region",
+      "replicas": 3,
+      "vcpu": 8,
+      "memoryGiB": 32,
+      "ssdGiB": 1024,
+      "source": "系统设计 §10.1 资源规格 / §12.2 组件清单（8C32G + 1TB SSD）"
+    },
+    {
+      "id": "region-postgres",
+      "name": "区域关系库（1 主 1 备）",
+      "scope": "region",
+      "replicas": 2,
+      "vcpu": 8,
+      "memoryGiB": 32,
+      "ssdGiB": 500,
+      "source": "系统设计 §10.1 资源规格 / §12.2 组件清单（8C32G + 500GB）"
+    },
+    {
+      "id": "region-tsdb",
+      "name": "区域时序库（2 节点）",
+      "scope": "region",
+      "replicas": 2,
+      "vcpu": 8,
+      "memoryGiB": 32,
+      "ssdGiB": 1024,
+      "source": "系统设计 §10.1 资源规格 / §12.2 组件清单（8C32G + 1TB SSD）"
+    },
+    {
+      "id": "region-redis",
+      "name": "区域缓存（3 主 3 从）",
+      "scope": "region",
+      "replicas": 6,
+      "vcpu": 4,
+      "memoryGiB": 16,
+      "ssdGiB": 0,
+      "source": "系统设计 §10.1 资源规格（4C16G，3 主 3 从）"
+    },
+    {
+      "id": "region-object-storage",
+      "name": "区域对象存储（30 天写入量）",
+      "scope": "region",
+      "replicas": 1,
+      "vcpu": 0,
+      "memoryGiB": 0,
+      "ssdGiB": 0,
+      "objectStorageFromWorkload": true,
+      "source": "系统设计 §10.1 存储公式（日增压缩后 × 对象保留天数）"
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "title": "非生产环境按需缩容",
+      "method": "dev/test 单副本最小化部署、staging 按生产同构四分之一规模；环境缩放系数由 environmentScales 参数化",
+      "capacityImpact": "仅降低非生产环境资源占用，生产清单与容量余量不变",
+      "availabilityImpact": "非生产不承诺高可用；生产副本数、反亲和与跨可用区约束不得降低",
+      "securityImpact": "不得关闭鉴权/审计/RLS/L3 脱敏与租户隔离，测试环境禁止使用真实 L3 数据",
+      "rollbackConstraint": "按 GitOps 回滚环境清单并恢复默认副本与缩放系数，回滚后重跑烟测与迁移幂等校验",
+      "status": "candidate"
+    },
+    {
+      "id": "OPT-02",
+      "title": "审计冷热分层与生命周期归档",
+      "method": "维持 180 天热数据 + 3 年 WORM 归档，归档对象按生命周期转入低成本存储并按访问频率分层",
+      "capacityImpact": "降低在线关系库与热存储占用，冷归档按对象存储单价核算",
+      "availabilityImpact": "归档查询/恢复按 runbook 演练，在线查询不依赖冷归档",
+      "securityImpact": "WORM 防篡改、保留期、删除证明与审计链校验不可削弱，禁止缩短 180 天/3 年留存",
+      "rollbackConstraint": "仅允许前向调整生命周期策略，不删除已归档对象；回滚时恢复原策略且保留全部归档与删除证明",
+      "status": "adopted"
+    },
+    {
+      "id": "OPT-03",
+      "title": "Kafka 保留期与压缩策略校准",
+      "method": "依据实测消费峰值、积压与分区数校准 retention 和消息压缩，保留最短 3 天缓冲",
+      "capacityImpact": "降低消息中间件磁盘占用，需以积压可 10 分钟内消化为前提",
+      "availabilityImpact": "副本数 ≥3、最小同步副本与跨可用区放置不得降低",
+      "securityImpact": "主题访问控制、字段脱敏与传输加密不因压缩/保留策略变化而降低",
+      "rollbackConstraint": "调整前确认无消费积压与未发布 Outbox；回滚恢复原 retention/压缩配置，已清理消息不可恢复",
+      "status": "candidate"
+    },
+    {
+      "id": "OPT-04",
+      "title": "按负载弹性副本与分区对齐",
+      "method": "以消费积压、P99 时延与队列深度驱动扩缩容，消费实例数不超过分区数，扩容先增分区",
+      "capacityImpact": "低负载时释放常驻算力，峰值前按演练扩容并保留 20% 余量",
+      "availabilityImpact": "保留最小副本下限与反亲和，缩容单批不超过 20% 且需等待在途请求与位点提交",
+      "securityImpact": "不降低策略执行、审计写入与急停链路能力",
+      "rollbackConstraint": "保留上一规格扩缩容清单，异常时按清单回滚副本并重放/对账积压",
+      "status": "candidate"
+    },
+    {
+      "id": "OPT-05",
+      "title": "规则执行成本排序、超时保护与多级缓存",
+      "method": "检测按成本升序+优先级降序执行，单规则超时 200ms、整体预算 2s，规则/策略/名单/画像本地+分布式缓存",
+      "capacityImpact": "降低检测服务 CPU 峰值与重复加载开销",
+      "availabilityImpact": "单规则超时降级为 UNKNOWN/告警且不阻塞整体评估，缓存击穿采用单飞加载",
+      "securityImpact": "不得为降本跳过强制规则、弱化审批/处置或放宽 L3 脱敏",
+      "rollbackConstraint": "规则与策略变更走校验/灰度/审批流程；回滚使用规则发布版本回滚，缓存失效可重建",
+      "status": "adopted"
+    },
+    {
+      "id": "OPT-06",
+      "title": "观测指标降采样与日志/追踪分层",
+      "method": "非 SLO 指标按需降采样、日志热冷分层、追踪按采样率采集，保留 SLO 记录规则所需原始指标",
+      "capacityImpact": "降低时序库、日志与对象存储占用",
+      "availabilityImpact": "SLO/告警核心指标与关键错误日志不得降采样或丢弃",
+      "securityImpact": "审计日志、trace 脱敏与留存要求不降低，禁止在日志/trace 输出 L3 明文",
+      "rollbackConstraint": "恢复采集与保留配置后仅影响新生数据，不补历史；保留原看板与告警规则版本",
+      "status": "candidate"
+    },
+    {
+      "id": "OPT-07",
+      "title": "基于目标环境压测校准规格与采购方式",
+      "method": "在目标环境以 M6 压测结果校准规格，容量规划保留 20% 余量，结合包年/按量评估采购方式",
+      "capacityImpact": "避免过度配置或容量不足，规格调整需以压测数据为依据",
+      "availabilityImpact": "保持主备、N+1、跨可用区与灾备演练要求",
+      "securityImpact": "不减少审计、备份、WORM 与安全防护投入",
+      "rollbackConstraint": "保留上一已验证规格与扩容步骤，变更前执行容量余量与备份检查单；异常时按上一已验证规格回滚",
+      "status": "candidate"
+    },
+    {
+      "id": "OPT-08",
+      "title": "禁止通过削弱高可用/审计/安全换成本",
+      "method": "不采纳降低跨可用区副本、取消主备或备份、关闭审计/缩短 WORM 留存、降低 L3 脱敏、将区域明细上送中心集中存储等方案",
+      "capacityImpact": "不适用（禁止项，不以容量收益为理由突破约束）",
+      "availabilityImpact": "不得降低主备、跨可用区副本、备份恢复与灾备演练要求",
+      "securityImpact": "直接违反审计留存、数据主权、L3 脱敏与安全门禁，禁止采纳",
+      "rollbackConstraint": "禁止项不实施；如已误实施须立即回滚配置并清点审计/数据主权影响",
+      "status": "prohibited"
+    }
+  ]
+}
