@@ -3,18 +3,26 @@ package detection
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/tcgp/data-plane/internal/identity"
 	"github.com/tcgp/data-plane/internal/ingest"
 )
 
+// ResultObserver 接收已落库/投递的检测结果（如 FR-POL-05 自动拉黑链路），实现不得阻塞或反向影响检测。
+type ResultObserver interface {
+	ObserveResults(ctx context.Context, event ingest.NormalizedEvent, results []Result)
+}
+
 // Runtime 组合评估、幂等落库与事件投递，供采集管道调用。
 type Runtime struct {
-	engine  *Engine
-	store   ResultStore
-	emitter Emitter
-	stats   *Stats
+	engine   *Engine
+	store    ResultStore
+	emitter  Emitter
+	stats    *Stats
+	mu       sync.RWMutex
+	observer ResultObserver
 }
 
 func NewRuntime(engine *Engine, store ResultStore, emitter Emitter, stats *Stats) *Runtime {
@@ -28,6 +36,16 @@ func NewRuntime(engine *Engine, store ResultStore, emitter Emitter, stats *Stats
 		stats = NewStats(0)
 	}
 	return &Runtime{engine: engine, store: store, emitter: emitter, stats: stats}
+}
+
+// SetResultObserver 在服务装配完成后注入结果观察者（支持重复设置）。
+func (r *Runtime) SetResultObserver(observer ResultObserver) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.observer = observer
+	r.mu.Unlock()
 }
 
 func (r *Runtime) Stats() *Stats {
@@ -55,6 +73,7 @@ func (r *Runtime) EvaluateResults(ctx context.Context, event ingest.NormalizedEv
 		return nil, err
 	}
 	r.stats.MarkEvaluated()
+	produced := make([]Result, 0, len(results))
 	for index := range results {
 		saved, enriched, err := saveOnce(ctx, r.store, results[index])
 		if err != nil {
@@ -71,6 +90,15 @@ func (r *Runtime) EvaluateResults(ctx context.Context, event ingest.NormalizedEv
 			return nil, err
 		}
 		r.stats.MarkProduced()
+		produced = append(produced, enriched)
+	}
+	if len(produced) > 0 && r != nil {
+		r.mu.RLock()
+		observer := r.observer
+		r.mu.RUnlock()
+		if observer != nil {
+			observer.ObserveResults(ctx, event, produced)
+		}
 	}
 	return results, nil
 }

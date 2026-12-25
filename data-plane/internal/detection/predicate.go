@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/tcgp/data-plane/internal/ingest"
 )
@@ -281,6 +282,110 @@ func (p timeWindowPredicate) evaluate(ctx *evalContext) evaluation {
 	return evaluation{verdict: verdictNoMatch, evidence: []string{"time_window condition not met"}}
 }
 
+// timeExpression 是 FR-DET-03 相对时间函数 now()/today()/ago() 的编译结果。
+type timeExpression struct {
+	fn       string
+	location *time.Location
+	duration time.Duration
+}
+
+func compileTimeExpression(raw any) (*timeExpression, error) {
+	body, ok := raw.(map[string]any)
+	if !ok || len(body) == 0 {
+		return nil, fmt.Errorf("时间函数表达式必须是对象")
+	}
+	for key := range body {
+		switch key {
+		case "fn", "timezone", "duration":
+		default:
+			return nil, fmt.Errorf("时间函数表达式包含未知属性 %q", key)
+		}
+	}
+	fn, _ := body["fn"].(string)
+	fn = strings.ToLower(strings.TrimSpace(fn))
+	switch fn {
+	case "now", "today", "ago":
+	default:
+		return nil, fmt.Errorf("未知时间函数: %q", fn)
+	}
+	if _, hasTimezone := body["timezone"]; hasTimezone && fn != "today" {
+		return nil, fmt.Errorf("timezone 仅适用于 today 函数")
+	}
+	if _, hasDuration := body["duration"]; hasDuration && fn != "ago" {
+		return nil, fmt.Errorf("duration 仅适用于 ago 函数")
+	}
+	expression := &timeExpression{fn: fn, location: time.UTC}
+	if fn == "today" {
+		if rawTZ, ok := body["timezone"]; ok && rawTZ != nil {
+			tz, ok := rawTZ.(string)
+			if !ok || strings.TrimSpace(tz) == "" || len(tz) > 64 {
+				return nil, fmt.Errorf("today.timezone 必须为 1..64 字符的 IANA 时区")
+			}
+			location, err := time.LoadLocation(strings.TrimSpace(tz))
+			if err != nil {
+				return nil, fmt.Errorf("today.timezone 非法: %s", tz)
+			}
+			expression.location = location
+		}
+	}
+	if fn == "ago" {
+		rawDuration, ok := body["duration"].(string)
+		if !ok {
+			return nil, fmt.Errorf("ago.duration 必须为时长字符串")
+		}
+		duration, ok := ParseDuration(rawDuration)
+		if !ok {
+			return nil, fmt.Errorf("ago.duration 格式非法: %q", rawDuration)
+		}
+		expression.duration = duration
+	}
+	return expression, nil
+}
+
+func (e *timeExpression) describe() string {
+	if e == nil {
+		return ""
+	}
+	switch e.fn {
+	case "today":
+		if e.location != nil && e.location != time.UTC {
+			return "today(" + e.location.String() + ")"
+		}
+		return "today()"
+	case "ago":
+		return "ago(" + e.duration.String() + ")"
+	default:
+		return "now()"
+	}
+}
+
+func (e *timeExpression) resolve(reference time.Time) time.Time {
+	if e == nil {
+		return reference
+	}
+	switch e.fn {
+	case "today":
+		local := reference.In(e.location)
+		year, month, day := local.Date()
+		return time.Date(year, month, day, 0, 0, 0, 0, e.location).UTC()
+	case "ago":
+		return reference.Add(-e.duration).UTC()
+	default:
+		return reference.UTC()
+	}
+}
+
+func normalizeMACOUI(raw string) (string, bool) {
+	cleaned := strings.NewReplacer(":", "", "-", "", ".", "", " ", "").Replace(strings.ToLower(strings.TrimSpace(raw)))
+	if len(cleaned) != 6 {
+		return "", false
+	}
+	if _, err := strconv.ParseUint(cleaned, 16, 32); err != nil {
+		return "", false
+	}
+	return cleaned, true
+}
+
 func compileFieldCondition(condition map[string]any) (predicate, error) {
 	fieldPath, _ := condition["field"].(string)
 	op, _ := condition["op"].(string)
@@ -304,6 +409,15 @@ func compileFieldCondition(condition map[string]any) (predicate, error) {
 		if !hasValue || value == nil {
 			return nil, fmt.Errorf("算子 %s 必须提供 value", op)
 		}
+		if spec.typ == fieldDatetime {
+			if _, isExpression := value.(map[string]any); isExpression {
+				expression, err := compileTimeExpression(value)
+				if err != nil {
+					return nil, err
+				}
+				return fieldPredicate{field: fieldPath, op: op, typ: spec.typ, timeExpr: expression}, nil
+			}
+		}
 		if !scalarMatches(value, spec.typ) {
 			return nil, fmt.Errorf("值类型与字段类型不匹配: %s", fieldPath)
 		}
@@ -312,7 +426,19 @@ func compileFieldCondition(condition map[string]any) (predicate, error) {
 		if spec.typ != fieldNumber && spec.typ != fieldDatetime {
 			return nil, fmt.Errorf("算子 %s 仅适用于数值或时间字段", op)
 		}
-		if !hasValue || value == nil || !scalarMatches(value, spec.typ) {
+		if !hasValue || value == nil {
+			return nil, fmt.Errorf("算子 %s 必须提供 value: %s", op, fieldPath)
+		}
+		if spec.typ == fieldDatetime {
+			if _, isExpression := value.(map[string]any); isExpression {
+				expression, err := compileTimeExpression(value)
+				if err != nil {
+					return nil, err
+				}
+				return fieldPredicate{field: fieldPath, op: op, typ: spec.typ, timeExpr: expression}, nil
+			}
+		}
+		if !scalarMatches(value, spec.typ) {
 			return nil, fmt.Errorf("算子 %s 的 value 类型不匹配: %s", op, fieldPath)
 		}
 		return fieldPredicate{field: fieldPath, op: op, typ: spec.typ, value: value}, nil
@@ -348,39 +474,53 @@ func compileFieldCondition(condition map[string]any) (predicate, error) {
 			return nil, fmt.Errorf("RE2 正则无法编译: %w", err)
 		}
 		return fieldPredicate{field: fieldPath, op: op, typ: spec.typ, value: pattern, regex: compiled}, nil
-	case "cidr":
+	case "cidr", "ip_in_range":
 		if spec.typ != fieldIP {
-			return nil, fmt.Errorf("算子 cidr 仅适用于 IP 字段")
+			return nil, fmt.Errorf("算子 %s 仅适用于 IP 字段", op)
 		}
 		text, ok := value.(string)
 		if !ok {
-			return nil, fmt.Errorf("cidr 的 value 必须为字符串")
+			return nil, fmt.Errorf("%s 的 value 必须为字符串", op)
 		}
 		_, network, err := net.ParseCIDR(text)
 		if err != nil {
 			return nil, fmt.Errorf("CIDR 格式非法: %s", text)
 		}
 		return fieldPredicate{field: fieldPath, op: op, typ: spec.typ, value: text, network: network}, nil
+	case "mac_oui":
+		if spec.typ != fieldMAC {
+			return nil, fmt.Errorf("算子 mac_oui 仅适用于 MAC 字段")
+		}
+		text, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("mac_oui 的 value 必须为字符串")
+		}
+		oui, ok := normalizeMACOUI(text)
+		if !ok {
+			return nil, fmt.Errorf("mac_oui 的 value 必须为 6 位十六进制 OUI: %s", text)
+		}
+		return fieldPredicate{field: fieldPath, op: op, typ: spec.typ, value: oui}, nil
 	default:
 		return nil, fmt.Errorf("未知算子: %s", op)
 	}
 }
 
 type fieldPredicate struct {
-	field   string
-	op      string
-	typ     fieldType
-	value   any
-	values  map[string]struct{}
-	regex   *regexp.Regexp
-	network *net.IPNet
+	field    string
+	op       string
+	typ      fieldType
+	value    any
+	values   map[string]struct{}
+	regex    *regexp.Regexp
+	network  *net.IPNet
+	timeExpr *timeExpression
 }
 
 func (p fieldPredicate) cost() int {
 	switch p.op {
 	case "matches":
 		return 4
-	case "cidr":
+	case "cidr", "ip_in_range", "mac_oui":
 		return 3
 	case "in":
 		return 2
@@ -405,6 +545,9 @@ func (p fieldPredicate) evaluate(ctx *evalContext) evaluation {
 	if !present {
 		return evaluation{verdict: verdictUnknown, evidence: []string{p.field + " missing"}}
 	}
+	if p.timeExpr != nil {
+		return p.timeExpressionVerdict(ctx, actual)
+	}
 
 	switch p.op {
 	case "eq":
@@ -423,15 +566,60 @@ func (p fieldPredicate) evaluate(ctx *evalContext) evaluation {
 			return evaluation{verdict: verdictMatch, evidence: []string{p.describe()}}
 		}
 		return evaluation{verdict: verdictNoMatch, evidence: []string{p.describe()}}
-	case "cidr":
+	case "cidr", "ip_in_range":
 		ip := net.ParseIP(stringify(actual))
 		if ip != nil && p.network.Contains(ip) {
+			return evaluation{verdict: verdictMatch, evidence: []string{p.describe()}}
+		}
+		return evaluation{verdict: verdictNoMatch, evidence: []string{p.describe()}}
+	case "mac_oui":
+		cleaned := strings.NewReplacer(":", "", "-", "", ".", "", " ", "").
+			Replace(strings.ToLower(strings.TrimSpace(stringify(actual))))
+		if len(cleaned) >= 6 && cleaned[:6] == stringify(p.value) {
 			return evaluation{verdict: verdictMatch, evidence: []string{p.describe()}}
 		}
 		return evaluation{verdict: verdictNoMatch, evidence: []string{p.describe()}}
 	default:
 		return evaluation{verdict: verdictUnknown, evidence: []string{p.field + " unsupported op"}}
 	}
+}
+
+func (p fieldPredicate) timeExpressionVerdict(ctx *evalContext, actual any) evaluation {
+	actualTime, ok := toTime(actual)
+	if !ok {
+		return evaluation{verdict: verdictUnknown, evidence: []string{p.field + " type mismatch"}}
+	}
+	reference := time.Now().UTC()
+	if ctx != nil && ctx.event != nil && !ctx.event.Time.IsZero() {
+		reference = ctx.event.Time.UTC()
+	}
+	expected := p.timeExpr.resolve(reference)
+	comparison := 0
+	switch {
+	case actualTime.Before(expected):
+		comparison = -1
+	case actualTime.After(expected):
+		comparison = 1
+	}
+	matched := false
+	switch p.op {
+	case "eq":
+		matched = comparison == 0
+	case "ne":
+		matched = comparison != 0
+	case "gt":
+		matched = comparison > 0
+	case "ge":
+		matched = comparison >= 0
+	case "lt":
+		matched = comparison < 0
+	case "le":
+		matched = comparison <= 0
+	}
+	if matched {
+		return evaluation{verdict: verdictMatch, evidence: []string{p.describe()}}
+	}
+	return evaluation{verdict: verdictNoMatch, evidence: []string{p.describe()}}
 }
 
 func (p fieldPredicate) scalarVerdict(actual any, eq bool) evaluation {
@@ -513,6 +701,9 @@ func (p fieldPredicate) describe() string {
 		}
 		sort.Strings(values)
 		return p.field + " in [" + strings.Join(values, ",") + "]"
+	}
+	if p.timeExpr != nil {
+		return p.field + " " + p.op + " " + p.timeExpr.describe()
 	}
 	return p.field + " " + p.op + " " + safeValue(p.typ, p.value)
 }

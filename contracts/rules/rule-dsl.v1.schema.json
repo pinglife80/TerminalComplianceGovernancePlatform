@@ -114,7 +114,20 @@
         "field": { "$ref": "#/$defs/field" },
         "op": {
           "type": "string",
-          "enum": ["eq", "ne", "gt", "ge", "lt", "le", "in", "matches", "cidr", "exists"]
+          "enum": [
+            "eq",
+            "ne",
+            "gt",
+            "ge",
+            "lt",
+            "le",
+            "in",
+            "matches",
+            "cidr",
+            "ip_in_range",
+            "mac_oui",
+            "exists"
+          ]
         },
         "value": { "$ref": "#/$defs/value" }
       }
@@ -138,6 +151,17 @@
           "minItems": 1,
           "maxItems": 100,
           "items": { "type": ["string", "number", "boolean"] }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fn"],
+          "description": "时间字段相对时间函数：now()、today(timezone)、ago(duration)",
+          "properties": {
+            "fn": { "type": "string", "enum": ["now", "today", "ago"] },
+            "timezone": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "duration": { "$ref": "#/$defs/duration" }
+          }
         }
       ]
     },

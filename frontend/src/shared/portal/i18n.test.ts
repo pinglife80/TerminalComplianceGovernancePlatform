@@ -10,6 +10,12 @@ import {
 import { localized, setActiveLocale, tr } from "./text";
 import { EN_TEXT } from "./messages-en";
 
+const sourceModules = import.meta.glob("../../**/*.{ts,tsx}", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
 afterEach(() => {
   setActiveLocale("zh-CN");
 });
@@ -89,6 +95,30 @@ describe("门户国际化与文案覆盖（NFR-I18N-01、FR-POR-03）", () => {
         sourcePlaceholders.sort(),
       );
     }
+  });
+
+  it("源码中全部 tr() 业务文案 key 均在英文词典覆盖（#306）", () => {
+    const missing = new Set<string>();
+    let scanned = 0;
+    for (const [file, source] of Object.entries(sourceModules)) {
+      if (
+        file.endsWith(".test.ts") ||
+        file.endsWith(".test.tsx") ||
+        file.includes("/api/generated/") ||
+        file.endsWith("messages-en.ts")
+      ) {
+        continue;
+      }
+      for (const match of source.matchAll(/\btr\(\s*"((?:[^"\\]|\\.)*)"/g)) {
+        scanned += 1;
+        const key = (JSON.parse(`"${match[1]}"`) as string).trim();
+        if (key && !(key in EN_TEXT)) {
+          missing.add(`${file}: ${key}`);
+        }
+      }
+    }
+    expect(scanned).toBeGreaterThan(1700);
+    expect([...missing]).toEqual([]);
   });
 
   it("业务文案翻译与模块级词典代理随 locale 动态切换（#306）", () => {

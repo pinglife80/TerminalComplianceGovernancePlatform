@@ -44,7 +44,8 @@ func (s *PostgresStore) SetAggregationWindow(window time.Duration) {
 
 const alertSelectColumns = `id, alert_id, tenant_id::text, region_id::text, source, kind,
 	level, state, title, message, COALESCE(encode(device_id_hash, 'hex'), ''),
-	COALESCE(rule_id, ''), COALESCE(command_id, ''), dedup_key, occurrences,
+	COALESCE(rule_id, ''), COALESCE(command_id, ''), COALESCE(action_type, ''),
+	dedup_key, occurrences,
 	COALESCE(owner, ''), COALESCE(acknowledged_by, ''), acknowledged_at,
 	COALESCE(escalated_by, ''), escalated_at, escalation_count,
 	COALESCE(resolved_by, ''), resolved_at, COALESCE(closed_by, ''), closed_at,
@@ -57,7 +58,7 @@ func scanAlert(row pgx.Row) (Alert, error) {
 	if err := row.Scan(
 		&alert.ID, &alert.AlertID, &alert.TenantID, &alert.RegionID, &source, &alert.Kind,
 		&level, &state, &alert.Title, &alert.Message, &alert.DeviceIDHash,
-		&alert.RuleID, &alert.CommandID, &alert.DedupKey, &alert.Occurrences,
+		&alert.RuleID, &alert.CommandID, &alert.ActionType, &alert.DedupKey, &alert.Occurrences,
 		&alert.Owner, &alert.AcknowledgedBy, &acknowledgedAt,
 		&alert.EscalatedBy, &escalatedAt, &alert.EscalationCount,
 		&alert.ResolvedBy, &resolvedAt, &alert.ClosedBy, &closedAt,
@@ -221,16 +222,16 @@ func (s *PostgresStore) Record(
 	row := tx.QueryRow(ctx, `
 		INSERT INTO alert (
 			alert_id, tenant_id, region_id, source, kind, level, state,
-			title, message, device_id_hash, rule_id, command_id, dedup_key,
-			occurrences, first_seen_at, last_seen_at, created_at, updated_at,
+			title, message, device_id_hash, rule_id, command_id, action_type,
+			dedup_key, occurrences, first_seen_at, last_seen_at, created_at, updated_at,
 			created_by, updated_by
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, 'NEW', $7, $8, $9, NULLIF($10, ''),
-			NULLIF($11, ''), $12, 1, $13, $13, $13, $13, $14, $14
+			NULLIF($11, ''), $12, $13, 1, $14, $14, $14, $14, $15, $15
 		) RETURNING `+alertSelectColumns,
 		alertID, scope.TenantID, scope.RegionID, string(input.Source), input.Kind,
 		string(input.Level), input.Title, input.Message, deviceHash, input.RuleID,
-		input.CommandID, input.DedupKey, occurred, input.Actor)
+		input.CommandID, input.ActionType, input.DedupKey, occurred, input.Actor)
 	created, err := scanAlert(row)
 	if err != nil {
 		return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: insert alert: %w", err)

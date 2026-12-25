@@ -27,8 +27,8 @@ public class PostgresAuditSink implements AuditSink, AuditQueryPort {
 
     private static final String RECORD_COLUMNS = """
             id, tenant_id, region_id, chain_scope, seq_no, actor, roles, action, resource,
-            before_state, after_state, decision, reason, request_id, user_agent, occurred_at,
-            prev_hash, hash
+            before_state, after_state, decision, reason, request_id, user_agent, session_id,
+            changed_fields, occurred_at, prev_hash, hash
             """;
     private static final String ANCHOR_COLUMNS = """
             tenant_id, region_id, chain_scope, head_seq_no, head_hash, expected_length,
@@ -60,9 +60,9 @@ public class PostgresAuditSink implements AuditSink, AuditQueryPort {
                 """
                 INSERT INTO audit_record (
                     id, tenant_id, region_id, chain_scope, seq_no, actor, roles, action, resource,
-                    before_state, after_state, decision, reason, request_id, user_agent, occurred_at,
-                    prev_hash, hash)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    before_state, after_state, decision, reason, request_id, user_agent, session_id,
+                    changed_fields, occurred_at, prev_hash, hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (id) DO NOTHING
                 """,
                 record.id(),
@@ -80,6 +80,8 @@ public class PostgresAuditSink implements AuditSink, AuditQueryPort {
                 record.reason(),
                 record.requestId(),
                 record.userAgent(),
+                record.sessionId(),
+                AuditFieldChanges.encode(record.changedFields()),
                 timestamp(record.at()),
                 record.prevHash(),
                 record.hash());
@@ -233,6 +235,8 @@ public class PostgresAuditSink implements AuditSink, AuditQueryPort {
                 rs.getString("reason"),
                 rs.getString("request_id"),
                 rs.getString("user_agent"),
+                rs.getString("session_id"),
+                AuditFieldChanges.decode(rs.getString("changed_fields")),
                 rs.getTimestamp("occurred_at").toInstant(),
                 rs.getString("prev_hash"),
                 rs.getString("hash"));

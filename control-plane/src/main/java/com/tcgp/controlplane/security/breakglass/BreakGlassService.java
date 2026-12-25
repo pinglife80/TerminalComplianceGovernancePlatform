@@ -1,5 +1,6 @@
 package com.tcgp.controlplane.security.breakglass;
 
+import com.tcgp.controlplane.audit.AuditRequestContext;
 import com.tcgp.controlplane.security.AccessDeniedException;
 import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.Role;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -328,13 +330,23 @@ public class BreakGlassService {
                     true);
             OidcSession session = sessionService.createBreakGlass(identity, activation.expiresAt());
             sessionActivations.put(session.sessionId(), activation.id());
-            auditLogger.loginAllowed(
-                    activation.tenantId(),
-                    regionId,
-                    identity.userId(),
-                    activation.id(),
-                    requestId,
-                    userAgent);
+            String previousSession = MDC.get(AuditRequestContext.SESSION_MDC_KEY);
+            MDC.put(AuditRequestContext.SESSION_MDC_KEY, session.auditSessionId());
+            try {
+                auditLogger.loginAllowed(
+                        activation.tenantId(),
+                        regionId,
+                        identity.userId(),
+                        activation.id(),
+                        requestId,
+                        userAgent);
+            } finally {
+                if (previousSession == null) {
+                    MDC.remove(AuditRequestContext.SESSION_MDC_KEY);
+                } else {
+                    MDC.put(AuditRequestContext.SESSION_MDC_KEY, previousSession);
+                }
+            }
             return new LoginResult(
                     session,
                     activation.id(),

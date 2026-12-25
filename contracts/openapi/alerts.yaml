@@ -299,6 +299,79 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/InvalidArgument"
+  /api/v1/alert-suppression-rules:
+    get:
+      operationId: listAlertSuppressionRules
+      summary: 查询当前租户/区域告警抑制规则（按设备/规则/动作维度抑制通知）
+      tags:
+        - alerts
+      responses:
+        "200":
+          description: 抑制规则列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuppressionRulePage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+    post:
+      operationId: createAlertSuppressionRule
+      summary: 创建告警抑制规则（按设备/规则/动作维度抑制通知，保留告警与审计）
+      tags:
+        - alerts
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SuppressionRuleRequest"
+      responses:
+        "201":
+          description: 抑制规则已创建并写审计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuppressionRule"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+  /api/v1/alert-suppression-rules/{suppressionId}:
+    delete:
+      operationId: deleteAlertSuppressionRule
+      summary: 删除告警抑制规则
+      tags:
+        - alerts
+      parameters:
+        - name: suppressionId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+      responses:
+        "200":
+          description: 抑制规则已删除并写审计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuppressionRuleDeleteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
 components:
   securitySchemes:
     bearerAuth:
@@ -478,6 +551,8 @@ components:
           type: string
         commandId:
           type: string
+        actionType:
+          type: string
         occurrences:
           type: integer
           minimum: 1
@@ -654,5 +729,126 @@ components:
         deleted:
           type: boolean
         windowId:
+          type: string
+      additionalProperties: false
+    SuppressionRuleRequest:
+      type: object
+      required:
+        - name
+      description: 至少提供 deviceIdHash、ruleId、actionType 之一作为抑制维度
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceIdHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        ruleId:
+          type: string
+          pattern: "^[A-Za-z0-9_.:-]{1,128}$"
+        actionType:
+          type: string
+          pattern: "^[A-Za-z0-9_.:-]{1,64}$"
+        sources:
+          type: array
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/AlertSource"
+        levels:
+          type: array
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/AlertLevel"
+        kinds:
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            maxLength: 64
+        enabled:
+          type: boolean
+          default: true
+        startsAt:
+          type: string
+          format: date-time
+          nullable: true
+        endsAt:
+          type: string
+          format: date-time
+          nullable: true
+        note:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    SuppressionRule:
+      type: object
+      required:
+        - suppressionId
+        - name
+        - enabled
+        - createdBy
+      properties:
+        suppressionId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+        name:
+          type: string
+        deviceIdHash:
+          type: string
+        ruleId:
+          type: string
+        actionType:
+          type: string
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertSource"
+        levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertLevel"
+        kinds:
+          type: array
+          items:
+            type: string
+        enabled:
+          type: boolean
+        startsAt:
+          type: string
+          format: date-time
+          nullable: true
+        endsAt:
+          type: string
+          format: date-time
+          nullable: true
+        note:
+          type: string
+        createdBy:
+          type: string
+      additionalProperties: false
+    SuppressionRulePage:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SuppressionRule"
+        total:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    SuppressionRuleDeleteResult:
+      type: object
+      required:
+        - deleted
+        - suppressionId
+      properties:
+        deleted:
+          type: boolean
+        suppressionId:
           type: string
       additionalProperties: false

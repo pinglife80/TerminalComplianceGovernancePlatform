@@ -967,6 +967,8 @@ function policyRecord(overrides: Record<string, unknown> = {}) {
     createdAt: NOW,
     updatedAt: NOW,
     version: 2,
+    rolloutMode: "FULL",
+    canaryPercent: null,
     ...overrides,
   };
 }
@@ -1442,6 +1444,7 @@ function successBody(path: string, url: URL, empty: boolean, auditRecorded: bool
   if (path === "/api/v1/actions") return pageBody(empty ? [] : [action(), pendingAction()]);
   if (path === "/api/v1/alerts") return pageBody(empty ? [] : [alert()]);
   if (path === "/api/v1/alert-maintenance-windows") return { items: [], total: 0 };
+  if (path === "/api/v1/alert-suppression-rules") return { items: [], total: 0 };
   if (path === "/api/v1/audit") {
     return {
       records: empty ? [] : [auditRecord()],
@@ -2782,7 +2785,24 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         matchRiskLevels: body.matchRiskLevels ?? [],
         status: body.status ?? "ACTIVE",
         version: 1,
+        rolloutMode: body.rolloutMode ?? "FULL",
+        canaryPercent: body.canaryPercent ?? null,
       });
+      return;
+    }
+    if (path === "/api/v1/policies:diff" && method === "GET") {
+      await fulfill(route, 200, [
+        {
+          policyId: POLICY_ID,
+          name: "办公区 USB 隔离策略",
+          deviceGroup: "*",
+          desiredVersion: 2,
+          actualVersion: 2,
+          inSync: true,
+          status: "ACTIVE",
+          updatedAt: NOW,
+        },
+      ]);
       return;
     }
     const policyDetailMatch = path.match(/^\/api\/v1\/policies\/([^/]+)$/);
@@ -2805,6 +2825,28 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         matchRuleIds: body.matchRuleIds ?? [],
         matchRiskLevels: body.matchRiskLevels ?? [],
         status: body.status ?? base.status,
+        version: base.version + 1,
+        rolloutMode: body.rolloutMode ?? base.rolloutMode,
+        canaryPercent: body.canaryPercent ?? null,
+        updatedAt: NOW,
+      });
+      return;
+    }
+    const policyVersionsMatch = path.match(/^\/api\/v1\/policies\/([^/]+)\/versions$/);
+    if (policyVersionsMatch && method === "GET") {
+      const base = policyRecord({ policyId: decodeURIComponent(policyVersionsMatch[1]) });
+      const { version, updatedAt, ...snapshot } = base;
+      await fulfill(route, 200, [
+        { ...snapshot, version, createdAt: updatedAt },
+        { ...snapshot, version: Math.max(version - 1, 1), createdAt: updatedAt },
+      ]);
+      return;
+    }
+    const policyRollbackMatch = path.match(/^\/api\/v1\/policies\/([^/]+)\/rollback$/);
+    if (policyRollbackMatch && method === "POST") {
+      const base = policyRecord({ policyId: decodeURIComponent(policyRollbackMatch[1]) });
+      await fulfill(route, 200, {
+        ...base,
         version: base.version + 1,
         updatedAt: NOW,
       });

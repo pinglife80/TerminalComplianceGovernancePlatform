@@ -12,7 +12,8 @@ public record TenantContext(
         String userId,
         Set<Role> roles,
         String requestId,
-        String userAgent) {
+        String userAgent,
+        String sessionId) {
 
     public static final String ATTRIBUTE = "tenantContext";
 
@@ -22,6 +23,16 @@ public record TenantContext(
 
     public TenantContext(
             UUID tenantId, UUID regionId, String userId, Set<Role> roles, String requestId) {
-        this(tenantId, regionId, userId, roles, requestId, null);
+        this(tenantId, regionId, userId, roles, requestId, null, null);
+    }
+
+    public TenantContext(
+            UUID tenantId,
+            UUID regionId,
+            String userId,
+            Set<Role> roles,
+            String requestId,
+            String userAgent) {
+        this(tenantId, regionId, userId, roles, requestId, userAgent, null);
     }
 }

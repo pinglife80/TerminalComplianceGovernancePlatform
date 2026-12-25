@@ -200,6 +200,9 @@ func TestMonitorAlertsOnlyOnAnomaly(t *testing.T) {
 		if alert.TraceID != "trace-1" || !alert.ObservedAt.Equal(fixedNow()) {
 			t.Fatalf("alert trace/time = %+v", alert)
 		}
+		if len(alert.DeviceKeys) != 1 || alert.DeviceKeys[0].Type != "mac" {
+			t.Fatalf("alert device keys = %+v", alert.DeviceKeys)
+		}
 	}
 	snapshot := monitor.Stats().Snapshot()
 	if snapshot.Anomalies != 3 || snapshot.Scored != 3 || snapshot.AlertError != 0 {

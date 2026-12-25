@@ -138,6 +138,8 @@ class AuditChainVerifierTest {
                 record.reason(),
                 record.requestId(),
                 record.userAgent(),
+                record.sessionId(),
+                record.changedFields(),
                 at,
                 record.prevHash(),
                 record.hash());

@@ -46,6 +46,8 @@ export type AlertState = AlertComponents["schemas"]["AlertState"];
 export type AlertListResult = AlertComponents["schemas"]["AlertPage"];
 export type AlertMaintenanceWindow = AlertComponents["schemas"]["MaintenanceWindow"];
 export type AlertMaintenanceWindowPage = AlertComponents["schemas"]["MaintenanceWindowPage"];
+export type AlertSuppressionRule = AlertComponents["schemas"]["SuppressionRule"];
+export type AlertSuppressionRulePage = AlertComponents["schemas"]["SuppressionRulePage"];
 export type PortalSession = AuthComponents["schemas"]["SessionResponse"];
 export type AccessOverview = AuthComponents["schemas"]["AccessOverviewResponse"];
 export type PortalLogoutResponse = AuthComponents["schemas"]["LogoutResponse"];
@@ -103,8 +105,11 @@ export type ListState = ListComponents["schemas"]["ListState"];
 export type ListEntryState = ListComponents["schemas"]["EntryState"];
 export type PolicyActionType = PoliciesComponents["schemas"]["PolicyActionType"];
 export type PolicyBinding = PoliciesComponents["schemas"]["PolicyBinding"];
+export type PolicyRolloutMode = PoliciesComponents["schemas"]["PolicyRolloutMode"];
 export type PolicyRecord = PoliciesComponents["schemas"]["Policy"];
 export type PolicyPage = PoliciesComponents["schemas"]["PolicyPage"];
+export type PolicyVersion = PoliciesComponents["schemas"]["PolicyVersion"];
+export type PolicyDiff = PoliciesComponents["schemas"]["PolicyDiff"];
 export type FederationAggregate = FederationComponents["schemas"]["FederationAggregate"];
 export type AutonomyStatus = AutonomyComponents["schemas"]["AutonomyStatus"];
 export type AutonomyReport = AutonomyComponents["schemas"]["AutonomyReport"];
@@ -1225,6 +1230,64 @@ export async function deleteAlertMaintenanceWindow(
   );
 }
 
+export async function listAlertSuppressionRules(
+  context: PortalRequestContext,
+): Promise<AlertSuppressionRulePage> {
+  return requestJson<AlertSuppressionRulePage>(
+    "/api/v1/alert-suppression-rules",
+    undefined,
+    context,
+  );
+}
+
+export interface CreateAlertSuppressionRuleParams extends PortalRequestContext {
+  name: string;
+  deviceIdHash?: string;
+  ruleId?: string;
+  actionType?: string;
+  startsAt?: string;
+  endsAt?: string;
+  note?: string;
+  idempotencyKey?: string;
+}
+
+export async function createAlertSuppressionRule(
+  params: CreateAlertSuppressionRuleParams,
+): Promise<MutationOutcome<AlertSuppressionRule>> {
+  const { tenantId, regionId, role, idempotencyKey, ...fields } = params;
+  const body: Record<string, unknown> = {
+    name: fields.name.trim(),
+  };
+  if (fields.deviceIdHash?.trim()) body.deviceIdHash = fields.deviceIdHash.trim().toLowerCase();
+  if (fields.ruleId?.trim()) body.ruleId = fields.ruleId.trim();
+  if (fields.actionType?.trim()) body.actionType = fields.actionType.trim().toUpperCase();
+  if (fields.startsAt?.trim()) body.startsAt = fields.startsAt.trim();
+  if (fields.endsAt?.trim()) body.endsAt = fields.endsAt.trim();
+  if (fields.note?.trim()) body.note = fields.note.trim();
+  return requestJsonDetailed<AlertSuppressionRule>(
+    "/api/v1/alert-suppression-rules",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface DeleteAlertSuppressionRuleParams extends PortalRequestContext {
+  suppressionId: string;
+}
+
+export async function deleteAlertSuppressionRule(
+  params: DeleteAlertSuppressionRuleParams,
+): Promise<MutationOutcome<{ deleted: boolean; suppressionId: string }>> {
+  const { tenantId, regionId, role, suppressionId } = params;
+  return requestJsonDetailed<{ deleted: boolean; suppressionId: string }>(
+    `/api/v1/alert-suppression-rules/${encodeURIComponent(suppressionId)}`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "DELETE" },
+  );
+}
+
 export type SensitiveRevealResult = DeviceComponents["schemas"]["SensitiveReveal"];
 
 export interface RevealDeviceSensitiveParams {
@@ -1264,6 +1327,8 @@ export interface AuditEvent {
   chainScope: string;
   hash: string;
   detail: string;
+  sessionId?: string | null;
+  changedFields?: string[];
 }
 
 export interface AuditListResult {
@@ -1402,6 +1467,10 @@ function mapAuditRecord(record: BackendAuditRecord): AuditEvent {
     record.beforeState && record.afterState
       ? `${record.beforeState} → ${record.afterState}`
       : null;
+  const changed = Array.isArray(record.changedFields) && record.changedFields.length > 0
+    ? tr("变更字段：__p0__", { p0: record.changedFields.join("、") })
+    : null;
+  const session = record.sessionId ? tr("会话：__p0__", { p0: record.sessionId }) : null;
   return {
     eventId: record.id,
     occurredAt: record.at,
@@ -1413,7 +1482,7 @@ function mapAuditRecord(record: BackendAuditRecord): AuditEvent {
     chainSequence: record.seqNo,
     chainScope: record.chainScope,
     hash: record.hash,
-    detail: [record.reason, stateChange].filter(Boolean).join(" · ") || "—",
+    detail: [record.reason, stateChange, changed, session].filter(Boolean).join(" · ") || "—",
   };
 }
 
@@ -2189,6 +2258,8 @@ export interface PolicyFieldsInput {
   matchRuleIds?: string[];
   matchRiskLevels?: RiskLevel[];
   status?: "ACTIVE" | "DISABLED";
+  rolloutMode?: PolicyRolloutMode;
+  canaryPercent?: number | null;
 }
 
 export interface CreatePolicyParams extends PortalRequestContext, PolicyFieldsInput {
@@ -2215,6 +2286,10 @@ export async function createPolicy(
   if (fields.requireApproval !== undefined) body.requireApproval = fields.requireApproval;
   if (fields.matchRuleIds?.length) body.matchRuleIds = fields.matchRuleIds;
   if (fields.matchRiskLevels?.length) body.matchRiskLevels = fields.matchRiskLevels;
+  if (fields.rolloutMode) body.rolloutMode = fields.rolloutMode;
+  if (fields.canaryPercent !== undefined && fields.canaryPercent !== null) {
+    body.canaryPercent = fields.canaryPercent;
+  }
   if (bindings?.length) body.bindings = bindings;
   return requestJsonDetailed<PolicyRecord>(
     "/api/v1/policies",
@@ -2244,6 +2319,8 @@ export async function updatePolicy(
   if (fields.requireApproval !== undefined) body.requireApproval = fields.requireApproval;
   body.matchRuleIds = fields.matchRuleIds ?? [];
   body.matchRiskLevels = fields.matchRiskLevels ?? [];
+  if (fields.rolloutMode) body.rolloutMode = fields.rolloutMode;
+  if (fields.canaryPercent !== undefined) body.canaryPercent = fields.canaryPercent;
   return requestJsonDetailed<PolicyRecord>(
     `/api/v1/policies/${encodeURIComponent(policyId)}`,
     undefined,
@@ -2275,6 +2352,51 @@ export async function addPolicyBinding(
     { tenantId, regionId, role },
     { method: "POST", body, idempotencyKey },
   );
+}
+
+export interface ListPolicyVersionsParams extends PortalRequestContext {
+  policyId: string;
+}
+
+export async function listPolicyVersions(
+  params: ListPolicyVersionsParams,
+): Promise<PolicyVersion[]> {
+  const { tenantId, regionId, role, policyId } = params;
+  return requestJson<PolicyVersion[]>(
+    `/api/v1/policies/${encodeURIComponent(policyId)}/versions`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface RollbackPolicyParams extends PortalRequestContext {
+  policyId: string;
+  version: number;
+  note?: string;
+  idempotencyKey?: string;
+}
+
+export async function rollbackPolicy(
+  params: RollbackPolicyParams,
+): Promise<MutationOutcome<PolicyRecord>> {
+  const { tenantId, regionId, role, policyId, version, note, idempotencyKey } = params;
+  const body: Record<string, unknown> = { version };
+  if (note?.trim()) body.note = note.trim();
+  return requestJsonDetailed<PolicyRecord>(
+    `/api/v1/policies/${encodeURIComponent(policyId)}/rollback`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export async function getPolicyDiff(params: PortalRequestContext): Promise<PolicyDiff[]> {
+  const { tenantId, regionId, role } = params;
+  return requestJson<PolicyDiff[]>("/api/v1/policies:diff", undefined, {
+    tenantId,
+    regionId,
+    role,
+  });
 }
 
 // ---------------------------------------------------------------------------

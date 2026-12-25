@@ -52,9 +52,9 @@ public class PostgresAuditRetryStore implements AuditRetryStore {
                     """
                     INSERT INTO audit_pending_event (
                         event_id, tenant_id, region_id, chain_scope, actor, roles, action, resource,
-                        before_state, after_state, decision, reason, request_id, user_agent, occurred_at,
-                        next_attempt_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        before_state, after_state, decision, reason, request_id, user_agent,
+                        session_id, changed_fields, occurred_at, next_attempt_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     eventId,
                     event.tenantId(),
@@ -70,6 +70,8 @@ public class PostgresAuditRetryStore implements AuditRetryStore {
                     event.reason(),
                     event.requestId(),
                     event.userAgent(),
+                    event.sessionId(),
+                    AuditFieldChanges.encode(event.changedFields()),
                     timestamp(event.at()),
                     timestamp(nextAttemptAt));
             return true;
@@ -105,7 +107,8 @@ public class PostgresAuditRetryStore implements AuditRetryStore {
                 RETURNING pending.event_id, pending.tenant_id, pending.region_id, pending.chain_scope,
                           pending.actor, pending.roles, pending.action, pending.resource,
                           pending.before_state, pending.after_state, pending.decision, pending.reason,
-                          pending.request_id, pending.user_agent, pending.occurred_at, pending.attempts
+                          pending.request_id, pending.user_agent, pending.session_id,
+                          pending.changed_fields, pending.occurred_at, pending.attempts
                 """,
                 (rs, rowNum) -> new PendingAuditEvent(
                         rs.getObject("event_id", UUID.class), mapEvent(rs), rs.getInt("attempts")),
@@ -164,6 +167,8 @@ public class PostgresAuditRetryStore implements AuditRetryStore {
                 rs.getString("reason"),
                 rs.getString("request_id"),
                 rs.getString("user_agent"),
+                rs.getString("session_id"),
+                AuditFieldChanges.decode(rs.getString("changed_fields")),
                 occurredAt == null ? null : occurredAt.toInstant());
     }
 

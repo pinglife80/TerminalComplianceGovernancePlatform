@@ -34,6 +34,7 @@ public class PolicyService {
             "INHERIT", "ALLOW", "BLOCK", "QUARANTINE", "RATE_LIMIT", "PORT_ISOLATE", "VLAN_MOVE");
     private static final List<String> RISK_ORDER = List.of("LOW", "MEDIUM", "HIGH", "CRITICAL");
     private static final Set<String> STATUSES = Set.of("ACTIVE", "DISABLED");
+    private static final Set<String> ROLLOUT_MODES = Set.of("FULL", "INCREMENTAL", "CANARY", "SCHEDULED");
     private static final int MAX_RULE_MATCHES = 64;
 
     private final PolicyStore store;
@@ -78,6 +79,11 @@ public class PolicyService {
                 "ACTIVE");
         List<PolicyBinding> bindings = validateBindings(
                 context, request == null ? null : request.bindings());
+        Rollout rollout = normalizeRollout(
+                request == null ? null : request.rolloutMode(),
+                request == null ? null : request.canaryPercent(),
+                "FULL", null, false);
+        validateScheduledBindings(rollout.mode(), bindings);
         Instant now = clock.instant();
         Policy policy = new Policy(
                 UUID.randomUUID(),
@@ -96,7 +102,9 @@ public class PolicyService {
                 context.userId(),
                 now,
                 now,
-                1);
+                1,
+                rollout.mode(),
+                rollout.canaryPercent());
         store.save(policy);
         audit(context, "policy.create", policy, null, "created");
         return forRegion(policy, context.regionId());
@@ -116,6 +124,11 @@ public class PolicyService {
                 request == null ? null : request.matchRiskLevels(),
                 request == null ? null : request.status(),
                 existing.status());
+        Rollout rollout = normalizeRollout(
+                request == null ? null : request.rolloutMode(),
+                request == null ? null : request.canaryPercent(),
+                existing.rolloutMode(), existing.canaryPercent(), true);
+        validateScheduledBindings(rollout.mode(), existing.bindings());
         Instant now = clock.instant();
         Policy updated = new Policy(
                 existing.policyId(),
@@ -134,7 +147,9 @@ public class PolicyService {
                 context.userId(),
                 existing.createdAt(),
                 now,
-                existing.version() + 1);
+                existing.version() + 1,
+                rollout.mode(),
+                rollout.canaryPercent());
         store.save(updated);
         audit(context, "policy.update", updated, summary(existing), "updated");
         return forRegion(updated, context.regionId());
@@ -154,6 +169,7 @@ public class PolicyService {
                 .sorted(Comparator.comparing(PolicyBinding::regionId)
                         .thenComparing(PolicyBinding::deviceGroup))
                 .toList();
+        validateScheduledBindings(existing.rolloutMode(), bindings);
         Instant now = clock.instant();
         Policy updated = new Policy(
                 existing.policyId(),
@@ -172,7 +188,9 @@ public class PolicyService {
                 context.userId(),
                 existing.createdAt(),
                 now,
-                existing.version() + 1);
+                existing.version() + 1,
+                existing.rolloutMode(),
+                existing.canaryPercent());
         store.save(updated);
         audit(context, "policy.binding.add", updated, summary(existing), "binding=" + describeBinding(binding));
         return forRegion(updated, context.regionId());
@@ -199,7 +217,9 @@ public class PolicyService {
                         binding.effectiveFrom(),
                         binding.effectiveUntil(),
                         policy.version(),
-                        policy.updatedAt()));
+                        policy.updatedAt(),
+                        policy.rolloutMode(),
+                        policy.canaryPercent()));
             }
         }
         desired.sort(Comparator.comparingInt(DesiredPolicy::priority)
@@ -242,7 +262,139 @@ public class PolicyService {
                 policy.updatedBy(),
                 policy.createdAt(),
                 policy.updatedAt(),
-                policy.version());
+                policy.version(),
+                policy.rolloutMode(),
+                policy.canaryPercent());
+    }
+
+    /** 策略版本历史（最新在前）；历史策略无快照时返回当前版本快照。 */
+    public List<PolicyVersion> versions(TenantContext context, String policyId) {
+        Policy policy = load(context.tenantId(), policyId);
+        requireBound(policy, context.regionId());
+        List<PolicyVersion> versions = store.listVersions(context.tenantId(), policy.policyId());
+        if (versions == null || versions.isEmpty()) {
+            return List.of(new PolicyVersion(
+                    policy.policyId(), policy.tenantId(), policy.version(), policy.name(),
+                    policy.description(), policy.priority(), policy.actionType(), policy.actionTarget(),
+                    policy.requireApproval(), policy.matchRuleIds(), policy.matchRiskLevels(),
+                    policy.status(), policy.rolloutMode(), policy.canaryPercent(), policy.bindings(),
+                    policy.updatedBy(), policy.updatedAt()));
+        }
+        return versions;
+    }
+
+    /** 回滚到指定历史版本：生成新版本号并保留完整版本链，写 policy.rollback 审计。 */
+    public Policy rollback(TenantContext context, String policyId, PolicyRollbackRequest request) {
+        Policy existing = load(context.tenantId(), policyId);
+        requireBound(existing, context.regionId());
+        if (request == null || request.version() == null || request.version() < 1) {
+            throw new IllegalArgumentException("version 必须为正整数");
+        }
+        String note = request.note() == null ? "" : request.note().trim();
+        if (note.length() > 500) {
+            throw new IllegalArgumentException("note 不能超过 500 字符");
+        }
+        PolicyVersion target = store.findVersion(context.tenantId(), existing.policyId(), request.version());
+        if (target == null) {
+            throw new IllegalArgumentException("策略版本不存在: " + request.version());
+        }
+        Policy snapshot = target.toPolicy();
+        requireBound(snapshot, context.regionId());
+        validateScheduledBindings(snapshot.rolloutMode(), snapshot.bindings());
+        Instant now = clock.instant();
+        Policy rolledBack = new Policy(
+                existing.policyId(),
+                existing.tenantId(),
+                snapshot.name(),
+                snapshot.description(),
+                snapshot.priority(),
+                snapshot.actionType(),
+                snapshot.actionTarget(),
+                snapshot.requireApproval(),
+                snapshot.matchRuleIds(),
+                snapshot.matchRiskLevels(),
+                snapshot.status(),
+                snapshot.bindings(),
+                existing.createdBy(),
+                context.userId(),
+                existing.createdAt(),
+                now,
+                existing.version() + 1,
+                snapshot.rolloutMode(),
+                snapshot.canaryPercent());
+        store.save(rolledBack);
+        audit(context, "policy.rollback", rolledBack, summary(existing),
+                "version=" + request.version() + (note.isEmpty() ? "" : ";note=" + note));
+        return forRegion(rolledBack, context.regionId());
+    }
+
+    /** 区域数据面上报实际生效策略版本（内部接口），写 policy.ack 审计。 */
+    public int ack(TenantContext context, PolicyAckRequest request) {
+        if (request == null || request.items() == null || request.items().isEmpty()) {
+            throw new IllegalArgumentException("items 不能为空");
+        }
+        if (request.items().size() > 200) {
+            throw new IllegalArgumentException("items 不能超过 200 项");
+        }
+        Instant now = clock.instant();
+        int accepted = 0;
+        for (PolicyAckRequest.Item item : request.items()) {
+            if (item == null || item.policyId() == null || item.version() == null || item.version() < 1) {
+                throw new IllegalArgumentException("ack 项必须包含 policyId 与正数 version");
+            }
+            Policy policy = load(context.tenantId(), item.policyId().toString());
+            requireBound(policy, context.regionId());
+            String deviceGroup = normalizeDeviceGroup(item.deviceGroup());
+            store.saveRegionState(new PolicyRegionState(
+                    context.tenantId(), context.regionId(), policy.policyId(),
+                    deviceGroup, item.version(), now));
+            accepted++;
+        }
+        auditSink.record(new AuditEvent(
+                context.tenantId(),
+                context.regionId(),
+                context.userId(),
+                context.roles(),
+                "policy.ack",
+                "policy:region-state",
+                null,
+                "items=" + accepted,
+                "ALLOW",
+                "region=" + context.regionId(),
+                context.requestId(),
+                context.userAgent(),
+                now));
+        return accepted;
+    }
+
+    /** 策略期望版本与区域实际版本对账。 */
+    public List<PolicyDiff> diff(TenantContext context) {
+        Map<String, PolicyRegionState> actual = new LinkedHashMap<>();
+        for (PolicyRegionState state : store.listRegionStates(context.tenantId(), context.regionId())) {
+            actual.put(state.policyId() + "|" + state.deviceGroup(), state);
+        }
+        List<PolicyDiff> diffs = new ArrayList<>();
+        for (Policy policy : store.listActiveByRegion(context.tenantId(), context.regionId())) {
+            for (PolicyBinding binding : policy.bindings()) {
+                if (!binding.regionId().equals(context.regionId())) {
+                    continue;
+                }
+                PolicyRegionState state = actual.get(policy.policyId() + "|" + binding.deviceGroup());
+                Integer actualVersion = state == null ? null : state.version();
+                diffs.add(new PolicyDiff(
+                        policy.policyId(),
+                        policy.name(),
+                        binding.deviceGroup(),
+                        policy.version(),
+                        actualVersion,
+                        actualVersion != null && actualVersion == policy.version(),
+                        policy.status(),
+                        policy.updatedAt()));
+            }
+        }
+        diffs.sort(Comparator.comparing(PolicyDiff::policyId)
+                .thenComparing(PolicyDiff::deviceGroup));
+        return List.copyOf(diffs);
     }
 
     private List<PolicyBinding> validateBindings(
@@ -484,8 +636,55 @@ public class PolicyService {
                 + ";matchRiskLevels=" + policy.matchRiskLevels()
                 + ";status=" + policy.status()
                 + ";version=" + policy.version()
+                + ";rolloutMode=" + policy.rolloutMode()
+                + ";canaryPercent=" + policy.canaryPercent()
                 + ";bindings=" + policy.bindings().size();
     }
+
+    private static Rollout normalizeRollout(
+            String rawMode,
+            Integer rawPercent,
+            String existingMode,
+            Integer existingPercent,
+            boolean preserveWhenAbsent) {
+        if (preserveWhenAbsent && rawMode == null && rawPercent == null) {
+            return new Rollout(
+                    existingMode == null || existingMode.isBlank() ? "FULL" : existingMode,
+                    existingPercent);
+        }
+        String mode = rawMode == null || rawMode.isBlank()
+                ? (existingMode == null || existingMode.isBlank() ? "FULL" : existingMode)
+                : rawMode.trim().toUpperCase(Locale.ROOT);
+        if (!ROLLOUT_MODES.contains(mode)) {
+            throw new IllegalArgumentException("rolloutMode 必须为 FULL、INCREMENTAL、CANARY 或 SCHEDULED");
+        }
+        Integer percent = rawPercent;
+        boolean canaryMode = "CANARY".equals(mode) || "INCREMENTAL".equals(mode);
+        if (canaryMode) {
+            if (percent == null) {
+                throw new IllegalArgumentException("CANARY/INCREMENTAL 模式必须提供 1-100 的 canaryPercent");
+            }
+            if (percent < 1 || percent > 100) {
+                throw new IllegalArgumentException("canaryPercent 必须在 1 到 100 之间");
+            }
+        } else if (percent != null) {
+            throw new IllegalArgumentException("canaryPercent 仅适用于 CANARY 或 INCREMENTAL 模式");
+        }
+        return new Rollout(mode, percent);
+    }
+
+    private static void validateScheduledBindings(String mode, List<PolicyBinding> bindings) {
+        if (!"SCHEDULED".equals(mode)) {
+            return;
+        }
+        for (PolicyBinding binding : bindings) {
+            if (binding.effectiveFrom() == null) {
+                throw new IllegalArgumentException("SCHEDULED 策略的绑定必须设置 effectiveFrom");
+            }
+        }
+    }
+
+    private record Rollout(String mode, Integer canaryPercent) {}
 
     private record PolicySpec(
             String name,

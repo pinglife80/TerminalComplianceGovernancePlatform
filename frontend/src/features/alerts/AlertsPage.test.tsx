@@ -178,6 +178,32 @@ describe("告警中心页", () => {
     expect(await screen.findByText("暂无维护窗口。")).toBeInTheDocument();
   });
 
+  it("运营角色可创建并删除告警抑制规则", async () => {
+    renderPortal(["/alerts"], "operator");
+    expect(await screen.findByText("告警抑制规则")).toBeInTheDocument();
+    expect(await screen.findByText("暂无抑制规则。")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "新增抑制规则" }));
+    fireEvent.change(await screen.findByLabelText("抑制规则名称"), {
+      target: { value: "办公区阻断抑制" },
+    });
+    fireEvent.change(screen.getByLabelText("抑制规则规则 ID"), {
+      target: { value: "R-USB-001" },
+    });
+    fireEvent.change(screen.getByLabelText("抑制规则动作类型"), {
+      target: { value: "block" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建抑制规则" }));
+
+    expect(await screen.findByText("办公区阻断抑制")).toBeInTheDocument();
+    expect(screen.getByText(/规则：R-USB-001/)).toBeInTheDocument();
+    const deleteButton = screen.getByRole("button", {
+      name: "删除抑制规则 办公区阻断抑制",
+    });
+    fireEvent.click(deleteButton);
+    expect(await screen.findByText("暂无抑制规则。")).toBeInTheDocument();
+  });
+
   it("告警页面通过 axe 可访问性扫描", async () => {
     const { container } = renderPortal(["/alerts"]);
     expect(

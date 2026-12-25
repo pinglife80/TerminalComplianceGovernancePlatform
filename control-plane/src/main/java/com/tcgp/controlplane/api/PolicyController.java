@@ -1,16 +1,22 @@
 package com.tcgp.controlplane.api;
 
 import com.tcgp.controlplane.policy.Policy;
+import com.tcgp.controlplane.policy.PolicyAckRequest;
 import com.tcgp.controlplane.policy.PolicyBindingRequest;
 import com.tcgp.controlplane.policy.PolicyCreateRequest;
+import com.tcgp.controlplane.policy.PolicyDiff;
 import com.tcgp.controlplane.policy.PolicyPage;
+import com.tcgp.controlplane.policy.PolicyRollbackRequest;
 import com.tcgp.controlplane.policy.PolicyService;
 import com.tcgp.controlplane.policy.PolicyUpdateRequest;
+import com.tcgp.controlplane.policy.PolicyVersion;
 import com.tcgp.controlplane.security.AuthorizationService;
 import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -89,5 +95,42 @@ public class PolicyController {
         authorizationService.require(
                 context, Permission.POLICY_WRITE, context.tenantId(), context.regionId());
         return policyService.addBinding(context, policyId, request);
+    }
+
+    @GetMapping("/api/v1/policies/{policyId}/versions")
+    public List<PolicyVersion> versions(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @PathVariable String policyId) {
+        authorizationService.require(
+                context, Permission.POLICY_READ, context.tenantId(), context.regionId());
+        return policyService.versions(context, policyId);
+    }
+
+    @PostMapping("/api/v1/policies/{policyId}/rollback")
+    public Policy rollback(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @PathVariable String policyId,
+            @RequestBody(required = false) PolicyRollbackRequest request) {
+        authorizationService.require(
+                context, Permission.POLICY_WRITE, context.tenantId(), context.regionId());
+        return policyService.rollback(context, policyId, request);
+    }
+
+    @GetMapping("/api/v1/policies:diff")
+    public List<PolicyDiff> diff(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context) {
+        authorizationService.require(
+                context, Permission.POLICY_READ, context.tenantId(), context.regionId());
+        return policyService.diff(context);
+    }
+
+    @PostMapping("/api/v1/policies:ack")
+    public Map<String, Object> ack(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestBody(required = false) PolicyAckRequest request) {
+        authorizationService.require(
+                context, Permission.POLICY_WRITE, context.tenantId(), context.regionId());
+        int accepted = policyService.ack(context, request);
+        return Map.of("accepted", accepted);
     }
 }

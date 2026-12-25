@@ -92,3 +92,16 @@
 - M5 已在开发/测试环境完成 M1–M4 全量 FR/NFR 符合性核对：81 条需求逐条有证据与结论（76 条符合含开发态/ADR/目标边界说明与 #306 复核/#318 复验，5 条部分符合均有缺口/移交 Issue），无悬空需求、无未关闭开发态 P0 功能缺陷与高危漏洞。
 - 本报告与追溯矩阵为 M5 开发/测试环境符合性验收结论，不构成生产级验收通过、单区域试点 Go/No-Go 或硬件采购承诺；目标生产环境、真实外部资源与长时硬指标验收由 M6-02～M6-10 承接，M6-01 输入冻结前 M6 保持外部依赖阻塞。
 - M5 开发态跟踪关闭；后续缺口通过 #307/#319 持续跟踪（#306、#317、#318 已关闭），M6 作为下一里程碑在外部输入就绪后由人类确认进入 active。
+
+## 7. 2026-12-26 逐条符合性缺口补齐复核（ADR-0013）
+
+M5-05/M5-06 逐条符合性复核发现原矩阵中 FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01 的“符合（开发态）”判定过宽，且 #306 存在边缘文案未接入翻译、`i18n.test.ts` 未扫描源码 key 的问题。本分支（`feat/m5-requirements-closure`）按设计条款补齐实现/契约/迁移/页面/测试并同步追溯矩阵与 runbook §4.64（冲突消解与决策见 [ADR-0013](adr/0013-m5-requirements-closure.md)）：
+
+- **FR-POL-05**：数据面 `internal/autoblock` + `lists.AutoBlockEntry` 自动拉黑链路（威胁前缀/合规失败/行为异常显式开关，UPSERT+到期，`list.entries.auto_block` 审计无 L3 明文）；行为异常触发默认关闭保持 FR-AI-04 语义。
+- **FR-ALT-03**：V36 `alert_suppression_rule`/`alert.action_type`、`internal/alerting` 可配置抑制（设备/规则/动作维度、fail-open 仅抑制通知并写 `suppressed_by` 审计）、控制面 `/api/v1/alert-suppression-rules` 与门户 `/alerts` 管理。
+- **FR-DET-03**：规则 DSL 契约/双端校验/编译补齐 `today/now/ago` 相对时间（IANA 时区、事件时间参考）与 `ip_in_range`/`mac_oui` 算子。
+- **FR-GOV-05**：控制面 V18 策略 `rollout_mode/canary_percent`、不可变 `policy_version`、区域对账 `policy_region_state` 与版本/回滚/diff/ack API；数据面策略灰度分桶、定时窗口与 ACK 上报；门户 `/policies` 发布模式/版本回滚/对账视图；其余规格/配置版本化沿用既有实现。
+- **FR-AUD-01**：控制面 V19 审计 `session_id`（派生会话指纹）与 `changed_fields`（前后快照自动推导/显式提供）、哈希链兼容扩展、待补写队列/导出/查询/门户展示。
+- **#306 边缘**：`App.tsx` 加载/404 与 `AppearanceContext` 默认品牌接入翻译；`messages-en.ts` 1959 条；`i18n.test.ts` 新增源码 `tr()` key 全量扫描。
+
+**当前补口门禁证据（本地重放，分支工作区）**：`make verify-strict` PASS（契约 strict 26 OpenAPI/3 Proto/2 Event；前端 `pnpm lint/typecheck/test/build` 27 files/157 tests；控制面 `mvn -B verify` 80 test classes/369 tests、JaCoCo ≥70%；数据面 `go vet ./... && go test -race ./... && go build ./...` 全包；算法 ruff/pytest 23 tests/覆盖率 85.41%）；`make contract-check`、`python3 scripts/check_docs.py`、`helm lint deploy/helm/*` PASS；`bash scripts/release/test-migrations.sh` PASS（控制面 19 / 数据面 36，含 V18/V19/V36 新表与列及角色隔离断言）；前端 `pnpm test:e2e:states -- --workers=2` 101 passed（含 axe 与门户双语/策略五态）；定向新增测试 `TestRelativeTimeAndFunctionAliasesFR_DET_03`、`TestSuppressionRuleValidationAndMatchingFR_ALT_03`、`TestObserveComplianceThreatAndBehaviorAnomalyFR_POL_05`、`policyVersionRollbackRolloutReconciliationFR_GOV_05`、`AuditOperationFieldsFrAud01Test`、`AlertSuppressionRuleControllerIntegrationTest`、`PoliciesPage.test.tsx` 新增回滚/对账/灰度用例。需求结论保持 76 条符合 / 5 条部分符合（未关闭项仅 #307 目标容量与 #319 真实多厂商设备，均属 M6/外部依赖）；本节不改变 M5 开发/测试环境边界与 M6 外部依赖阻塞口径。

@@ -262,6 +262,7 @@ class AuditChainIntegrationTest {
     private static AuditEvent event(
             String actor, String action, String resource, String reason, Instant at) {
         return new AuditEvent(
+                // 旧 13 参构造仍兼容，会话由请求审计上下文提供、变更字段由快照推导
                 TENANT_A,
                 REGION_A,
                 actor,

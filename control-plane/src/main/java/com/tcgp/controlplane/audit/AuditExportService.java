@@ -101,6 +101,8 @@ public class AuditExportService {
                     record.reason(),
                     record.requestId(),
                     record.userAgent(),
+                    record.sessionId(),
+                    record.changedFields(),
                     record.at(),
                     record.prevHash(),
                     record.hash(),

@@ -66,6 +66,7 @@ type ServiceOptions struct {
 	PlatformOps        PlatformOpsPolicy
 	MaintenanceWindows []MaintenanceWindow
 	WindowStore        MaintenanceWindowStore
+	SuppressionRules   SuppressionRuleStore
 	PrimaryAdapter     NotificationAdapter
 	FallbackAdapter    NotificationAdapter
 	WorkerID           string
@@ -81,6 +82,7 @@ type Service struct {
 	platformOps        PlatformOpsPolicy
 	maintenanceWindows []MaintenanceWindow
 	windowStore        MaintenanceWindowStore
+	suppressionRules   SuppressionRuleStore
 	primary            NotificationAdapter
 	fallback           NotificationAdapter
 	workerID           string
@@ -108,6 +110,7 @@ func NewService(store Store, audit AuditAppender, options ServiceOptions) *Servi
 		platformOps:        options.PlatformOps.Normalize(),
 		maintenanceWindows: append([]MaintenanceWindow(nil), options.MaintenanceWindows...),
 		windowStore:        options.WindowStore,
+		suppressionRules:   options.SuppressionRules,
 		primary:            options.PrimaryAdapter,
 		fallback:           options.FallbackAdapter,
 		workerID:           workerID,
@@ -123,6 +126,11 @@ func (s *Service) Record(ctx context.Context, scope Scope, input AlertInput) (Al
 func (s *Service) recordAndAudit(
 	ctx context.Context, scope Scope, input AlertInput,
 ) (Alert, AlertEvent, bool, error) {
+	now := s.now().UTC()
+	if input.OccurredAt.IsZero() {
+		input.OccurredAt = now
+	}
+	suppressedBy := s.applySuppression(ctx, scope, &input)
 	alert, event, created, err := s.store.Record(ctx, scope, input)
 	if err != nil {
 		return Alert{}, AlertEvent{}, false, err
@@ -130,13 +138,18 @@ func (s *Service) recordAndAudit(
 	if !created || s.audit == nil {
 		return alert, event, created, nil
 	}
-	after, err := json.Marshal(map[string]any{
+	detail := map[string]any{
 		"alert_id": alert.AlertID, "event_id": event.ID,
 		"source": alert.Source, "kind": alert.Kind, "level": alert.Level,
 		"state": alert.State, "occurrences": alert.Occurrences,
 		"title": alert.Title, "device_id_hash": alert.DeviceIDHash,
 		"rule_id": alert.RuleID, "command_id": alert.CommandID,
-	})
+		"action_type": alert.ActionType,
+	}
+	if suppressedBy != "" {
+		detail["suppressed_by"] = suppressedBy
+	}
+	after, err := json.Marshal(detail)
 	if err != nil {
 		return alert, event, created, fmt.Errorf("alerting: encode created audit: %w", err)
 	}
@@ -145,6 +158,29 @@ func (s *Service) recordAndAudit(
 		return alert, event, created, err
 	}
 	return alert, event, created, nil
+}
+
+// applySuppression 按当前生效的抑制规则设置通知抑制标记，返回命中的规则 ID。
+// 查询失败时 fail-open（保留告警与通知），避免抑制配置存储故障导致告警静默丢失。
+func (s *Service) applySuppression(ctx context.Context, scope Scope, input *AlertInput) string {
+	if s == nil || s.suppressionRules == nil || input == nil {
+		return ""
+	}
+	reference := input.OccurredAt
+	if reference.IsZero() {
+		reference = s.now().UTC()
+	}
+	rules, err := s.suppressionRules.ListActiveSuppressionRules(ctx, scope, reference)
+	if err != nil {
+		return ""
+	}
+	for _, rule := range rules {
+		if rule.ActiveAt(reference) && rule.MatchesInput(*input) {
+			input.SuppressNotification = true
+			return rule.ID
+		}
+	}
+	return ""
 }
 
 func (s *Service) Transition(
@@ -298,6 +334,7 @@ func actionAlertInput(row ActionAlert, now time.Time) (AlertInput, bool, error) 
 		Source: SourceEnforcement, Kind: strings.TrimSpace(row.Kind), Level: LevelHigh,
 		DeviceIDHash: strings.ToLower(strings.TrimSpace(row.DeviceIDHash)),
 		RuleID:       strings.TrimSpace(row.RuleID),
+		ActionType:   strings.ToUpper(strings.TrimSpace(row.ActionType)),
 		CommandID:    commandID, OccurredAt: occurred, Actor: "result-consumer",
 		Message: message,
 	}

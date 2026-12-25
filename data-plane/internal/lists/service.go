@@ -448,6 +448,57 @@ func (s *Service) AddEntries(ctx context.Context, scope Scope, actor string, req
 	return result, nil
 }
 
+// AutoBlockEntry 由自动拉黑链路调用（FR-POL-05）：按值幂等新增或重新激活条目并设置到期时间，
+// 写 list.entries.auto_block 审计（仅计数/来源，不记录条目明文）。
+func (s *Service) AutoBlockEntry(
+	ctx context.Context, scope Scope, actor, listID string, input EntryInput,
+) (BatchResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	actor = normalizeActor(actor)
+	if !scope.Valid() {
+		return BatchResult{}, fmt.Errorf("%w: 租户与区域上下文必填", ErrValidation)
+	}
+	list, err := s.loadListForWrite(ctx, scope, listID)
+	if err != nil {
+		return BatchResult{}, err
+	}
+	if list.State == ListDisabled {
+		return BatchResult{}, fmt.Errorf("%w: 名单已禁用", ErrConflict)
+	}
+	effectiveSource := strings.TrimSpace(input.Source)
+	if effectiveSource == "" {
+		effectiveSource = SourceAutoBlock
+		input.Source = effectiveSource
+	}
+	outcome, err := s.applyRows(ctx, scope, actor, &list,
+		[]parsedRow{{Row: 1, Input: input}}, ImportMode("UPSERT"), SourceAutoBlock)
+	if err != nil {
+		return BatchResult{}, err
+	}
+	now := s.now().UTC()
+	result := BatchResult{
+		ListID: list.ID, Mode: ImportMode("UPSERT"), Version: outcome.version,
+		Total: outcome.total, Created: outcome.created, Updated: outcome.updated,
+		Skipped: outcome.skipped, Failed: outcome.failed, Errors: outcome.errors,
+		ProcessedAt: now,
+	}
+	if outcome.changed || outcome.failed > 0 {
+		if err := s.appendAudit(ctx, auditParams{
+			TenantID: list.TenantID, RegionID: list.RegionID, Actor: actor,
+			Action: AuditEntriesAutoBlock, Resource: list.ID,
+			Detail: map[string]any{
+				"source": effectiveSource, "total": outcome.total,
+				"created": outcome.created, "updated": outcome.updated,
+				"failed": outcome.failed, "version": outcome.version,
+			},
+		}); err != nil {
+			return BatchResult{}, err
+		}
+	}
+	return result, nil
+}
+
 // Import 解析 CSV/TSV/JSON 内容并批量写入，返回可审计的逐行错误回执。
 func (s *Service) Import(ctx context.Context, scope Scope, actor string, req ImportRequest) (ImportReport, error) {
 	s.mu.Lock()
