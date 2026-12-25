@@ -3,11 +3,11 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RM-001 |
-| 版本 | V3.10 |
+| 版本 | V3.11 |
 | 状态 | 生效 |
 | 当前事实基线 | M2 已完成（2026-12-23 验收通过，代码验证基线 `main@a94ea85`；证据见 [m2-acceptance.md](m2-acceptance.md)）；M1 已冻结（2026-12-22 重新验收，代码验证基线 `main@1787fb2`；证据见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)、[recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)）；M3 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，代码基线 `main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)；#318 本地 K3s staging 复验基线 `main@6e3ca36`，[staging-k3s.md](staging-k3s.md) §12）** |
 | 适用设计基线 | 《终端合规治理平台系统设计方案》V1.4、[playbook](playbook.md) V2.0、`规范/` 11 份工程规范 |
-| 当前活跃里程碑 | M3 已于 2026-12-25 开发态收口（dev-done，`main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)；81 条 FR/NFR 逐条追溯、74 条符合/7 条部分符合，缺口 Issue #306/#307/#317/#319；#318 已通过本地 K3s staging 复验关闭；Issue #309～#316 已关闭）**；M6（生产级指标与目标环境验收，承接原 M3 推后生产级验收与原 M4-08）为 planned 且受外部依赖阻塞，M6-01 输入冻结前不进入 active；安全/数据主权/性能等生产级与目标环境验收统一归 M6，不混入 M4/M5 |
+| 当前活跃里程碑 | M3 已于 2026-12-25 开发态收口（dev-done，`main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)；81 条 FR/NFR 逐条追溯、74 条符合/7 条部分符合，缺口 Issue #306/#307/#319（#317 门户态势总览与模型治理页面、#318 本地 K3s staging 复验已关闭）；Issue #309～#316 已关闭）**；M6（生产级指标与目标环境验收，承接原 M3 推后生产级验收与原 M4-08）为 planned 且受外部依赖阻塞，M6-01 输入冻结前不进入 active；安全/数据主权/性能等生产级与目标环境验收统一归 M6，不混入 M4/M5 |
 | 维护方式 | 通过 PR 更新；调整里程碑边界或退出条件须说明理由、影响与验证方式，并更新修订记录 |
 
 ## 1. 目的与边界
@@ -89,7 +89,7 @@ M1 之后不能直接进入原 M2 的多区域与 1 万终端建设。需要先�
 | M2 | R1 功能与生产级代码路径就绪 | R1 支持矩阵与功能缺口关闭，身份/密钥/可观测/备份/供应链代码路径在本地/标准组件环境验证通过，D/E 最小生产配置与脚本就绪 | done（2026-12-23 验收归档；外部目标环境项已迁移 M6） |
 | M3 | R2 多区域运营与合规 | 3 区域、1 万终端、72 小时自治对账、高级名单、归档、报表与准入联动通过；同步补齐 R1/M3 门户运营页面（M3-11、M3-12） | dev-done（2026-12-25 开发态收口；代码基线 `main@2f324b0`；生产级/目标环境验收统一纳入 M6 生产级验收） |
 | M4 | R3 规模化与智能（开发态功能） | 10 万终端开发态容量模型与基线、行为基线与模型治理、合规标准库、SLO/错误预算与灾备代码路径、门户定制/实时推送/国际化、成本模型、接入协议增强在开发/测试环境完成实现与验证 | dev-done（2026-12-25 开发态收口；代码基线 `main@98acf2f`；验收报告 [m4-acceptance.md](m4-acceptance.md)；开发态遗留 #306/#307；生产级/目标环境验收统一纳入 M6） |
-| M5 | 开发测试环境系统设计符合性验收 | 在开发/测试环境全量重审 M1–M4 功能实现与系统设计 FR/NFR 的满足程度：追溯矩阵、门禁与关键用例重放、缺口整改、M5 验收报告与 M6 输入移交 | dev-done（2026-12-25 符合性验收收口；代码基线 `main@8596d5d`；报告 [m5-acceptance.md](m5-acceptance.md)、矩阵 [m5-traceability.md](m5-traceability.md)；缺口 #306/#307/#317/#319，#318 已复验关闭；生产级验收移交 M6） |
+| M5 | 开发测试环境系统设计符合性验收 | 在开发/测试环境全量重审 M1–M4 功能实现与系统设计 FR/NFR 的满足程度：追溯矩阵、门禁与关键用例重放、缺口整改、M5 验收报告与 M6 输入移交 | dev-done（2026-12-25 符合性验收收口；代码基线 `main@8596d5d`；报告 [m5-acceptance.md](m5-acceptance.md)、矩阵 [m5-traceability.md](m5-traceability.md)；缺口 #306/#307/#319（#317、#318 已关闭）；生产级验收移交 M6） |
 | M6 | 生产级指标与目标环境验收 | 在目标生产环境按选定形态验证生产级指标：部署与隔离、真实身份/KMS/Vault、可观测与 SLO、10 万终端/50,000 EPS 与 24h 稳态、72h 断网、主备切换与灾备、真实 WORM 与留存合规、现网准入、成本与智能生产目标、安全发布门禁与单区域试点上线 Go/No-Go | planned（外部依赖阻塞；入口：M5 完成 + 输入冻结） |
 | 持续轨道 | 贯穿 M2–M6 | 安全、依赖与漏洞、技术债、运维巡检、文档与证据保鲜不退化 | 持续执行 |
 
@@ -346,3 +346,4 @@ M1 之后不能直接进入原 M2 的多区域与 1 万终端建设。需要先�
 | V3.8 | 2026-12-25 | M4 开发态收口（dev-done，代码基线 `main@98acf2f`，验收报告 [m4-acceptance.md](m4-acceptance.md)）：M4-01～M4-06、M4-09 与入口冻结（Issue #288～#295）全部关闭并归档当前 SHA 命令矩阵/逐项证据；开发态遗留缺口 #306/#307 建单（分别移交 M5-05 与 M6-05）；M4 开发态跟踪关闭并移交 M5，M5 入口条件已满足待入口冻结，M6 保持 planned 且受外部依赖阻塞；同步 [milestone-4-issues.md](milestone-4-issues.md) V1.1、[milestone-5-issues.md](milestone-5-issues.md) V0.2、README 与 runbook 口径 |
 | V3.9 | 2026-12-25 | M5 开发/测试环境系统设计符合性验收收口（dev-done，代码基线 `main@8596d5d`，报告 [m5-acceptance.md](m5-acceptance.md)、追溯矩阵 [m5-traceability.md](m5-traceability.md)）：M5-00～M5-07（Issue #309～#316）完成并关闭；系统设计 60 FR + 21 NFR 逐条追溯（73 条符合含 ADR-0006/0011/0012 与 M6 边界说明，8 条部分符合均有缺口 Issue）；全量门禁重放 PASS（verify-strict、check_docs、契约 strict 26 OpenAPI、Helm、迁移 17/35、前端 142 tests/Playwright 85 passed、控制面 361 tests、数据面 go test -race、算法 23 tests/85.41%、e2e-mainline）；开发态缺口 #306/#307/#317/#318/#319 分类跟踪并归档 M6 输入；M5 开发态跟踪关闭，M6 保持 planned 且受外部依赖阻塞；同步 [milestone-5-issues.md](milestone-5-issues.md) V1.0 与 README |
 | V3.10 | 2026-12-25 | #318 本地 K3s staging 重部署与四类 smoke 复验关闭：在 `main@6e3ca36` 重建本地单节点 k3d/K3s `tcgp-staging`，不可变 digest 部署三角色、控制面 17 / 区域 35 迁移与重复部署幂等、主链/授权/Web（6+85）/恢复四类 smoke PASS（`DEPLOY_RC=0`，[staging-k3s.md](staging-k3s.md) §12）；同步修正 `tests/e2e/staging-journey.sh` 去重指标断言、`tests/e2e/staging-web.sh` Web 回归目标与 `test_helm.py` 迁移角色隔离断言，并文档化本地 staging 前端 `VITE_AUTH_MODE=dev-headers` 与 `INGEST_PULL_*` Secret 本地配置（不进入生产/发布流水线）；追溯矩阵 NFR-PRT-01 转符合，汇总 74 条符合/7 条部分符合（缺口 #306/#307/#317/#319）；[milestone-5-issues.md](milestone-5-issues.md) V1.1、README 与 runbook 同步 |
+| V3.11 | 2026-12-25 | #317 门户态势总览与模型治理页面补齐并关闭：新增 `/overview`（合规率/在线终端/未闭环告警/处置成功率四项 KPI、区域地理分布、设备类型分布、近 7×24h 合规趋势与基于 SSE 失效刷新的实时告警流）与 `/models`（模型版本/路由/灰度/漂移列表与详情，ADMIN 注册/发布/回滚/漂移/路由操作，`model:read`/`model:write` 权限与角色目录同步），V1.1 沿用控制面 BFF 与 OpenAPI 生成类型、未改 contracts/后端；新增前端单测 6 个、`/overview` 与 `/models` 五态/axe 及 `tests/web/ops/m5-pages.spec.ts` 3 用例回归，runbook §4.6/§4.62 与追溯矩阵/验收报告/里程碑清单同步（剩余缺口 #306/#307/#319） |

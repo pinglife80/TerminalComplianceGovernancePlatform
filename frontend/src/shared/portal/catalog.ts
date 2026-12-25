@@ -39,6 +39,8 @@ export type PermissionId =
   | "report:read"
   | "report:write"
   | "report:export"
+  | "model:read"
+  | "model:write"
   | "node:read"
   | "node:write"
   | "tenant:read"
@@ -120,6 +122,7 @@ export const ROLES: readonly Role[] = [
       "false_positive:write",
       "report:read",
       "report:write",
+      "model:read",
       "control:emergency_stop",
     ],
   },
@@ -146,6 +149,7 @@ export const ROLES: readonly Role[] = [
       "false_positive:read",
       "report:read",
       "report:export",
+      "model:read",
     ],
   },
   {
@@ -169,6 +173,7 @@ export const ROLES: readonly Role[] = [
       "audit:read",
       "false_positive:read",
       "report:read",
+      "model:read",
     ],
   },
   {
@@ -212,6 +217,8 @@ export const ROLES: readonly Role[] = [
       "report:read",
       "report:write",
       "report:export",
+      "model:read",
+      "model:write",
       "control:emergency_stop",
     ],
   },

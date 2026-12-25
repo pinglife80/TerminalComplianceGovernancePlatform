@@ -101,12 +101,48 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 // 单元测试不启动真实后端，按 BFF 契约返回最小数据集。
 const DEVICE_TEMPLATES = [
-  { hostname: "FIN-WS-014-01", ip: "192.0.2.23", status: "ONLINE", riskLevel: "LOW" },
-  { hostname: "FIN-WS-027-02", ip: "192.0.2.57", status: "QUARANTINED", riskLevel: "HIGH" },
-  { hostname: "OPS-SRV-003-01", ip: "192.0.2.11", status: "ONLINE", riskLevel: "MEDIUM" },
-  { hostname: "LAB-DB-009-02", ip: "192.0.2.9", status: "BLOCKED", riskLevel: "CRITICAL" },
-  { hostname: "EDGE-NODE-002-01", ip: "192.0.2.8", status: "OFFLINE", riskLevel: "LOW" },
-  { hostname: "DEV-BOX-118-03", ip: "192.0.2.118", status: "ONLINE", riskLevel: "MEDIUM" },
+  {
+    hostname: "FIN-WS-014-01",
+    ip: "192.0.2.23",
+    status: "ONLINE",
+    riskLevel: "LOW",
+    deviceType: "WORKSTATION",
+  },
+  {
+    hostname: "FIN-WS-027-02",
+    ip: "192.0.2.57",
+    status: "QUARANTINED",
+    riskLevel: "HIGH",
+    deviceType: "WORKSTATION",
+  },
+  {
+    hostname: "OPS-SRV-003-01",
+    ip: "192.0.2.11",
+    status: "ONLINE",
+    riskLevel: "MEDIUM",
+    deviceType: "SERVER",
+  },
+  {
+    hostname: "LAB-DB-009-02",
+    ip: "192.0.2.9",
+    status: "BLOCKED",
+    riskLevel: "CRITICAL",
+    deviceType: "SERVER",
+  },
+  {
+    hostname: "EDGE-NODE-002-01",
+    ip: "192.0.2.8",
+    status: "OFFLINE",
+    riskLevel: "LOW",
+    deviceType: "NETWORK_DEVICE",
+  },
+  {
+    hostname: "DEV-BOX-118-03",
+    ip: "192.0.2.118",
+    status: "ONLINE",
+    riskLevel: "MEDIUM",
+    deviceType: "IOT",
+  },
 ] as const;
 
 function hashToken(seed: string): string {
@@ -511,6 +547,98 @@ function complianceReport(regionId: string, page: number, pageSize: number, time
     page,
     pageSize,
     total: rules.length,
+  };
+}
+
+function modelVersions(regionId: string, name = "behavior-baseline") {
+  const tenantId = tenantOf(regionId);
+  const now = new Date().toISOString();
+  const base = {
+    tenantId,
+    regionId,
+    name,
+    groupKey: "group-a",
+    featureVersion: "features-v1",
+    trainingRange: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" },
+    metrics: { precision: 0.92, recall: 0.88 },
+    checksum: hex64(`model-checksum-${name}`),
+    signature: "sig-model",
+    owner: "team-ml",
+    modelCard: { algorithm: "autoencoder" },
+    createdBy: "portal-demo",
+    createdAt: now,
+    updatedAt: now,
+  };
+  return [
+    { ...base, id: "10000000-0000-4000-8000-000000000003", version: 3, status: "CANARY" },
+    { ...base, id: "10000000-0000-4000-8000-000000000002", version: 2, status: "PRODUCTION" },
+    { ...base, id: "10000000-0000-4000-8000-000000000001", version: 1, status: "RETIRED" },
+  ];
+}
+
+function modelSummary(name = "behavior-baseline") {
+  return {
+    name,
+    productionVersion: 2,
+    previousProductionVersion: 1,
+    canaryVersion: 3,
+    canaryDeviceGroups: ["group-a"],
+    canaryPercent: 10,
+    versionCount: 3,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function modelDriftRecord(
+  regionId: string,
+  name = "behavior-baseline",
+  overrides: Record<string, unknown> = {},
+) {
+  const now = new Date().toISOString();
+  return {
+    id: "20000000-0000-4000-8000-000000000001",
+    tenantId: tenantOf(regionId),
+    regionId,
+    name,
+    version: 2,
+    psi: 0.12,
+    kl: 0.08,
+    thresholdPsi: 0.25,
+    thresholdKl: 0.2,
+    featureVersion: "features-v1",
+    breached: false,
+    action: "NONE",
+    rolledBack: false,
+    activeVersion: 2,
+    actor: "portal-demo",
+    recordedAt: now,
+    createdAt: now,
+    ...overrides,
+  };
+}
+
+function modelDetail(
+  regionId: string,
+  name = "behavior-baseline",
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    name,
+    routing: {
+      tenantId: tenantOf(regionId),
+      regionId,
+      name,
+      productionVersion: 2,
+      previousProductionVersion: 1,
+      canaryVersion: 3,
+      canaryDeviceGroups: ["group-a"],
+      canaryPercent: 10,
+      updatedBy: "portal-demo",
+      updatedAt: new Date().toISOString(),
+    },
+    versions: modelVersions(regionId, name),
+    driftRecords: [modelDriftRecord(regionId, name)],
+    ...overrides,
   };
 }
 
@@ -1127,6 +1255,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       "audit:read",
       "false_positive:read",
       "report:read",
+      "model:read",
     ];
     const operatorPermissions = [
       ...viewerPermissions,
@@ -1159,6 +1288,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
         "audit:archive:delete",
         "auth:breakglass",
         "access:read",
+        "model:write",
       ]),
     ];
     return json({
@@ -1643,6 +1773,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       ipMasked: maskIp(template.ip),
       status: template.status,
       riskLevel: template.riskLevel,
+      deviceType: template.deviceType,
       lastSeenAt: new Date(Date.now() - index * 7 * 60 * 1000).toISOString(),
     })).filter((item) => {
       const matchesStatus = status ? item.status === status : true;
@@ -2464,7 +2595,22 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
 
   if (url.pathname === "/api/v1/reports/compliance" && method === "GET") {
     const timezone = url.searchParams.get("timezone") ?? "Asia/Shanghai";
-    return json(complianceReport(regionId, page, pageSize, timezone));
+    const from = url.searchParams.get("from");
+    const base = complianceReport(regionId, page, pageSize, timezone);
+    if (!from) {
+      return json(base);
+    }
+    const dayIndex = Math.abs(Math.floor(Date.parse(from) / 86_400_000)) % 7;
+    const pass = 10 + dayIndex;
+    return json({
+      ...base,
+      summary: {
+        ...base.summary,
+        pass,
+        fail: 20 - pass - base.summary.unknown,
+        complianceRate: pass / base.summary.complianceTotal,
+      },
+    });
   }
   if (url.pathname === "/api/v1/reports/regions" && method === "GET") {
     const roleHeader = headerValue(init, "X-Roles") ?? "OPERATOR";
@@ -2494,6 +2640,157 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
         summary: reportMetrics(),
       })),
     });
+  }
+  if (url.pathname === "/api/v1/models" && method === "GET") {
+    return json({
+      items: [modelSummary()],
+      page,
+      pageSize,
+      total: 1,
+    });
+  }
+  if (url.pathname === "/api/v1/models" && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const name = String(body.name ?? "behavior-baseline");
+    const version = Number(body.version ?? 1);
+    const now = new Date().toISOString();
+    return json(
+      modelDetail(regionId, name, {
+        routing: undefined,
+        versions: [
+          {
+            ...modelVersions(regionId, name)[0],
+            id: "10000000-0000-4000-8000-000000000009",
+            name,
+            version,
+            groupKey: String(body.groupKey ?? "group-a"),
+            featureVersion: String(body.featureVersion ?? "features-v1"),
+            checksum: String(body.checksum ?? hex64(`model-checksum-${name}`)),
+            signature: String(body.signature ?? "sig-model"),
+            owner: String(body.owner ?? "team-ml"),
+            status: "CANDIDATE",
+            metrics: (body.metrics ?? {}) as Record<string, unknown>,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        driftRecords: [],
+      }),
+      201,
+    );
+  }
+  const modelPublishMatch = url.pathname.match(/^\/api\/v1\/models\/([^/:]+):publish$/);
+  if (modelPublishMatch && method === "POST") {
+    const name = decodeURIComponent(modelPublishMatch[1]);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const version = Number(body.version ?? 1);
+    const mode = String(body.mode ?? "CANARY");
+    const base = modelDetail(regionId, name);
+    const routing = {
+      ...base.routing,
+      ...(mode === "PRODUCTION"
+        ? {
+            productionVersion: version,
+            previousProductionVersion: 2,
+            canaryVersion: null,
+            canaryDeviceGroups: [],
+            canaryPercent: null,
+          }
+        : {
+            canaryVersion: version,
+            canaryDeviceGroups: (body.deviceGroups ?? []) as string[],
+            canaryPercent: body.canaryPercent ?? null,
+          }),
+      updatedAt: new Date().toISOString(),
+    };
+    return json({
+      ...base,
+      routing,
+      versions: base.versions.map((item) => ({
+        ...item,
+        status:
+          item.version === version
+            ? mode === "PRODUCTION"
+              ? "PRODUCTION"
+              : "CANARY"
+            : item.version === 2 && mode === "PRODUCTION"
+              ? "RETIRED"
+              : item.status,
+      })),
+    });
+  }
+  const modelRollbackMatch = url.pathname.match(/^\/api\/v1\/models\/([^/:]+):rollback$/);
+  if (modelRollbackMatch && method === "POST") {
+    const name = decodeURIComponent(modelRollbackMatch[1]);
+    const body = JSON.parse(String(init?.body ?? "{}")) as { targetVersion?: number };
+    const base = modelDetail(regionId, name);
+    const targetVersion = Number(body.targetVersion ?? base.routing.previousProductionVersion ?? 1);
+    return json({
+      ...base,
+      routing: {
+        ...base.routing,
+        productionVersion: targetVersion,
+        previousProductionVersion: 2,
+        canaryVersion: null,
+        canaryDeviceGroups: [],
+        canaryPercent: null,
+        updatedAt: new Date().toISOString(),
+      },
+      versions: base.versions.map((item) => ({
+        ...item,
+        status:
+          item.version === targetVersion
+            ? "PRODUCTION"
+            : item.version === 2
+              ? "RETIRED"
+              : item.status,
+      })),
+    });
+  }
+  const modelDriftMatch = url.pathname.match(/^\/api\/v1\/models\/([^/:]+):drift$/);
+  if (modelDriftMatch && method === "POST") {
+    const name = decodeURIComponent(modelDriftMatch[1]);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const psi = Number(body.psi ?? 0);
+    const kl = Number(body.kl ?? 0);
+    const thresholdPsi = body.thresholdPsi === null || body.thresholdPsi === undefined ? 0.25 : Number(body.thresholdPsi);
+    const thresholdKl = body.thresholdKl === null || body.thresholdKl === undefined ? 0.2 : Number(body.thresholdKl);
+    const breached = psi > thresholdPsi || kl > thresholdKl;
+    const record = modelDriftRecord(regionId, name, {
+      id: "20000000-0000-4000-8000-000000000002",
+      version: Number(body.version ?? 1),
+      psi,
+      kl,
+      thresholdPsi,
+      thresholdKl,
+      featureVersion: String(body.featureVersion ?? "features-v1"),
+      breached,
+      action: breached ? "ALERT" : "NONE",
+      rolledBack: false,
+      activeVersion: 2,
+    });
+    return json({ record, activeVersion: 2, rolledBack: false, alert: breached });
+  }
+  const modelRoutingMatch = url.pathname.match(/^\/api\/v1\/models\/([^/:]+):routing$/);
+  if (modelRoutingMatch && method === "GET") {
+    const name = decodeURIComponent(modelRoutingMatch[1]);
+    const deviceGroup = url.searchParams.get("deviceGroup") ?? null;
+    return json({
+      name,
+      deviceGroup,
+      version: deviceGroup === "group-a" ? 3 : 2,
+      status: deviceGroup === "group-a" ? "CANARY" : "PRODUCTION",
+      productionVersion: 2,
+      previousProductionVersion: 1,
+      canaryVersion: 3,
+      canaryDeviceGroups: ["group-a"],
+      canaryPercent: 10,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  const modelDetailMatch = url.pathname.match(/^\/api\/v1\/models\/([^/]+)$/);
+  if (modelDetailMatch && method === "GET") {
+    return json(modelDetail(regionId, decodeURIComponent(modelDetailMatch[1])));
   }
   if (url.pathname === "/api/v1/reports/export" && method === "POST") {
     const body = JSON.parse(String(init?.body ?? "{}")) as {

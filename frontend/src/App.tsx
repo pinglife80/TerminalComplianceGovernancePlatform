@@ -7,6 +7,7 @@ import { PortalAppearanceProvider } from "./shared/portal/AppearanceContext";
 import { PortalProvider, usePortal } from "./shared/portal/PortalContext";
 import type { RoleId } from "./shared/portal/catalog";
 
+const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
 const DeviceListPage = lazy(() => import("./features/devices/DeviceListPage"));
 const ComplianceResultsPage = lazy(() => import("./features/compliance/ComplianceResultsPage"));
 const ActionStatusPage = lazy(() => import("./features/actions/ActionStatusPage"));
@@ -19,6 +20,7 @@ const ListsPage = lazy(() => import("./features/lists/ListsPage"));
 const FederationPage = lazy(() => import("./features/federation/FederationPage"));
 const AutonomyPage = lazy(() => import("./features/autonomy/AutonomyPage"));
 const ReportsPage = lazy(() => import("./features/reports/ReportsPage"));
+const ModelsPage = lazy(() => import("./features/models/ModelsPage"));
 const AccessPage = lazy(() => import("./features/access/AccessPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
 const DatasourcesPage = lazy(() => import("./features/datasources/DatasourcesPage"));
@@ -74,6 +76,14 @@ export function AppRoutes() {
       <Route element={<PortalLayout />}>
         <Route index element={<Navigate to="/devices" replace />} />
         <Route path="/login" element={<Navigate to="/devices" replace />} />
+        <Route
+          path="/overview"
+          element={
+            <LazyPage>
+              <OverviewPage />
+            </LazyPage>
+          }
+        />
         <Route
           path="/devices"
           element={
@@ -167,6 +177,14 @@ export function AppRoutes() {
           element={
             <LazyPage>
               <ReportsPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/models"
+          element={
+            <LazyPage>
+              <ModelsPage />
             </LazyPage>
           }
         />
