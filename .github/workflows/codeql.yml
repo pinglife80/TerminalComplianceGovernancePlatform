@@ -16,12 +16,21 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        language: [java, go, javascript-typescript, python]
+        include:
+          - language: java
+            suppression_pack: +codeql/java-queries:AlertSuppression.ql
+          - language: go
+            suppression_pack: +codeql/go-queries:AlertSuppression.ql
+          - language: javascript-typescript
+            suppression_pack: +codeql/javascript-queries:AlertSuppression.ql
+          - language: python
+            suppression_pack: +codeql/python-queries:AlertSuppression.ql
     steps:
       - uses: actions/checkout@v4
       - uses: github/codeql-action/init@v3
         with:
           languages: ${{ matrix.language }}
+          packs: ${{ matrix.suppression_pack }}
       - if: matrix.language == 'java' || matrix.language == 'go'
         uses: github/codeql-action/autobuild@v3
       - uses: github/codeql-action/analyze@v3
