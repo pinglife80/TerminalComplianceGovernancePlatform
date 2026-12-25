@@ -1,0 +1,521 @@
+openapi: 3.0.3
+info:
+  title: TCGP Datasource and Collection Task API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    数据源与采集任务管理（FR-ING-04/06/07、系统设计 §5.1/§6.2）：
+    数据源协议/模式/端点/限流配置与连通性测试、采集任务 Cron 与批量参数、启停、立即执行、执行记录与失败重试。
+    读需 datasource:read/task:read，写需 datasource:write/task:write；仅返回当前租户/区域范围数据，
+    配置中禁止保存凭据/密钥（由 Secret 或环境变量注入），跨租户/跨区域拒绝并审计。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: ingest
+    description: 数据源与采集任务治理
+paths:
+  /api/v1/datasources:
+    get:
+      operationId: listDatasources
+      summary: 分页查询数据源
+      tags: [ingest]
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: protocol, in: query, required: false, schema: {$ref: "#/components/schemas/DatasourceProtocol"}}
+        - {name: mode, in: query, required: false, schema: {$ref: "#/components/schemas/DatasourceMode"}}
+        - {name: enabled, in: query, required: false, schema: {type: boolean}}
+        - {name: name, in: query, required: false, schema: {type: string, maxLength: 128}}
+      responses:
+        "200":
+          description: 数据源分页
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DatasourcePage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createDatasource
+      summary: 创建数据源
+      tags: [ingest]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DatasourceCreateRequest"}
+      responses:
+        "201":
+          description: 数据源已创建并写 datasource.create 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Datasource"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/datasources/{datasourceId}:
+    get:
+      operationId: getDatasource
+      summary: 查询数据源详情
+      tags: [ingest]
+      parameters:
+        - {name: datasourceId, in: path, required: true, schema: {type: string, maxLength: 64}}
+      responses:
+        "200":
+          description: 数据源详情
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Datasource"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    patch:
+      operationId: updateDatasource
+      summary: 更新数据源配置（部分字段，版本递增）
+      tags: [ingest]
+      parameters:
+        - {name: datasourceId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DatasourceUpdateRequest"}
+      responses:
+        "200":
+          description: 数据源已更新并写 datasource.update 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Datasource"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/datasources/{datasourceId}/test:
+    post:
+      operationId: testDatasource
+      summary: 数据源连通性测试
+      tags: [ingest]
+      parameters:
+        - {name: datasourceId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 连通性测试结果（写 datasource.test 审计）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DatasourceTestResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/datasources/{datasourceId}/tasks:
+    get:
+      operationId: listDatasourceTasks
+      summary: 分页查询数据源的采集任务
+      tags: [ingest]
+      parameters:
+        - {name: datasourceId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+      responses:
+        "200":
+          description: 采集任务分页
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createTask
+      summary: 创建采集任务（Cron/时区/批量参数）
+      tags: [ingest]
+      parameters:
+        - {name: datasourceId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TaskCreateRequest"}
+      responses:
+        "201":
+          description: 采集任务已创建并写 task.create 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionTask"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/tasks/{taskId}:
+    get:
+      operationId: getTask
+      summary: 查询采集任务详情
+      tags: [ingest]
+      parameters:
+        - {name: taskId, in: path, required: true, schema: {type: string, maxLength: 64}}
+      responses:
+        "200":
+          description: 采集任务详情
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionTask"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    patch:
+      operationId: updateTask
+      summary: 更新采集任务（启停/Cron/时区/批量参数）
+      tags: [ingest]
+      parameters:
+        - {name: taskId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TaskUpdateRequest"}
+      responses:
+        "200":
+          description: 采集任务已更新并写 task.update 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionTask"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/tasks/{taskId}:run:
+    post:
+      operationId: runTask
+      summary: 立即执行采集任务并记录执行结果
+      tags: [ingest]
+      parameters:
+        - {name: taskId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 执行记录（执行失败体现为 status=FAILED）并写 task.run 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskRun"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/tasks/{taskId}/runs:
+    get:
+      operationId: listTaskRuns
+      summary: 分页查询采集任务执行记录
+      tags: [ingest]
+      parameters:
+        - {name: taskId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, required: false, schema: {$ref: "#/components/schemas/TaskRunStatus"}}
+      responses:
+        "200":
+          description: 执行记录分页
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskRunPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/tasks/{taskId}/runs/{runId}:retry:
+    post:
+      operationId: retryTaskRun
+      summary: 重试失败的执行记录（最多 3 次尝试）
+      tags: [ingest]
+      parameters:
+        - {name: taskId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {name: runId, in: path, required: true, schema: {type: string, maxLength: 64}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 新的执行记录（attempt 递增、retryOf 指向原记录）并写 task.run.retry 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskRun"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    DatasourceProtocol:
+      type: string
+      enum:
+        - SYSLOG
+        - SNMP
+        - DHCP
+        - DNS
+        - RADIUS
+        - TACACS
+        - NETFLOW
+        - LDAP
+        - HTTP_PULL
+        - WEBHOOK
+        - PROMETHEUS
+        - OTEL
+        - FILEBEAT
+        - ZEEK
+        - SURICATA
+        - CUSTOM
+    DatasourceMode:
+      type: string
+      enum: [PULL, PUSH, HYBRID]
+    TaskRunStatus:
+      type: string
+      enum: [SUCCEEDED, FAILED]
+    DatasourceConfig:
+      type: object
+      description: |
+        协议扩展配置（JSON 对象，最大 8KB；禁止包含 password/secret/token/credential/api_key/private_key 等字段）。
+        可选 errorPolicy 指定标准化解析失败策略：SKIP（丢弃并计数）/DEGRADE（生成降级事件继续下游）/BLOCK（默认，进入死信并告警）。
+      properties:
+        errorPolicy: {type: string, enum: [SKIP, DEGRADE, BLOCK], description: 标准化错误策略，缺省 BLOCK}
+      additionalProperties: true
+    BatchParams:
+      type: object
+      maxProperties: 32
+      additionalProperties: {type: string, maxLength: 256}
+    Datasource:
+      type: object
+      required:
+        - datasourceId
+        - tenantId
+        - regionId
+        - name
+        - protocol
+        - mode
+        - sourceId
+        - ratePerSecond
+        - burst
+        - maxInFlight
+        - config
+        - enabled
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        datasourceId: {type: string, maxLength: 64}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        name: {type: string, maxLength: 128}
+        protocol: {$ref: "#/components/schemas/DatasourceProtocol"}
+        mode: {$ref: "#/components/schemas/DatasourceMode"}
+        endpoint: {type: string, maxLength: 512, description: 不含账号/凭据的端点地址}
+        sourceId: {type: string, maxLength: 128}
+        description: {type: string, maxLength: 512}
+        ratePerSecond: {type: number, minimum: 0, exclusiveMinimum: true, maximum: 100000}
+        burst: {type: integer, minimum: 1, maximum: 100000}
+        maxInFlight: {type: integer, minimum: 1, maximum: 4096}
+        config: {$ref: "#/components/schemas/DatasourceConfig"}
+        enabled: {type: boolean}
+        createdBy: {type: string}
+        updatedBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+      additionalProperties: false
+    DatasourcePage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Datasource"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false
+    DatasourceCreateRequest:
+      type: object
+      required: [name, protocol, mode]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        protocol: {$ref: "#/components/schemas/DatasourceProtocol"}
+        mode: {$ref: "#/components/schemas/DatasourceMode"}
+        endpoint: {type: string, maxLength: 512}
+        sourceId: {type: string, maxLength: 128}
+        description: {type: string, maxLength: 512}
+        ratePerSecond: {type: number, minimum: 0, exclusiveMinimum: true, maximum: 100000, default: 1000}
+        burst: {type: integer, minimum: 1, maximum: 100000, default: 1000}
+        maxInFlight: {type: integer, minimum: 1, maximum: 4096, default: 256}
+        config: {$ref: "#/components/schemas/DatasourceConfig"}
+        enabled: {type: boolean, default: true}
+      additionalProperties: false
+    DatasourceUpdateRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        protocol: {$ref: "#/components/schemas/DatasourceProtocol"}
+        mode: {$ref: "#/components/schemas/DatasourceMode"}
+        endpoint: {type: string, maxLength: 512}
+        sourceId: {type: string, maxLength: 128}
+        description: {type: string, maxLength: 512}
+        ratePerSecond: {type: number, minimum: 0, exclusiveMinimum: true, maximum: 100000}
+        burst: {type: integer, minimum: 1, maximum: 100000}
+        maxInFlight: {type: integer, minimum: 1, maximum: 4096}
+        config: {$ref: "#/components/schemas/DatasourceConfig"}
+        enabled: {type: boolean}
+      additionalProperties: false
+    DatasourceTestResult:
+      type: object
+      required: [datasourceId, protocol, mode, reachable, statusCode, latencyMs, message, testedAt]
+      properties:
+        datasourceId: {type: string}
+        protocol: {$ref: "#/components/schemas/DatasourceProtocol"}
+        mode: {$ref: "#/components/schemas/DatasourceMode"}
+        reachable: {type: boolean}
+        statusCode: {type: integer}
+        latencyMs: {type: integer, minimum: 0}
+        message: {type: string, maxLength: 512}
+        testedAt: {type: string, format: date-time}
+      additionalProperties: false
+    CollectionTask:
+      type: object
+      required:
+        - taskId
+        - datasourceId
+        - tenantId
+        - regionId
+        - name
+        - enabled
+        - cron
+        - timezone
+        - batchParams
+        - lastStatus
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        taskId: {type: string, maxLength: 64}
+        datasourceId: {type: string, maxLength: 64}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        name: {type: string, maxLength: 128}
+        enabled: {type: boolean}
+        cron: {type: string, maxLength: 128, description: 5 字段 Cron（分 时 日 月 周）}
+        timezone: {type: string, maxLength: 64, description: IANA 时区}
+        batchParams: {$ref: "#/components/schemas/BatchParams"}
+        nextRunAt: {type: string, format: date-time, nullable: true}
+        lastRunAt: {type: string, format: date-time, nullable: true}
+        lastStatus: {type: string, enum: ["", SUCCEEDED, FAILED]}
+        createdBy: {type: string}
+        updatedBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+      additionalProperties: false
+    TaskPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CollectionTask"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false
+    TaskCreateRequest:
+      type: object
+      required: [name, cron]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        enabled: {type: boolean, default: true}
+        cron: {type: string, minLength: 1, maxLength: 128}
+        timezone: {type: string, maxLength: 64, default: UTC}
+        batchParams: {$ref: "#/components/schemas/BatchParams"}
+      additionalProperties: false
+    TaskUpdateRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        enabled: {type: boolean}
+        cron: {type: string, minLength: 1, maxLength: 128}
+        timezone: {type: string, maxLength: 64}
+        batchParams: {$ref: "#/components/schemas/BatchParams"}
+      additionalProperties: false
+    TaskRun:
+      type: object
+      required:
+        - runId
+        - taskId
+        - datasourceId
+        - tenantId
+        - regionId
+        - trigger
+        - status
+        - attempt
+        - startedAt
+        - finishedAt
+        - durationMs
+        - eventsIngested
+        - summary
+        - actor
+      properties:
+        runId: {type: string, maxLength: 64}
+        taskId: {type: string, maxLength: 64}
+        datasourceId: {type: string, maxLength: 64}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        trigger: {type: string, enum: [MANUAL, SCHEDULED, RETRY]}
+        status: {$ref: "#/components/schemas/TaskRunStatus"}
+        attempt: {type: integer, minimum: 1, maximum: 3}
+        retryOf: {type: string, maxLength: 64}
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+        durationMs: {type: integer, minimum: 0}
+        eventsIngested: {type: integer, minimum: 0}
+        summary: {type: string, maxLength: 512}
+        errorCode: {type: string, maxLength: 64}
+        errorMessage: {type: string, maxLength: 512}
+        actor: {type: string}
+      additionalProperties: false
+    TaskRunPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/TaskRun"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false

@@ -229,6 +229,85 @@ func TestMarkWithListUnblockRecordsReasonAndFailure(t *testing.T) {
 	}
 }
 
+type fakeAlertCloser struct {
+	called       bool
+	tenantID     string
+	regionID     string
+	deviceIDHash string
+	ruleID       string
+	actor        string
+	note         string
+	closed       int
+	err          error
+}
+
+func (f *fakeAlertCloser) CloseRelatedByDeviceRule(
+	_ context.Context, tenantID, regionID, deviceIDHash, ruleID, actor, note string) (int, error) {
+	f.called = true
+	f.tenantID = tenantID
+	f.regionID = regionID
+	f.deviceIDHash = deviceIDHash
+	f.ruleID = ruleID
+	f.actor = actor
+	f.note = note
+	if f.err != nil {
+		return 0, f.err
+	}
+	return f.closed, nil
+}
+
+func TestMarkWithListUnblockClosesRelatedAlerts(t *testing.T) {
+	store := NewMemoryStore()
+	audit := NewMemoryAuditSink()
+	unblocker := &fakeUnblocker{updated: 1}
+	closer := &fakeAlertCloser{closed: 2}
+	counter := 0
+	service, err := NewService(store, Options{
+		Now:         func() time.Time { return testNow },
+		Audit:       audit,
+		Unblocker:   unblocker,
+		AlertCloser: closer,
+		IDGenerator: func(prefix string) string {
+			counter++
+			return prefix + "-" + strings.Repeat("x", 4) + string(rune('0'+counter))
+		},
+	})
+	if err != nil {
+		t.Fatalf("new service: %v", err)
+	}
+	seedResult(store, scopeA(), "res-1", "FAIL")
+	ctx := context.Background()
+	result, err := service.Mark(ctx, scopeA(), "analyst-1", MarkRequest{
+		ResultID: "res-1", Reason: "名单误命中供应商设备",
+		ListID: "lst-1", EntryID: "ent-1",
+	})
+	if err != nil {
+		t.Fatalf("mark with unblock: %v", err)
+	}
+	if !closer.called || closer.tenantID != testTenantA || closer.regionID != testRegionA ||
+		closer.deviceIDHash != testHash || closer.ruleID != "R-USB-001" ||
+		closer.actor != "analyst-1" || !strings.Contains(closer.note, result.Review.ReviewID) ||
+		!strings.Contains(closer.note, "名单误命中供应商设备") {
+		t.Fatalf("alert closer = %+v", closer)
+	}
+	if audit.Events()[0].Detail["alertsClosed"] != 2 {
+		t.Fatalf("audit detail = %+v", audit.Events()[0].Detail)
+	}
+
+	seedResult(store, scopeA(), "res-error", "FAIL")
+	closer.err = errors.New("告警存储不可用")
+	_, err = service.Mark(ctx, scopeA(), "analyst-1", MarkRequest{
+		ResultID: "res-error", Reason: "名单误命中", ListID: "lst-1", EntryID: "ent-1",
+	})
+	if !errors.Is(err, ErrAlertClose) {
+		t.Fatalf("alert close failure err = %v", err)
+	}
+	snapshot, _ := store.FindResult(ctx, scopeA(), "res-error")
+	if snapshot.FalsePositive {
+		t.Fatalf("alert close failure must abort mark")
+	}
+}
+
 func TestListFiltersCategoryStatusAndPaging(t *testing.T) {
 	service, store, _, _ := newTestService(t)
 	seedResult(store, scopeA(), "res-1", "FAIL")

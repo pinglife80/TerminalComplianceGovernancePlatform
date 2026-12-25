@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -231,6 +232,64 @@ func TestPostgresAlertAutoEscalation_STD_ENF_001_12(t *testing.T) {
 	if err != nil || len(detail.Events) != 2 || detail.Events[1].EventType != EventEscalated ||
 		detail.Events[1].Actor != "system" {
 		t.Fatalf("escalated detail=%+v err=%v", detail, err)
+	}
+	verifyAlertAuditChain(t, pool, scope, 3)
+}
+
+func TestPostgresAlertTwoLevelEscalationWithTargets(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	service := NewService(store, regionaudit.NewWriter(pool), ServiceOptions{
+		EscalationPolicy: EscalationPolicy{
+			Thresholds:       map[Level]time.Duration{LevelHigh: 15 * time.Minute},
+			SecondThresholds: map[Level]time.Duration{LevelHigh: 30 * time.Minute},
+			Targets:          map[Level]string{LevelHigh: "region-duty"},
+			SecondTargets:    map[Level]string{LevelHigh: "center-duty"},
+		},
+		Now: func() time.Time { return now },
+	})
+	alert, err := service.Record(ctx, scope, AlertInput{
+		Source: SourceCapacity, Kind: "INGEST_DEAD_LETTER", Level: LevelHigh,
+		Title: "死信积压", Message: "dead letter backlog", DedupKey: "high-two-level",
+		OccurredAt: now.Add(-20 * time.Minute), Actor: "system",
+	})
+	if err != nil {
+		t.Fatalf("record two-level alert: %v", err)
+	}
+	count, err := service.EscalateOverdue(ctx, scope)
+	if err != nil || count != 1 {
+		t.Fatalf("first escalation count=%d err=%v", count, err)
+	}
+	first, err := service.Get(ctx, scope, alert.AlertID)
+	if err != nil || first.State != StateEscalated || first.Owner != "region-duty" ||
+		first.EscalationCount != 1 {
+		t.Fatalf("first escalation alert=%+v err=%v", first, err)
+	}
+	repeat, err := service.EscalateOverdue(ctx, scope)
+	if err != nil || repeat != 0 {
+		t.Fatalf("immediate repeat escalation=%d err=%v", repeat, err)
+	}
+	now = now.Add(31 * time.Minute)
+	count, err = service.EscalateOverdue(ctx, scope)
+	if err != nil || count != 1 {
+		t.Fatalf("second escalation count=%d err=%v", count, err)
+	}
+	second, err := service.Get(ctx, scope, alert.AlertID)
+	if err != nil || second.State != StateEscalated || second.Owner != "center-duty" ||
+		second.EscalationCount != 2 {
+		t.Fatalf("second escalation alert=%+v err=%v", second, err)
+	}
+	if len(second.Events) != 3 || second.Events[1].EventType != EventEscalated ||
+		second.Events[2].EventType != EventEscalated ||
+		!strings.Contains(second.Events[2].Note, "center-duty") {
+		t.Fatalf("second escalation events=%+v", second.Events)
+	}
+	repeat, err = service.EscalateOverdue(ctx, scope)
+	if err != nil || repeat != 0 {
+		t.Fatalf("repeat after second escalation=%d err=%v", repeat, err)
 	}
 	verifyAlertAuditChain(t, pool, scope, 3)
 }
@@ -509,6 +568,236 @@ func TestPostgresAlertRLSMixedSourcesAndHandler_STD_DATA_001(t *testing.T) {
 	verifyAlertAuditChain(t, pool, scopeA, 0)
 }
 
+func TestPostgresCloseRelatedAlertsOnDynamicUnblock_STD_ALT_03(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	service := NewService(store, regionaudit.NewWriter(pool), ServiceOptions{
+		PrimaryAdapter: NewLogAdapter(nil),
+		Now:            func() time.Time { return time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC) },
+	})
+	deviceHash := strings.Repeat("ab", 32)
+	otherDevice := strings.Repeat("cd", 32)
+	occurredAt := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
+	target, err := service.Record(ctx, scope, AlertInput{
+		Source: SourceEnforcement, Kind: "EXECUTION_FAILED", Level: LevelHigh,
+		Title: "处置执行失败", Message: "command failed", DeviceIDHash: deviceHash,
+		RuleID: "R-USB-001", CommandID: "cmd-related-1", DedupKey: "related-1",
+		OccurredAt: occurredAt, Actor: "result-consumer",
+	})
+	if err != nil {
+		t.Fatalf("record target alert: %v", err)
+	}
+	sameDeviceOtherRule, err := service.Record(ctx, scope, AlertInput{
+		Source: SourceEnforcement, Kind: "EXECUTION_FAILED", Level: LevelHigh,
+		Title: "其他规则失败", Message: "other rule failed", DeviceIDHash: deviceHash,
+		RuleID: "R-OTHER-001", CommandID: "cmd-related-2", DedupKey: "related-2",
+		OccurredAt: occurredAt, Actor: "result-consumer",
+	})
+	if err != nil {
+		t.Fatalf("record other-rule alert: %v", err)
+	}
+	otherDeviceAlert, err := service.Record(ctx, scope, AlertInput{
+		Source: SourceEnforcement, Kind: "EXECUTION_FAILED", Level: LevelHigh,
+		Title: "其他设备失败", Message: "other device failed", DeviceIDHash: otherDevice,
+		RuleID: "R-USB-001", CommandID: "cmd-related-3", DedupKey: "related-3",
+		OccurredAt: occurredAt, Actor: "result-consumer",
+	})
+	if err != nil {
+		t.Fatalf("record other-device alert: %v", err)
+	}
+	note := "动态解封自动关闭关联告警 fp-review-1：名单误命中"
+	closed, err := service.CloseRelatedByDeviceRule(
+		ctx, scope, deviceHash, "R-USB-001", "analyst-1", note)
+	if err != nil || closed != 1 {
+		t.Fatalf("close related alerts closed=%d err=%v", closed, err)
+	}
+	detail, err := service.Get(ctx, scope, target.AlertID)
+	if err != nil || detail.State != StateClosed || detail.ResolvedBy != "analyst-1" ||
+		detail.ClosedBy != "analyst-1" || detail.ResolvedAt == nil || detail.ClosedAt == nil {
+		t.Fatalf("closed alert detail=%+v err=%v", detail, err)
+	}
+	if len(detail.Events) != 3 ||
+		detail.Events[0].EventType != EventCreated ||
+		detail.Events[1].EventType != EventResolved || detail.Events[1].ToState != StateResolved ||
+		detail.Events[2].EventType != EventClosed || detail.Events[2].ToState != StateClosed {
+		t.Fatalf("closed alert events=%+v", detail.Events)
+	}
+	for _, untouched := range []Alert{sameDeviceOtherRule, otherDeviceAlert} {
+		got, err := service.Get(ctx, scope, untouched.AlertID)
+		if err != nil || got.State != StateNew {
+			t.Fatalf("unrelated alert %s changed state=%s err=%v", untouched.AlertID, got.State, err)
+		}
+	}
+	var pending, dropped int
+	if err := scopedAlertQueryRow(t, pool, scope, fmt.Sprintf(`
+		SELECT count(*) FILTER (WHERE state = 'PENDING'),
+		       count(*) FILTER (WHERE state = 'DROPPED')
+		FROM alert_notification WHERE alert_id = '%s'`, detail.ID), &pending, &dropped); err != nil {
+		t.Fatalf("query related notifications: %v", err)
+	}
+	if pending != 1 || dropped != 1 {
+		t.Fatalf("related notifications pending=%d dropped=%d, want 1/1", pending, dropped)
+	}
+	verifyAlertAuditChain(t, pool, scope, 5)
+	closed, err = service.CloseRelatedByDeviceRule(
+		ctx, scope, deviceHash, "R-USB-001", "analyst-1", note)
+	if err != nil || closed != 0 {
+		t.Fatalf("repeat close related alerts closed=%d err=%v", closed, err)
+	}
+	verifyAlertAuditChain(t, pool, scope, 5)
+}
+
+func TestPostgresAlertAggregationWindowAndSuppression_STD_ALT_03(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	base := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	device := strings.Repeat("ab", 32)
+	otherDevice := strings.Repeat("cd", 32)
+	input := func(deviceHash, ruleID, commandID string, at time.Time) AlertInput {
+		key := "action-alert:" + commandID + ":EXECUTION_FAILED"
+		return AlertInput{
+			Source: SourceEnforcement, Kind: "EXECUTION_FAILED", Level: LevelHigh,
+			Title: "处置执行失败", Message: "command failed", DeviceIDHash: deviceHash,
+			RuleID: ruleID, CommandID: commandID, DedupKey: key, SourceKey: key,
+			OccurredAt: at, Actor: "result-consumer",
+		}
+	}
+	first, _, created, err := store.Record(ctx, scope, input(device, "R-USB-001", "cmd-1", base))
+	if err != nil || !created || first.Occurrences != 1 {
+		t.Fatalf("create first alert=%+v created=%t err=%v", first, created, err)
+	}
+	replay, _, created, err := store.Record(ctx, scope, input(device, "R-USB-001", "cmd-1", base))
+	if err != nil || created || replay.AlertID != first.AlertID || replay.Occurrences != 1 {
+		t.Fatalf("source key replay alert=%+v created=%t err=%v", replay, created, err)
+	}
+	aggregated, event, created, err := store.Record(ctx, scope,
+		input(device, "R-USB-001", "cmd-2", base.Add(time.Minute)))
+	if err != nil || created || aggregated.AlertID != first.AlertID ||
+		aggregated.Occurrences != 2 || event.EventType != EventRecurred {
+		t.Fatalf("aggregated alert=%+v event=%+v created=%t err=%v",
+			aggregated, event, created, err)
+	}
+	otherRule, _, created, err := store.Record(ctx, scope,
+		input(device, "R-OTHER-001", "cmd-3", base.Add(2*time.Minute)))
+	if err != nil || !created || otherRule.AlertID == first.AlertID {
+		t.Fatalf("other rule alert=%+v created=%t err=%v", otherRule, created, err)
+	}
+	otherDeviceAlert, _, created, err := store.Record(ctx, scope,
+		input(otherDevice, "R-USB-001", "cmd-4", base.Add(2*time.Minute)))
+	if err != nil || !created || otherDeviceAlert.AlertID == first.AlertID {
+		t.Fatalf("other device alert=%+v created=%t err=%v", otherDeviceAlert, created, err)
+	}
+	afterWindow, _, created, err := store.Record(ctx, scope,
+		input(device, "R-USB-001", "cmd-5", base.Add(7*time.Minute)))
+	if err != nil || !created || afterWindow.AlertID == first.AlertID || afterWindow.Occurrences != 1 {
+		t.Fatalf("after window alert=%+v created=%t err=%v", afterWindow, created, err)
+	}
+	detail, err := store.GetAlert(ctx, scope, first.AlertID)
+	if err != nil || detail.Occurrences != 2 || len(detail.Events) != 2 ||
+		detail.Events[0].EventType != EventCreated || detail.Events[1].EventType != EventRecurred {
+		t.Fatalf("aggregated detail=%+v err=%v", detail, err)
+	}
+}
+
+func TestPostgresSyncActionAlertsAggregatesSameDeviceRule_STD_ALT_03(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	now := time.Date(2026, 12, 24, 15, 30, 0, 0, time.UTC)
+	service := NewService(store, regionaudit.NewWriter(pool), ServiceOptions{
+		PrimaryAdapter: NewLogAdapter(nil),
+		Now:            func() time.Time { return now },
+	})
+	device := strings.Repeat("ef", 32)
+	source := &fakeActionAlertSource{rows: []ActionAlert{
+		{Kind: "EXECUTION_FAILED", CommandID: "cmd-sync-1", DeviceIDHash: device,
+			RuleID: "R-USB-001", Message: "first failed", At: now},
+		{Kind: "EXECUTION_FAILED", CommandID: "cmd-sync-2", DeviceIDHash: device,
+			RuleID: "R-USB-001", Message: "second failed", At: now.Add(time.Minute)},
+	}}
+	created, err := service.SyncActionAlerts(ctx, scope, source)
+	if err != nil || created != 1 {
+		t.Fatalf("sync action alerts created=%d err=%v", created, err)
+	}
+	page, err := service.List(ctx, scope,
+		AlertFilter{Source: SourceEnforcement}, Paging{Page: 1, PageSize: 20})
+	if err != nil || page.Total != 1 || page.Items[0].Occurrences != 2 ||
+		page.Items[0].RuleID != "R-USB-001" {
+		t.Fatalf("aggregated action alerts=%+v err=%v", page, err)
+	}
+	created, err = service.SyncActionAlerts(ctx, scope, source)
+	if err != nil || created != 0 {
+		t.Fatalf("resync action alerts created=%d err=%v", created, err)
+	}
+	page, err = service.List(ctx, scope,
+		AlertFilter{Source: SourceEnforcement}, Paging{Page: 1, PageSize: 20})
+	if err != nil || page.Total != 1 || page.Items[0].Occurrences != 2 {
+		t.Fatalf("after resync alerts=%+v err=%v", page, err)
+	}
+}
+
+func TestPostgresPlatformOpsAlerts_STD_ALT_04(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	now := time.Date(2026, 12, 24, 16, 0, 0, 0, time.UTC)
+	service := NewService(store, regionaudit.NewWriter(pool), ServiceOptions{
+		PlatformOps: PlatformOpsPolicy{
+			DiskWarningRatio: 0.80, DiskCriticalRatio: 0.90,
+			ErrorRateThreshold: 0.02, ErrorRateMinSamples: 20,
+		},
+		Now: func() time.Time { return now },
+	})
+	snapshot := func(ingestReceived, ingestErrors uint64) PlatformHealthSnapshot {
+		return PlatformHealthSnapshot{
+			Nodes: []NodeHealth{{NodeID: "dp-1", Role: "DATA_PLANE", Status: "ONLINE", Health: "OFFLINE"}},
+			Disks: []DiskUsage{{Path: "/data", UsageRatio: 0.95}},
+			Counters: PlatformCounters{
+				IngestReceived: ingestReceived, IngestErrors: ingestErrors,
+				DetectionEvaluated: 100, EnforcementTotal: 100,
+			},
+		}
+	}
+	created, err := service.EvaluatePlatformHealth(ctx, scope, snapshot(100, 0))
+	if err != nil || created != 2 {
+		t.Fatalf("first platform evaluate created=%d err=%v", created, err)
+	}
+	now = now.Add(30 * time.Second)
+	created, err = service.EvaluatePlatformHealth(ctx, scope, snapshot(200, 10))
+	if err != nil || created != 1 {
+		t.Fatalf("second platform evaluate created=%d err=%v", created, err)
+	}
+	page, err := service.List(ctx, scope, AlertFilter{Source: SourcePlatform}, Paging{Page: 1, PageSize: 20})
+	if err != nil || page.Total != 3 {
+		t.Fatalf("platform alerts=%+v err=%v", page, err)
+	}
+	byKind := map[string]Alert{}
+	for _, item := range page.Items {
+		byKind[item.Kind] = item
+	}
+	nodeAlert, ok := byKind["NODE_OFFLINE"]
+	if !ok || nodeAlert.Level != LevelCritical || nodeAlert.Occurrences != 2 {
+		t.Fatalf("node alert=%+v", nodeAlert)
+	}
+	diskAlert, ok := byKind["DISK_USAGE_HIGH"]
+	if !ok || diskAlert.Level != LevelCritical || diskAlert.Occurrences != 2 ||
+		!strings.Contains(diskAlert.Message, "path=/data") {
+		t.Fatalf("disk alert=%+v", diskAlert)
+	}
+	rateAlert, ok := byKind["INGEST_ERROR_RATE"]
+	if !ok || rateAlert.Level != LevelCritical || rateAlert.Occurrences != 1 ||
+		!strings.Contains(rateAlert.Message, "rate=0.1000") {
+		t.Fatalf("rate alert=%+v", rateAlert)
+	}
+	verifyAlertAuditChain(t, pool, scope, 3)
+}
+
 func TestPostgresAlertMaintenanceWindowDefersThenSends_STD_ALT_04(t *testing.T) {
 	pool := alertIntegrationPool(t)
 	ctx := context.Background()
@@ -575,6 +864,180 @@ func TestPostgresAlertMaintenanceWindowDefersThenSends_STD_ALT_04(t *testing.T) 
 		&deferredAudit); err != nil || deferredAudit != 1 {
 		t.Fatalf("deferred audit count=%d err=%v", deferredAudit, err)
 	}
+}
+
+func TestPostgresPlatformOpsAlertsAutoRecover_STD_ALT_04(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	now := time.Date(2026, 12, 24, 17, 0, 0, 0, time.UTC)
+	service := NewService(store, regionaudit.NewWriter(pool), ServiceOptions{
+		PlatformOps: PlatformOpsPolicy{
+			DiskWarningRatio: 0.80, DiskCriticalRatio: 0.90,
+			ErrorRateThreshold: 0.02, ErrorRateMinSamples: 20,
+		},
+		Now: func() time.Time { return now },
+	})
+	snapshot := func(nodeHealth string, diskRatio float64, received, ingestErrors uint64) PlatformHealthSnapshot {
+		return PlatformHealthSnapshot{
+			Nodes: []NodeHealth{{NodeID: "dp-1", Role: "DATA_PLANE", Status: "ONLINE", Health: nodeHealth}},
+			Disks: []DiskUsage{{Path: "/data", UsageRatio: diskRatio}},
+			Counters: PlatformCounters{
+				IngestReceived: received, IngestErrors: ingestErrors,
+				DetectionEvaluated: 100, EnforcementTotal: 100,
+			},
+		}
+	}
+	created, err := service.EvaluatePlatformHealth(ctx, scope, snapshot("OFFLINE", 0.95, 100, 0))
+	if err != nil || created != 2 {
+		t.Fatalf("initial platform evaluate created=%d err=%v", created, err)
+	}
+	now = now.Add(30 * time.Second)
+	created, err = service.EvaluatePlatformHealth(ctx, scope, snapshot("ONLINE", 0.50, 200, 5))
+	if err != nil || created != 1 {
+		t.Fatalf("recovery platform evaluate created=%d err=%v", created, err)
+	}
+	page, err := service.List(ctx, scope, AlertFilter{Source: SourcePlatform}, Paging{Page: 1, PageSize: 20})
+	if err != nil || page.Total != 3 {
+		t.Fatalf("platform alerts=%+v err=%v", page, err)
+	}
+	byKind := map[string]Alert{}
+	for _, item := range page.Items {
+		byKind[item.Kind] = item
+	}
+	for _, kind := range []string{"NODE_OFFLINE", "DISK_USAGE_HIGH"} {
+		if alert := byKind[kind]; alert.State != StateResolved || alert.ResolvedBy != "system" || alert.ResolvedAt == nil {
+			t.Fatalf("recovered alert kind=%s alert=%+v", kind, alert)
+		}
+	}
+	ingestAlert, ok := byKind["INGEST_ERROR_RATE"]
+	if !ok || ingestAlert.State != StateNew {
+		t.Fatalf("ingest alert=%+v", ingestAlert)
+	}
+	detail, err := service.Get(ctx, scope, byKind["NODE_OFFLINE"].AlertID)
+	if err != nil || len(detail.Events) != 2 ||
+		detail.Events[0].EventType != EventCreated || detail.Events[1].EventType != EventResolved {
+		t.Fatalf("recovered detail=%+v err=%v", detail.Events, err)
+	}
+	now = now.Add(30 * time.Second)
+	created, err = service.EvaluatePlatformHealth(ctx, scope, snapshot("ONLINE", 0.50, 300, 5))
+	if err != nil || created != 0 {
+		t.Fatalf("rate recovery evaluate created=%d err=%v", created, err)
+	}
+	recovered, err := service.Get(ctx, scope, ingestAlert.AlertID)
+	if err != nil || recovered.State != StateResolved || recovered.ResolvedBy != "system" {
+		t.Fatalf("recovered rate alert=%+v err=%v", recovered, err)
+	}
+	verifyAlertAuditChain(t, pool, scope, 6)
+}
+
+func TestPostgresMaintenanceWindowDigestSummary_STD_ALT_04(t *testing.T) {
+	pool := alertIntegrationPool(t)
+	ctx := context.Background()
+	scope := randomAlertScope(t)
+	store := NewPostgresStore(pool)
+	audit := regionaudit.NewWriter(pool)
+	current := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
+	windowStart := current.Add(-time.Minute)
+	windowEnd := current.Add(2 * time.Minute)
+	adapter := &capturingSuccessAdapter{}
+	service := NewService(store, audit, ServiceOptions{
+		MaintenanceWindows: []MaintenanceWindow{{
+			Name: "CHG-DIGEST-01 维护窗口", StartsAt: windowStart, EndsAt: windowEnd,
+			Sources: []Source{SourceCapacity}, Levels: []Level{LevelHigh},
+		}},
+		PrimaryAdapter: adapter,
+		Now:            func() time.Time { return current },
+	})
+	for _, item := range []struct {
+		key, title, message string
+	}{
+		{"digest-a", "死信积压 A", "dead letter A"},
+		{"digest-b", "死信积压 B", "dead letter B"},
+	} {
+		if _, err := service.Record(ctx, scope, AlertInput{
+			Source: SourceCapacity, Kind: "INGEST_DEAD_LETTER", Level: LevelHigh,
+			Title: item.title, Message: item.message, DedupKey: item.key,
+			OccurredAt: current, Actor: "system",
+		}); err != nil {
+			t.Fatalf("record alert %s: %v", item.key, err)
+		}
+	}
+	if processed, err := service.ProcessNotifications(ctx, scope); err != nil || processed != 2 {
+		t.Fatalf("defer processing processed=%d err=%v", processed, err)
+	}
+	if calls := adapter.Calls(); calls != 0 {
+		t.Fatalf("notifications sent during maintenance window calls=%d", calls)
+	}
+	var pending, sent int
+	if err := scopedAlertQueryRow(t, pool, scope, `
+		SELECT count(*) FILTER (WHERE state = 'PENDING'), count(*) FILTER (WHERE state = 'SENT')
+		FROM alert_notification`, &pending, &sent); err != nil || pending != 2 || sent != 0 {
+		t.Fatalf("deferred notification states pending=%d sent=%d err=%v", pending, sent, err)
+	}
+
+	current = windowEnd
+	if processed, err := service.ProcessNotifications(ctx, scope); err != nil || processed != 2 {
+		t.Fatalf("digest processing processed=%d err=%v", processed, err)
+	}
+	captured := adapter.Notifications()
+	if len(captured) != 1 {
+		t.Fatalf("digest notifications=%d want 1", len(captured))
+	}
+	digest := captured[0]
+	if digest.EventType != EventDigest || digest.AlertLevel != LevelHigh ||
+		!strings.Contains(digest.AlertTitle, "CHG-DIGEST-01 维护窗口") ||
+		!strings.Contains(digest.AlertTitle, "2 条") ||
+		!strings.Contains(digest.AlertMessage, "死信积压 A") ||
+		!strings.Contains(digest.AlertMessage, "死信积压 B") {
+		t.Fatalf("digest notification=%+v", digest)
+	}
+	var payload struct {
+		AlertCount        int              `json:"alert_count"`
+		MaintenanceWindow string           `json:"maintenance_window"`
+		Digest            bool             `json:"digest"`
+		Alerts            []map[string]any `json:"alerts"`
+	}
+	if err := json.Unmarshal(digest.Payload, &payload); err != nil {
+		t.Fatalf("decode digest payload: %v", err)
+	}
+	if payload.AlertCount != 2 || payload.MaintenanceWindow != "CHG-DIGEST-01 维护窗口" ||
+		!payload.Digest || len(payload.Alerts) != 2 {
+		t.Fatalf("digest payload=%+v", payload)
+	}
+	if err := scopedAlertQueryRow(t, pool, scope, `
+		SELECT count(*) FILTER (WHERE state = 'PENDING'), count(*) FILTER (WHERE state = 'SENT')
+		FROM alert_notification`, &pending, &sent); err != nil || pending != 0 || sent != 2 {
+		t.Fatalf("digest notification states pending=%d sent=%d err=%v", pending, sent, err)
+	}
+	verifyAlertAuditChain(t, pool, scope, 4)
+}
+
+type capturingSuccessAdapter struct {
+	mu            sync.Mutex
+	notifications []Notification
+}
+
+func (a *capturingSuccessAdapter) Name() string { return "capture" }
+
+func (a *capturingSuccessAdapter) Send(_ context.Context, notification Notification) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.notifications = append(a.notifications, notification)
+	return nil
+}
+
+func (a *capturingSuccessAdapter) Calls() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.notifications)
+}
+
+func (a *capturingSuccessAdapter) Notifications() []Notification {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]Notification(nil), a.notifications...)
 }
 
 func TestPostgresAlertRegionIsolationAndConcurrentAck_STD_DATA_001(t *testing.T) {

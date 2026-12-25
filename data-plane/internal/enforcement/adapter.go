@@ -28,14 +28,16 @@ const (
 	ActionQuarantine  ActionType = "QUARANTINE"
 	ActionVLANMove    ActionType = "VLAN_MOVE"
 	ActionPortIsolate ActionType = "PORT_ISOLATE"
+	ActionRateLimit   ActionType = "RATE_LIMIT"
 )
 
-// SupportedActionTypes 是 M1 模拟器支持的动作集合，顺序与契约枚举一致。
+// SupportedActionTypes 是适配器支持的动作集合，顺序与契约枚举一致。
 var SupportedActionTypes = []ActionType{
 	ActionBlock,
 	ActionQuarantine,
 	ActionVLANMove,
 	ActionPortIsolate,
+	ActionRateLimit,
 }
 
 // Supported 判断动作是否在契约枚举内。

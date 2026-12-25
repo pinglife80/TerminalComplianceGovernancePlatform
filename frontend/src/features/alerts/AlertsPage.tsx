@@ -9,16 +9,21 @@ import {
   Space,
   Tag,
   Typography,
+  message,
 } from "antd";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  createAlertMaintenanceWindow,
+  deleteAlertMaintenanceWindow,
   generateIdempotencyKey,
+  listAlertMaintenanceWindows,
   listAlerts,
   transitionAlert,
   type Alert,
   type AlertEventType,
   type AlertLevel,
+  type AlertMaintenanceWindow,
   type AlertSource,
   type AlertState,
   type AlertTransitionAction,
@@ -204,6 +209,15 @@ export default function AlertsPage() {
   const [outcomeNotice, setOutcomeNotice] = useState<string | null>(null);
   const [replayedOutcome, setReplayedOutcome] = useState(false);
   const attemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const [windowModalOpen, setWindowModalOpen] = useState(false);
+  const [windowName, setWindowName] = useState("");
+  const [windowStartsAt, setWindowStartsAt] = useState("");
+  const [windowEndsAt, setWindowEndsAt] = useState("");
+  const [windowSources, setWindowSources] = useState("");
+  const [windowLevels, setWindowLevels] = useState("");
+  const [windowKinds, setWindowKinds] = useState("");
+  const [windowNote, setWindowNote] = useState("");
+  const [windowFormError, setWindowFormError] = useState<string | null>(null);
 
   const updateParam = (key: string, value: string | undefined) => {
     setSearchParams(
@@ -238,6 +252,120 @@ export default function AlertsPage() {
       }),
     enabled: canRead,
   });
+
+  const windowsQuery = useQuery({
+    queryKey: ["alert-maintenance-windows", tenant.id, region.id, role.id],
+    queryFn: () =>
+      listAlertMaintenanceWindows({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+      }),
+    enabled: canRead,
+  });
+
+  const createWindowMutation = useMutation({
+    mutationFn: (fields: {
+      name: string;
+      startsAt: string;
+      endsAt: string;
+      sources: string[];
+      levels: string[];
+      kinds: string[];
+      note: string;
+    }) =>
+      createAlertMaintenanceWindow({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+        name: fields.name,
+        startsAt: fields.startsAt,
+        endsAt: fields.endsAt,
+        sources: fields.sources.length ? fields.sources : undefined,
+        levels: fields.levels.length ? fields.levels : undefined,
+        kinds: fields.kinds.length ? fields.kinds : undefined,
+        note: fields.note || undefined,
+      }),
+    onSuccess: (outcome) => {
+      setWindowModalOpen(false);
+      setWindowName("");
+      setWindowStartsAt("");
+      setWindowEndsAt("");
+      setWindowSources("");
+      setWindowLevels("");
+      setWindowKinds("");
+      setWindowNote("");
+      setWindowFormError(null);
+      message.success(`维护窗口已创建：${outcome.data.windowId}（${outcome.data.name}）`);
+      void queryClient.invalidateQueries({ queryKey: ["alert-maintenance-windows"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+    onError: (error) =>
+      message.error(error instanceof Error ? error.message : "维护窗口创建失败"),
+  });
+
+  const deleteWindowMutation = useMutation({
+    mutationFn: (windowId: string) =>
+      deleteAlertMaintenanceWindow({
+        tenantId: tenant.id,
+        regionId: region.id,
+        role: role.id,
+        windowId,
+      }),
+    onSuccess: (outcome) => {
+      message.success(`维护窗口已删除：${outcome.data.windowId}`);
+      void queryClient.invalidateQueries({ queryKey: ["alert-maintenance-windows"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+    onError: (error) =>
+      message.error(error instanceof Error ? error.message : "维护窗口删除失败"),
+  });
+
+  const parseCsv = (raw: string) =>
+    raw
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+
+  const openWindowModal = () => {
+    setWindowName("");
+    setWindowStartsAt("");
+    setWindowEndsAt("");
+    setWindowSources("");
+    setWindowLevels("");
+    setWindowKinds("");
+    setWindowNote("");
+    setWindowFormError(null);
+    setWindowModalOpen(true);
+  };
+
+  const submitWindow = () => {
+    const name = windowName.trim();
+    const startsAt = windowStartsAt.trim();
+    const endsAt = windowEndsAt.trim();
+    if (!name) {
+      setWindowFormError("请填写维护窗口名称。");
+      return;
+    }
+    if (!startsAt || !endsAt) {
+      setWindowFormError("请填写开始与结束时间（RFC3339，例如 2026-12-24T09:00:00Z）。");
+      return;
+    }
+    if (windowNote.trim().length > 500) {
+      setWindowFormError("说明不能超过 500 字符。");
+      return;
+    }
+    setWindowFormError(null);
+    createWindowMutation.mutate({
+      name,
+      startsAt,
+      endsAt,
+      sources: parseCsv(windowSources),
+      levels: parseCsv(windowLevels),
+      kinds: parseCsv(windowKinds),
+      note: windowNote.trim(),
+    });
+  };
 
   const transitionMutation = useMutation({
     mutationFn: (params: {
@@ -469,6 +597,137 @@ export default function AlertsPage() {
           />
         </Space>
       </Card>
+
+      <Card
+        size="small"
+        title="告警静默/维护窗口"
+        extra={
+          <Button size="small" disabled={!canWrite} onClick={openWindowModal}>
+            新增维护窗口
+          </Button>
+        }
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <Typography.Text type="secondary">
+            窗口内保留告警与事件，通知延迟到窗口结束补发；写操作需 alert:write 并写审计，不支持超过 30 天的长期静默。
+          </Typography.Text>
+          {windowsQuery.error ? (
+            <AntdAlert
+              type="error"
+              showIcon
+              message="维护窗口加载失败"
+              description={
+                windowsQuery.error instanceof Error
+                  ? windowsQuery.error.message
+                  : "请稍后重试"
+              }
+            />
+          ) : null}
+          {(windowsQuery.data?.items ?? []).length === 0 ? (
+            <Typography.Text type="secondary">暂无维护窗口。</Typography.Text>
+          ) : (
+            <Space wrap size={[12, 8]}>
+              {(windowsQuery.data?.items ?? []).map((window: AlertMaintenanceWindow) => (
+                <Space key={window.windowId} wrap size={6} className="maintenance-window-item">
+                  <Tag color="blue">{window.name}</Tag>
+                  <Typography.Text>
+                    {formatDateTime(window.startsAt)} ~ {formatDateTime(window.endsAt)}
+                  </Typography.Text>
+                  <Typography.Text type="secondary">
+                    来源：{window.sources?.length ? window.sources.join("、") : "全部"}；级别：
+                    {window.levels?.length ? window.levels.join("、") : "全部"}
+                  </Typography.Text>
+                  {window.note ? <Typography.Text type="secondary">{window.note}</Typography.Text> : null}
+                  <Button
+                    size="small"
+                    danger
+                    disabled={!canWrite}
+                    loading={deleteWindowMutation.isPending}
+                    aria-label={`删除维护窗口 ${window.name}`}
+                    onClick={() => deleteWindowMutation.mutate(window.windowId)}
+                  >
+                    删除
+                  </Button>
+                </Space>
+              ))}
+            </Space>
+          )}
+        </Space>
+      </Card>
+
+      <Modal
+        title="新增告警静默/维护窗口"
+        open={windowModalOpen}
+        onCancel={() => setWindowModalOpen(false)}
+        onOk={submitWindow}
+        okText="创建维护窗口"
+        confirmLoading={createWindowMutation.isPending}
+        okButtonProps={{ disabled: !canWrite }}
+        destroyOnHidden
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <label htmlFor="alert-window-name">维护窗口名称</label>
+          <Input
+            id="alert-window-name"
+            aria-label="维护窗口名称"
+            value={windowName}
+            maxLength={128}
+            onChange={(event) => setWindowName(event.target.value)}
+          />
+          <label htmlFor="alert-window-starts">开始时间（RFC3339）</label>
+          <Input
+            id="alert-window-starts"
+            aria-label="维护窗口开始时间"
+            placeholder="2026-12-24T09:00:00Z"
+            value={windowStartsAt}
+            onChange={(event) => setWindowStartsAt(event.target.value)}
+          />
+          <label htmlFor="alert-window-ends">结束时间（RFC3339）</label>
+          <Input
+            id="alert-window-ends"
+            aria-label="维护窗口结束时间"
+            placeholder="2026-12-24T11:00:00Z"
+            value={windowEndsAt}
+            onChange={(event) => setWindowEndsAt(event.target.value)}
+          />
+          <label htmlFor="alert-window-sources">来源过滤（可选，逗号分隔）</label>
+          <Input
+            id="alert-window-sources"
+            aria-label="维护窗口来源过滤"
+            placeholder="CAPACITY,ENFORCEMENT"
+            value={windowSources}
+            onChange={(event) => setWindowSources(event.target.value)}
+          />
+          <label htmlFor="alert-window-levels">级别过滤（可选，逗号分隔）</label>
+          <Input
+            id="alert-window-levels"
+            aria-label="维护窗口级别过滤"
+            placeholder="HIGH,CRITICAL"
+            value={windowLevels}
+            onChange={(event) => setWindowLevels(event.target.value)}
+          />
+          <label htmlFor="alert-window-kinds">类型过滤（可选，逗号分隔）</label>
+          <Input
+            id="alert-window-kinds"
+            aria-label="维护窗口类型过滤"
+            placeholder="INGEST_DEAD_LETTER"
+            value={windowKinds}
+            onChange={(event) => setWindowKinds(event.target.value)}
+          />
+          <label htmlFor="alert-window-note">说明（可选，最多 500 字符）</label>
+          <Input.TextArea
+            id="alert-window-note"
+            aria-label="维护窗口说明"
+            value={windowNote}
+            maxLength={500}
+            rows={2}
+            onChange={(event) => setWindowNote(event.target.value)}
+          />
+          {windowFormError ? (
+            <AntdAlert type="warning" showIcon message={windowFormError} />
+          ) : null}
+        </Space>
+      </Modal>
 
       <AsyncPage
         loading={query.isLoading}

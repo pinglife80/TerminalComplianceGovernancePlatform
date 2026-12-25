@@ -363,5 +363,6 @@ var validRiskLevels = map[string]bool{
 }
 
 var validDeviceStatuses = map[string]bool{
-	"ONLINE": true, "OFFLINE": true, "QUARANTINED": true, "BLOCKED": true, "UNKNOWN": true,
+	"ONLINE": true, "STALE": true, "OFFLINE": true, "ARCHIVED": true,
+	"QUARANTINED": true, "BLOCKED": true, "UNKNOWN": true,
 }

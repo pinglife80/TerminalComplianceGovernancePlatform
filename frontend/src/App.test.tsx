@@ -6,7 +6,7 @@ import { expectNoA11yViolations } from "./test/a11y";
 import { renderPortal } from "./test/renderPortal";
 
 describe("门户骨架", () => {
-  it("渲染平台标题与十二个页面的主导航", async () => {
+  it("渲染平台标题与十三个页面的主导航", async () => {
     renderPortal(["/devices"]);
 
     expect(
@@ -19,6 +19,7 @@ describe("门户骨架", () => {
       "处置状态",
       "告警中心",
       "规则治理",
+      "策略管理",
       "名单管理",
       "区域态势",
       "自治对账",
@@ -69,7 +70,7 @@ describe("门户骨架", () => {
     expect(screen.queryByText(/数据范围：华东制造集团/)).not.toBeInTheDocument();
   });
 
-  it("可通过主导航切换十二个页面", async () => {
+  it("可通过主导航切换十三个页面", async () => {
     renderPortal(["/devices"]);
     await screen.findByText("FIN-***-01");
 
@@ -91,6 +92,11 @@ describe("门户骨架", () => {
     fireEvent.click(screen.getByRole("link", { name: "规则治理" }));
     expect(
       await screen.findByRole("heading", { level: 2, name: /规则治理/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "策略管理" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /策略管理/ }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("link", { name: "名单管理" }));

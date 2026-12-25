@@ -19,7 +19,9 @@ const (
 	AuditListDisabled     = "list.disabled"
 	AuditEntriesBatch     = "list.entries.batch"
 	AuditEntriesImported  = "list.entries.import"
+	AuditEntriesExported  = "list.entries.export"
 	AuditEntryRevoked     = "list.entry.unblock"
+	AuditEntriesRevoked   = "list.entries.revoke"
 	AuditExpiredReclaimed = "list.entries.reclaim"
 	AuditDEKRotated       = "list.dek.rotate"
 )

@@ -454,6 +454,8 @@ func cleanupScope(t *testing.T, pool *pgxpool.Pool, tenantID, regionID string) {
 		return
 	}
 	for _, statement := range []string{
+		`DELETE FROM device_identity_conflict WHERE tenant_id = $1 AND region_id = $2`,
+		`DELETE FROM device_identity_history WHERE tenant_id = $1 AND region_id = $2`,
 		`DELETE FROM event_record WHERE tenant_id = $1 AND region_id = $2`,
 		`DELETE FROM compliance_result WHERE tenant_id = $1 AND region_id = $2`,
 		`DELETE FROM device WHERE tenant_id = $1 AND region_id = $2`,

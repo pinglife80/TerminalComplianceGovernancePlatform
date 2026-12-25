@@ -123,6 +123,118 @@ public class GlobalExceptionHandler {
                 .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
     }
 
+    @ExceptionHandler(com.tcgp.controlplane.node.NodeNotFoundException.class)
+    public ResponseEntity<ApiError> handleNodeNotFound(
+            com.tcgp.controlplane.node.NodeNotFoundException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.node.NodeConflictException.class)
+    public ResponseEntity<ApiError> handleNodeConflict(
+            com.tcgp.controlplane.node.NodeConflictException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.governance.GovernanceConflictException.class)
+    public ResponseEntity<ApiError> handleGovernanceConflict(
+            com.tcgp.controlplane.governance.GovernanceConflictException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.configversion.ConfigVersionConflictException.class)
+    public ResponseEntity<ApiError> handleConfigVersionConflict(
+            com.tcgp.controlplane.configversion.ConfigVersionConflictException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.configversion.ConfigVersionNotFoundException.class)
+    public ResponseEntity<ApiError> handleConfigVersionNotFound(
+            com.tcgp.controlplane.configversion.ConfigVersionNotFoundException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.node.NodeAuthException.class)
+    public ResponseEntity<ApiError> handleNodeAuth(
+            com.tcgp.controlplane.node.NodeAuthException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId()
+                : TenantContextFilter.resolveRequestId(request);
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(ApiError.of("AUTH_401", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.control.EmergencyStopNotFoundException.class)
+    public ResponseEntity<ApiError> handleEmergencyStopNotFound(
+            com.tcgp.controlplane.control.EmergencyStopNotFoundException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.control.EmergencyModeNotFoundException.class)
+    public ResponseEntity<ApiError> handleEmergencyModeNotFound(
+            com.tcgp.controlplane.control.EmergencyModeNotFoundException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.security.apikey.ApiKeyNotFoundException.class)
+    public ResponseEntity<ApiError> handleApiKeyNotFound(
+            com.tcgp.controlplane.security.apikey.ApiKeyNotFoundException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.policy.PolicyNotFoundException.class)
+    public ResponseEntity<ApiError> handlePolicyNotFound(
+            com.tcgp.controlplane.policy.PolicyNotFoundException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.security.apikey.ApiKeyConflictException.class)
+    public ResponseEntity<ApiError> handleApiKeyConflict(
+            com.tcgp.controlplane.security.apikey.ApiKeyConflictException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
+    }
+
     @ExceptionHandler(BffUpstreamException.class)
     public ResponseEntity<ApiError> handleUpstream(
             BffUpstreamException ex, HttpServletRequest request) {

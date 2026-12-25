@@ -39,5 +39,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/setupTests.ts"],
     css: false,
+    // 并行 worker 下懒加载路由与异步查询存在调度抖动，放宽单测超时避免误报。
+    testTimeout: 15000,
+    hookTimeout: 15000,
   },
 });

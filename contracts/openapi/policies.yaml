@@ -1,0 +1,256 @@
+openapi: 3.0.3
+info:
+  title: TCGP Policy Governance BFF API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    策略治理接口（FR-POL-01/02、系统设计 §5.6/§6.2）：策略定义作用域（区域/设备组绑定）、
+    匹配规则与风险级别、动作与审批覆盖、优先级与生效窗口；读需 policy:read，写需 policy:write（仅 ADMIN）；
+    仅返回当前租户/区域范围的策略与绑定视图，跨租户/跨区域拒绝并审计。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: policies
+paths:
+  /api/v1/policies:
+    get:
+      operationId: listPolicies
+      tags: [policies]
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, required: false, schema: {type: string, enum: [ACTIVE, DISABLED]}}
+      responses:
+        "200":
+          description: 当前区域绑定的策略分页（按优先级升序、更新时间降序）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PolicyPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createPolicy
+      tags: [policies]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PolicyCreateRequest"}
+      responses:
+        "201":
+          description: 策略已创建（仅返回当前区域绑定视图）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Policy"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/policies/{policyId}:
+    get:
+      operationId: getPolicy
+      tags: [policies]
+      parameters:
+        - {name: policyId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: 策略详情（仅当前区域绑定视图）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Policy"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    put:
+      operationId: updatePolicy
+      tags: [policies]
+      parameters:
+        - {name: policyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PolicyUpdateRequest"}
+      responses:
+        "200":
+          description: 策略已更新（版本递增并写审计）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Policy"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/policies/{policyId}/bindings:
+    post:
+      operationId: addPolicyBinding
+      tags: [policies]
+      parameters:
+        - {name: policyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PolicyBindingRequest"}
+      responses:
+        "200":
+          description: 策略绑定已新增或更新（同设备组覆盖）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Policy"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    PolicyActionType:
+      type: string
+      enum: [INHERIT, ALLOW, BLOCK, QUARANTINE, RATE_LIMIT, PORT_ISOLATE, VLAN_MOVE]
+    RiskLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL]
+    PolicyBinding:
+      type: object
+      required: [regionId, deviceGroup, effectiveFrom, effectiveUntil]
+      properties:
+        regionId: {type: string, format: uuid}
+        deviceGroup: {type: string}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    PolicyBindingRequest:
+      type: object
+      properties:
+        regionId:
+          type: string
+          format: uuid
+          description: 省略或等于当前会话区域；其他区域返回 403
+        deviceGroup:
+          type: string
+          maxLength: 64
+          description: 设备组；省略或 * 表示当前区域全部设备
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    PolicyCreateRequest:
+      type: object
+      required: [name, priority, actionType]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        description: {type: string, maxLength: 512}
+        priority: {type: integer, minimum: 1, maximum: 1000, description: 数值小者优先}
+        actionType: {$ref: "#/components/schemas/PolicyActionType"}
+        actionTarget: {type: string, maxLength: 128}
+        requireApproval: {type: boolean, nullable: true, description: "null 继承规则审批要求"}
+        matchRuleIds:
+          type: array
+          maxItems: 64
+          items: {type: string, maxLength: 128}
+        matchRiskLevels:
+          type: array
+          items: {$ref: "#/components/schemas/RiskLevel"}
+        status: {type: string, enum: [ACTIVE, DISABLED], default: ACTIVE}
+        bindings:
+          type: array
+          items: {$ref: "#/components/schemas/PolicyBindingRequest"}
+          description: 省略时默认绑定当前区域全部设备组（*）
+      additionalProperties: false
+    PolicyUpdateRequest:
+      type: object
+      required: [name, priority, actionType]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        description: {type: string, maxLength: 512}
+        priority: {type: integer, minimum: 1, maximum: 1000}
+        actionType: {$ref: "#/components/schemas/PolicyActionType"}
+        actionTarget: {type: string, maxLength: 128}
+        requireApproval: {type: boolean, nullable: true}
+        matchRuleIds:
+          type: array
+          maxItems: 64
+          items: {type: string, maxLength: 128}
+        matchRiskLevels:
+          type: array
+          items: {$ref: "#/components/schemas/RiskLevel"}
+        status: {type: string, enum: [ACTIVE, DISABLED]}
+      additionalProperties: false
+    Policy:
+      type: object
+      required:
+        - policyId
+        - tenantId
+        - name
+        - description
+        - priority
+        - actionType
+        - actionTarget
+        - requireApproval
+        - matchRuleIds
+        - matchRiskLevels
+        - status
+        - bindings
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        policyId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        priority: {type: integer, minimum: 1, maximum: 1000}
+        actionType: {$ref: "#/components/schemas/PolicyActionType"}
+        actionTarget: {type: string}
+        requireApproval: {type: boolean, nullable: true}
+        matchRuleIds:
+          type: array
+          items: {type: string}
+        matchRiskLevels:
+          type: array
+          items: {$ref: "#/components/schemas/RiskLevel"}
+        status: {type: string, enum: [ACTIVE, DISABLED]}
+        bindings:
+          type: array
+          items: {$ref: "#/components/schemas/PolicyBinding"}
+        createdBy: {type: string}
+        updatedBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+      additionalProperties: false
+    PolicyPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Policy"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false

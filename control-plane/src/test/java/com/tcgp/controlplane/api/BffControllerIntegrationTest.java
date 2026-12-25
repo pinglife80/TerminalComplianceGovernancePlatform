@@ -240,10 +240,17 @@ class BffControllerIntegrationTest {
                         "abc123",
                         "FAIL",
                         "HIGH",
+                        6.5,
                         "R-DEMO-001",
                         "v1",
                         List.of("证据已脱敏"),
-                        end));
+                        end,
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null));
 
         ResponseEntity<String> detail = restTemplate.exchange(
                 "/api/v1/compliance-results/res-detail",
@@ -254,6 +261,7 @@ class BffControllerIntegrationTest {
         assertThat(detail.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(detail.getBody())
                 .contains("\"resultId\":\"res-detail\"")
+                .contains("\"riskScore\":6.5")
                 .contains("\"matchedEvidence\":[\"证据已脱敏\"]");
     }
 

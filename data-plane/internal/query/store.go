@@ -69,10 +69,12 @@ type ComplianceResult struct {
 	DeviceIDHash          string     `json:"deviceIdHash"`
 	Verdict               string     `json:"verdict"`
 	RiskLevel             string     `json:"riskLevel"`
+	RiskScore             float64    `json:"riskScore,omitempty"`
 	RuleID                string     `json:"ruleId"`
 	RuleVersion           string     `json:"ruleVersion"`
 	MatchedEvidence       []string   `json:"matchedEvidence"`
 	EvaluatedAt           time.Time  `json:"evaluatedAt"`
+	CostMs                float64    `json:"costMs,omitempty"`
 	FalsePositive         bool       `json:"falsePositive"`
 	FalsePositiveMarkedAt *time.Time `json:"falsePositiveMarkedAt,omitempty"`
 	FalsePositiveMarkedBy string     `json:"falsePositiveMarkedBy,omitempty"`
@@ -89,6 +91,12 @@ type Device struct {
 	Status         string    `json:"status"`
 	RiskLevel      string    `json:"riskLevel"`
 	LastSeenAt     time.Time `json:"lastSeenAt"`
+	Vendor         string    `json:"vendor,omitempty"`
+	Model          string    `json:"model,omitempty"`
+	OSType         string    `json:"osType,omitempty"`
+	OSVersion      string    `json:"osVersion,omitempty"`
+	DeviceType     string    `json:"deviceType,omitempty"`
+	OpenPorts      []int     `json:"openPorts"`
 }
 
 // ActionApproval 是处置动作审批记录视图。
@@ -152,13 +160,31 @@ type DeviceSensitive struct {
 
 // PostgresStore 是区域 PostgreSQL 只读查询实现。
 type PostgresStore struct {
-	pool   *pgxpool.Pool
-	cipher *l3.EnvelopeService
+	pool       *pgxpool.Pool
+	cipher     *l3.EnvelopeService
+	maskPolicy l3.MaskPolicy
+}
+
+// PostgresStoreOption 配置只读查询存储的可选行为。
+type PostgresStoreOption func(*PostgresStore)
+
+// WithMaskPolicy 注入 FR-NRM-02 可配置脱敏策略；零值保持设计默认策略。
+func WithMaskPolicy(policy l3.MaskPolicy) PostgresStoreOption {
+	return func(store *PostgresStore) {
+		if strings.TrimSpace(policy.Placeholder) == "" {
+			return
+		}
+		store.maskPolicy = policy
+	}
 }
 
 // NewPostgresStore 创建只读查询存储；独立的 L3 信封服务用于在内存中解密封装字段。
-func NewPostgresStore(pool *pgxpool.Pool, cipher *l3.EnvelopeService) *PostgresStore {
-	return &PostgresStore{pool: pool, cipher: cipher}
+func NewPostgresStore(pool *pgxpool.Pool, cipher *l3.EnvelopeService, options ...PostgresStoreOption) *PostgresStore {
+	store := &PostgresStore{pool: pool, cipher: cipher, maskPolicy: l3.DefaultMaskPolicy()}
+	for _, option := range options {
+		option(store)
+	}
+	return store
 }
 
 // ListComplianceResults 按租户与区域分页查询检测结果。
@@ -181,8 +207,19 @@ func (s *PostgresStore) ListComplianceResults(
 	appendEqual("risk_level", filter.RiskLevel)
 	if hash := strings.ToLower(strings.TrimSpace(filter.DeviceIDHash)); hash != "" {
 		args = append(args, hash)
+		placeholder := len(args)
+		aliasSubquery := fmt.Sprintf(`(
+			SELECT encode(source_hash, 'hex') FROM device_merge_history m
+			WHERE m.tenant_id = $1 AND m.region_id = $2 AND m.status = 'MERGED'
+			  AND encode(m.target_hash, 'hex') = $%[1]d
+			UNION
+			SELECT encode(target_hash, 'hex') FROM device_merge_history m
+			WHERE m.tenant_id = $1 AND m.region_id = $2 AND m.status = 'MERGED'
+			  AND encode(m.source_hash, 'hex') = $%[1]d)`, placeholder)
 		conditions = append(conditions, fmt.Sprintf(
-			"(encode(device_id_hash, 'hex') = $%[1]d OR encode(device_id_hash_previous, 'hex') = $%[1]d)", len(args)))
+			"(encode(device_id_hash, 'hex') = $%[1]d OR encode(device_id_hash_previous, 'hex') = $%[1]d"+
+				" OR encode(device_id_hash, 'hex') IN %[2]s OR encode(device_id_hash_previous, 'hex') IN %[2]s)",
+			placeholder, aliasSubquery))
 	}
 	appendEqual("rule_id", filter.RuleID)
 	if filter.StartTime != nil {
@@ -213,8 +250,8 @@ func (s *PostgresStore) ListComplianceResults(
 	queryArgs := append(append([]any{}, args...), paging.PageSize, (paging.Page-1)*paging.PageSize)
 	rows, err := tx.Query(ctx, `
 		SELECT result_id, tenant_id::text, region_id::text, encode(device_id_hash, 'hex'),
-		       verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at,
-		       false_positive, false_positive_marked_at,
+		       verdict, risk_level, COALESCE(risk_score, 0), rule_id, rule_version, matched_evidence, evaluated_at,
+		       COALESCE(cost_ms, 0), false_positive, false_positive_marked_at,
 		       COALESCE(false_positive_marked_by, ''), COALESCE(false_positive_reason, ''),
 		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, '')
 		FROM compliance_result
@@ -232,8 +269,8 @@ func (s *PostgresStore) ListComplianceResults(
 		var evidence []byte
 		if err := rows.Scan(
 			&item.ResultID, &item.TenantID, &item.RegionID, &item.DeviceIDHash,
-			&item.Verdict, &item.RiskLevel, &item.RuleID, &item.RuleVersion,
-			&evidence, &item.EvaluatedAt, &item.FalsePositive, &item.FalsePositiveMarkedAt,
+			&item.Verdict, &item.RiskLevel, &item.RiskScore, &item.RuleID, &item.RuleVersion,
+			&evidence, &item.EvaluatedAt, &item.CostMs, &item.FalsePositive, &item.FalsePositiveMarkedAt,
 			&item.FalsePositiveMarkedBy, &item.FalsePositiveReason,
 			&item.FalsePositiveCategory, &item.FalsePositiveReviewID); err != nil {
 			return Page[ComplianceResult]{}, fmt.Errorf("query: scan compliance result: %w", err)
@@ -265,16 +302,16 @@ func (s *PostgresStore) GetComplianceResult(
 	var evidence []byte
 	err = tx.QueryRow(ctx, `
 		SELECT result_id, tenant_id::text, region_id::text, encode(device_id_hash, 'hex'),
-		       verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at,
-		       false_positive, false_positive_marked_at,
+		       verdict, risk_level, COALESCE(risk_score, 0), rule_id, rule_version, matched_evidence, evaluated_at,
+		       COALESCE(cost_ms, 0), false_positive, false_positive_marked_at,
 		       COALESCE(false_positive_marked_by, ''), COALESCE(false_positive_reason, ''),
 		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, '')
 		FROM compliance_result
 		WHERE tenant_id = $1 AND region_id = $2 AND result_id = $3`,
 		scope.TenantID, scope.RegionID, resultID).Scan(
 		&item.ResultID, &item.TenantID, &item.RegionID, &item.DeviceIDHash,
-		&item.Verdict, &item.RiskLevel, &item.RuleID, &item.RuleVersion,
-		&evidence, &item.EvaluatedAt, &item.FalsePositive, &item.FalsePositiveMarkedAt,
+		&item.Verdict, &item.RiskLevel, &item.RiskScore, &item.RuleID, &item.RuleVersion,
+		&evidence, &item.EvaluatedAt, &item.CostMs, &item.FalsePositive, &item.FalsePositiveMarkedAt,
 		&item.FalsePositiveMarkedBy, &item.FalsePositiveReason,
 		&item.FalsePositiveCategory, &item.FalsePositiveReviewID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -357,7 +394,10 @@ func (s *PostgresStore) ListDevices(
 	rows, err := tx.Query(ctx, `
 		SELECT encode(`+deviceHashExpr+`, 'hex'),
 		       d.status, COALESCE(latest.risk_level, 'LOW'), COALESCE(d.last_seen, d.created_at),
-		       d.hostname_cipher, d.ip_cipher`+from+`
+		       d.hostname_cipher, d.ip_cipher,
+		       COALESCE(d.vendor, ''), COALESCE(d.model, ''), COALESCE(d.os_type, ''),
+		       COALESCE(d.os_version, ''), COALESCE(d.device_type, ''),
+		       COALESCE(d.open_ports, '[]'::jsonb)`+from+`
 		ORDER BY d.last_seen DESC NULLS LAST, d.id
 		LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), queryArgs...)
 	if err != nil {
@@ -369,15 +409,23 @@ func (s *PostgresStore) ListDevices(
 	for rows.Next() {
 		var item Device
 		var status string
-		var hostnameCipher, ipCipher []byte
+		var hostnameCipher, ipCipher, openPortsRaw []byte
 		if err := rows.Scan(
 			&item.DeviceIDHash, &status, &item.RiskLevel, &item.LastSeenAt,
-			&hostnameCipher, &ipCipher); err != nil {
+			&hostnameCipher, &ipCipher,
+			&item.Vendor, &item.Model, &item.OSType, &item.OSVersion, &item.DeviceType,
+			&openPortsRaw); err != nil {
 			return Page[Device]{}, fmt.Errorf("query: scan device: %w", err)
 		}
 		item.Status = deviceStatusFromDB(status)
 		item.HostnameMasked = s.maskHostname(ctx, hostnameCipher)
 		item.IPMasked = s.maskIP(ctx, ipCipher)
+		item.OpenPorts = []int{}
+		if len(openPortsRaw) > 0 {
+			if err := json.Unmarshal(openPortsRaw, &item.OpenPorts); err != nil {
+				item.OpenPorts = []int{}
+			}
+		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -544,24 +592,24 @@ func (s *PostgresStore) DeviceSensitive(
 
 func (s *PostgresStore) maskHostname(ctx context.Context, ciphertext []byte) string {
 	if len(ciphertext) == 0 || s.cipher == nil {
-		return maskedValue
+		return s.maskPolicy.Placeholder
 	}
 	plaintext, err := s.cipher.Decrypt(ctx, ciphertext)
 	if err != nil || plaintext == "" {
-		return maskedValue
+		return s.maskPolicy.Placeholder
 	}
-	return l3.MaskHostname(plaintext)
+	return s.maskPolicy.MaskHostname(plaintext)
 }
 
 func (s *PostgresStore) maskIP(ctx context.Context, ciphertext []byte) string {
 	if len(ciphertext) == 0 || s.cipher == nil {
-		return maskedValue
+		return s.maskPolicy.Placeholder
 	}
 	plaintext, err := s.cipher.Decrypt(ctx, ciphertext)
 	if err != nil || plaintext == "" {
-		return maskedValue
+		return s.maskPolicy.Placeholder
 	}
-	return l3.MaskIP(plaintext)
+	return s.maskPolicy.MaskIP(plaintext)
 }
 
 func (s *PostgresStore) begin(ctx context.Context, scope Scope) (pgx.Tx, error) {
@@ -590,7 +638,9 @@ func validatePaging(paging Paging) error {
 
 var deviceStatusToDB = map[string]string{
 	"ONLINE":      "ACTIVE",
+	"STALE":       "STALE",
 	"OFFLINE":     "INACTIVE",
+	"ARCHIVED":    "ARCHIVED",
 	"QUARANTINED": "QUARANTINED",
 	"BLOCKED":     "BLOCKED",
 	"UNKNOWN":     "UNKNOWN",
@@ -600,8 +650,12 @@ func deviceStatusFromDB(status string) string {
 	switch status {
 	case "ACTIVE":
 		return "ONLINE"
+	case "STALE":
+		return "STALE"
 	case "INACTIVE":
 		return "OFFLINE"
+	case "ARCHIVED":
+		return "ARCHIVED"
 	case "QUARANTINED":
 		return "QUARANTINED"
 	case "BLOCKED":

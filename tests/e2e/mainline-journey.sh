@@ -404,10 +404,10 @@ import sys
 
 ingest = json.load(open(sys.argv[1], encoding="utf-8"))["ingest"]
 detection = json.load(open(sys.argv[2], encoding="utf-8"))["detection"]
-if ingest["received"] < 4 or ingest["emitted"] < 4:
-    raise SystemExit(f"FAIL 真实采集指标不足: {ingest}")
-if detection["events_evaluated"] < 4 or detection["results_produced"] < 3 or detection["results_deduplicated"] < 1:
-    raise SystemExit(f"FAIL 真实检测/去重指标不足: {detection}")
+if ingest["received"] < 4 or ingest["emitted"] < 3 or ingest["duplicates"] < 1:
+    raise SystemExit(f"FAIL 真实采集与去重指标不足: {ingest}")
+if detection["events_evaluated"] < 3 or detection["results_produced"] < 3:
+    raise SystemExit(f"FAIL 真实检测指标不足: {detection}")
 print(f"PASS 真实入口指标 ingest={ingest} detection={detection}")
 PY
 write_journey_env

@@ -586,18 +586,42 @@ public class ReportSubscriptionService {
             throw new IllegalArgumentException("ruleId 长度不能超过 128");
         }
         String channel = normalize(request.channel()).toUpperCase(Locale.ROOT);
-        if (!Set.of("LOG", "WEBHOOK").contains(channel)) {
-            throw new IllegalArgumentException("channel 必须为 LOG/WEBHOOK");
+        if (!Set.of("LOG", "WEBHOOK", "EMAIL", "IM").contains(channel)) {
+            throw new IllegalArgumentException("channel 必须为 LOG/WEBHOOK/EMAIL/IM");
         }
         String target = null;
-        if ("WEBHOOK".equals(channel)) {
-            target = normalize(request.target());
-            validateWebhookTarget(target);
+        switch (channel) {
+            case "WEBHOOK", "IM" -> {
+                target = normalize(request.target());
+                validateWebhookTarget(target);
+            }
+            case "EMAIL" -> {
+                target = normalize(request.target());
+                validateEmailTarget(target);
+            }
+            default -> {
+                // LOG 仅输出摘要日志，不保存目标。
+            }
         }
         boolean enabled = request.enabled() == null || request.enabled();
         return new SubscriptionSpec(
                 name, schedule, timezone, ruleId.isEmpty() ? null : ruleId,
                 channel, target, enabled);
+    }
+
+    private static void validateEmailTarget(String target) {
+        if (target.isEmpty() || target.length() > 512) {
+            throw new IllegalArgumentException("EMAIL target 长度必须在 1 到 512 之间");
+        }
+        String[] parts = target.split(",", -1);
+        if (parts.length == 0 || parts.length > 10) {
+            throw new IllegalArgumentException("EMAIL target 最多支持 10 个收件人");
+        }
+        for (String part : parts) {
+            if (!SmtpSettings.validAddress(part.trim())) {
+                throw new IllegalArgumentException("EMAIL target 必须为合法收件人地址列表");
+            }
+        }
     }
 
     private static void validateWebhookTarget(String target) {

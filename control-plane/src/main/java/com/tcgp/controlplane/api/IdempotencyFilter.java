@@ -50,8 +50,13 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        if (path.equals("/api/v1/nodes/register") || path.equals("/api/v1/nodes:heartbeat")) {
+            // 节点内部注册/心跳使用节点令牌认证，自身按令牌与心跳时间幂等，不要求 Idempotency-Key。
+            return true;
+        }
         return !"POST".equals(request.getMethod())
-                || !request.getRequestURI().startsWith("/api/v1/");
+                || !path.startsWith("/api/v1/");
     }
 
     @Override

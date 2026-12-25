@@ -35,6 +35,24 @@ config:
   L3_KMS_PROVIDER: fake
   L3_FAKE_KMS_KEY_ID: m3-local-l3
   L3_FAKE_KMS_KEK: local-m3-l3-kek-0123456789abcdef
+  # FR-ING-04/06/07 数据源与采集任务管理（本地/专用测试环境启用；PostgreSQL V20 持久化）。
+  DATASOURCE_ENABLED: "true"
+  DATASOURCE_SCHEDULER_INTERVAL: 30s
+  DATASOURCE_HTTP_TIMEOUT: 10s
+  # M3-03 规则下发执行链路（本地/专用测试环境启用，5s 拉取 desired-state 并回写 ACK/actual）。
+  RULE_SYNC_ENABLED: "true"
+  RULE_SYNC_INTERVAL: 5s
+  # 系统设计 §5.11/§6.2 急停开关（2s 轮询，满足 10 秒内停止自动处置）。
+  EMERGENCY_STOP_SYNC_ENABLED: "true"
+  EMERGENCY_STOP_SYNC_INTERVAL: 2s
+  # FR-GOV-04 节点注册/心跳（本地/专用测试环境；仅本地 bootstrap 令牌，禁止用于共享或生产环境）。
+  NODE_REGISTRY_ENABLED: "true"
+  NODE_ID: data-plane-sh-1
+  NODE_NAME: data-plane-sh
+  NODE_ROLE: DATA_PLANE
+  NODE_REGISTRATION_TOKEN: local-m3-node-registration-token-0123456789abcdef
+  NODE_TOKEN_PATH: /tmp/node/node-token
+  NODE_HEARTBEAT_INTERVAL: 30s
   INGEST_SYSLOG_TCP_ADDR: ":5514"
   INGEST_SYSLOG_UDP_ADDR: ":5514"
   # M3-06 准入联动开发态（协议替身：802.1X/MAB/Portal、RADIUS CoA、DHCP 强制；
@@ -46,6 +64,8 @@ config:
   ADMISSION_NAS_ID: nas-sim-m3
   # 仅本地/专用测试集群使用的演示共享密钥，禁止用于共享或生产环境。
   ADMISSION_RADIUS_SECRET: local-m3-admission-radius-secret-0123456789abcdef
+  # M3-04 名单本地 LRU 缓存容量；Redis 版本 Hash/失效事件按目标环境提供 LISTS_REDIS_ADDR 后启用。
+  LISTS_CACHE_SIZE: "128"
   # M3-07 审计归档与每日根哈希锚定开发态（本地文件系统 WORM 替身）。
   AUDIT_ARCHIVE_ENABLED: "true"
   AUDIT_ARCHIVE_WORM_DIR: /tmp/audit-worm

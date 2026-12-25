@@ -7,6 +7,24 @@ spring:
 tcgp:
   security:
     trusted-headers-enabled: true
+  auth:
+    api-key:
+      # 本地演示无客户端证书，允许仅凭 X-Api-Key 验证；生产默认 require-mtls=true。
+      store: memory
+      require-mtls: false
+  policy:
+    store: memory
+  emergency-stop:
+    store: memory
+  emergency-mode:
+    store: memory
+  node:
+    store: memory
+    require-mtls: false
+  governance:
+    store: memory
+  config-version:
+    store: memory
   audit:
     store: memory
     export-signing-key: local-demo-audit-export-signing-key-0123456789abcdef
@@ -17,3 +35,4 @@ tcgp:
       worker-enabled: true
       interval-ms: 60000
       initial-delay-ms: 20000
+      webhook-secret: local-demo-report-webhook-signing-key-0123456789abcdef

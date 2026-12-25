@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,6 +32,23 @@ type Store interface {
 	MarkNotificationFailed(context.Context, Scope, string, string, time.Duration, time.Time) (bool, error)
 }
 
+// RelatedAlertClosure 是动态解封自动关闭的关联告警及其状态迁移事件。
+type RelatedAlertClosure struct {
+	Alert         Alert
+	ResolvedEvent AlertEvent
+	ClosedEvent   AlertEvent
+}
+
+// RelatedAlertCloser 是支持按设备与规则关闭关联告警的可选存储能力。
+type RelatedAlertCloser interface {
+	CloseRelatedByDeviceRule(
+		ctx context.Context,
+		scope Scope,
+		deviceIDHash, ruleID, actor, note string,
+		now time.Time,
+	) ([]RelatedAlertClosure, error)
+}
+
 // AuditAppender 是区域审计链追加依赖，生产由 regionaudit.Writer 实现。
 type AuditAppender interface {
 	Append(context.Context, regionaudit.Entry) error
@@ -45,7 +63,9 @@ type ServiceOptions struct {
 	EscalationPolicy   EscalationPolicy
 	NotificationPolicy NotificationPolicy
 	CapacityPolicy     CapacityPolicy
+	PlatformOps        PlatformOpsPolicy
 	MaintenanceWindows []MaintenanceWindow
+	WindowStore        MaintenanceWindowStore
 	PrimaryAdapter     NotificationAdapter
 	FallbackAdapter    NotificationAdapter
 	WorkerID           string
@@ -58,11 +78,17 @@ type Service struct {
 	escalationPolicy   EscalationPolicy
 	notificationPolicy NotificationPolicy
 	capacityPolicy     CapacityPolicy
+	platformOps        PlatformOpsPolicy
 	maintenanceWindows []MaintenanceWindow
+	windowStore        MaintenanceWindowStore
 	primary            NotificationAdapter
 	fallback           NotificationAdapter
 	workerID           string
 	now                func() time.Time
+
+	platformMu          sync.Mutex
+	platformBaseline    PlatformCounters
+	platformHasBaseline bool
 }
 
 func NewService(store Store, audit AuditAppender, options ServiceOptions) *Service {
@@ -79,7 +105,9 @@ func NewService(store Store, audit AuditAppender, options ServiceOptions) *Servi
 		escalationPolicy:   options.EscalationPolicy.Normalize(),
 		notificationPolicy: options.NotificationPolicy.Normalize(),
 		capacityPolicy:     options.CapacityPolicy,
+		platformOps:        options.PlatformOps.Normalize(),
 		maintenanceWindows: append([]MaintenanceWindow(nil), options.MaintenanceWindows...),
+		windowStore:        options.WindowStore,
 		primary:            options.PrimaryAdapter,
 		fallback:           options.FallbackAdapter,
 		workerID:           workerID,
@@ -131,6 +159,55 @@ func (s *Service) Transition(
 		return alert, err
 	}
 	return alert, nil
+}
+
+// CloseRelatedByDeviceRule 在动态解封后自动关闭同设备同规则的活跃告警。
+// 告警按合法状态机迁移到 RESOLVED→CLOSED，写入事件与审计，并丢弃待发送的旧通知。
+func (s *Service) CloseRelatedByDeviceRule(
+	ctx context.Context, scope Scope, deviceIDHash, ruleID, actor, note string,
+) (int, error) {
+	if strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.RegionID) == "" {
+		return 0, ErrScopeRequired
+	}
+	deviceIDHash = strings.ToLower(strings.TrimSpace(deviceIDHash))
+	if len(deviceIDHash) != 64 {
+		return 0, invalidInput("deviceIdHash 必须为 64 位十六进制")
+	}
+	if _, err := hex.DecodeString(deviceIDHash); err != nil {
+		return 0, invalidInput("deviceIdHash 必须为 64 位十六进制")
+	}
+	ruleID = strings.TrimSpace(ruleID)
+	if ruleID == "" || len(ruleID) > 128 {
+		return 0, invalidInput("ruleId 不能为空且不超过 128 字符")
+	}
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		actor = "system"
+	}
+	if len(actor) > 128 {
+		return 0, invalidInput("actor 不能超过 128 字符")
+	}
+	note = truncateRunes(strings.TrimSpace(note), 500)
+	closer, ok := s.store.(RelatedAlertCloser)
+	if !ok {
+		return 0, nil
+	}
+	now := s.now().UTC()
+	closures, err := closer.CloseRelatedByDeviceRule(
+		ctx, scope, deviceIDHash, ruleID, actor, note, now)
+	if err != nil {
+		return 0, err
+	}
+	var failures []error
+	for _, closure := range closures {
+		if err := s.auditEvent(ctx, scope, closure.ResolvedEvent, closure.Alert.AlertID, actor, note, ""); err != nil {
+			failures = append(failures, err)
+		}
+		if err := s.auditEvent(ctx, scope, closure.ClosedEvent, closure.Alert.AlertID, actor, note, ""); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return len(closures), errors.Join(failures...)
 }
 
 func (s *Service) List(
@@ -220,6 +297,7 @@ func actionAlertInput(row ActionAlert, now time.Time) (AlertInput, bool, error) 
 	input := AlertInput{
 		Source: SourceEnforcement, Kind: strings.TrimSpace(row.Kind), Level: LevelHigh,
 		DeviceIDHash: strings.ToLower(strings.TrimSpace(row.DeviceIDHash)),
+		RuleID:       strings.TrimSpace(row.RuleID),
 		CommandID:    commandID, OccurredAt: occurred, Actor: "result-consumer",
 		Message: message,
 	}
@@ -240,7 +318,7 @@ func actionAlertInput(row ActionAlert, now time.Time) (AlertInput, bool, error) 
 		input.Title = "处置执行失败"
 	}
 	input.DedupKey = key
-	input.AlertID = deterministicAlertID(key)
+	input.SourceKey = key
 	return input, true, nil
 }
 
@@ -404,6 +482,16 @@ func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, e
 	now := s.now().UTC()
 	processed := 0
 	var failures []error
+	windows := append([]MaintenanceWindow(nil), s.maintenanceWindows...)
+	if s.windowStore != nil {
+		dynamicWindows, err := s.windowStore.ListMaintenanceWindows(ctx, scope)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("alerting: load maintenance windows: %w", err))
+		} else {
+			windows = append(windows, dynamicWindows...)
+		}
+	}
+	deferredDue := []Notification{}
 	for processed < 50 && ctx.Err() == nil {
 		notification, claimed, err := s.store.ClaimNotification(
 			ctx, scope, s.workerID, 30*time.Second, now)
@@ -415,7 +503,7 @@ func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, e
 			break
 		}
 		processed++
-		if window, matched := s.activeMaintenanceWindow(notification, now); matched {
+		if window, matched := activeMaintenanceWindow(notification, now, windows); matched {
 			if _, err := s.store.DeferNotification(
 				ctx, scope, notification.ID, window.EndsAt, window.Name, now); err != nil {
 				failures = append(failures, err)
@@ -435,6 +523,10 @@ func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, e
 					failures = append(failures, err)
 				}
 			}
+			continue
+		}
+		if deferredWindowName(notification) != "" {
+			deferredDue = append(deferredDue, notification)
 			continue
 		}
 		adapter := s.primary
@@ -496,15 +588,102 @@ func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, e
 			}
 		}
 	}
+	if len(deferredDue) > 0 {
+		if err := s.sendDeferredDigests(ctx, scope, deferredDue, now); err != nil {
+			failures = append(failures, err)
+		}
+	}
 	return processed, errors.Join(failures...)
 }
 
-func (s *Service) activeMaintenanceWindow(
-	notification Notification, now time.Time,
+// sendDeferredDigests 将维护窗口结束后到期的延迟通知按窗口合并为摘要补发（系统设计 §5.8）。
+func (s *Service) sendDeferredDigests(
+	ctx context.Context, scope Scope, notifications []Notification, now time.Time,
+) error {
+	groups := groupDeferredNotifications(notifications)
+	var failures []error
+	for window, group := range groups {
+		digest, err := buildDigestNotification(window, group, now)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		adapter := s.primary
+		if adapter == nil {
+			adapter = s.fallback
+		}
+		var sendErr error
+		if adapter == nil {
+			sendErr = errors.New("no notification adapter configured")
+		} else {
+			sendErr = adapter.Send(ctx, digest)
+		}
+		if sendErr == nil {
+			for _, notification := range group {
+				if err := s.store.MarkNotificationSent(ctx, scope, notification.ID, now); err != nil {
+					failures = append(failures, err)
+				}
+			}
+			continue
+		}
+		sanitized := sanitizeNotificationError(sendErr)
+		finals := []Notification{}
+		for _, notification := range group {
+			backoff := s.notificationPolicy.Backoff(notification.Attempts)
+			final, err := s.store.MarkNotificationFailed(
+				ctx, scope, notification.ID, sanitized, backoff, now)
+			if err != nil {
+				failures = append(failures, err)
+				continue
+			}
+			if final {
+				finals = append(finals, notification)
+			}
+		}
+		if len(finals) == 0 {
+			continue
+		}
+		degraded := false
+		if s.fallback != nil && s.fallback != adapter {
+			if fallbackErr := s.fallback.Send(ctx, digest); fallbackErr == nil {
+				degraded = true
+			}
+		}
+		failureInput := AlertInput{
+			Source: SourceDelivery, Kind: "NOTIFICATION_FAILED", Level: LevelHigh,
+			Title: "告警摘要通知发送失败",
+			Message: truncateRunes(fmt.Sprintf("维护窗口 %s 告警摘要通知 %d 条发送失败: %s",
+				window, len(finals), sanitized), 1000),
+			DedupKey:   "notification-digest-failed:" + digest.ID,
+			OccurredAt: now, Actor: "system", SuppressNotification: true,
+		}
+		if _, _, _, err := s.recordAndAudit(ctx, scope, failureInput); err != nil {
+			failures = append(failures, err)
+		}
+		if s.audit != nil {
+			after, err := json.Marshal(map[string]any{
+				"notification_id": digest.ID, "window": window,
+				"alert_count": len(group), "failed_count": len(finals),
+				"error": sanitized, "fallback_degraded": degraded,
+			})
+			if err != nil {
+				failures = append(failures, err)
+			} else if err := s.appendAudit(ctx, scope, "system", "alert.notification.failed",
+				digest.AlertID, nil, after, "FAILURE", "", now,
+				"notification_id", digest.ID); err != nil {
+				failures = append(failures, err)
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func activeMaintenanceWindow(
+	notification Notification, now time.Time, windows []MaintenanceWindow,
 ) (MaintenanceWindow, bool) {
 	var selected MaintenanceWindow
 	found := false
-	for _, window := range s.maintenanceWindows {
+	for _, window := range windows {
 		if window.Name == "" || !window.EndsAt.After(window.StartsAt) {
 			continue
 		}

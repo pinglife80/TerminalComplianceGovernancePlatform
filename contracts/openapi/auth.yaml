@@ -203,6 +203,157 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/auth/api-keys:
+    get:
+      operationId: listApiKeys
+      summary: 查询当前租户/区域的机器 API Key
+      description: |
+        需 auth:api_key:manage（ADMIN）。仅返回安全视图（前缀、角色 scope、状态、到期与最近使用时间），
+        不返回明文密钥或哈希；仅覆盖当前会话租户/区域，不返回跨租户/区域密钥。
+      tags:
+        - auth
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: 当前租户/区域的 API Key 列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createApiKey
+      summary: 创建机器 API Key（哈希存储、180 天强制轮换）
+      description: |
+        需 auth:api_key:manage（ADMIN）。按当前会话租户/区域与请求角色 scope 绑定；
+        明文密钥仅在本次响应返回一次，服务端仅保存 SHA-256 哈希，过期即拒绝认证。
+        写请求需 Idempotency-Key。
+      tags:
+        - auth
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiKeyCreateRequest"
+      responses:
+        "201":
+          description: API Key 已创建（明文密钥仅此一次返回）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyIssued"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/auth/api-keys/{apiKeyId}:rotate:
+    post:
+      operationId: rotateApiKey
+      summary: 轮换机器 API Key
+      description: |
+        需 auth:api_key:manage（ADMIN）。原子签发新密钥并吊销旧密钥，角色 scope 与绑定租户/区域保持不变；
+        仅 ACTIVE 密钥可轮换，已吊销或过期返回 409。明文新密钥仅在本次响应返回一次。写请求需 Idempotency-Key。
+      tags:
+        - auth
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: apiKeyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiKeyReasonRequest"
+      responses:
+        "200":
+          description: 轮换完成（旧密钥已吊销，新明文密钥仅此一次返回）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyIssued"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/auth/api-keys/{apiKeyId}:revoke:
+    post:
+      operationId: revokeApiKey
+      summary: 吊销机器 API Key
+      description: |
+        需 auth:api_key:manage（ADMIN）。吊销后立即拒绝认证；同一密钥重复吊销幂等返回当前视图。
+        写请求需 Idempotency-Key。
+      tags:
+        - auth
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: apiKeyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiKeyReasonRequest"
+      responses:
+        "200":
+          description: 吊销后 API Key 安全视图
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/v1/auth/break-glass/login:
     post:
       operationId: loginBreakGlass
@@ -382,6 +533,11 @@ components:
       type: apiKey
       in: cookie
       name: TCGP_SESSION
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: 机器身份 API Key（哈希存储、限定角色 scope、180 天强制轮换；生产需同时 mTLS）
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -614,6 +770,140 @@ components:
           nullable: true
         postLogoutRedirect:
           type: string
+      additionalProperties: false
+    ApiKeyCreateRequest:
+      type: object
+      required:
+        - name
+        - roles
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 机器用途名称，不得包含控制字符
+        roles:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - VIEWER
+              - OPERATOR
+              - AUDITOR
+              - ADMIN
+          description: 限定角色 scope；租户/区域固定为签发时会话范围
+      additionalProperties: false
+    ApiKeyReasonRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 256
+          description: 操作原因，不得包含控制字符；轮换默认 ROTATED，吊销默认 REVOKED
+      additionalProperties: false
+    ApiKeyView:
+      type: object
+      required:
+        - apiKeyId
+        - tenantId
+        - regionId
+        - name
+        - keyPrefix
+        - roles
+        - status
+        - expiresAt
+        - revokedAt
+        - revokedBy
+        - revokeReason
+        - rotatedFrom
+        - createdBy
+        - createdAt
+        - lastUsedAt
+      properties:
+        apiKeyId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        regionId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        keyPrefix:
+          type: string
+          description: 密钥展示前缀，不可反推完整密钥
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - VIEWER
+              - OPERATOR
+              - AUDITOR
+              - ADMIN
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - EXPIRED
+            - REVOKED
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedBy:
+          type: string
+          nullable: true
+        revokeReason:
+          type: string
+          nullable: true
+        rotatedFrom:
+          type: string
+          format: uuid
+          nullable: true
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    ApiKeyIssued:
+      type: object
+      required:
+        - apiKey
+        - plaintextKey
+      properties:
+        apiKey:
+          $ref: "#/components/schemas/ApiKeyView"
+        plaintextKey:
+          type: string
+          description: 明文密钥，仅创建/轮换响应返回一次，不落库、不写日志或审计
+      additionalProperties: false
+    ApiKeyListResponse:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKeyView"
+        total:
+          type: integer
+          minimum: 0
       additionalProperties: false
     BreakGlassLoginRequest:
       type: object

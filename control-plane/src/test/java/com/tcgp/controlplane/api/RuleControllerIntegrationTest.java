@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.tcgp.controlplane.api.RuleController.RuleValidationResponse;
 import com.tcgp.controlplane.audit.AuditEvent;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.rule.RuleImpactService;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionReport;
 import com.tcgp.controlplane.security.AccessDeniedException;
 import com.tcgp.controlplane.security.TenantContextFilter;
@@ -152,6 +153,42 @@ class RuleControllerIntegrationTest {
     }
 
     @Test
+    void impactReturnsEstimatedMatchedDevices() throws Exception {
+        ResponseEntity<RuleImpactService.ImpactReport> response = restTemplate.exchange(
+                "/api/v1/rules:impact",
+                HttpMethod.POST,
+                new HttpEntity<>(impactBody(baseRuleJson()), headers("ADMIN")),
+                RuleImpactService.ImpactReport.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().ruleId()).isEqualTo("R-USB-001");
+        assertThat(response.getBody().sampleSize()).isEqualTo(3);
+        assertThat(response.getBody().sampledDevices()).isEqualTo(3);
+        assertThat(response.getBody().matchedSamples()).isEqualTo(1);
+        assertThat(response.getBody().matchedDevices()).isEqualTo(1);
+        assertThat(response.getBody().hitRate()).isEqualTo(0.3333);
+        assertThat(response.getBody().estimatedDeviceCount()).isEqualTo(100);
+        assertThat(response.getBody().totalDevices()).isEqualTo(300);
+    }
+
+    @Test
+    void impactWithInvalidSamplesReturns422() throws Exception {
+        ObjectNode body = (ObjectNode) MAPPER.readTree(impactBody(baseRuleJson()));
+        body.putArray("samples");
+        ResponseEntity<RuleValidationResponse> response = restTemplate.exchange(
+                "/api/v1/rules:impact",
+                HttpMethod.POST,
+                new HttpEntity<>(body, headers("ADMIN")),
+                RuleValidationResponse.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().errors()).anySatisfy(
+                error -> assertThat(error.code()).isEqualTo("SAMPLES_REQUIRED"));
+    }
+
+    @Test
     void writeRequestRequiresIdempotencyKey() {
         HttpHeaders headers = headers("ADMIN");
         headers.remove("Idempotency-Key");
@@ -245,6 +282,30 @@ class RuleControllerIntegrationTest {
                 { "device": { "type": "storage" }, "event": { "type": "usb.insert" } }
                 """, "PASS", "HIGH", "NONE"));
         return MAPPER.writeValueAsString(body);
+    }
+
+    private static String impactBody(String ruleJson) throws Exception {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.set("rule", MAPPER.readTree(ruleJson));
+        ArrayNode samples = body.putArray("samples");
+        samples.add(impactSample("sample-dev-1", """
+                { "device": { "type": "storage", "authorized": false }, "event": { "type": "usb.insert" } }
+                """));
+        samples.add(impactSample("sample-dev-2", """
+                { "device": { "type": "storage", "authorized": true }, "event": { "type": "usb.insert" } }
+                """));
+        samples.add(impactSample("sample-dev-3", """
+                { "device": { "type": "printer", "authorized": true }, "event": { "type": "usb.insert" } }
+                """));
+        body.put("totalDevices", 300);
+        return MAPPER.writeValueAsString(body);
+    }
+
+    private static ObjectNode impactSample(String deviceId, String eventJson) throws Exception {
+        ObjectNode sample = MAPPER.createObjectNode();
+        sample.put("deviceId", deviceId);
+        sample.set("event", MAPPER.readTree(eventJson));
+        return sample;
     }
 
     private static ObjectNode sample(

@@ -1,12 +1,12 @@
-# M3 目标环境收尾执行包（M3-10 / M4-08）
+# 项目收尾阶段目标环境执行包
 
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M3-EXEC-001 |
-| 版本 | V1.0（2026-12-24） |
+| 版本 | V1.1（2026-12-25，统一验收口径为项目收尾阶段统一规划） |
 | 适用基线 | `main@5705f9a07e8c7504614f34f332c3e1f213134e23`（开发态证据见 [m3-acceptance.md](m3-acceptance.md) 与 [perf-m3-baseline.md](perf-m3-baseline.md)；目标环境执行前须重新确认本次发布 SHA/不可变镜像 digest） |
-| 适用阶段 | M3-10 收尾专项与 M4-08 目标环境验收；不改变 M3 的 `active` 状态，不构成验收通过声明 |
-| 使用方式 | 按 §2 逐项执行，每项完成须填写 owner、执行日期、变更单号、证据路径与结论；未附目标环境原始证据的条目不得在 M3 验收报告中计为完成 |
+| 适用阶段 | 项目收尾阶段统一规划（不计入 M3 验收）；不改变 M3 的 `active` 状态，不构成验收通过声明 |
+| 使用方式 | 按 §2 逐项执行，每项完成须填写 owner、执行日期、变更单号、证据路径与结论；未附目标环境原始证据的条目不得在项目收尾阶段统一验收中计为完成 |
 | 不做范围 | 不替代本地/替身验证；不降低系统设计 §10.3、§12、NFR 与数据主权门槛；不允许把本地 WORM 替身、协议模拟器、Compose 短时基线或 PostgreSQL 重启写成目标环境完成 |
 
 ## 1. 通用前置与证据规范
@@ -172,7 +172,7 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
 
 ### T6 真实对象存储/WORM 桶
 
-**前置输入**：目标对象存储桶、Object Lock/保留策略、版本控制与生命周期策略、凭证 Secret、目标保留年限（1/3 年可配）。**实现缺口提示**：当前代码仅有 `FileWORMStore` 文件系统替身与 `ObjectStore`/`DeletingObjectStore` 抽象，尚无 S3 Object Lock 等目标对象存储适配器；本项执行前须在收尾阶段补齐并评审真实适配器（或提供经批准的兼容 WORM 挂载方案），不得把本地替身目录挂载直接写成真实 WORM 完成。
+**前置输入**：目标对象存储桶、Object Lock/保留策略、版本控制与生命周期策略、凭证 Secret、目标保留年限（1/3 年可配）。**实现状态**：数据面已实现 S3 兼容 Object Lock/WORM 适配器 `internal/auditarchive/s3.go`（`AUDIT_ARCHIVE_STORE=s3`，SigV4 签名、`If-None-Match: *` 条件写入、Object Lock 保留头、同校验和幂等/不同内容拒绝、GOVERNANCE/COMPLIANCE 模式、Secret 文件/环境变量注入），并以 fake S3 单测覆盖签名与不可变语义；本地 Compose 默认仍使用 `FileWORMStore` 文件系统替身。本项在目标环境执行时必须验证真实桶版本控制/Object Lock 策略、网络/凭证与保留期，不得把本地替身或 fake S3 结果写成真实 WORM 完成。
 
 **执行步骤**：
 
@@ -189,7 +189,7 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
 
 ### T7 现网 NAC/RADIUS/DHCP/802.1X 现场联调
 
-**前置输入**：实验网段与真实/仿真 NAS/AAA/802.1X/Portal/DHCP 设备或服务、账号与共享密钥（Secret）、VLAN/隔离策略、变更窗口与回滚方案。**实现缺口提示**：当前数据面仅有 `ADMISSION_MODE=simulator` 协议替身；现场真实设备联调前须确认目标厂商协议适配器/证书与账号配置，并补齐对应实现或经评审的网关方案，不得将模拟器结果写成现网完成。
+**前置输入**：实验网段与真实/仿真 NAS/AAA/802.1X/Portal/DHCP 设备或服务、账号与共享密钥（Secret）、VLAN/隔离策略、变更窗口与回滚方案。**实现状态**：数据面已支持 `ADMISSION_MODE=live`：RADIUS CoA/Disconnect 通过 RFC 5176 客户端直连 `ADMISSION_COA_TARGET`（校验 Response Authenticator/Identifier 与 ACK/NAK/超时映射），DHCP 强制通过外部网关 `ADMISSION_DHCP_GATEWAY_URL`（HMAC-SHA256 时间戳签名、强制与回读接口、非 loopback 强制 HTTPS）执行并真实回读；`simulator` 保留为本地协议替身。现场联调前仍需确认目标 NAS/网关兼容性、设备侧回读与变更窗口，网关协议与部署方式须经现场评审，不得将模拟器/单元测试结果写成现网完成。
 
 **执行步骤**：
 
@@ -227,7 +227,7 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
 1. 按 [runbook.md](runbook.md) §3 配置 `AUTH_OIDC_*`、回调 URL、Cookie `Secure/HttpOnly/SameSite`、CSRF 与刷新/登出；验证未登录 401/登录页、OIDC 失败/503 状态与登录失败提示符合五态规范。
 2. 使用目标 IdP 测试账号完成登录/会话/刷新/登出、ADMIN/OPERATOR/AUDITOR/VIEWER 组映射与角色矩阵核对（`GET /api/v1/auth/session`、`/api/v1/auth/access`），确认租户/区域/角色仅取自服务端会话。
 3. 验证越权、伪造身份头、CSRF 缺失、跨区域访问均被拒绝并写审计；MFA/会话超时策略与目标 IdP 配置一致。
-4. 如用户/权限管理采用 IdP 组映射只读模式，完成正式豁免评审并记录 ADR/Issue 链接与审批结论；若需要 CRUD API，按变更排期，不在验收中以只读页面替代。
+4. 用户/权限管理采用 IdP 组映射只读模式，正式豁免记录见 ADR-0011（`docs/adr/0011-user-management-idp-exemption.md`）；目标环境联调时核对 `/access` 与 `GET /api/v1/auth/access` 返回的组映射/角色矩阵与企业 IdP 配置一致。机器 API Key 已实现控制面 `X-Api-Key` 认证与管理接口（`/api/v1/auth/api-keys`、V7 迁移、哈希存储、轮换/吊销、scope、180 天强制过期，生产默认 `AUTH_API_KEY_REQUIRE_MTLS=true`），目标环境需验证 mTLS 终止网关客户端证书透传、密钥轮换与吊销现场流程；若需要平台内人员 CRUD 另按 M4 变更排期，不在验收中以只读页面替代。
 
 **通过标准**：企业 OIDC 登录/会话/刷新/登出与组映射联调通过；安全头/CSRF/越域拒绝生效；正式豁免评审或 CRUD 计划有书面记录；无测试身份头降级。
 

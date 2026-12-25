@@ -52,6 +52,8 @@ const SCHEDULE_OPTIONS = [
 const CHANNEL_OPTIONS = [
   { value: "LOG", label: "聚合摘要日志（LOG）" },
   { value: "WEBHOOK", label: "Webhook 投递（WEBHOOK）" },
+  { value: "EMAIL", label: "聚合摘要邮件（EMAIL）" },
+  { value: "IM", label: "即时通讯 Webhook（IM）" },
 ];
 
 const SUBSCRIPTION_STATUS_COLORS: Record<string, string> = {
@@ -247,7 +249,7 @@ export default function ReportsPage() {
           schedule: subSchedule as "HOURLY" | "DAILY" | "WEEKLY",
           timezone: subTimezone,
           ruleId: subRuleId,
-          channel: subChannel as "LOG" | "WEBHOOK",
+          channel: subChannel as "LOG" | "WEBHOOK" | "EMAIL" | "IM",
           target: subTarget,
           enabled: subEnabled,
         },
@@ -283,7 +285,7 @@ export default function ReportsPage() {
           schedule: input.schedule as "HOURLY" | "DAILY" | "WEEKLY",
           timezone: input.timezone,
           ruleId: input.ruleId,
-          channel: input.channel as "LOG" | "WEBHOOK",
+          channel: input.channel as "LOG" | "WEBHOOK" | "EMAIL" | "IM",
           target: input.target,
           enabled: input.enabled,
         },
@@ -1069,15 +1071,33 @@ export default function ReportsPage() {
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>Webhook 地址（WEBHOOK 必填）</span>
+                <span>
+                  {subChannel === "EMAIL"
+                    ? "邮箱收件人（EMAIL 必填，逗号分隔）"
+                    : subChannel === "IM"
+                      ? "IM 地址（IM 必填）"
+                      : "Webhook 地址（WEBHOOK 必填）"}
+                </span>
                 <Input
-                  aria-label="Webhook 地址"
+                  aria-label={
+                    subChannel === "EMAIL"
+                      ? "邮箱收件人"
+                      : subChannel === "IM"
+                        ? "IM 地址"
+                        : "Webhook 地址"
+                  }
                   value={subTarget}
                   onChange={(event) => setSubTarget(event.target.value)}
-                  placeholder="https://example.internal/reports"
+                  placeholder={
+                    subChannel === "EMAIL"
+                      ? "ops@example.internal, audit@example.internal"
+                      : subChannel === "IM"
+                        ? "https://im.internal/hook"
+                        : "https://example.internal/reports"
+                  }
                   style={{ width: 280 }}
                   maxLength={512}
-                  disabled={!canWrite || subChannel !== "WEBHOOK"}
+                  disabled={!canWrite || subChannel === "LOG"}
                 />
               </Space>
               <Space direction="vertical" size={2}>

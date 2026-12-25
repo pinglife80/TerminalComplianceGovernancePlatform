@@ -7,8 +7,20 @@ import (
 )
 
 const (
-	SourceTypeSyslog   = "syslog"
-	SourceTypeHTTPPull = "http_pull"
+	SourceTypeSyslog     = "syslog"
+	SourceTypeHTTPPull   = "http_pull"
+	SourceTypeHTTPPush   = "http_push"
+	SourceTypeDHCP       = "dhcp"
+	SourceTypeDNS        = "dns"
+	SourceTypeRADIUS     = "radius"
+	SourceTypeSNMP       = "snmp"
+	SourceTypeFlow       = "flow"
+	SourceTypeTACACS     = "tacacs"
+	SourceTypePrometheus = "prometheus"
+	SourceTypeOTel       = "otel"
+	SourceTypeInflux     = "influx"
+	SourceTypeFluent     = "fluent"
+	SourceTypeBeats      = "beats"
 )
 
 // RawEvent 是接入层收到、尚未解析的原始事件。

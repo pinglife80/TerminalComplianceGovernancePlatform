@@ -257,6 +257,7 @@ components:
         - QUARANTINE
         - VLAN_MOVE
         - PORT_ISOLATE
+        - RATE_LIMIT
     ActionState:
       type: string
       description: Action Saga 状态机，见设计文档 5.7

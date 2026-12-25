@@ -15,6 +15,11 @@ import (
 )
 
 // ResultProcessor 将检测结果转换为唯一持久命令，并在终态写入审计。
+// EmergencyStopGuard 判断当前设备/区域是否处于“停止自动处置”状态。
+type EmergencyStopGuard interface {
+	Stopped(deviceGroup string) bool
+}
+
 type ResultProcessor struct {
 	orchestrator  *Orchestrator
 	scope         CommandScope
@@ -22,6 +27,7 @@ type ResultProcessor struct {
 	audit         CommandAuditWriter
 	approvalAudit ApprovalAuditWriter
 	policy        ApprovalPolicy
+	emergencyStop EmergencyStopGuard
 }
 
 type ResultProcessorOptions struct {
@@ -29,6 +35,7 @@ type ResultProcessorOptions struct {
 	Audit         CommandAuditWriter
 	ApprovalAudit ApprovalAuditWriter
 	Policy        ApprovalPolicy
+	EmergencyStop EmergencyStopGuard
 }
 
 func NewResultProcessor(orchestrator *Orchestrator, scope CommandScope, options ResultProcessorOptions) *ResultProcessor {
@@ -42,7 +49,8 @@ func NewResultProcessor(orchestrator *Orchestrator, scope CommandScope, options 
 	}
 	return &ResultProcessor{orchestrator: orchestrator, scope: scope,
 		blockTarget: options.BlockTarget, audit: options.Audit,
-		approvalAudit: options.ApprovalAudit, policy: options.Policy.Normalize()}
+		approvalAudit: options.ApprovalAudit, policy: options.Policy.Normalize(),
+		emergencyStop: options.EmergencyStop}
 }
 
 // Process 返回是否触发了处置。非 FAIL 结果只确认消费，不生成命令。
@@ -67,11 +75,19 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 	if data.RuleVersion == "" {
 		return Command{}, false, errors.New("enforcement: result rule_version is required")
 	}
+	if p.emergencyStop != nil && p.emergencyStop.Stopped(data.DeviceGroup) {
+		// 急停开关（系统设计 §5.11/§11.4）：保留检测结果与审计，但停止自动处置动作生成。
+		return Command{}, false, nil
+	}
 	actionType := ActionBlock
 	if raw := strings.ToUpper(strings.TrimSpace(data.ActionType)); raw != "" {
+		if raw == "ALLOW" {
+			// 策略 ALLOW：保留合规结果与审计，但不生成/执行处置动作（FR-POL-01/02）。
+			return Command{}, false, nil
+		}
 		candidate := ActionType(raw)
 		if !candidate.Supported() {
-			// M2 试点设备动作仅支持 BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE。
+			// 仅支持执行模型声明的设备动作（BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE/RATE_LIMIT）。
 			return Command{}, false, nil
 		}
 		actionType = candidate
@@ -79,6 +95,24 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 	target := strings.TrimSpace(data.ActionTarget)
 	if target == "" {
 		target = p.blockTarget
+	}
+	if data.CooldownMs > 0 && strings.TrimSpace(data.RuleID) != "" {
+		evaluatedAt := data.EvaluatedAt
+		if evaluatedAt.IsZero() {
+			evaluatedAt = time.Now().UTC()
+		}
+		candidateCommandID := CommandID(data.DeviceIDHash, actionType, target, data.RuleVersion)
+		from := evaluatedAt.Add(-time.Duration(data.CooldownMs) * time.Millisecond)
+		conflict, err := p.orchestrator.HasRecentAction(
+			ctx, p.scope, data.DeviceIDHash, strings.TrimSpace(data.RuleID),
+			candidateCommandID, from, evaluatedAt)
+		if err != nil {
+			return Command{}, false, fmt.Errorf("enforcement: action cooldown check: %w", err)
+		}
+		if conflict {
+			// 同一设备同一规则在 cooldown 内已产生动作：保留检测结果但不重复下发（STD-RULE 5）。
+			return Command{}, false, nil
+		}
 	}
 	now := time.Now().UTC()
 	requiresApproval := p.requiresApproval(data, actionType)

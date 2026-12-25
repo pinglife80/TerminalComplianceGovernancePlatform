@@ -46,9 +46,11 @@ type flakyAdapter struct {
 	*enforcement.Simulator
 	remaining int
 	kind      enforcement.ErrorKind
+	applies   int
 }
 
 func (a *flakyAdapter) Apply(ctx context.Context, action enforcement.Action) (enforcement.ExecutionResult, error) {
+	a.applies++
 	if a.remaining <= 0 {
 		return a.Simulator.Apply(ctx, action)
 	}

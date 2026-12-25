@@ -26,6 +26,8 @@ config:
   REGION_DATA_PLANE_ROUTES: "22222222-2222-4222-8222-222222222222=http://tcgp-data-plane.tcgp-region-east.svc.cluster.local:8081;33333333-3333-4333-8333-333333333333=http://tcgp-data-plane.tcgp-region-north.svc.cluster.local:8081;77777777-7777-4777-8777-777777777777=http://tcgp-data-plane.tcgp-region-south.svc.cluster.local:8081"
   SPRING_PROFILES_ACTIVE: demo
   TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "true"
+  # FR-GOV-04 本地节点注册 bootstrap 令牌（仅本地/专用测试环境；生产使用一次性令牌 + mTLS）。
+  TCGP_NODE_BOOTSTRAP_TOKEN: local-m3-node-registration-token-0123456789abcdef
 
 networkPolicy:
   enabled: true

@@ -432,6 +432,31 @@ func (s *PostgresStore) ListEntries(ctx context.Context, query EntryQuery) (Page
 	return Page[Entry]{Items: items, Page: page, PageSize: pageSize, Total: total}, nil
 }
 
+// RevokeEntries 在单事务内将区域内 ACTIVE 条目批量置为 DISABLED（§11.4 名单批量撤销）。
+func (s *PostgresStore) RevokeEntries(ctx context.Context, query RevokeQuery) (int, error) {
+	tx, err := s.beginScope(ctx, query.TenantID, query.RegionID)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	statement := `UPDATE list_entry e SET state = 'DISABLED', reason = $4, updated_at = $5, updated_by = $6
+		WHERE e.tenant_id = $1 AND e.region_id = $2 AND e.state = 'ACTIVE'
+		  AND e.list_id = (SELECT l.id FROM list l WHERE l.tenant_id = $1 AND l.list_id = $3)`
+	args := []any{query.TenantID, query.RegionID, query.ListID, query.Reason, query.Now, query.Actor}
+	if !query.All {
+		statement += ` AND e.entry_id = ANY($7::text[])`
+		args = append(args, query.EntryIDs)
+	}
+	tag, err := tx.Exec(ctx, statement, args...)
+	if err != nil {
+		return 0, fmt.Errorf("lists: revoke entries: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("lists: commit revoke entries: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // ExpireEntries 将区域内已到期或超出生效窗口的 ACTIVE 条目置为 EXPIRED 并返回变更条目。
 func (s *PostgresStore) ExpireEntries(
 	ctx context.Context, tenantID, listID, regionID string, now time.Time,

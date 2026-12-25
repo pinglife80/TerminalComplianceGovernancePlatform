@@ -1,0 +1,205 @@
+openapi: 3.0.3
+info:
+  title: TCGP Tenant and Region Governance API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    租户与区域治理接口（FR-GOV-01、系统设计 §5.11/§6.2）：租户初始化、当前租户区域元数据查询、
+    区域时区/数据留存/跨境策略/启停更新；读需 tenant:read/region:read，写需 tenant:write/region:write（仅 ADMIN）；
+    仅返回当前会话租户与区域元数据（不含设备/审计明细），跨租户/跨区域拒绝并审计。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: governance
+    description: 租户与区域治理元数据
+paths:
+  /api/v1/tenants:
+    get:
+      operationId: listTenants
+      summary: 查询当前租户治理视图（含区域元数据）
+      tags: [governance]
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+      responses:
+        "200":
+          description: 当前租户与区域元数据（未初始化时返回合成默认视图，version=0）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TenantPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createTenant
+      summary: 初始化当前租户与当前区域治理元数据（仅 ADMIN）
+      tags: [governance]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TenantCreateRequest"}
+      responses:
+        "201":
+          description: 租户已初始化并写 tenant.create 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TenantView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/regions/{regionId}:
+    get:
+      operationId: getRegion
+      summary: 查询当前区域治理元数据
+      tags: [governance]
+      parameters:
+        - {name: regionId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: 区域元数据（未初始化时返回合成默认视图，version=0）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RegionView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403":
+          description: 无权限或跨区域访问（AUTHZ_403 并写 DENY 审计）
+          content:
+            application/json:
+              schema: {$ref: "components/error.yaml#/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    patch:
+      operationId: updateRegion
+      summary: 更新当前区域时区/数据留存/跨境策略/启停状态（仅 ADMIN）
+      tags: [governance]
+      parameters:
+        - {name: regionId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RegionUpdateRequest"}
+      responses:
+        "200":
+          description: 区域已更新（版本递增并写 region.update 审计）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RegionView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    CrossBorderPolicy:
+      type: string
+      enum: [ALLOW, DENY, REVIEW]
+    GovernanceStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED]
+    RegionView:
+      type: object
+      required:
+        - tenantId
+        - regionId
+        - name
+        - timezone
+        - dataRetentionDays
+        - crossBorderPolicy
+        - status
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        name: {type: string, maxLength: 128}
+        timezone: {type: string, maxLength: 64, description: IANA 时区标识}
+        dataRetentionDays: {type: integer, minimum: 1, maximum: 3650}
+        crossBorderPolicy: {$ref: "#/components/schemas/CrossBorderPolicy"}
+        status: {$ref: "#/components/schemas/GovernanceStatus"}
+        createdBy: {type: string}
+        updatedBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 0, description: 0 表示尚未持久化的默认视图}
+      additionalProperties: false
+    TenantView:
+      type: object
+      required:
+        - tenantId
+        - name
+        - status
+        - regions
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        tenantId: {type: string, format: uuid}
+        name: {type: string, maxLength: 128}
+        status: {$ref: "#/components/schemas/GovernanceStatus"}
+        regions:
+          type: array
+          items: {$ref: "#/components/schemas/RegionView"}
+        createdBy: {type: string}
+        updatedBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 0}
+      additionalProperties: false
+    TenantPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/TenantView"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false
+    TenantCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        regionName: {type: string, minLength: 1, maxLength: 128, description: 缺省沿用 name}
+        timezone: {type: string, maxLength: 64, default: UTC}
+        dataRetentionDays: {type: integer, minimum: 1, maximum: 3650, default: 365}
+        crossBorderPolicy: {$ref: "#/components/schemas/CrossBorderPolicy"}
+      additionalProperties: false
+    RegionUpdateRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        timezone: {type: string, maxLength: 64}
+        dataRetentionDays: {type: integer, minimum: 1, maximum: 3650}
+        crossBorderPolicy: {$ref: "#/components/schemas/CrossBorderPolicy"}
+        status: {$ref: "#/components/schemas/GovernanceStatus"}
+      additionalProperties: false

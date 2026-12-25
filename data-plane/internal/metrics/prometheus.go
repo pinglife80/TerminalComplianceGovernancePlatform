@@ -37,6 +37,7 @@ func render(s Snapshot, detectionStats *detection.Stats) string {
 	writeCounter(&b, "ingest_events_total", "stage", "rate_limited", s.Throughput.RateLimited)
 	writeCounter(&b, "ingest_events_total", "stage", "backpressured", s.Throughput.Backpressured)
 	writeCounter(&b, "ingest_events_total", "stage", "sink_errors", s.Throughput.SinkErrors)
+	writeCounter(&b, "ingest_events_total", "stage", "shed", s.Throughput.Shed)
 
 	if detectionStats != nil {
 		writeCounterHeader(&b, "detection_events_evaluated_total", "已评估的检测事件数。")

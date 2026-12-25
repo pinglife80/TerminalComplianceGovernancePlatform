@@ -45,9 +45,11 @@ func NewHandler(service *Service) http.Handler {
 	mux.Handle("POST /api/v1/lists:reclaim", NewReclaimHandler(service))
 	mux.Handle("GET /api/v1/lists/{listId}", NewListHandler(service))
 	mux.Handle("GET /api/v1/lists/{listId}/entries", NewListEntriesHandler(service))
+	mux.Handle("GET /api/v1/lists/{listId}/export", NewExportEntriesHandler(service))
 	mux.Handle("POST /api/v1/lists/{listId}/entries:batch", NewBatchEntriesHandler(service))
 	mux.Handle("POST /api/v1/lists/{listId}/entries:import", NewImportEntriesHandler(service))
 	mux.Handle("POST /api/v1/lists/{listId}/entries:unblock", NewUnblockEntryHandler(service))
+	mux.Handle("POST /api/v1/lists/{listId}/entries:revoke", NewRevokeEntriesHandler(service))
 	mux.Handle("POST /api/v1/lists/{listId}/dek:rotate", NewRotateDEKHandler(service))
 	return mux
 }
@@ -263,6 +265,47 @@ func NewUnblockEntryHandler(service *Service) http.Handler {
 			return
 		}
 		writeListJSON(w, http.StatusOK, newUnblockResponse(result))
+	})
+}
+
+// NewRevokeEntriesHandler 返回名单条目批量撤销处理器 POST /api/v1/lists/{listId}/entries:revoke。
+func NewRevokeEntriesHandler(service *Service) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeListError(w, http.StatusMethodNotAllowed, codeMethod, "仅支持 POST")
+			return
+		}
+		scope, ok := listScope(w, r)
+		if !ok {
+			return
+		}
+		actor, ok := listWriteActor(w, r)
+		if !ok {
+			return
+		}
+		listID, ok := listIDFromPath(w, r)
+		if !ok {
+			return
+		}
+		var payload revokeEntriesPayload
+		if !decodeListJSON(w, r, maxJSONBodyBytes, &payload) {
+			return
+		}
+		if payload.Reason == nil || strings.TrimSpace(*payload.Reason) == "" {
+			writeListError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "reason 为必填字段")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		result, err := service.RevokeEntries(ctx, scope, actor, RevokeRequest{
+			ListID: listID, EntryIDs: payload.EntryIDs,
+			All: payload.All != nil && *payload.All, Reason: *payload.Reason,
+		})
+		if err != nil {
+			writeServiceError(w, err, "名单不存在")
+			return
+		}
+		writeListJSON(w, http.StatusOK, newRevokeResponse(result))
 	})
 }
 
@@ -651,6 +694,12 @@ type unblockPayload struct {
 	Reason  *string `json:"reason"`
 }
 
+type revokeEntriesPayload struct {
+	EntryIDs []string `json:"entryIds"`
+	All      *bool    `json:"all"`
+	Reason   *string  `json:"reason"`
+}
+
 type listResponse struct {
 	ListID            string     `json:"listId"`
 	TenantID          string     `json:"tenantId"`
@@ -824,6 +873,24 @@ func newUnblockResponse(result UnblockResult) unblockResponse {
 	return unblockResponse{
 		ListID: result.ListID, EntryID: result.EntryID, Updated: result.Updated,
 		State: string(result.State), Reason: result.Reason, Version: result.Version,
+	}
+}
+
+type revokeResponse struct {
+	ListID    string    `json:"listId"`
+	Mode      string    `json:"mode"`
+	Requested int       `json:"requested"`
+	Revoked   int       `json:"revoked"`
+	Version   int64     `json:"version"`
+	Reason    string    `json:"reason"`
+	RevokedAt time.Time `json:"revokedAt"`
+}
+
+func newRevokeResponse(result RevokeResult) revokeResponse {
+	return revokeResponse{
+		ListID: result.ListID, Mode: result.Mode, Requested: result.Requested,
+		Revoked: result.Revoked, Version: result.Version,
+		Reason: result.Reason, RevokedAt: result.RevokedAt,
 	}
 }
 

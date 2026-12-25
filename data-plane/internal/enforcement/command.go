@@ -192,6 +192,16 @@ type CommandScope struct {
 	RegionID string
 }
 
+// RecentActionChecker 提供按设备与规则查询冷却窗口内既有动作的能力。
+type RecentActionChecker interface {
+	HasRecentAction(
+		ctx context.Context,
+		scope CommandScope,
+		deviceIDHash, ruleID, excludeCommandID string,
+		from, to time.Time,
+	) (bool, error)
+}
+
 // PersistentCommandStore 提供带错误返回、原子领取和乐观 fencing 的共享存储。
 // Save/Finalize 只执行短数据库事务，设备 I/O 由 Orchestrator 在事务外完成。
 type PersistentCommandStore interface {

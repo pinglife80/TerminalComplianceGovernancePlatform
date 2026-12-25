@@ -26,6 +26,7 @@ const (
 	ErrorKindRejected    ErrorKind = "COMMAND_REJECTED"
 	ErrorKindUnsupported ErrorKind = "UNSUPPORTED"
 	ErrorKindInvalid     ErrorKind = "INVALID"
+	ErrorKindCircuitOpen ErrorKind = "CIRCUIT_OPEN"
 )
 
 var (
@@ -69,13 +70,15 @@ func KindOf(err error) ErrorKind {
 		return ErrorKindRejected
 	case errors.Is(err, ErrUnsupported):
 		return ErrorKindUnsupported
+	case errors.Is(err, ErrCircuitOpen):
+		return ErrorKindCircuitOpen
 	default:
 		return ErrorKindInvalid
 	}
 }
 
 // ACLEntry 是模拟设备上的标准化配置项。
-// Action 取值 DENY / VLAN / SHUTDOWN，Value 为拒绝目标、VLAN ID 或端口。
+// Action 取值 DENY / VLAN / SHUTDOWN / RATE_LIMIT，Value 为拒绝目标、VLAN ID、端口或限速值。
 type ACLEntry struct {
 	Action string `json:"action"`
 	Value  string `json:"value"`

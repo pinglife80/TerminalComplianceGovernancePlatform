@@ -360,6 +360,48 @@ class ReportControllerIntegrationTest {
                         jsonHeaders("OPERATOR", REGION_ID)),
                 ApiError.class);
         assertThat(metadataTarget.getStatusCode().value()).isEqualTo(422);
+
+        ResponseEntity<ApiError> missingEmailTarget = restTemplate.exchange(
+                "/api/v1/reports/subscriptions",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        subscriptionBody("bad-email", "DAILY", "EMAIL", null),
+                        jsonHeaders("OPERATOR", REGION_ID)),
+                ApiError.class);
+        assertThat(missingEmailTarget.getStatusCode().value()).isEqualTo(422);
+
+        ResponseEntity<ApiError> invalidEmailTarget = restTemplate.exchange(
+                "/api/v1/reports/subscriptions",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        subscriptionBody("bad-email-2", "DAILY", "EMAIL", "not-an-email\r\nBcc:x@y.z"),
+                        jsonHeaders("OPERATOR", REGION_ID)),
+                ApiError.class);
+        assertThat(invalidEmailTarget.getStatusCode().value()).isEqualTo(422);
+
+        ResponseEntity<ApiError> metadataImTarget = restTemplate.exchange(
+                "/api/v1/reports/subscriptions",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        subscriptionBody("bad-im", "DAILY", "IM",
+                                "http://169.254.169.254/latest/meta-data"),
+                        jsonHeaders("OPERATOR", REGION_ID)),
+                ApiError.class);
+        assertThat(metadataImTarget.getStatusCode().value()).isEqualTo(422);
+
+        ResponseEntity<String> emailSubscription = restTemplate.exchange(
+                "/api/v1/reports/subscriptions",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        subscriptionBody(
+                                "email-report", "DAILY", "EMAIL", "ops@example.test, audit@example.test"),
+                        jsonHeaders("OPERATOR", REGION_ID)),
+                String.class);
+        assertThat(emailSubscription.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        JsonNode emailBody = JSON.readTree(emailSubscription.getBody());
+        assertThat(emailBody.get("channel").asString()).isEqualTo("EMAIL");
+        assertThat(emailBody.get("target").asString())
+                .isEqualTo("ops@example.test, audit@example.test");
     }
 
     @Test

@@ -32,7 +32,7 @@
         "tenant_id": { "type": "string" },
         "region_id": { "type": "string" },
         "device_id_hash": { "type": "string", "description": "按租户+区域派生的 HMAC-SHA256，禁止携带明文 MAC/IP" },
-        "action_type": { "type": "string", "enum": ["BLOCK", "QUARANTINE", "VLAN_MOVE", "PORT_ISOLATE"] },
+        "action_type": { "type": "string", "enum": ["BLOCK", "QUARANTINE", "VLAN_MOVE", "PORT_ISOLATE", "RATE_LIMIT"] },
         "target": { "type": "string", "description": "目标 VLAN 等动作参数，按 action_type 解释" },
         "rule_version": { "type": "string" },
         "requested_at": { "type": "string", "format": "date-time" },

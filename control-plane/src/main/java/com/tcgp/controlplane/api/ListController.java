@@ -8,10 +8,14 @@ import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -134,6 +138,30 @@ public class ListController {
                 normalizedState));
     }
 
+    @GetMapping("/api/v1/lists/{listId}/export")
+    public ResponseEntity<?> exportEntries(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @PathVariable String listId,
+            @RequestParam(required = false) String state) {
+        authorizationService.require(
+                context, Permission.LIST_READ, context.tenantId(), context.regionId());
+        String normalizedListId = normalizeListId(listId);
+        if (normalizedListId == null) {
+            return invalid(context, "listId", "listId 长度必须在 1 到 128 之间");
+        }
+        String normalizedState = state == null ? "" : state.trim().toUpperCase();
+        String csv = dataPlaneClient.exportListEntries(
+                context, context.tenantId(), context.regionId(), normalizedListId, normalizedState);
+        audit(context, "list.export", "list:" + normalizedListId,
+                "state=" + normalizedState + ";bytes="
+                        + csv.getBytes(StandardCharsets.UTF_8).length);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"list-export.csv\"")
+                .cacheControl(CacheControl.noStore())
+                .body(csv);
+    }
+
     @PostMapping("/api/v1/lists/{listId}/entries:batch")
     public ResponseEntity<?> batchEntries(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
@@ -207,6 +235,30 @@ public class ListController {
                 "entryId=" + stringValue(result.get("entryId"))
                         + ";updated=" + stringValue(result.get("updated"))
                         + ";state=" + stringValue(result.get("state")));
+        return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/api/v1/lists/{listId}/entries:revoke")
+    public ResponseEntity<?> revokeEntries(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @PathVariable String listId,
+            @RequestBody(required = false) Map<String, Object> request) {
+        authorizationService.require(
+                context, Permission.LIST_WRITE, context.tenantId(), context.regionId());
+        String normalizedListId = normalizeListId(listId);
+        if (normalizedListId == null) {
+            return invalid(context, "listId", "listId 长度必须在 1 到 128 之间");
+        }
+        if (request == null || request.isEmpty()) {
+            return invalid(context, "request", "请求正文不能为空");
+        }
+        Map<String, Object> result = dataPlaneClient.revokeListEntries(
+                context, context.tenantId(), context.regionId(), normalizedListId, request);
+        audit(context, "list.entries.revoke", "list:" + normalizedListId,
+                "mode=" + stringValue(result.get("mode"))
+                        + ";requested=" + stringValue(result.get("requested"))
+                        + ";revoked=" + stringValue(result.get("revoked"))
+                        + ";version=" + stringValue(result.get("version")));
         return ResponseEntity.ok(result);
     }
 

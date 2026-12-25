@@ -17,6 +17,7 @@ describe("检测结果误报复核闭环", () => {
 
     expect(await screen.findByRole("heading", { level: 2, name: /检测结果/ })).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "检测结果列表" })).toBeInTheDocument();
+    expect(await screen.findByText("风险分 6.50")).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "误报复核记录列表" })).toBeInTheDocument();
     expect(screen.getAllByText("fp-demo-001").length).toBeGreaterThan(0);
     expect(await screen.findByRole("table", { name: "规则样例库反馈列表" })).toBeInTheDocument();
