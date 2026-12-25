@@ -6,7 +6,7 @@
 | 验收范围 | 开发/测试环境可复现证据（本地 Compose、单节点 K3s staging、临时 PostgreSQL 16、协议模拟器/测试替身、自动化测试与门禁）；不含目标生产环境/外部资源验证 |
 | 代码基线 | `main@8596d5d`（M4 开发态收口后；M4 代码基线 `main@98acf2f`，M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新，未改业务代码/契约/迁移） |
 | 结论口径 | 符合（开发态）：实现与自动化证据满足 FR/NFR 的开发/测试环境部分；部分符合（开发态缺口）：存在开发态缺口 Issue 或需 M5-05 复核/补验；目标达标移交 M6：开发态代码路径/证据已具备但目标环境硬指标按设计边界归 M6；正式豁免：按 ADR 记录的受控替代 |
-| 关联 | [m5-acceptance.md](m5-acceptance.md)、[milestone-5-issues.md](milestone-5-issues.md)、开发态缺口 Issue #306/#307/#319（#317 已通过 `/overview`、`/models` 页面补齐并关闭，见 runbook §4.62；#318 已于 2026-12-25 完成本地 K3s staging 复验并关闭） |
+| 关联 | [m5-acceptance.md](m5-acceptance.md)、[milestone-5-issues.md](milestone-5-issues.md)、开发态缺口 Issue #307/#319（#306 业务明细双语与 FR-POR-03 SSE 等价性已于 2026-12-25 复核并关闭，见 runbook §4.63、ADR-0012；#317 已通过 `/overview`、`/models` 页面补齐并关闭，见 runbook §4.62；#318 已完成本地 K3s staging 复验并关闭） |
 
 ## 1. 功能需求（FR）追溯
 
@@ -70,8 +70,8 @@
 | FR-OBS-01 | 提供指标、结构化日志与全链路追踪，`trace_id` 贯穿 HTTP/gRPC/消息 | 5.13、11.1–11.3 | 控制面/数据面指标、结构化日志、trace 传播与脱敏（`internal/observability`、Actuator/Prometheus）、Prometheus 记录/告警规则与 Grafana SLO 看板；M4-04 `slo.yaml`/SLO 服务/冻结闸门；runbook §4.38/§4.58 | `go test -race ./...`、`mvn -B verify`、`python3 -m unittest scripts/release/test_observability.py`（5 tests）；`make verify-strict` PASS | 符合（开发态） | 目标环境 APM/外部告警通道与真实流量 SLO 校准归 M6-04 |
 | FR-OBS-02 | 提供 SLO 看板、错误预算与基于 SLO 的告警 | 5.13、11.1–11.3 | 控制面/数据面指标、结构化日志、trace 传播与脱敏（`internal/observability`、Actuator/Prometheus）、Prometheus 记录/告警规则与 Grafana SLO 看板；M4-04 `slo.yaml`/SLO 服务/冻结闸门；runbook §4.38/§4.58 | `go test -race ./...`、`mvn -B verify`、`python3 -m unittest scripts/release/test_observability.py`（5 tests）；`make verify-strict` PASS | 符合（开发态） | 目标环境 APM/外部告警通道与真实流量 SLO 校准归 M6-04 |
 | FR-POR-01 | 门户提供全球态势、区域视图、设备、规则、策略、名单、告警、报表、审计、用户管理页面 | 5.12 | 门户 `/overview`（态势 KPI/区域地理分布/设备类型分布/合规趋势/实时告警流，Δ#317）、`/models`（模型版本/路由/灰度/漂移治理，Δ#317）、`/devices`、`/compliance-results`、`/actions`、`/alerts`、`/rules`、`/policies`、`/configs`、`/lists`、`/federation`（区域态势与联邦聚合）、`/autonomy`、`/audit`、`/reports`、`/access`、`/datasources`、`/settings`、`/runtime`；用户管理按 ADR-0011 为 IdP 组映射只读概览 | `pnpm test`（M5 基线 142 tests；#317 新增态势/模型 6 tests 后 150 tests）、`pnpm test:e2e:states`（M5 基线 85 passed；#317 新增五态/axe/m5-pages 场景）、`make verify-strict` PASS | 符合（开发态，#317 已补齐并关闭） | 生产门户验收 M6-08；#317 已关闭（runbook §4.62） |
-| FR-POR-02 | 门户支持品牌、主题、文案可配置化 | 5.12 | 门户 React 页面（/overview、/models、/devices、/compliance-results、/actions、/alerts、/rules、/policies、/configs、/lists、/federation、/autonomy、/audit、/reports、/access、/datasources、/settings、/runtime）；M4-05 品牌/主题/文案/SSE/时区/双语与 `contracts/openapi/portal.yaml`；V17；ADR-0012；runbook §4.6/§4.59/§4.62 | `pnpm lint/typecheck/test/build`（142 tests）、`pnpm test:e2e:states -- --workers=2`（85 passed，含 axe）、控制面集成/SSE 测试；`make verify-strict` PASS | 符合（开发态） | SSE 等价性/明细双语见 #306（M5-05 后继续跟踪）；§5.12 增强页 #317 已关闭；生产门户验收 M6-08 |
-| FR-POR-03 | 门户支持实时推送与断线重连（WebSocket） | 5.12 | 控制面 SSE `GET /api/v1/bff/events`（当前租户/区域告警/处置/节点摘要、无 L3 明细、无权限 JSON 403）；前端 `useRealtimeEvents` 按 eventId 去重、1s–30s 退避重连、连续 3 次失败轮询降级；ADR-0012 记录 SSE 替代 WebSocket 的决策；runbook §4.59 | 控制面 `EventStreamControllerIntegrationTest`（SSE 摘要、L3 不泄露、无权限 403）、前端 `useRealtimeEvents.test.ts`；`make verify-strict` PASS、Playwright 门户定制用例 | 部分符合（开发态缺口 #306：FR-POR-03 WebSocket 表述与 ADR-0012 SSE 等价性需 M5-05 确认或升级） | 按 ADR-0012 在 M5-05 给出等价性结论或另立 Issue 升级 WebSocket；生产代理长连接/心跳 M6-08 |
+| FR-POR-02 | 门户支持品牌、主题、文案可配置化 | 5.12 | 门户 React 页面（/overview、/models、/devices、/compliance-results、/actions、/alerts、/rules、/policies、/configs、/lists、/federation、/autonomy、/audit、/reports、/access、/datasources、/settings、/runtime）；M4-05 品牌/主题/文案/SSE/时区/双语与 `contracts/openapi/portal.yaml`；V17；ADR-0012；runbook §4.6/§4.59/§4.62 | `pnpm lint/typecheck/test/build`（142 tests）、`pnpm test:e2e:states -- --workers=2`（85 passed，含 axe）、控制面集成/SSE 测试；`make verify-strict` PASS | 符合（开发态） | 明细双语与 SSE 等价性已于 #306 补齐并关闭（runbook §4.63）；§5.12 增强页 #317 已关闭；生产门户验收 M6-08 |
+| FR-POR-03 | 门户支持实时推送与断线重连（WebSocket） | 5.12 | 控制面 SSE `GET /api/v1/bff/events`（当前租户/区域告警/处置/节点摘要、无 L3 明细、无权限 JSON 403）；前端 `useRealtimeEvents` 按 eventId 去重、1s–30s 退避重连、连续 3 次失败轮询降级；ADR-0012 决策与 M5-05/#306 等价性复核结论（SSE 等价满足单向实时推送/重连/去重/轮询降级，无双向实时命令需求）；runbook §4.59/§4.63 | 控制面 `EventStreamControllerIntegrationTest`（SSE 摘要、L3 不泄露、无权限 403）、前端 `useRealtimeEvents.test.ts`；`make verify-strict` PASS、Playwright 门户定制用例 | 符合（开发态，ADR-0012 SSE 等价性复核通过 #306） | 目标环境代理长连接/心跳与多副本负载均衡 M6-08；如未来出现双向实时需求另立 Issue/ADR 评估 WebSocket |
 
 ## 2. 非功能需求（NFR）追溯
 
@@ -96,7 +96,7 @@
 | NFR-MNT-03 | 可维护性 | 4.8、11、12.4 | 恢复脚本/runbook/回滚流程、覆盖率门禁（控制面 JaCoCo ≥70%、算法 85.41%、数据面 coverage 脚本）、PR/G4 门禁；`docs/disaster-recovery.md` | `make verify-strict` PASS、`bash scripts/release/test-migrations.sh` PASS、`helm lint` PASS；CI `coverage` job PASS | 符合（开发态流程/门禁；目标 MTTR/演练移交 M6-06） | 目标环境恢复演练与发布现场回滚归 M6-06/M6-09 |
 | NFR-EXT-01 | 可扩展性 | 4.8、11.4 | 采集插件 SPI（`internal/ingest/plugin`：注册/启停/状态/配置热更新/进程内与进程外插件）与适配器扩展；新增采集协议不改核心 | `go test -race ./...`（插件 SPI/进程插件测试）、`make verify-strict` PASS；M4-09 PR #298 | 符合（开发态） | 真实厂商设备/采集器联调归 M6-07 |
 | NFR-PRT-01 | 可移植性 | 4.8、12.4、11.4 | Helm Chart、K3s 单节点 staging 清单与迁移 Job；M1/M2/M5-02 本地 K3s/k3d staging 验证见 `docs/staging-k3s.md` §11–§12：当前基线 `main@6e3ca36` 三角色部署、控制面 17 / 区域 35 迁移与重复部署幂等、四类真实 smoke（主链/授权/Web 6+85/恢复）全部 PASS（#318 已关闭） | `helm lint deploy/helm/*`、`python3 scripts/release/test_helm.py`（25 tests）、`test_k3s_single.py`（8）、`test_release_scripts.py`（9）、`bash scripts/release/test-migrations.sh`（17/35）、`deploy-staging.sh`+`smoke-staging.sh`（`DEPLOY_RC=0`）、`make verify-strict` PASS | 符合（开发态，含 M5-02 本地 K3s staging 重部署与四类 smoke 复验） | 目标 K8s/K3s 集群部署、多节点/跨 zone、Ingress/TLS 归 M6-02 |
-| NFR-I18N-01 | 国际化 | 1.6、5.12 | 门户外壳/导航/页面标题/登录页/门户配置面板/实时状态与可配置文案支持 zh-CN/en-US；UTC 存储、IANA 时区本地展示并标注偏移；业务明细表格/弹窗逐字段文案仍为中文 | 前端 142 tests（i18n/时区/主题/SSE/面板）、Playwright 门户定制与 axe 85 passed；`make verify-strict` PASS | 部分符合（开发态缺口 #306：业务明细字段双语未全量接入） | 明细双语补齐与 FR-POR-03 等价性归 #306/M5-05；生产门户 M6-08 |
+| NFR-I18N-01 | 国际化 | 1.6、5.12 | 门户外壳/导航/页面标题/登录页/门户配置面板/实时状态与可配置文案支持 zh-CN/en-US；UTC 存储、IANA 时区本地展示并标注偏移；业务明细 1884 条 UI 文案通过 `tr`/`localized` 与 `messages-en.ts` 英文词典双向接入（默认 zh-CN 回退源文案，术语口径统一）；runbook §4.59/§4.63 | 前端 154 tests（含 i18n 词典完整性/占位符校验与 BusinessI18n 业务页面双语回归）、Playwright states/axe（含门户英文业务明细与英文 axe 用例）；`make verify-strict` PASS | 符合（开发态，#306 已关闭） | 生产门户语言偏好/浏览器兼容矩阵 M6-08；新增页面文案同步补充 messages-en.ts |
 | NFR-COST-01 | 成本 | 10.1、12.2 | `scripts/release/cost_model.py` + 默认配置、`docs/cost-model.md`、优化清单与分摊口径；runbook §4.60 | `python3 -m unittest scripts/release/test_cost_model.py`（9 tests）、文档同步校验、`make verify-strict` PASS；默认单终端年化 6.61 CNY（开发态假设） | 符合（开发态参数化核算与优化清单） | 目标环境真实成本数据与评审目标归 M6-08 |
 
 ## 3. 统计与说明
@@ -112,7 +112,7 @@
   - 符合（开发态，AD/LDAP 直连按 ADR-0006 豁免）：1
   - 部分符合（外部设备依赖，移交 M6；非开发态 P0 功能缺陷）：1
   - 符合（开发态协议模拟器与持久化；现网 NAC 对接移交 M6-07）：1
-  - 部分符合（开发态缺口 #306：FR-POR-03 WebSocket 表述与 ADR-0012 SSE 等价性需 M5-05 确认或升级）：1
+  - 符合（开发态，ADR-0012 SSE 等价性复核通过 #306）：1
   - 部分符合（开发态低速率短时基线通过；高速探测未达标移交 #307/M6-05）：1
   - 部分符合（开发态低速率基线通过；高速探测未达标移交 #307/M6-05）：1
   - 部分符合（开发态容量模型与瓶颈定位完成；目标环境 50,000 EPS 验收移交 M6-05）：1
@@ -120,11 +120,11 @@
   - 部分符合（开发态容量模型与瓶颈清单完成；目标环境 ≥100,000 终端/≥20 区域验收移交 M6-05）：1
   - 符合（开发态本地 RLS/联邦聚合；目标现场合规审计移交 M6-07）：1
   - 符合（开发态，M5-02 本地 K3s staging 重部署与四类 smoke 复验 #318 已关闭）：1
-  - 部分符合（开发态缺口 #306：业务明细字段双语未全量接入）：1
+  - 符合（开发态，业务明细中英双语词典覆盖 #306）：1
   - 符合（开发态参数化核算与优化清单）：1
 
-> 2026-12-25 #318 关闭后汇总：81 条需求中 74 条符合（含开发态/ADR/目标环境 M6 边界说明）、7 条部分符合（#306、#307、#319 等缺口/移交 Issue；#317 已补齐 `/overview`、`/models` 页面并关闭）；无悬空需求、无未关闭开发态 P0 功能缺陷。
+> 2026-12-25 #306 关闭后汇总：81 条需求中 76 条符合（含开发态/ADR/目标环境 M6 边界说明）、5 条部分符合（#307、#319 等缺口/移交 Issue；#306、#317、#318 已关闭）；无悬空需求、无未关闭开发态 P0 功能缺陷。
 
-- 开发态缺口/移交清单：#306（门户明细双语与 FR-POR-03 SSE 等价性 M5-05 复核）、#307（容量模型瓶颈与 100/300 EPS 探测延迟未达标 M6-05）、#319（FR-ENF-02 真实多厂商设备适配矩阵，外部设备依赖移交 M6）；#317（§5.12 态势 KPI/地理分布/设备类型分布/合规趋势/实时告警流与模型治理页面增强）已于 2026-12-25 通过 [runbook §4.62](runbook.md#462-门户态势总览与模型治理页面317fr-por-01fr-ai-020304系统设计-512510) 实现并关闭；#318（M3/M4 变更后本地 K3s staging 重部署复验）已于 2026-12-25 通过 `docs/staging-k3s.md` §12 归档并关闭；无未关闭的开发态 P0 功能缺陷。
+- 开发态缺口/移交清单：#307（容量模型瓶颈与 100/300 EPS 探测延迟未达标 M6-05）、#319（FR-ENF-02 真实多厂商设备适配矩阵，外部设备依赖移交 M6）；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已于 2026-12-25 通过 [runbook §4.63](runbook.md#463-门户业务明细中英双语与-fr-por-03-sse-等价性复核306fr-por-0203nfr-i18n-01adr-0012) 与 ADR-0012 复核结论实现并关闭；#317（§5.12 态势 KPI/地理分布/设备类型分布/合规趋势/实时告警流与模型治理页面增强）已于 2026-12-25 通过 [runbook §4.62](runbook.md#462-门户态势总览与模型治理页面317fr-por-01fr-ai-020304系统设计-512510) 实现并关闭；#318（M3/M4 变更后本地 K3s staging 重部署复验）已于 2026-12-25 通过 `docs/staging-k3s.md` §12 归档并关闭；无未关闭的开发态 P0 功能缺陷。
 - 外部依赖/目标生产环境项（真实 3 区域、24h/72h 长稳、主备切换、真实 WORM/企业 IdP/KMS/APM/现网 NAC、目标硬件 10 万终端/50,000 EPS、正式发布门禁、等保测评/渗透）统一移交 M6，并在本矩阵各行「缺口/移交」列注明承接 M6 工作包。
-- 关键开发/测试环境证据入口：`make verify-strict`、`python3 scripts/check_docs.py`、`python3 scripts/contract_check.py --strict`、`helm lint deploy/helm/*`、`bash scripts/release/test-migrations.sh`（17/35）、本地 K3s staging `deploy-staging.sh`+`smoke-staging.sh`（#318，[staging-k3s.md](staging-k3s.md) §12）、前端 M5 基线 142 tests 与 Playwright states/axe 85 passed（#317 增量：态势总览/模型治理 6 tests、`/overview` 与 `/models` 五态/axe 及 `m5-pages.spec.ts` 3 用例，见 runbook §4.62）、控制面 361 tests、数据面 `go test -race ./...`、算法 23 tests/覆盖率 85.41%、M4-01 容量/性能与成本/可观测脚本测试；详见 [m5-acceptance.md](m5-acceptance.md)。
+- 关键开发/测试环境证据入口：`make verify-strict`、`python3 scripts/check_docs.py`、`python3 scripts/contract_check.py --strict`、`helm lint deploy/helm/*`、`bash scripts/release/test-migrations.sh`（17/35）、本地 K3s staging `deploy-staging.sh`+`smoke-staging.sh`（#318，[staging-k3s.md](staging-k3s.md) §12）、前端 154 tests（M5 基线 142 + #317 态势/模型 6 + #306 双语词典 4 + 业务页面双语 2）与 Playwright states/axe（含 #317 新增 `/overview`、`/models` 五态/axe、`m5-pages.spec.ts` 3 用例与 #306 英文业务明细/英文 axe 用例）、控制面 361 tests、数据面 `go test -race ./...`、算法 23 tests/覆盖率 85.41%、M4-01 容量/性能与成本/可观测脚本测试；详见 [m5-acceptance.md](m5-acceptance.md)。

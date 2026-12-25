@@ -1,3 +1,4 @@
+import { tr } from "./text";
 import {
   createContext,
   useCallback,
@@ -108,7 +109,7 @@ export function PortalProvider({
     try {
       const next = await getAuthSession();
       if (!roleFromServerRoles(next.roles)) {
-        setAuthError(new Error("服务端会话未返回有效角色，拒绝进入门户。"));
+        setAuthError(new Error(tr("服务端会话未返回有效角色，拒绝进入门户。")));
         setAuthStatus("error");
         return;
       }
@@ -203,7 +204,7 @@ export function PortalProvider({
     try {
       const next = await refreshAuthSession(session.csrfToken);
       if (!roleFromServerRoles(next.roles)) {
-        throw new Error("服务端会话未返回有效角色。");
+        throw new Error(tr("服务端会话未返回有效角色。"));
       }
       setSession(next);
       setSelectedRegionId(next.regionId);
@@ -232,7 +233,7 @@ export function PortalProvider({
       const result = await logoutAuthSession(session.csrfToken);
       setSession(null);
       setAuthStatus("unauthenticated");
-      setAuthMessage("已退出登录");
+      setAuthMessage(tr("已退出登录"));
       if (result.logoutUrl && typeof window !== "undefined") {
         window.location.assign(result.logoutUrl);
       }
@@ -280,7 +281,7 @@ export function PortalProvider({
     setRegion: async (nextRegionId) => {
       if (isOidc && session) {
         if (!sessionRegions.some((item) => item.id === nextRegionId)) {
-          throw new Error("请求区域不在服务端会话授权范围内。");
+          throw new Error(tr("请求区域不在服务端会话授权范围内。"));
         }
         setSelectedRegionId(nextRegionId);
         try {
@@ -321,7 +322,7 @@ export function PortalProvider({
 export function usePortal(): PortalContextValue {
   const value = useContext(PortalContext);
   if (!value) {
-    throw new Error("usePortal 必须在 PortalProvider 内使用");
+    throw new Error(tr("usePortal 必须在 PortalProvider 内使用"));
   }
   return value;
 }

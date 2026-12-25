@@ -20,13 +20,21 @@ test("@states @security 门户语言与时区切换并展示实时连接状态",
   await expect(page.getByRole("link", { name: "Devices", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Devices", exact: true })).toBeVisible();
   await expect(page.locator("#locale-switch")).toHaveAttribute("aria-label", "Language");
+  await expect(page.getByRole("table", { name: "Device asset list", exact: true })).toBeVisible();
+  await expect(page.getByText("Device summary", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /View plaintext/ }).first()).toBeVisible();
 
   await page.locator("#timezone-switch").selectOption("UTC");
   await expect(page.locator("#timezone-switch")).toHaveValue("UTC");
   await expect(page.getByText(/（UTC）/).first()).toBeVisible();
 
+  await page.getByRole("link", { name: "Alerts", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Alert Center", exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Alert list", exact: true })).toBeVisible();
+
   await page.locator("#locale-switch").selectOption("zh-CN");
-  await expect(page.getByRole("heading", { level: 2, name: "设备资产", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "告警中心", exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "告警列表", exact: true })).toBeVisible();
   await expect(page.locator("#timezone-switch")).toHaveValue("UTC");
 });
 

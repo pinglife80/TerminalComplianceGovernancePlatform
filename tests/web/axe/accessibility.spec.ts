@@ -31,3 +31,28 @@ for (const fixture of PAGE_FIXTURES) {
     ).toEqual([]);
   });
 }
+
+test("@states @axe 英文业务明细页面无 WCAG 2.1 A/AA 违规", async ({ page }, testInfo) => {
+  await openMockedPage(page, "/overview");
+  await page.locator("#locale-switch").selectOption("en-US");
+  await expect(page.getByRole("heading", { name: "Situation Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Regional distribution", exact: true })).toBeVisible();
+
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  await testInfo.attach("overview-en-axe.json", {
+    contentType: "application/json",
+    body: JSON.stringify(result.violations, null, 2),
+  });
+  expect(
+    result.violations.map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes.map((node) => ({
+        target: node.target,
+        failureSummary: node.failureSummary,
+      })),
+    })),
+  ).toEqual([]);
+});

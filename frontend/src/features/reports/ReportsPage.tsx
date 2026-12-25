@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -43,18 +44,18 @@ import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
 
-const SCHEDULE_OPTIONS = [
+const SCHEDULE_OPTIONS = localized([
   { value: "HOURLY", label: "每小时（HOURLY）" },
   { value: "DAILY", label: "每天（DAILY）" },
   { value: "WEEKLY", label: "每周（WEEKLY）" },
-];
+]);
 
-const CHANNEL_OPTIONS = [
+const CHANNEL_OPTIONS = localized([
   { value: "LOG", label: "聚合摘要日志（LOG）" },
   { value: "WEBHOOK", label: "Webhook 投递（WEBHOOK）" },
   { value: "EMAIL", label: "聚合摘要邮件（EMAIL）" },
   { value: "IM", label: "即时通讯 Webhook（IM）" },
-];
+]);
 
 const SUBSCRIPTION_STATUS_COLORS: Record<string, string> = {
   SUCCEEDED: "green",
@@ -73,30 +74,30 @@ function formatRate(value: number | null | undefined): string {
 function reportFailure(error: unknown): { title: string; description: string; auditLink?: string } {
   if (error instanceof PortalForbiddenError) {
     return {
-      title: "无权限或越域（403）",
-      description: `${error.message}。报表仅允许当前租户/区域范围访问，控制面已写入 DENY 审计。`,
+      title: tr("无权限或越域（403）"),
+      description: tr("__p0__。报表仅允许当前租户/区域范围访问，控制面已写入 DENY 审计。", { p0: error.message }),
       auditLink: "/audit?action=access",
     };
   }
   if (error instanceof PortalValidationError) {
-    return { title: "请求参数校验失败（422）", description: error.message };
+    return { title: tr("请求参数校验失败（422）"), description: error.message };
   }
   if (error instanceof PortalTimeoutError) {
     return {
-      title: "区域报表聚合超时（504）",
-      description: "可重试或缩小时间范围；报表聚合在区域只读事务内执行。",
+      title: tr("区域报表聚合超时（504）"),
+      description: tr("可重试或缩小时间范围；报表聚合在区域只读事务内执行。"),
     };
   }
   if (error instanceof PortalUnavailableError) {
     return {
-      title: "区域报表依赖不可用（503）",
-      description: `${error.message}；不会返回跨区域明细。`,
+      title: tr("区域报表依赖不可用（503）"),
+      description: tr("__p0__；不会返回跨区域明细。", { p0: error.message }),
     };
   }
   if (error instanceof PortalApiError && error.status === 404) {
-    return { title: "资源不存在（404）", description: error.message };
+    return { title: tr("资源不存在（404）"), description: error.message };
   }
-  return { title: "报表与订阅操作失败", description: errorMessage(error, "请稍后重试。") };
+  return { title: tr("报表与订阅操作失败"), description: errorMessage(error, tr("请稍后重试。")) };
 }
 
 export default function ReportsPage() {
@@ -174,7 +175,7 @@ export default function ReportsPage() {
     onSuccess: (data) => {
       setReportState({ scope, data });
       setNotice(
-        `报表已生成：规则维度 ${data.total} 条，合规率 ${formatRate(data.summary.complianceRate)}，覆盖率 ${formatRate(data.summary.coverageRate)}。`,
+        tr("报表已生成：规则维度 __p0__ 条，合规率 __p1__，覆盖率 __p2__。", { p0: data.total, p1: formatRate(data.summary.complianceRate), p2: formatRate(data.summary.coverageRate) }),
       );
     },
   });
@@ -205,7 +206,7 @@ export default function ReportsPage() {
       }),
     onSuccess: (outcome) => {
       setExportState({ scope, data: outcome.data });
-      setNotice(`报表已导出：exportId ${outcome.data.exportId}，审批编号 ${outcome.data.approvalId}。`);
+      setNotice(tr("报表已导出：exportId __p0__，审批编号 __p1__。", { p0: outcome.data.exportId, p1: outcome.data.approvalId }));
     },
   });
 
@@ -256,9 +257,9 @@ export default function ReportsPage() {
       }),
     onSuccess: (outcome) => {
       setNotice(
-        `已创建订阅「${outcome.data.name}」：周期 ${outcome.data.schedule}，时区 ${outcome.data.timezone}，下次投递 ${outcome.data.nextRunAt ? formatDateTime(outcome.data.nextRunAt) : "已停用"}。`,
+        tr("已创建订阅「__p0__」：周期 __p1__，时区 __p2__，下次投递 __p3__。", { p0: outcome.data.name, p1: outcome.data.schedule, p2: outcome.data.timezone, p3: outcome.data.nextRunAt ? formatDateTime(outcome.data.nextRunAt) : tr("已停用") }),
       );
-      message.success("报表订阅已创建");
+      message.success(tr("报表订阅已创建"));
       resetSubscriptionForm();
       setSubPage(1);
       invalidateSubscriptions();
@@ -291,8 +292,8 @@ export default function ReportsPage() {
         },
       }),
     onSuccess: (outcome) => {
-      setNotice(`订阅「${outcome.data.name}」已更新（版本 v${outcome.data.version}）。`);
-      message.success("报表订阅已更新");
+      setNotice(tr("订阅「__p0__」已更新（版本 v__p1__）。", { p0: outcome.data.name, p1: outcome.data.version }));
+      message.success(tr("报表订阅已更新"));
       resetSubscriptionForm();
       invalidateSubscriptions();
     },
@@ -307,17 +308,17 @@ export default function ReportsPage() {
       const failed = run.status === "FAILED";
       setNotice(
         failed
-          ? `投递失败（尝试 ${run.attempt}/${run.maxAttempts}）：${run.lastError ?? "未知错误"}；已触发告警并写入审计。`
+          ? tr("投递失败（尝试 __p0__/__p1__）：__p2__；已触发告警并写入审计。", { p0: run.attempt, p1: run.maxAttempts, p2: run.lastError ?? tr("未知错误") })
           : run.status === "RETRYING"
-            ? `投递失败，已进入重试（第 ${run.attempt} 次尝试）：${run.lastError ?? "未知错误"}；下次重试 ${run.nextAttemptAt ? formatDateTime(run.nextAttemptAt) : "—"}。`
-            : `投递成功（尝试 ${run.attempt}/${run.maxAttempts}）：合规率 ${formatRate(run.summary?.complianceRate)}，覆盖率 ${formatRate(run.summary?.coverageRate)}。`,
+            ? tr("投递失败，已进入重试（第 __p0__ 次尝试）：__p1__；下次重试 __p2__。", { p0: run.attempt, p1: run.lastError ?? tr("未知错误"), p2: run.nextAttemptAt ? formatDateTime(run.nextAttemptAt) : "—" })
+            : tr("投递成功（尝试 __p0__/__p1__）：合规率 __p2__，覆盖率 __p3__。", { p0: run.attempt, p1: run.maxAttempts, p2: formatRate(run.summary?.complianceRate), p3: formatRate(run.summary?.coverageRate) }),
       );
       if (failed) {
-        message.error("投递失败，已耗尽重试并告警");
+        message.error(tr("投递失败，已耗尽重试并告警"));
       } else if (run.status === "RETRYING") {
-        message.warning("投递失败，已进入重试队列");
+        message.warning(tr("投递失败，已进入重试队列"));
       } else {
-        message.success("报表订阅投递成功");
+        message.success(tr("报表订阅投递成功"));
       }
       setSelectedSubscription({
         scope,
@@ -401,19 +402,19 @@ export default function ReportsPage() {
   const ruleColumns: DataTableColumn<RuleReport>[] = [
     {
       key: "ruleId",
-      title: "规则 ID",
+      title: tr("规则 ID"),
       width: 150,
       render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
     },
     {
       key: "ruleVersion",
-      title: "版本",
+      title: tr("版本"),
       width: 80,
       render: (record) => record.ruleVersion,
     },
     {
       key: "total",
-      title: "检测数",
+      title: tr("检测数"),
       width: 90,
       render: (record) => record.total,
     },
@@ -437,13 +438,13 @@ export default function ReportsPage() {
     },
     {
       key: "complianceRate",
-      title: "合规率",
+      title: tr("合规率"),
       width: 100,
       render: (record) => formatRate(record.complianceRate),
     },
     {
       key: "actionTotal",
-      title: "处置数",
+      title: tr("处置数"),
       width: 90,
       render: (record) => record.actionTotal,
     },
@@ -461,13 +462,13 @@ export default function ReportsPage() {
     },
     {
       key: "enforcementRate",
-      title: "处置率",
+      title: tr("处置率"),
       width: 100,
       render: (record) => formatRate(record.enforcementRate),
     },
     {
       key: "falsePositiveRate",
-      title: "误报率",
+      title: tr("误报率"),
       width: 100,
       render: (record) => formatRate(record.falsePositiveRate),
     },
@@ -476,38 +477,38 @@ export default function ReportsPage() {
   const comparisonColumns: DataTableColumn<RegionComparison["regions"][number]>[] = [
     {
       key: "region",
-      title: "区域",
+      title: tr("区域"),
       width: 160,
       render: (record) =>
-        record.regionId === region.id ? `${regionName(record.regionId)}（当前）` : regionName(record.regionId),
+        record.regionId === region.id ? tr("__p0__（当前）", { p0: regionName(record.regionId) }) : regionName(record.regionId),
     },
     {
       key: "complianceRate",
-      title: "合规率",
+      title: tr("合规率"),
       width: 100,
       render: (record) => formatRate(record.summary.complianceRate),
     },
     {
       key: "coverageRate",
-      title: "覆盖率",
+      title: tr("覆盖率"),
       width: 100,
       render: (record) => formatRate(record.summary.coverageRate),
     },
     {
       key: "enforcementRate",
-      title: "处置率",
+      title: tr("处置率"),
       width: 100,
       render: (record) => formatRate(record.summary.enforcementRate),
     },
     {
       key: "falsePositiveRate",
-      title: "误报率",
+      title: tr("误报率"),
       width: 100,
       render: (record) => formatRate(record.summary.falsePositiveRate),
     },
     {
       key: "capturedAt",
-      title: "快照时间",
+      title: tr("快照时间"),
       width: 190,
       render: (record) => formatDateTime(record.capturedAt),
     },
@@ -516,7 +517,7 @@ export default function ReportsPage() {
   const subscriptionColumns: DataTableColumn<ReportSubscription>[] = [
     {
       key: "name",
-      title: "订阅名称",
+      title: tr("订阅名称"),
       width: 160,
       render: (record) => (
         <Space direction="vertical" size={0}>
@@ -529,40 +530,40 @@ export default function ReportsPage() {
     },
     {
       key: "schedule",
-      title: "周期 / 时区",
+      title: tr("周期 / 时区"),
       width: 150,
       render: (record) => `${record.schedule} / ${record.timezone}`,
     },
     {
       key: "channel",
-      title: "通道 / 规则",
+      title: tr("通道 / 规则"),
       width: 170,
       render: (record) => (
         <Space direction="vertical" size={0}>
           <span>{record.channel}</span>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {record.ruleId ? `规则 ${record.ruleId}` : "全部规则"}
+            {record.ruleId ? tr("规则 __p0__", { p0: record.ruleId }) : tr("全部规则")}
           </Typography.Text>
         </Space>
       ),
     },
     {
       key: "enabled",
-      title: "状态",
+      title: tr("状态"),
       width: 110,
       render: (record) => (
-        <Tag color={record.enabled ? "green" : "default"}>{record.enabled ? "启用" : "停用"}</Tag>
+        <Tag color={record.enabled ? "green" : "default"}>{record.enabled ? tr("启用") : tr("停用")}</Tag>
       ),
     },
     {
       key: "next",
-      title: "下次投递",
+      title: tr("下次投递"),
       width: 190,
       render: (record) => (record.nextRunAt ? formatDateTime(record.nextRunAt) : "—"),
     },
     {
       key: "last",
-      title: "最近投递",
+      title: tr("最近投递"),
       width: 190,
       render: (record) => (
         <Space direction="vertical" size={0}>
@@ -577,7 +578,7 @@ export default function ReportsPage() {
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 260,
       render: (record) => (
         <Space wrap>
@@ -587,18 +588,16 @@ export default function ReportsPage() {
             loading={runMutation.isPending && runMutation.variables === record.subscriptionId}
             onClick={() => runMutation.mutate(record.subscriptionId)}
           >
-            立即投递
-          </Button>
+            {tr("立即投递")}</Button>
           <Button
             size="small"
             disabled={!canWrite}
             onClick={() => toggleSubscription(record)}
           >
-            {record.enabled ? "停用" : "启用"}
+            {record.enabled ? tr("停用") : tr("启用")}
           </Button>
           <Button size="small" disabled={!canWrite} onClick={() => startEdit(record)}>
-            编辑
-          </Button>
+            {tr("编辑")}</Button>
           <Button
             size="small"
             onClick={() => {
@@ -610,8 +609,7 @@ export default function ReportsPage() {
               setRunsPage(1);
             }}
           >
-            运行记录
-          </Button>
+            {tr("运行记录")}</Button>
         </Space>
       ),
     },
@@ -620,7 +618,7 @@ export default function ReportsPage() {
   const runColumns: DataTableColumn<ReportSubscriptionRun>[] = [
     {
       key: "status",
-      title: "状态",
+      title: tr("状态"),
       width: 120,
       render: (record) => (
         <Tag color={SUBSCRIPTION_STATUS_COLORS[record.status] ?? "default"}>{record.status}</Tag>
@@ -628,37 +626,37 @@ export default function ReportsPage() {
     },
     {
       key: "trigger",
-      title: "触发方式",
+      title: tr("触发方式"),
       width: 100,
       render: (record) => record.trigger,
     },
     {
       key: "attempt",
-      title: "尝试次数",
+      title: tr("尝试次数"),
       width: 100,
       render: (record) => `${record.attempt} / ${record.maxAttempts}`,
     },
     {
       key: "createdAt",
-      title: "创建时间",
+      title: tr("创建时间"),
       width: 190,
       render: (record) => formatDateTime(record.createdAt),
     },
     {
       key: "nextAttemptAt",
-      title: "下次重试",
+      title: tr("下次重试"),
       width: 190,
       render: (record) => (record.nextAttemptAt ? formatDateTime(record.nextAttemptAt) : "—"),
     },
     {
       key: "lastError",
-      title: "失败摘要（脱敏）",
+      title: tr("失败摘要（脱敏）"),
       width: 240,
       render: (record) => record.lastError ?? "—",
     },
     {
       key: "summary",
-      title: "合规率 / 覆盖率",
+      title: tr("合规率 / 覆盖率"),
       width: 160,
       render: (record) =>
         record.summary
@@ -674,7 +672,7 @@ export default function ReportsPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.reports"
-        description={`按租户/区域/规则维度出具合规率、覆盖率、处置率与误报率，支持同租户区域对比聚合与定时订阅投递。当前数据范围：${tenant.name} / ${region.name}。`}
+        description={tr("按租户/区域/规则维度出具合规率、覆盖率、处置率与误报率，支持同租户区域对比聚合与定时订阅投递。当前数据范围：__p0__ / __p1__。", { p0: tenant.name, p1: region.name })}
         extra={
           <Button
             type="primary"
@@ -682,23 +680,19 @@ export default function ReportsPage() {
             loading={reportMutation.isPending}
             onClick={() => loadReport(1)}
           >
-            查询报表
-          </Button>
+            {tr("查询报表")}</Button>
         }
       />
 
       <Alert
         type="info"
         showIcon
-        message="报表口径与边界"
+        message={tr("报表口径与边界")}
         description={
           <Space direction="vertical" size={2}>
             <span>
-              报表仅返回聚合指标与规则维度，不包含设备、IP、MAC、主机名等明细；误报率为独立误报标记口径
-              （被标记为误报的 FAIL 结果数 / FAIL 结果总数）。查询、导出与订阅投递均写入控制面审计；区域聚合在只读事务内按 RLS
-              执行。
-            </span>
-            <Link to="/audit?action=report.compliance.query">查看报表查询审计</Link>
+              {tr("报表仅返回聚合指标与规则维度，不包含设备、IP、MAC、主机名等明细；误报率为独立误报标记口径 （被标记为误报的 FAIL 结果数 / FAIL 结果总数）。查询、导出与订阅投递均写入控制面审计；区域聚合在只读事务内按 RLS 执行。")}</span>
+            <Link to="/audit?action=report.compliance.query">{tr("查看报表查询审计")}</Link>
           </Space>
         }
       />
@@ -707,8 +701,8 @@ export default function ReportsPage() {
         <Alert
           type="warning"
           showIcon
-          message="当前角色无报表读取权限"
-          description="查询报表需要 report:read 权限。"
+          message={tr("当前角色无报表读取权限")}
+          description={tr("查询报表需要 report:read 权限。")}
         />
       ) : null}
 
@@ -721,7 +715,7 @@ export default function ReportsPage() {
             <Space direction="vertical" size={2}>
               <span>{failure.description}</span>
               {failure.auditLink ? (
-                <Link to={failure.auditLink}>查看访问拒绝审计</Link>
+                <Link to={failure.auditLink}>{tr("查看访问拒绝审计")}</Link>
               ) : null}
             </Space>
           }
@@ -733,18 +727,18 @@ export default function ReportsPage() {
           type="success"
           showIcon
           closable
-          message="最近一次报表操作"
+          message={tr("最近一次报表操作")}
           description={notice}
           onClose={() => setNotice(null)}
         />
       ) : null}
 
-      <Card size="small" title="查询条件">
+      <Card size="small" title={tr("查询条件")}>
         <Space wrap size={12}>
           <Space direction="vertical" size={2}>
-            <span>起始时间（RFC3339，可选）</span>
+            <span>{tr("起始时间（RFC3339，可选）")}</span>
             <Input
-              aria-label="报表起始时间"
+              aria-label={tr("报表起始时间")}
               value={fromInput}
               onChange={(event) => setFromInput(event.target.value)}
               placeholder="2026-12-23T00:00:00Z"
@@ -752,9 +746,9 @@ export default function ReportsPage() {
             />
           </Space>
           <Space direction="vertical" size={2}>
-            <span>结束时间（RFC3339，可选）</span>
+            <span>{tr("结束时间（RFC3339，可选）")}</span>
             <Input
-              aria-label="报表结束时间"
+              aria-label={tr("报表结束时间")}
               value={toInput}
               onChange={(event) => setToInput(event.target.value)}
               placeholder="2026-12-24T00:00:00Z"
@@ -762,9 +756,9 @@ export default function ReportsPage() {
             />
           </Space>
           <Space direction="vertical" size={2}>
-            <span>展示时区（IANA）</span>
+            <span>{tr("展示时区（IANA）")}</span>
             <Input
-              aria-label="报表时区"
+              aria-label={tr("报表时区")}
               value={timezoneInput}
               onChange={(event) => setTimezoneInput(event.target.value)}
               placeholder="Asia/Shanghai"
@@ -773,20 +767,20 @@ export default function ReportsPage() {
             />
           </Space>
           <Space direction="vertical" size={2}>
-            <span>规则 ID（可选）</span>
+            <span>{tr("规则 ID（可选）")}</span>
             <Input
-              aria-label="报表规则 ID"
+              aria-label={tr("报表规则 ID")}
               value={ruleIdInput}
               onChange={(event) => setRuleIdInput(event.target.value)}
-              placeholder="例如 R-USB-001"
+              placeholder={tr("例如 R-USB-001")}
               style={{ width: 180 }}
               maxLength={128}
             />
           </Space>
           <Space direction="vertical" size={2}>
-            <span>每页规则行数</span>
+            <span>{tr("每页规则行数")}</span>
             <FilterSelect
-              ariaLabel="每页规则行数"
+              ariaLabel={tr("每页规则行数")}
               placeholder="20"
               value={String(reportPageSize)}
               options={[
@@ -806,8 +800,7 @@ export default function ReportsPage() {
               loading={reportMutation.isPending}
               onClick={() => loadReport(1)}
             >
-              查询报表
-            </Button>
+              {tr("查询报表")}</Button>
           </Space>
         </Space>
       </Card>
@@ -817,56 +810,56 @@ export default function ReportsPage() {
           <Alert
             type="success"
             showIcon
-            message="仅返回聚合指标"
-            description={`租户 ${report.tenantId} / 区域 ${regionName(report.regionId)}；时区 ${report.timezone}；本地时间窗口 ${report.fromLocal} 至 ${report.toLocal}；生成时间 ${formatDateTime(report.generatedAt)}。`}
+            message={tr("仅返回聚合指标")}
+            description={tr("租户 __p0__ / 区域 __p1__；时区 __p2__；本地时间窗口 __p3__ 至 __p4__；生成时间 __p5__。", { p0: report.tenantId, p1: regionName(report.regionId), p2: report.timezone, p3: report.fromLocal, p4: report.toLocal, p5: formatDateTime(report.generatedAt) })}
           />
-          <Card size="small" title="汇总指标">
+          <Card size="small" title={tr("汇总指标")}>
             <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} bordered>
-              <Descriptions.Item label="合规率">
+              <Descriptions.Item label={tr("合规率")}>
                 {formatRate(report.summary.complianceRate)}
               </Descriptions.Item>
-              <Descriptions.Item label="覆盖率">
+              <Descriptions.Item label={tr("覆盖率")}>
                 {formatRate(report.summary.coverageRate)}
               </Descriptions.Item>
-              <Descriptions.Item label="处置率">
+              <Descriptions.Item label={tr("处置率")}>
                 {formatRate(report.summary.enforcementRate)}
               </Descriptions.Item>
-              <Descriptions.Item label="误报率">
+              <Descriptions.Item label={tr("误报率")}>
                 {formatRate(report.summary.falsePositiveRate)}
               </Descriptions.Item>
-              <Descriptions.Item label="设备总数">
+              <Descriptions.Item label={tr("设备总数")}>
                 {report.summary.totalDevices}
               </Descriptions.Item>
-              <Descriptions.Item label="已评估设备">
+              <Descriptions.Item label={tr("已评估设备")}>
                 {report.summary.evaluatedDevices}
               </Descriptions.Item>
-              <Descriptions.Item label="检测结果总数">
+              <Descriptions.Item label={tr("检测结果总数")}>
                 {report.summary.complianceTotal}（PASS {report.summary.pass} / FAIL {report.summary.fail} / UNKNOWN{" "}
                 {report.summary.unknown}）
               </Descriptions.Item>
-              <Descriptions.Item label="处置总数">
+              <Descriptions.Item label={tr("处置总数")}>
                 {report.summary.actionTotal}（EFFECTIVE {report.summary.effective} / FAILED{" "}
                 {report.summary.failed} / ROLLED_BACK {report.summary.rolledBack}）
               </Descriptions.Item>
-              <Descriptions.Item label="告警总数">
-                {report.summary.alertTotal}（未关闭 {report.summary.alertOpen} / 已解决{" "}
-                {report.summary.alertResolved} / 已关闭 {report.summary.alertClosed}）
+              <Descriptions.Item label={tr("告警总数")}>
+                {report.summary.alertTotal}{tr("（未关闭 ")}{report.summary.alertOpen}{tr(" / 已解决")}{" "}
+                {report.summary.alertResolved}{tr(" / 已关闭 ")}{report.summary.alertClosed}）
               </Descriptions.Item>
-              <Descriptions.Item label="窗口（UTC）">
+              <Descriptions.Item label={tr("窗口（UTC）")}>
                 {formatDateTime(report.from)} — {formatDateTime(report.to)}
               </Descriptions.Item>
             </Descriptions>
             <Space direction="vertical" size={2} style={{ marginTop: 12 }}>
               {Object.entries(report.metricDefinitions).map(([key, definition]) => (
                 <Typography.Text key={key} type="secondary">
-                  口径 {key}：{definition}
+                  {tr("口径 ")}{key}：{definition}
                 </Typography.Text>
               ))}
             </Space>
           </Card>
-          <Card size="small" title={`规则维度（共 ${report.total} 条）`}>
+          <Card size="small" title={tr("规则维度（共 __p0__ 条）", { p0: report.total })}>
             <DataTable<RuleReport>
-              caption="合规报表规则维度"
+              caption={tr("合规报表规则维度")}
               columns={ruleColumns}
               rows={report.byRule}
               rowKey={(record) => `${record.ruleId}:${record.ruleVersion}`}
@@ -880,36 +873,33 @@ export default function ReportsPage() {
       ) : (
         <Card size="small">
           <Typography.Text type="secondary">
-            选择时间范围、时区与规则过滤条件后点击“查询报表”。返回结果仅包含聚合指标与规则维度统计，不包含任何设备明细。
-          </Typography.Text>
+            {tr("选择时间范围、时区与规则过滤条件后点击“查询报表”。返回结果仅包含聚合指标与规则维度统计，不包含任何设备明细。")}</Typography.Text>
         </Card>
       )}
 
       <Card
         size="small"
-        title="区域对比（同租户聚合快照）"
+        title={tr("区域对比（同租户聚合快照）")}
         extra={
           <Button
             disabled={!canRead}
             loading={comparisonMutation.isPending}
             onClick={() => comparisonMutation.mutate()}
           >
-            刷新区域对比
-          </Button>
+            {tr("刷新区域对比")}</Button>
         }
       >
         <Space direction="vertical" size="small" style={{ width: "100%" }}>
           <Typography.Text type="secondary">
-            对比数据来自同租户各区域的聚合快照，仅含指标不含明细；非 ADMIN 仅可见当前会话区域，ADMIN 可见同租户其他区域聚合快照。
-          </Typography.Text>
+            {tr("对比数据来自同租户各区域的聚合快照，仅含指标不含明细；非 ADMIN 仅可见当前会话区域，ADMIN 可见同租户其他区域聚合快照。")}</Typography.Text>
           {comparison ? (
             <>
               <Typography.Text>
-                对比范围：{comparison.scope === "TENANT" ? "同租户全区域聚合" : "当前会话区域"}（
-                {comparison.regions.length} 个区域），生成时间 {formatDateTime(comparison.generatedAt)}
+                {tr("对比范围：")}{comparison.scope === "TENANT" ? tr("同租户全区域聚合") : tr("当前会话区域")}（
+                {comparison.regions.length}{tr(" 个区域），生成时间 ")}{formatDateTime(comparison.generatedAt)}
               </Typography.Text>
               <DataTable<RegionComparison["regions"][number]>
-                caption="区域对比聚合"
+                caption={tr("区域对比聚合")}
                 columns={comparisonColumns}
                 rows={comparison.regions}
                 rowKey={(record) => record.regionId}
@@ -920,44 +910,44 @@ export default function ReportsPage() {
               />
             </>
           ) : (
-            <Typography.Text type="secondary">尚未加载区域对比，点击“刷新区域对比”获取聚合快照。</Typography.Text>
+            <Typography.Text type="secondary">{tr("尚未加载区域对比，点击“刷新区域对比”获取聚合快照。")}</Typography.Text>
           )}
         </Space>
       </Card>
 
       <Card
         size="small"
-        title="报表导出（审批、用途、水印与签名）"
+        title={tr("报表导出（审批、用途、水印与签名）")}
       >
         <Space direction="vertical" size="small" style={{ width: "100%" }}>
           {!canExport ? (
             <Alert
               type="warning"
               showIcon
-              message="当前角色无报表导出权限"
-              description="报表导出需要 report:export 权限（对应 AUDITOR 或 ADMIN 角色）。"
+              message={tr("当前角色无报表导出权限")}
+              description={tr("报表导出需要 report:export 权限（对应 AUDITOR 或 ADMIN 角色）。")}
             />
           ) : null}
           <Space wrap size={12}>
             <Space direction="vertical" size={2}>
-              <span>审批编号</span>
+              <span>{tr("审批编号")}</span>
               <Input
-                aria-label="导出审批编号"
+                aria-label={tr("导出审批编号")}
                 value={approvalId}
                 onChange={(event) => setApprovalId(event.target.value)}
-                placeholder="例如 CHG-2026-010"
+                placeholder={tr("例如 CHG-2026-010")}
                 style={{ width: 200 }}
                 maxLength={128}
                 disabled={!canExport}
               />
             </Space>
             <Space direction="vertical" size={2}>
-              <span>导出用途</span>
+              <span>{tr("导出用途")}</span>
               <Input
-                aria-label="导出用途"
+                aria-label={tr("导出用途")}
                 value={purpose}
                 onChange={(event) => setPurpose(event.target.value)}
-                placeholder="例如 监管核查导出"
+                placeholder={tr("例如 监管核查导出")}
                 style={{ width: 260 }}
                 maxLength={200}
                 disabled={!canExport}
@@ -970,24 +960,22 @@ export default function ReportsPage() {
                 loading={exportMutation.isPending}
                 onClick={() => exportMutation.mutate()}
               >
-                导出报表
-              </Button>
+                {tr("导出报表")}</Button>
             </Space>
           </Space>
           {exported ? (
             <Alert
               type="success"
               showIcon
-              message="报表导出成功"
+              message={tr("报表导出成功")}
               description={
                 <Space direction="vertical" size={2}>
                   <span>
-                    exportId：{exported.exportId}；审批编号：{exported.approvalId}；用途：{exported.purpose}；导出人：
-                    {exported.exportedBy}
+                    exportId：{exported.exportId}{tr("；审批编号：")}{exported.approvalId}{tr("；用途：")}{exported.purpose}{tr("；导出人：")}{exported.exportedBy}
                   </span>
-                  <span>水印：{exported.watermark}</span>
+                  <span>{tr("水印：")}{exported.watermark}</span>
                   <span>
-                    {exported.signatureAlgorithm} 签名：{" "}
+                    {exported.signatureAlgorithm}{tr(" 签名：")}{" "}
                     <Typography.Text code title={exported.signature}>
                       {truncateHash(exported.signature)}
                     </Typography.Text>
@@ -999,36 +987,36 @@ export default function ReportsPage() {
         </Space>
       </Card>
 
-      <Card size="small" title="报表订阅与定时投递">
+      <Card size="small" title={tr("报表订阅与定时投递")}>
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           {!canWrite ? (
             <Alert
               type="warning"
               showIcon
-              message="当前角色只读"
-              description="创建/编辑订阅、启停与手动投递需要 report:write 权限（对应 OPERATOR 或 ADMIN 角色）。"
+              message={tr("当前角色只读")}
+              description={tr("创建/编辑订阅、启停与手动投递需要 report:write 权限（对应 OPERATOR 或 ADMIN 角色）。")}
             />
           ) : null}
 
-          <Card size="small" type="inner" title={editingId ? "编辑订阅" : "新建订阅"}>
+          <Card size="small" type="inner" title={editingId ? tr("编辑订阅") : tr("新建订阅")}>
             <Space wrap size={12}>
               <Space direction="vertical" size={2}>
-                <span>订阅名称</span>
+                <span>{tr("订阅名称")}</span>
                 <Input
-                  aria-label="订阅名称"
+                  aria-label={tr("订阅名称")}
                   value={subName}
                   onChange={(event) => setSubName(event.target.value)}
-                  placeholder="例如 每日合规日报"
+                  placeholder={tr("例如 每日合规日报")}
                   style={{ width: 200 }}
                   maxLength={128}
                   disabled={!canWrite}
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>调度周期</span>
+                <span>{tr("调度周期")}</span>
                 <FilterSelect
-                  ariaLabel="调度周期"
-                  placeholder="选择周期"
+                  ariaLabel={tr("调度周期")}
+                  placeholder={tr("选择周期")}
                   value={subSchedule}
                   options={SCHEDULE_OPTIONS}
                   onChange={(value) => setSubSchedule(value ?? "DAILY")}
@@ -1036,9 +1024,9 @@ export default function ReportsPage() {
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>时区（IANA）</span>
+                <span>{tr("时区（IANA）")}</span>
                 <Input
-                  aria-label="订阅时区"
+                  aria-label={tr("订阅时区")}
                   value={subTimezone}
                   onChange={(event) => setSubTimezone(event.target.value)}
                   placeholder="Asia/Shanghai"
@@ -1048,22 +1036,22 @@ export default function ReportsPage() {
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>规则 ID（可选）</span>
+                <span>{tr("规则 ID（可选）")}</span>
                 <Input
-                  aria-label="订阅规则 ID"
+                  aria-label={tr("订阅规则 ID")}
                   value={subRuleId}
                   onChange={(event) => setSubRuleId(event.target.value)}
-                  placeholder="不填则覆盖全部规则"
+                  placeholder={tr("不填则覆盖全部规则")}
                   style={{ width: 190 }}
                   maxLength={128}
                   disabled={!canWrite}
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>投递通道</span>
+                <span>{tr("投递通道")}</span>
                 <FilterSelect
-                  ariaLabel="投递通道"
-                  placeholder="选择通道"
+                  ariaLabel={tr("投递通道")}
+                  placeholder={tr("选择通道")}
                   value={subChannel}
                   options={CHANNEL_OPTIONS}
                   onChange={(value) => setSubChannel(value ?? "LOG")}
@@ -1073,18 +1061,18 @@ export default function ReportsPage() {
               <Space direction="vertical" size={2}>
                 <span>
                   {subChannel === "EMAIL"
-                    ? "邮箱收件人（EMAIL 必填，逗号分隔）"
+                    ? tr("邮箱收件人（EMAIL 必填，逗号分隔）")
                     : subChannel === "IM"
-                      ? "IM 地址（IM 必填）"
-                      : "Webhook 地址（WEBHOOK 必填）"}
+                      ? tr("IM 地址（IM 必填）")
+                      : tr("Webhook 地址（WEBHOOK 必填）")}
                 </span>
                 <Input
                   aria-label={
                     subChannel === "EMAIL"
-                      ? "邮箱收件人"
+                      ? tr("邮箱收件人")
                       : subChannel === "IM"
-                        ? "IM 地址"
-                        : "Webhook 地址"
+                        ? tr("IM 地址")
+                        : tr("Webhook 地址")
                   }
                   value={subTarget}
                   onChange={(event) => setSubTarget(event.target.value)}
@@ -1101,16 +1089,16 @@ export default function ReportsPage() {
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>启用状态</span>
+                <span>{tr("启用状态")}</span>
                 <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                   <input
                     type="checkbox"
-                    aria-label="启用订阅"
+                    aria-label={tr("启用订阅")}
                     checked={subEnabled}
                     onChange={(event) => setSubEnabled(event.target.checked)}
                     disabled={!canWrite}
                   />
-                  <span>{subEnabled ? "启用" : "停用"}</span>
+                  <span>{subEnabled ? tr("启用") : tr("停用")}</span>
                 </label>
               </Space>
             </Space>
@@ -1121,10 +1109,10 @@ export default function ReportsPage() {
                 loading={createMutation.isPending || updateMutation.isPending}
                 onClick={submitSubscription}
               >
-                {editingId ? "保存修改" : "创建订阅"}
+                {editingId ? tr("保存修改") : tr("创建订阅")}
               </Button>
               {editingId ? (
-                <Button onClick={resetSubscriptionForm}>取消编辑</Button>
+                <Button onClick={resetSubscriptionForm}>{tr("取消编辑")}</Button>
               ) : null}
             </Space>
           </Card>
@@ -1133,17 +1121,17 @@ export default function ReportsPage() {
             loading={subscriptionsQuery.isLoading}
             error={subscriptionsQuery.error}
             forbidden={!canRead || subscriptionsQuery.error instanceof PortalForbiddenError}
-            forbiddenTitle="无权限访问报表订阅"
-            loadingLabel="正在加载报表订阅…"
+            forbiddenTitle={tr("无权限访问报表订阅")}
+            loadingLabel={tr("正在加载报表订阅…")}
             empty={!subscriptionsQuery.isLoading && subscriptions.length === 0}
-            emptyTitle="当前数据范围暂无报表订阅"
-            emptyDescription="点击上方“创建订阅”配置定时投递聚合报表。"
+            emptyTitle={tr("当前数据范围暂无报表订阅")}
+            emptyDescription={tr("点击上方“创建订阅”配置定时投递聚合报表。")}
             partial={false}
             failedRegions={[]}
             onRetry={() => void subscriptionsQuery.refetch()}
           >
             <DataTable<ReportSubscription>
-              caption="报表订阅列表"
+              caption={tr("报表订阅列表")}
               columns={subscriptionColumns}
               rows={subscriptions}
               rowKey={(record) => record.subscriptionId}
@@ -1158,7 +1146,7 @@ export default function ReportsPage() {
             <Card
               size="small"
               type="inner"
-              title={`投递运行记录：${activeSubscription.name}（含重试与脱敏失败摘要）`}
+              title={tr("投递运行记录：__p0__（含重试与脱敏失败摘要）", { p0: activeSubscription.name })}
               extra={
                 <Space>
                   <Button
@@ -1166,23 +1154,22 @@ export default function ReportsPage() {
                     loading={runsQuery.isFetching}
                     onClick={() => void runsQuery.refetch()}
                   >
-                    刷新运行记录
-                  </Button>
+                    {tr("刷新运行记录")}</Button>
                 </Space>
               }
             >
               {runsQuery.isLoading ? (
-                <PageLoading label="正在加载投递运行记录…" />
+                <PageLoading label={tr("正在加载投递运行记录…")} />
               ) : runsQuery.error ? (
                 <Alert
                   type="error"
                   showIcon
-                  message="投递运行记录加载失败"
+                  message={tr("投递运行记录加载失败")}
                   description={reportFailure(runsQuery.error).description}
                 />
               ) : (
                 <DataTable<ReportSubscriptionRun>
-                  caption="报表订阅投递运行记录"
+                  caption={tr("报表订阅投递运行记录")}
                   columns={runColumns}
                   rows={runs}
                   rowKey={(record) => record.runId}

@@ -1,3 +1,4 @@
+import { tr } from "../../shared/portal/text";
 import { Alert, Button, Card, Result, Space, Tag, Typography, theme } from "antd";
 import { useState } from "react";
 import { startOidcLogin } from "../../shared/api/bffClient";
@@ -24,17 +25,17 @@ function loginFailureOf(error: unknown): LoginFailure {
   if (error instanceof PortalTimeoutError) {
     return {
       type: "warning",
-      title: "登录请求超时",
-      description: "认证入口在约定时限内未返回，请检查网络或稍后重试。",
+      title: tr("登录请求超时"),
+      description: tr("认证入口在约定时限内未返回，请检查网络或稍后重试。"),
     };
   }
   if (error instanceof PortalUnauthorizedError) {
     return {
       type: "error",
-      title: "登录被拒绝（401）",
+      title: tr("登录被拒绝（401）"),
       description: errorMessage(
         error,
-        "IdP 未通过认证或拒绝访问，请确认账号已授权且满足 MFA 要求后重试。",
+        tr("IdP 未通过认证或拒绝访问，请确认账号已授权且满足 MFA 要求后重试。"),
       ),
       traceId: error.traceId,
     };
@@ -42,10 +43,10 @@ function loginFailureOf(error: unknown): LoginFailure {
   if (error instanceof PortalUnavailableError) {
     return {
       type: "warning",
-      title: hasApiDetail(error, "oidc_disabled") ? "OIDC 认证未启用（503）" : "认证依赖暂时不可用（503）",
+      title: hasApiDetail(error, "oidc_disabled") ? tr("OIDC 认证未启用（503）") : tr("认证依赖暂时不可用（503）"),
       description: errorMessage(
         error,
-        "认证服务或 IdP 暂时不可用，请稍后重试或联系平台管理员。",
+        tr("认证服务或 IdP 暂时不可用，请稍后重试或联系平台管理员。"),
       ),
       traceId: error.traceId,
     };
@@ -53,15 +54,15 @@ function loginFailureOf(error: unknown): LoginFailure {
   if (error instanceof PortalApiError) {
     return {
       type: "error",
-      title: `登录失败（HTTP ${error.status}）`,
-      description: errorMessage(error, "登录入口返回了未预期的错误，请稍后重试。"),
+      title: tr("登录失败（HTTP __p0__）", { p0: error.status }),
+      description: errorMessage(error, tr("登录入口返回了未预期的错误，请稍后重试。")),
       traceId: error.traceId,
     };
   }
   return {
     type: "error",
-    title: "登录失败",
-    description: errorMessage(error, "登录入口返回了未预期的错误，请稍后重试。"),
+    title: tr("登录失败"),
+    description: errorMessage(error, tr("登录入口返回了未预期的错误，请稍后重试。")),
   };
 }
 
@@ -97,19 +98,18 @@ export default function LoginPage() {
       return (
         <Result
           status="warning"
-          title="OIDC 认证未启用（503）"
+          title={tr("OIDC 认证未启用（503）")}
           subTitle={
             <Space direction="vertical" size={4}>
               <span>
-                {authMessage ?? "控制面尚未启用 OIDC 认证。"}
+                {authMessage ?? tr("控制面尚未启用 OIDC 认证。")}
               </span>
-              <span>生产构建不会启用本地测试身份选择器；请由管理员配置 AUTH_OIDC_* 后重试。</span>
+              <span>{tr("生产构建不会启用本地测试身份选择器；请由管理员配置 AUTH_OIDC_* 后重试。")}</span>
             </Space>
           }
           extra={
             <Button type="primary" onClick={retryAuth}>
-              重新检查
-            </Button>
+              {tr("重新检查")}</Button>
           }
         />
       );
@@ -118,19 +118,18 @@ export default function LoginPage() {
       return (
         <Result
           status="warning"
-          title="认证依赖暂时不可用（503）"
+          title={tr("认证依赖暂时不可用（503）")}
           subTitle={
             <Space direction="vertical" size={4}>
               <span>
-                {authMessage ?? "会话接口或 IdP 暂时不可用，请稍后重试。"}
+                {authMessage ?? tr("会话接口或 IdP 暂时不可用，请稍后重试。")}
               </span>
-              <span>页面不会自动降级为测试身份，请确认 IdP 与会话服务可用后重试。</span>
+              <span>{tr("页面不会自动降级为测试身份，请确认 IdP 与会话服务可用后重试。")}</span>
             </Space>
           }
           extra={
             <Button type="primary" onClick={retryAuth}>
-              重试检查
-            </Button>
+              {tr("重试检查")}</Button>
           }
         />
       );
@@ -140,17 +139,16 @@ export default function LoginPage() {
       return (
         <Result
           status="error"
-          title="无法确认登录会话"
+          title={tr("无法确认登录会话")}
           subTitle={
             <Space direction="vertical" size={4}>
-              <span>{errorMessage(authError, "会话查询失败，请稍后重试。")}</span>
+              <span>{errorMessage(authError, tr("会话查询失败，请稍后重试。"))}</span>
               {traceId ? <Typography.Text code>traceId: {traceId}</Typography.Text> : null}
             </Space>
           }
           extra={
             <Button type="primary" onClick={retryAuth}>
-              重试检查
-            </Button>
+              {tr("重试检查")}</Button>
           }
         />
       );
@@ -158,7 +156,7 @@ export default function LoginPage() {
     return (
       <Result
         status="403"
-        title="未登录或会话已过期"
+        title={tr("未登录或会话已过期")}
         subTitle={authMessage ?? t("login.subtitle")}
         extra={
           <Space direction="vertical" size={12}>

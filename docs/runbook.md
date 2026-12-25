@@ -1393,7 +1393,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 实时推送与降级：`useRealtimeEvents` 解析 SSE 并按 `eventId` 去重、按当前租户/区域过滤陈旧事件；断线按 1s→2s→4s→8s→16s（上限 30s）指数退避重连，连续失败 3 次进入轮询降级（`polling`，每 15 秒刷新告警与处置查询）并继续尝试恢复 SSE；顶栏展示实时状态（连接中/已连接/重连中/轮询降级/未启用）。
 - 配置：`PORTAL_STORE`（默认 `postgres`，demo/test/in-memory Profile 为 `memory`）。
 - 本地验证：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`；`cd frontend && pnpm test:e2e:states`（含 axe 无障碍与门户语言/时区/配置面板用例）；`cd control-plane && mvn -B test -Dtest=PortalControllerIntegrationTest,PostgresPortalConfigStoreIntegrationTest,EventStreamControllerIntegrationTest,ControllerOpenApiContractTest`；`bash scripts/release/test-migrations.sh`；`make contract-check`、`make verify-strict`、`python3 scripts/check_docs.py`。
-- 边界：开发态验证门户品牌/主题/文案配置、SSE 实时推送与断线降级、UTC/时区与中英文切换（门户外壳、导航、页面标题、登录页、系统设置门户面板、实时状态及可配置文案）；业务明细表格内部逐字段多语言词典不在本次范围，由 M5 全量符合性验收核对是否补齐；生产环境门户验收、真实 IdP/浏览器兼容矩阵与外部门户评审归 M6-08。
+- 边界：开发态验证门户品牌/主题/文案配置、SSE 实时推送与断线降级、UTC/时区与中英文切换（门户外壳、导航、页面标题、登录页、系统设置门户面板、实时状态及可配置文案）；业务明细页面逐字段中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核已于 #306 补齐并结案（见 §4.63）；生产环境门户验收、真实 IdP/浏览器兼容矩阵与外部门户评审归 M6-08。
 
 ### 4.60 成本模型与优化清单（M4-06、NFR-COST-01、系统设计 §10.1/§12.2）
 
@@ -1432,6 +1432,17 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   - 页面明确模型治理边界：仅展示元数据/脱敏指标与漂移摘要，不存训练明细与 L3 明文；漂移越界按后端语义告警或回滚模型版本，不直接阻断终端；发布/回滚受发布冻结约束。
 - **本地验证**：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（新增态势总览与模型治理页单测）；`cd frontend && pnpm test:e2e:states`（新增 `/overview`、`/models` 五态与 axe 扫描及 `tests/web/ops/m5-pages.spec.ts` 角色/请求/脱敏回归）；`make verify-strict`、`python3 scripts/check_docs.py`。
 - **边界**：本页为开发态运营增强页面，不新增/修改 `contracts/**` 与后端接口；合规趋势与设备类型分布采用现有 BFF/报表接口在页侧组合的明示口径（7 个 24h 窗口与最多 200 条设备样本），目标环境大数据量趋势/分布聚合如需要由后续接口演进评估；业务明细逐字段中英双语仍按 #306 单独跟踪。
+
+### 4.63 门户业务明细中英双语与 FR-POR-03 SSE 等价性复核（#306、FR-POR-02/03、NFR-I18N-01、ADR-0012）
+
+- **业务明细双语接入**：
+  - 新增业务文案翻译入口 `frontend/src/shared/portal/text.ts`（`tr(source, values)`、`localized(value)`、`setActiveLocale(locale)`）与英文词典 `frontend/src/shared/portal/messages-en.ts`（以稳定中文源文案为 key，覆盖 1884 条页面/弹窗/表格/错误提示/枚举标签文案，术语口径：region/alert/enforcement/policy/compliance result/false positive/device/masked）。
+  - 默认 `zh-CN` 直接返回中文源文案（现有中文测试与门禁行为不变）；切换 `en-US` 时由 `AppearanceContext` 同步 `activeLocale`，组件渲染与事件处理中的 `tr` 立即读取英文词典；模块级标签映射与筛选项通过 `localized()` 只读代理按当前 locale 动态翻译，避免初始化固化为中文。
+  - 页面业务明细（设备/告警/策略/名单/规则/审计/报表/配置/数据源/自治对账/用户权限/系统设置/运行验证/态势总览/模型治理/联邦聚合/检测结果/处置状态/登录页与共享五态组件）的表格列头、筛选条件、弹窗、详情字段、行内按钮、错误提示与状态标签均通过 `tr`/`localized` 接入词典；API 返回的业务数据（如设备主机名脱敏值、告警标题、租户/区域名称）保持原样不翻译。
+  - 模板占位符统一为 `__p0__` 形式并由 `tr` 插值，保留首尾空白以兼容 JSX 文本拼接；`i18n.test.ts` 校验英文词典无中文残留、占位符与源文案一致；`BusinessI18n.test.tsx` 覆盖主要业务页面切换英文后的表格/按钮文案；Playwright 门户定制用例扩展英文业务明细与切回中文断言，并新增英文态势总览 axe 扫描。
+- **FR-POR-03 / ADR-0012 SSE 等价性结论**：按 [ADR-0012](adr/0012-portal-realtime-sse.md) “M5-05 / #306 等价性复核结论”：SSE 已等价覆盖告警/处置/节点三类单向事件、eventId 去重、按租户/区域过滤、1s–30s 指数退避重连与连续 3 次失败轮询降级；当前无双向浏览器实时命令需求，保留 SSE 选型并关闭设计“WebSocket”文字差异受控偏差，不升级双通道；目标环境代理长连接/心跳现场联调仍归 M6-08。
+- **本地验证**：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（154 tests，含 i18n 词典完整性与业务页面双语回归）；`cd frontend && pnpm test:e2e:states -- --workers=2`（含门户英文业务明细与英文 axe 用例）；`make verify-strict`、`python3 scripts/check_docs.py`。
+- **边界**：本次仅覆盖门户前端静态 UI 文案与既有 BFF/SSE 接口，不改后端/契约/数据库；英文译文以开发态人工校对稿维护，后续新增页面文案需同步向 `messages-en.ts` 补充 key 并保持 `i18n.test.ts` 校验通过；真实企业 IdP 语言偏好与浏览器兼容矩阵归 M6-08。
 
 ## 5. 故障处置
 

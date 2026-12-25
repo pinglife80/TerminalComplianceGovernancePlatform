@@ -1,3 +1,4 @@
+import { tr } from "../portal/text";
 import { theme } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -57,7 +58,7 @@ export function DataTable<T>({
     <div>
       <div
         role="region"
-        aria-label={`${caption}，可横向滚动`}
+        aria-label={tr("__p0__，可横向滚动", { p0: caption })}
         tabIndex={0}
         style={{
           overflowX: "auto",
@@ -109,16 +110,14 @@ export function DataTable<T>({
         }}
       >
         <span style={{ color: token.colorTextSecondary }}>
-          第 {start}-{end} 条 / 共 {total} 条
-        </span>
+          {tr("第 ")}{start}-{end}{tr(" 条 / 共 ")}{total}{tr(" 条")}</span>
         <button
           type="button"
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
           style={pagerButtonStyle(page <= 1)}
         >
-          上一页
-        </button>
+          {tr("上一页")}</button>
         <span>
           {page} / {lastPage}
         </span>
@@ -128,8 +127,7 @@ export function DataTable<T>({
           onClick={() => onPageChange(page + 1)}
           style={pagerButtonStyle(page >= lastPage)}
         >
-          下一页
-        </button>
+          {tr("下一页")}</button>
       </div>
     </div>
   );
