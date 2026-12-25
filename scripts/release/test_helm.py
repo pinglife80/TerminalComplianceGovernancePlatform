@@ -228,22 +228,27 @@ class HelmReleaseTest(unittest.TestCase):
             "ConfigMap",
             "tcgp-data-plane-migrations",
         )["data"]
-        self.assertEqual(
-            set(control),
-            {"V1__create_rule_lifecycle_tables.sql", "V2__audit_persistence.sql"},
-        )
-        self.assertEqual(len(data), 11)
+        self.assertEqual(len(control), 17)
+        self.assertIn("V14__compliance_standard_library.sql", control)
+        self.assertIn("V15__model_governance.sql", control)
+        self.assertIn("V16__slo_release_freeze.sql", control)
+        self.assertIn("V17__portal_config.sql", control)
+        self.assertEqual(len(data), 35)
         self.assertIn("V8__task4_persistence_and_rls.sql", data)
         self.assertIn("V9__action_approval.sql", data)
         self.assertIn("V10__alert_lifecycle.sql", data)
         self.assertIn("V11__hmac_salt_rotation.sql", data)
+        self.assertIn("V17__false_positive.sql", data)
+        self.assertIn("V35__outbox_unpublished_index.sql", data)
         self.assertNotIn("V8__task4_persistence_and_rls.sql", control)
+        self.assertNotIn("V17__portal_config.sql", data)
         self.assertNotIn("CREATE TABLE device", "\n".join(control.values()))
         self.assertIn("CREATE TABLE action_dead_letter", data["V8__task4_persistence_and_rls.sql"])
         self.assertIn("CREATE TABLE action_approval", data["V9__action_approval.sql"])
         self.assertIn("CREATE TABLE alert", data["V10__alert_lifecycle.sql"])
         self.assertIn("mac_hmac_previous", data["V11__hmac_salt_rotation.sql"])
         self.assertIn("device_id_hash_previous", data["V11__hmac_salt_rotation.sql"])
+        self.assertIn("CREATE TABLE alert_occurrence", data["V29__alert_aggregation_occurrence.sql"])
         self.assertNotIn("CREATE TABLE IF NOT EXISTS rule_version", "\n".join(data.values()))
 
     def test_chart_sql_copies_match_role_sources(self) -> None:
