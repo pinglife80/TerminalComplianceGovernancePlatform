@@ -1,3 +1,4 @@
+import { tr } from "../portal/text";
 import type { components as ActionComponents } from "../../api/generated/actions";
 import type { components as AlertComponents } from "../../api/generated/alerts";
 import type { components as AuditComponents } from "../../api/generated/audit";
@@ -253,7 +254,7 @@ async function apiErrorFromResponse(response: Response): Promise<PortalApiError>
   } catch {
     // 非 JSON 错误体保持通用提示。
   }
-  const baseMessage = body.message || `BFF 请求失败（HTTP ${response.status}）`;
+  const baseMessage = body.message || tr("BFF 请求失败（HTTP __p0__）", { p0: response.status });
   const detail = detailText(body.details);
   const message = detail ? `${baseMessage}（${detail}）` : baseMessage;
   const init = {
@@ -535,7 +536,7 @@ export async function startOidcLogin(): Promise<void> {
   if (!response.ok) {
     throw await apiErrorFromResponse(response);
   }
-  throw new PortalApiError("OIDC 登录入口返回了非预期响应", {
+  throw new PortalApiError(tr("OIDC 登录入口返回了非预期响应"), {
     status: response.status,
     traceId: response.headers?.get("X-Trace-Id") ?? undefined,
   });
@@ -1537,7 +1538,7 @@ export async function verifyAuditChain(
     recordCount,
     rootHash: region.rootHash,
     checkedAt,
-    failureReason: valid ? null : problems.join("; ") || "审计链校验未通过",
+    failureReason: valid ? null : problems.join("; ") || tr("审计链校验未通过"),
     controlPlane,
     region,
   };

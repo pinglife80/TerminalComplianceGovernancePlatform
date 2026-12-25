@@ -1,11 +1,12 @@
+import { localized } from "./portal/text";
 import type { ActionState, ActionType, DeviceStatus, RiskLevel, Verdict } from "./api/bffClient";
 
-export const RISK_LEVEL_LABELS: Record<RiskLevel, string> = {
+export const RISK_LEVEL_LABELS: Record<RiskLevel, string> = localized({
   LOW: "低",
   MEDIUM: "中",
   HIGH: "高",
   CRITICAL: "严重",
-};
+});
 
 export const RISK_LEVEL_COLORS: Record<RiskLevel, string> = {
   LOW: "green",
@@ -14,11 +15,11 @@ export const RISK_LEVEL_COLORS: Record<RiskLevel, string> = {
   CRITICAL: "red",
 };
 
-export const VERDICT_LABELS: Record<Verdict, string> = {
+export const VERDICT_LABELS: Record<Verdict, string> = localized({
   PASS: "通过",
   FAIL: "不合规",
   UNKNOWN: "未知",
-};
+});
 
 export const VERDICT_COLORS: Record<Verdict, string> = {
   PASS: "green",
@@ -26,7 +27,7 @@ export const VERDICT_COLORS: Record<Verdict, string> = {
   UNKNOWN: "default",
 };
 
-export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = {
+export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = localized({
   ONLINE: "在线",
   STALE: "失联",
   OFFLINE: "离线",
@@ -34,7 +35,7 @@ export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = {
   QUARANTINED: "隔离中",
   BLOCKED: "已阻断",
   UNKNOWN: "未知",
-};
+});
 
 export const DEVICE_STATUS_COLORS: Record<DeviceStatus, string> = {
   ONLINE: "green",
@@ -46,7 +47,7 @@ export const DEVICE_STATUS_COLORS: Record<DeviceStatus, string> = {
   UNKNOWN: "default",
 };
 
-export const ACTION_STATE_LABELS: Record<ActionState, string> = {
+export const ACTION_STATE_LABELS: Record<ActionState, string> = localized({
   CREATED: "已创建",
   VALIDATING: "校验中",
   INVALID: "校验失败",
@@ -59,7 +60,7 @@ export const ACTION_STATE_LABELS: Record<ActionState, string> = {
   COMPENSATING: "补偿中",
   ROLLED_BACK: "已回滚",
   FAILED: "失败",
-};
+});
 
 export const ACTION_STATE_COLORS: Record<ActionState, string> = {
   CREATED: "blue",
@@ -76,13 +77,13 @@ export const ACTION_STATE_COLORS: Record<ActionState, string> = {
   FAILED: "red",
 };
 
-export const ACTION_TYPE_LABELS: Record<ActionType, string> = {
+export const ACTION_TYPE_LABELS: Record<ActionType, string> = localized({
   BLOCK: "阻断",
   QUARANTINE: "隔离",
   VLAN_MOVE: "VLAN 迁移",
   PORT_ISOLATE: "端口隔离",
   RATE_LIMIT: "限速",
-};
+});
 
 interface FormattingOptions {
   locale: string;

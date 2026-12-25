@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Input, Modal, Space, Tag, Typography, message } from "antd";
 import { useState, type ReactNode } from "react";
@@ -28,7 +29,7 @@ import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
 
-const SAMPLE_RULE = `{
+const SAMPLE_RULE = localized(`{
   "id": "R-DEMO-001",
   "name": "E2E 演示：未授权 USB 存储接入",
   "version": 1,
@@ -57,7 +58,7 @@ const SAMPLE_RULE = `{
       "to": "2027-12-31T23:59:59Z"
     }
   }
-}`;
+}`);
 
 const SAMPLE_IMPACT_SAMPLES = `[
   {
@@ -84,11 +85,11 @@ const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
   ROLLED_BACK: "default",
 };
 
-const ROLLOUT_MODE_OPTIONS = [
+const ROLLOUT_MODE_OPTIONS = localized([
   { value: "INCREMENTAL", label: "增量（INCREMENTAL）" },
   { value: "CANARY", label: "灰度（CANARY）" },
   { value: "SCHEDULED", label: "定时（SCHEDULED）" },
-] as const;
+] as const);
 
 function formatReleaseWindow(
   effectiveFrom?: string | null,
@@ -97,9 +98,9 @@ function formatReleaseWindow(
   if (!effectiveFrom && !effectiveUntil) {
     return "—";
   }
-  const from = effectiveFrom ? formatDateTime(effectiveFrom) : "立即";
-  const until = effectiveUntil ? formatDateTime(effectiveUntil) : "长期";
-  return `${from} 至 ${until}`;
+  const from = effectiveFrom ? formatDateTime(effectiveFrom) : tr("立即");
+  const until = effectiveUntil ? formatDateTime(effectiveUntil) : tr("长期");
+  return tr("__p0__ 至 __p1__", { p0: from, p1: until });
 }
 
 function rolloutLabel(mode?: RolloutMode | null, percent?: number | null): string {
@@ -127,17 +128,16 @@ function RuleQueryCard({
   return (
     <Card size="small" title={title}>
       {query.isLoading ? (
-        <PageLoading label={`正在加载${title}…`} />
+        <PageLoading label={tr("正在加载__p0__…", { p0: title })} />
       ) : query.error ? (
         <Alert
           type="error"
           showIcon
-          message={`${title}加载失败`}
-          description={errorText(query.error, "请稍后重试")}
+          message={tr("__p0__加载失败", { p0: title })}
+          description={errorText(query.error, tr("请稍后重试"))}
           action={
             <Button size="small" onClick={onRetry}>
-              重试
-            </Button>
+              {tr("重试")}</Button>
           }
         />
       ) : (
@@ -197,7 +197,7 @@ export default function RulesPage() {
     try {
       return JSON.parse(editorValue) as unknown;
     } catch (error) {
-      message.error(`JSON 解析失败：${errorText(error, "格式无效")}`);
+      message.error(tr("JSON 解析失败：__p0__", { p0: errorText(error, tr("格式无效")) }));
       return null;
     }
   };
@@ -207,10 +207,10 @@ export default function RulesPage() {
     onSuccess: (result) => {
       setValidation(result);
       if (result.valid) {
-        setLastMessage("DSL 校验通过，可继续发布。");
+        setLastMessage(tr("DSL 校验通过，可继续发布。"));
       }
     },
-    onError: (error) => message.error(errorText(error, "规则校验失败")),
+    onError: (error) => message.error(errorText(error, tr("规则校验失败"))),
   });
 
   const impactMutation = useMutation({
@@ -223,16 +223,16 @@ export default function RulesPage() {
       if (isRuleValidationResponse(result)) {
         setImpactReport(null);
         setValidation(result);
-        message.error("影响面评估校验未通过");
+        message.error(tr("影响面评估校验未通过"));
         return;
       }
       setValidation(null);
       setImpactReport(result);
       setLastMessage(
-        `影响面评估：样本 ${result.sampleSize} 条 / ${result.sampledDevices} 台设备，命中 ${result.matchedSamples} 条 / ${result.matchedDevices} 台，命中率 ${(result.hitRate * 100).toFixed(2)}%，预计命中设备数 ${result.estimatedDeviceCount}。`,
+        tr("影响面评估：样本 __p0__ 条 / __p1__ 台设备，命中 __p2__ 条 / __p3__ 台，命中率 __p4__%，预计命中设备数 __p5__。", { p0: result.sampleSize, p1: result.sampledDevices, p2: result.matchedSamples, p3: result.matchedDevices, p4: (result.hitRate * 100).toFixed(2), p5: result.estimatedDeviceCount }),
       );
     },
-    onError: (error) => message.error(errorText(error, "影响面评估失败")),
+    onError: (error) => message.error(errorText(error, tr("影响面评估失败"))),
   });
 
   const releaseMutation = useMutation({
@@ -246,17 +246,17 @@ export default function RulesPage() {
     onSuccess: (result) => {
       if (isRuleValidationResponse(result)) {
         setValidation(result);
-        message.error("规则校验未通过，未发布");
+        message.error(tr("规则校验未通过，未发布"));
         return;
       }
       setValidation(null);
       setLastMessage(
-        `规则 ${result.ruleId} v${result.ruleVersion} 已提交发布，状态 ${result.status}，期望版本 ${result.desiredVersion}。`,
+        tr("规则 __p0__ v__p1__ 已提交发布，状态 __p2__，期望版本 __p3__。", { p0: result.ruleId, p1: result.ruleVersion, p2: result.status, p3: result.desiredVersion }),
       );
-      message.success(`规则已发布：${result.status}`);
+      message.success(tr("规则已发布：__p0__", { p0: result.status }));
       invalidateAll();
     },
-    onError: (error) => message.error(errorText(error, "规则发布失败")),
+    onError: (error) => message.error(errorText(error, tr("规则发布失败"))),
   });
 
   const approveMutation = useMutation({
@@ -267,11 +267,11 @@ export default function RulesPage() {
         return;
       }
       setValidation(null);
-      setLastMessage(`发布 ${result.releaseId} 已审批，状态 ${result.status}。`);
-      message.success("审批完成");
+      setLastMessage(tr("发布 __p0__ 已审批，状态 __p1__。", { p0: result.releaseId, p1: result.status }));
+      message.success(tr("审批完成"));
       invalidateAll();
     },
-    onError: (error) => message.error(errorText(error, "审批失败")),
+    onError: (error) => message.error(errorText(error, tr("审批失败"))),
   });
 
   const ackMutation = useMutation({
@@ -288,12 +288,12 @@ export default function RulesPage() {
       }
       setValidation(null);
       setLastMessage(
-        `规则 ${variables.ruleId} ACK 已上报（outcome=${variables.outcome}），当前状态 ${result.status}。`,
+        tr("规则 __p0__ ACK 已上报（outcome=__p1__），当前状态 __p2__。", { p0: variables.ruleId, p1: variables.outcome, p2: result.status }),
       );
-      message.success("ACK 已上报");
+      message.success(tr("ACK 已上报"));
       invalidateAll();
     },
-    onError: (error) => message.error(errorText(error, "ACK 上报失败")),
+    onError: (error) => message.error(errorText(error, tr("ACK 上报失败"))),
   });
 
   const rollbackMutation = useMutation({
@@ -301,17 +301,17 @@ export default function RulesPage() {
     onSuccess: (result) => {
       if (isRuleValidationResponse(result)) {
         setValidation(result);
-        message.error(result.errors.map((item) => item.message).join("；") || "回滚失败");
+        message.error(result.errors.map((item) => item.message).join("；") || tr("回滚失败"));
         return;
       }
       setValidation(null);
       setLastMessage(
-        `规则 ${result.ruleId} 已回滚到 v${result.ruleVersion}，生成期望版本 ${result.desiredVersion}（${result.status}）。`,
+        tr("规则 __p0__ 已回滚到 v__p1__，生成期望版本 __p2__（__p3__）。", { p0: result.ruleId, p1: result.ruleVersion, p2: result.desiredVersion, p3: result.status }),
       );
-      message.success("回滚已提交");
+      message.success(tr("回滚已提交"));
       invalidateAll();
     },
-    onError: (error) => message.error(errorText(error, "回滚失败")),
+    onError: (error) => message.error(errorText(error, tr("回滚失败"))),
   });
 
   const handleValidate = () => {
@@ -330,11 +330,11 @@ export default function RulesPage() {
     try {
       parsedSamples = JSON.parse(impactSamplesValue) as unknown;
     } catch (error) {
-      message.error(`样本 JSON 解析失败：${errorText(error, "格式无效")}`);
+      message.error(tr("样本 JSON 解析失败：__p0__", { p0: errorText(error, tr("格式无效")) }));
       return;
     }
     if (!Array.isArray(parsedSamples) || parsedSamples.length === 0) {
-      message.error("影响面样本必须为非空 JSON 数组");
+      message.error(tr("影响面样本必须为非空 JSON 数组"));
       return;
     }
     const samples = parsedSamples as RuleImpactSample[];
@@ -349,14 +349,14 @@ export default function RulesPage() {
           item.event === null,
       )
     ) {
-      message.error("每条影响面样本必须包含非空 deviceId 与 event 对象");
+      message.error(tr("每条影响面样本必须包含非空 deviceId 与 event 对象"));
       return;
     }
     let totalDevices: number | undefined;
     if (impactTotalDevices.trim()) {
       const parsed = Number(impactTotalDevices);
       if (!Number.isInteger(parsed) || parsed < 0) {
-        message.error("影响面设备总数必须为非负整数");
+        message.error(tr("影响面设备总数必须为非负整数"));
         return;
       }
       totalDevices = parsed;
@@ -374,13 +374,13 @@ export default function RulesPage() {
     if (canaryMode) {
       const parsed = Number(canaryPercent);
       if (!canaryPercent.trim() || !Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-        message.error("灰度或增量下发必须填写 1-100 的整数灰度比例");
+        message.error(tr("灰度或增量下发必须填写 1-100 的整数灰度比例"));
         return;
       }
       percent = parsed;
     }
     if (rolloutMode === "SCHEDULED" && !effectiveFrom.trim()) {
-      message.error("定时下发必须填写生效开始时间（RFC3339）");
+      message.error(tr("定时下发必须填写生效开始时间（RFC3339）"));
       return;
     }
     const fromText = effectiveFrom.trim();
@@ -389,11 +389,11 @@ export default function RulesPage() {
       const fromMs = fromText ? Date.parse(fromText) : null;
       const untilMs = untilText ? Date.parse(untilText) : null;
       if ((fromText && Number.isNaN(fromMs)) || (untilText && Number.isNaN(untilMs))) {
-        message.error("生效窗口时间必须为合法 RFC3339 格式");
+        message.error(tr("生效窗口时间必须为合法 RFC3339 格式"));
         return;
       }
       if (fromMs !== null && untilMs !== null && fromMs >= untilMs) {
-        message.error("生效开始时间必须早于结束时间");
+        message.error(tr("生效开始时间必须早于结束时间"));
         return;
       }
     }
@@ -408,11 +408,11 @@ export default function RulesPage() {
 
   const handleRollback = (record: RuleRelease) => {
     Modal.confirm({
-      title: `确认回滚规则 ${record.ruleId}？`,
-      content: `将回滚到上一不可变版本，并生成新的 DISTRIBUTING 期望版本。该操作会写入审计链。`,
-      okText: "确认回滚",
+      title: tr("确认回滚规则 __p0__？", { p0: record.ruleId }),
+      content: tr("将回滚到上一不可变版本，并生成新的 DISTRIBUTING 期望版本。该操作会写入审计链。"),
+      okText: tr("确认回滚"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: tr("取消"),
       onOk: () => rollbackMutation.mutateAsync(record.ruleId),
     });
   };
@@ -420,25 +420,25 @@ export default function RulesPage() {
   const releaseColumns: DataTableColumn<RuleRelease>[] = [
     {
       key: "ruleId",
-      title: "规则 ID",
+      title: tr("规则 ID"),
       width: 140,
       render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
     },
     {
       key: "ruleVersion",
-      title: "规则版本",
+      title: tr("规则版本"),
       width: 90,
       render: (record) => `v${record.ruleVersion}`,
     },
     {
       key: "desiredVersion",
-      title: "期望版本",
+      title: tr("期望版本"),
       width: 90,
       render: (record) => record.desiredVersion,
     },
     {
       key: "status",
-      title: "状态",
+      title: tr("状态"),
       width: 130,
       render: (record) => (
         <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
@@ -446,37 +446,37 @@ export default function RulesPage() {
     },
     {
       key: "rollout",
-      title: "下发模式/比例",
+      title: tr("下发模式/比例"),
       width: 160,
       render: (record) => rolloutLabel(record.rolloutMode, record.canaryPercent),
     },
     {
       key: "effectiveWindow",
-      title: "生效窗口",
+      title: tr("生效窗口"),
       width: 230,
       render: (record) => formatReleaseWindow(record.effectiveFrom, record.effectiveUntil),
     },
     {
       key: "requiresApproval",
-      title: "需审批",
+      title: tr("需审批"),
       width: 80,
-      render: (record) => (record.requiresApproval ? "是" : "否"),
+      render: (record) => (record.requiresApproval ? tr("是") : tr("否")),
     },
     {
       key: "approvedBy",
-      title: "审批人",
+      title: tr("审批人"),
       width: 110,
       render: (record) => record.approvedBy ?? "—",
     },
     {
       key: "updatedAt",
-      title: "更新时间",
+      title: tr("更新时间"),
       width: 190,
       render: (record) => formatDateTime(record.updatedAt),
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 170,
       render: (record) => (
         <Space size={4}>
@@ -488,8 +488,7 @@ export default function RulesPage() {
               loading={approveMutation.isPending}
               onClick={() => approveMutation.mutate(record.releaseId)}
             >
-              审批
-            </Button>
+              {tr("审批")}</Button>
           ) : null}
           <Button
             size="small"
@@ -498,8 +497,7 @@ export default function RulesPage() {
             loading={rollbackMutation.isPending}
             onClick={() => handleRollback(record)}
           >
-            回滚
-          </Button>
+            {tr("回滚")}</Button>
         </Space>
       ),
     },
@@ -508,39 +506,39 @@ export default function RulesPage() {
   const diffColumns: DataTableColumn<RuleReleaseDiff>[] = [
     {
       key: "ruleId",
-      title: "规则 ID",
+      title: tr("规则 ID"),
       width: 140,
       render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
     },
     {
       key: "desiredVersion",
-      title: "期望版本号",
+      title: tr("期望版本号"),
       width: 100,
       render: (record) => record.desiredVersion,
     },
     {
       key: "desiredRuleVersion",
-      title: "期望规则版本",
+      title: tr("期望规则版本"),
       width: 110,
       render: (record) => `v${record.desiredRuleVersion}`,
     },
     {
       key: "actualVersion",
-      title: "区域实际版本",
+      title: tr("区域实际版本"),
       width: 110,
       render: (record) => (record.actualVersion == null ? "—" : `v${record.actualVersion}`),
     },
     {
       key: "inSync",
-      title: "对账结果",
+      title: tr("对账结果"),
       width: 100,
       render: (record) => (
-        <Tag color={record.inSync ? "green" : "red"}>{record.inSync ? "已同步" : "未同步"}</Tag>
+        <Tag color={record.inSync ? "green" : "red"}>{record.inSync ? tr("已同步") : tr("未同步")}</Tag>
       ),
     },
     {
       key: "status",
-      title: "发布状态",
+      title: tr("发布状态"),
       width: 120,
       render: (record) => (
         <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
@@ -548,19 +546,19 @@ export default function RulesPage() {
     },
     {
       key: "rollout",
-      title: "下发模式/比例",
+      title: tr("下发模式/比例"),
       width: 150,
       render: (record) => rolloutLabel(record.rolloutMode, record.canaryPercent),
     },
     {
       key: "effectiveWindow",
-      title: "生效窗口",
+      title: tr("生效窗口"),
       width: 220,
       render: (record) => formatReleaseWindow(record.effectiveFrom, record.effectiveUntil),
     },
     {
       key: "actions",
-      title: "区域上报",
+      title: tr("区域上报"),
       width: 200,
       render: (record) => (
         <Space size={4}>
@@ -577,8 +575,7 @@ export default function RulesPage() {
               })
             }
           >
-            ACK 生效
-          </Button>
+            {tr("ACK 生效")}</Button>
           <Button
             size="small"
             danger
@@ -593,8 +590,7 @@ export default function RulesPage() {
               })
             }
           >
-            上报失败
-          </Button>
+            {tr("上报失败")}</Button>
         </Space>
       ),
     },
@@ -605,25 +601,25 @@ export default function RulesPage() {
   >[] = [
     {
       key: "ruleId",
-      title: "规则 ID",
+      title: tr("规则 ID"),
       width: 140,
       render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
     },
     {
       key: "ruleVersion",
-      title: "规则版本",
+      title: tr("规则版本"),
       width: 100,
       render: (record) => `v${record.ruleVersion}`,
     },
     {
       key: "desiredVersion",
-      title: "期望版本号",
+      title: tr("期望版本号"),
       width: 110,
       render: (record) => record.desiredVersion,
     },
     {
       key: "status",
-      title: "状态",
+      title: tr("状态"),
       width: 130,
       render: (record) => (
         <Tag color={RELEASE_STATUS_COLORS[record.status]}>{record.status}</Tag>
@@ -631,7 +627,7 @@ export default function RulesPage() {
     },
     {
       key: "checksum",
-      title: "内容校验和",
+      title: tr("内容校验和"),
       width: 200,
       render: (record) => (
         <Typography.Text code title={record.checksum}>
@@ -647,9 +643,9 @@ export default function RulesPage() {
   const queries = [releasesQuery, desiredQuery, diffQuery];
   const loading = queries.every((query) => query.isLoading);
   const failedModules = [
-    releasesQuery.error ? "发布记录" : null,
-    desiredQuery.error ? "期望状态" : null,
-    diffQuery.error ? "版本差异" : null,
+    releasesQuery.error ? tr("发布记录") : null,
+    desiredQuery.error ? tr("期望状态") : null,
+    diffQuery.error ? tr("版本差异") : null,
   ].filter((module): module is string => module !== null);
   const allFailed = failedModules.length === queries.length;
   const error = allFailed
@@ -673,27 +669,26 @@ export default function RulesPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.rules"
-        description={`规则 DSL 校验、发布审批、灰度/定时下发、生效窗口、期望状态对账、区域 ACK 与版本回滚。当前区域：${region.name}。`}
+        description={tr("规则 DSL 校验、发布审批、灰度/定时下发、生效窗口、期望状态对账、区域 ACK 与版本回滚。当前区域：__p0__。", { p0: region.name })}
         extra={
           <Button onClick={onRetry} disabled={!canRead}>
-            刷新
-          </Button>
+            {tr("刷新")}</Button>
         }
       />
 
       <Alert
         type="info"
         showIcon
-        message="操作审计提示"
-        description="规则校验、发布（含灰度/定时与生效窗口）、审批、ACK、自动暂停与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。"
+        message={tr("操作审计提示")}
+        description={tr("规则校验、发布（含灰度/定时与生效窗口）、审批、ACK、自动暂停与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。")}
       />
 
       {!canWrite && canRead ? (
         <Alert
           type="warning"
           showIcon
-          message="当前角色只读"
-          description="发布、审批、ACK 与回滚需要 rule:write 权限（对应 ADMIN 角色），请切换到“中心管理员”后操作。"
+          message={tr("当前角色只读")}
+          description={tr("发布、审批、ACK 与回滚需要 rule:write 权限（对应 ADMIN 角色），请切换到“中心管理员”后操作。")}
         />
       ) : null}
 
@@ -701,9 +696,9 @@ export default function RulesPage() {
         <Alert
           type="warning"
           showIcon
-          message="存在自动暂停的发布（PAUSED）"
-          description="灰度或增量下发收到 FAILED ACK 后会自动暂停；暂停后晚到的成功 ACK 不会自动恢复，需人工回滚或重新发布。相关审计动作：rule.release.paused。"
-          action={<Link to="/audit?action=rule.release.paused">查看暂停审计</Link>}
+          message={tr("存在自动暂停的发布（PAUSED）")}
+          description={tr("灰度或增量下发收到 FAILED ACK 后会自动暂停；暂停后晚到的成功 ACK 不会自动恢复，需人工回滚或重新发布。相关审计动作：rule.release.paused。")}
+          action={<Link to="/audit?action=rule.release.paused">{tr("查看暂停审计")}</Link>}
         />
       ) : null}
 
@@ -711,12 +706,11 @@ export default function RulesPage() {
         <Alert
           type="warning"
           showIcon
-          message="部分规则模块加载失败"
-          description={`${failedModules.join("、")}请求失败，已成功加载的模块继续保留。`}
+          message={tr("部分规则模块加载失败")}
+          description={tr("__p0__请求失败，已成功加载的模块继续保留。", { p0: failedModules.join("、") })}
           action={
             <Button size="small" onClick={onRetry}>
-              重试
-            </Button>
+              {tr("重试")}</Button>
           }
         />
       ) : null}
@@ -725,11 +719,11 @@ export default function RulesPage() {
         loading={loading}
         error={error}
         forbidden={!canRead}
-        forbiddenTitle="无权限访问规则治理"
-        loadingLabel="正在加载规则发布、期望状态与差异…"
+        forbiddenTitle={tr("无权限访问规则治理")}
+        loadingLabel={tr("正在加载规则发布、期望状态与差异…")}
         empty={false}
-        emptyTitle="当前数据范围暂无规则发布"
-        emptyDescription={`${tenant.name} / ${region.name} 尚未发布任何规则。`}
+        emptyTitle={tr("当前数据范围暂无规则发布")}
+        emptyDescription={tr("__p0__ / __p1__ 尚未发布任何规则。", { p0: tenant.name, p1: region.name })}
         partial={false}
         failedRegions={[]}
         onRetry={onRetry}
@@ -738,13 +732,13 @@ export default function RulesPage() {
           <Alert
             type="info"
             showIcon
-            message="当前数据范围暂无规则发布"
-            description={`${tenant.name} / ${region.name} 尚未发布任何规则，可在下方编辑器校验并发布示例规则。`}
+            message={tr("当前数据范围暂无规则发布")}
+            description={tr("__p0__ / __p1__ 尚未发布任何规则，可在下方编辑器校验并发布示例规则。", { p0: tenant.name, p1: region.name })}
           />
         ) : null}
         <Card
           size="small"
-          title="规则 DSL 校验与发布"
+          title={tr("规则 DSL 校验与发布")}
           extra={
             <Space>
               <Button
@@ -752,37 +746,32 @@ export default function RulesPage() {
                 disabled={!canWrite}
                 loading={validateMutation.isPending}
               >
-                校验 DSL
-              </Button>
+                {tr("校验 DSL")}</Button>
               <Button
                 onClick={handleImpact}
                 disabled={!canWrite}
                 loading={impactMutation.isPending}
               >
-                影响面评估
-              </Button>
+                {tr("影响面评估")}</Button>
               <Button
                 type="primary"
                 onClick={handleRelease}
                 disabled={!canWrite}
                 loading={releaseMutation.isPending}
               >
-                发布规则
-              </Button>
+                {tr("发布规则")}</Button>
             </Space>
           }
         >
           <Space direction="vertical" size="small" style={{ width: "100%" }}>
             <Typography.Text type="secondary">
-              修改规则内容（例如名称追加 v2）并将版本号改为 2 可发布新版本，用于验证审批、ACK 与回滚流程。
-              灰度/增量下发需填写比例，定时下发需填写生效开始时间（RFC3339 UTC，例如 2026-12-24T00:00:00Z）。
-            </Typography.Text>
+              {tr("修改规则内容（例如名称追加 v2）并将版本号改为 2 可发布新版本，用于验证审批、ACK 与回滚流程。 灰度/增量下发需填写比例，定时下发需填写生效开始时间（RFC3339 UTC，例如 2026-12-24T00:00:00Z）。")}</Typography.Text>
             <Space wrap size={12} align="end">
               <Space direction="vertical" size={2}>
-                <span>下发模式</span>
+                <span>{tr("下发模式")}</span>
                 <FilterSelect
-                  ariaLabel="下发模式"
-                  placeholder="全量（FULL）"
+                  ariaLabel={tr("下发模式")}
+                  placeholder={tr("全量（FULL）")}
                   value={rolloutMode === "FULL" ? undefined : rolloutMode}
                   options={ROLLOUT_MODE_OPTIONS}
                   onChange={(value) => setRolloutMode((value as RolloutMode | undefined) ?? "FULL")}
@@ -790,9 +779,9 @@ export default function RulesPage() {
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>灰度比例（%）</span>
+                <span>{tr("灰度比例（%）")}</span>
                 <Input
-                  aria-label="灰度比例（%）"
+                  aria-label={tr("灰度比例（%）")}
                   value={canaryPercent}
                   disabled={rolloutMode !== "CANARY" && rolloutMode !== "INCREMENTAL"}
                   onChange={(event) => setCanaryPercent(event.target.value)}
@@ -801,9 +790,9 @@ export default function RulesPage() {
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>生效开始时间（RFC3339）</span>
+                <span>{tr("生效开始时间（RFC3339）")}</span>
                 <Input
-                  aria-label="生效开始时间（RFC3339）"
+                  aria-label={tr("生效开始时间（RFC3339）")}
                   value={effectiveFrom}
                   onChange={(event) => setEffectiveFrom(event.target.value)}
                   placeholder="2026-12-24T00:00:00Z"
@@ -811,9 +800,9 @@ export default function RulesPage() {
                 />
               </Space>
               <Space direction="vertical" size={2}>
-                <span>生效结束时间（RFC3339）</span>
+                <span>{tr("生效结束时间（RFC3339）")}</span>
                 <Input
-                  aria-label="生效结束时间（RFC3339）"
+                  aria-label={tr("生效结束时间（RFC3339）")}
                   value={effectiveUntil}
                   onChange={(event) => setEffectiveUntil(event.target.value)}
                   placeholder="2026-12-25T00:00:00Z"
@@ -822,29 +811,28 @@ export default function RulesPage() {
               </Space>
             </Space>
             <Input.TextArea
-              aria-label="规则 DSL JSON"
+              aria-label={tr("规则 DSL JSON")}
               value={editorValue}
               onChange={(event) => setEditorValue(event.target.value)}
               autoSize={{ minRows: 12, maxRows: 24 }}
               spellCheck={false}
             />
             <Typography.Text type="secondary">
-              影响面评估样本（脱敏 JSON 数组，每条包含 deviceId 与 device/event 事件对象；可选填写目标设备总数按样本命中率外推）。
-            </Typography.Text>
+              {tr("影响面评估样本（脱敏 JSON 数组，每条包含 deviceId 与 device/event 事件对象；可选填写目标设备总数按样本命中率外推）。")}</Typography.Text>
             <Space wrap size={12} align="end">
               <Space direction="vertical" size={2}>
-                <span>影响面设备总数（可选）</span>
+                <span>{tr("影响面设备总数（可选）")}</span>
                 <Input
-                  aria-label="影响面设备总数（可选）"
+                  aria-label={tr("影响面设备总数（可选）")}
                   value={impactTotalDevices}
                   onChange={(event) => setImpactTotalDevices(event.target.value)}
-                  placeholder="例如 300"
+                  placeholder={tr("例如 300")}
                   style={{ width: 160 }}
                 />
               </Space>
             </Space>
             <Input.TextArea
-              aria-label="影响面样本 JSON"
+              aria-label={tr("影响面样本 JSON")}
               value={impactSamplesValue}
               onChange={(event) => setImpactSamplesValue(event.target.value)}
               autoSize={{ minRows: 6, maxRows: 16 }}
@@ -854,18 +842,18 @@ export default function RulesPage() {
               <Alert
                 type="info"
                 showIcon
-                message={`影响面评估结果：预计命中设备数 ${impactReport.estimatedDeviceCount}`}
-                description={`样本 ${impactReport.sampleSize} 条 / ${impactReport.sampledDevices} 台设备；命中 ${impactReport.matchedSamples} 条 / ${impactReport.matchedDevices} 台；命中率 ${(impactReport.hitRate * 100).toFixed(2)}%${impactReport.totalDevices == null ? "；未提供目标设备总数，按样本命中设备数展示" : `；目标设备总数 ${impactReport.totalDevices}`}。`}
+                message={tr("影响面评估结果：预计命中设备数 __p0__", { p0: impactReport.estimatedDeviceCount })}
+                description={tr("样本 __p0__ 条 / __p1__ 台设备；命中 __p2__ 条 / __p3__ 台；命中率 __p4__%__p5__。", { p0: impactReport.sampleSize, p1: impactReport.sampledDevices, p2: impactReport.matchedSamples, p3: impactReport.matchedDevices, p4: (impactReport.hitRate * 100).toFixed(2), p5: impactReport.totalDevices == null ? tr("；未提供目标设备总数，按样本命中设备数展示") : tr("；目标设备总数 __p0__", { p0: impactReport.totalDevices }) })}
               />
             ) : null}
             {validation ? (
               validation.valid ? (
-                <Alert type="success" showIcon message="DSL 校验通过" />
+                <Alert type="success" showIcon message={tr("DSL 校验通过")} />
               ) : (
                 <Alert
                   type="error"
                   showIcon
-                  message="DSL 校验未通过"
+                  message={tr("DSL 校验未通过")}
                   description={
                     <Space direction="vertical" size={2}>
                       {validation.errors.map((item, index) => (
@@ -884,12 +872,12 @@ export default function RulesPage() {
         </Card>
 
         <RuleQueryCard
-          title="发布记录（含待审批）"
+          title={tr("发布记录（含待审批）")}
           query={releasesQuery}
           onRetry={() => void releasesQuery.refetch()}
         >
           <DataTable<RuleRelease>
-            caption="规则发布记录"
+            caption={tr("规则发布记录")}
             columns={releaseColumns}
             rows={releases}
             rowKey={(record) => record.releaseId}
@@ -901,12 +889,12 @@ export default function RulesPage() {
         </RuleQueryCard>
 
         <RuleQueryCard
-          title="区域期望状态与实际对账"
+          title={tr("区域期望状态与实际对账")}
           query={diffQuery}
           onRetry={() => void diffQuery.refetch()}
         >
           <DataTable<RuleReleaseDiff>
-            caption="规则发布差异"
+            caption={tr("规则发布差异")}
             columns={diffColumns}
             rows={diffs}
             rowKey={(record) => record.ruleId}
@@ -918,12 +906,12 @@ export default function RulesPage() {
         </RuleQueryCard>
 
         <RuleQueryCard
-          title="期望状态（仅已审批可下发版本）"
+          title={tr("期望状态（仅已审批可下发版本）")}
           query={desiredQuery}
           onRetry={() => void desiredQuery.refetch()}
         >
           <DataTable<(typeof desired)[number]>
-            caption="规则期望状态"
+            caption={tr("规则期望状态")}
             columns={desiredColumns}
             rows={desired}
             rowKey={(record) => record.ruleId}

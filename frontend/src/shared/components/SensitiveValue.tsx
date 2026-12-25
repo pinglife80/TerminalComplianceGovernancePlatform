@@ -1,3 +1,4 @@
+import { tr } from "../portal/text";
 import { App, Button, Space, Tag, Typography } from "antd";
 import { useState } from "react";
 
@@ -28,11 +29,11 @@ export function SensitiveValue({
 
   const confirmReveal = () => {
     modal.confirm({
-      title: `查看${label}明文`,
-      content: `该字段属于 L3 敏感数据。确认后将请求 BFF 返回明文并写入审计事件；审计是否落盘以服务端响应为准。操作人、时间、设备摘要与来源 IP 会被留痕。`,
-      okText: "确认查看",
+      title: tr("查看__p0__明文", { p0: label }),
+      content: tr("该字段属于 L3 敏感数据。确认后将请求 BFF 返回明文并写入审计事件；审计是否落盘以服务端响应为准。操作人、时间、设备摘要与来源 IP 会被留痕。"),
+      okText: tr("确认查看"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: tr("取消"),
       onOk: async () => {
         setRevealing(true);
         try {
@@ -40,8 +41,8 @@ export function SensitiveValue({
           setPlainValue(result.value);
           setAuditRecorded(result.auditRecorded);
           const notice = result.auditRecorded
-            ? `已查看${label}明文，审计事件已记录`
-            : `已查看${label}明文，审计待确认，尚未确认落盘`;
+            ? tr("已查看__p0__明文，审计事件已记录", { p0: label })
+            : tr("已查看__p0__明文，审计待确认，尚未确认落盘", { p0: label });
           if (result.auditRecorded) {
             message.success(notice);
           } else {
@@ -49,8 +50,8 @@ export function SensitiveValue({
           }
           onNotice?.(notice);
         } catch (error) {
-          const reason = error instanceof Error && error.message ? error.message : "请稍后重试";
-          message.error(`${label}明文获取失败：${reason}`);
+          const reason = error instanceof Error && error.message ? error.message : tr("请稍后重试");
+          message.error(tr("__p0__明文获取失败：__p1__", { p0: label, p1: reason }));
         } finally {
           setRevealing(false);
         }
@@ -63,16 +64,14 @@ export function SensitiveValue({
       <Space size={4} wrap>
         <Typography.Text>{masked}</Typography.Text>
         <Typography.Text type="secondary" italic>
-          已脱敏
-        </Typography.Text>
+          {tr("已脱敏")}</Typography.Text>
         <Button
           type="link"
           size="small"
           disabled
-          title={`需要 ${permission} 权限，且查看会记录审计`}
+          title={tr("需要 __p0__ 权限，且查看会记录审计", { p0: permission })}
         >
-          查看明文
-        </Button>
+          {tr("查看明文")}</Button>
       </Space>
     );
   }
@@ -82,22 +81,20 @@ export function SensitiveValue({
       <Typography.Text>{plainValue ?? masked}</Typography.Text>
       {plainValue ? (
         <Tag color={auditRecorded ? "green" : "red"}>
-          {auditRecorded ? "明文 · 审计已记录" : "明文 · 审计待确认"}
+          {auditRecorded ? tr("明文 · 审计已记录") : tr("明文 · 审计待确认")}
         </Tag>
       ) : (
         <>
           <Typography.Text type="secondary" italic>
-            已脱敏
-          </Typography.Text>
+            {tr("已脱敏")}</Typography.Text>
           <Button
             type="link"
             size="small"
             loading={revealing}
             onClick={confirmReveal}
-            aria-label={`查看明文：${label}`}
+            aria-label={tr("查看明文：__p0__", { p0: label })}
           >
-            查看明文
-          </Button>
+            {tr("查看明文")}</Button>
         </>
       )}
     </Space>

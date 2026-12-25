@@ -1,3 +1,4 @@
+import { tr } from "../../shared/portal/text";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Input, Space, Typography, message } from "antd";
 import { useState } from "react";
@@ -90,10 +91,10 @@ export default function PortalAppearancePanel() {
     onError: (error) => {
       const text =
         error instanceof PortalValidationError
-          ? `参数校验失败（422）：${error.message}`
+          ? tr("参数校验失败（422）：__p0__", { p0: error.message })
           : error instanceof PortalForbiddenError
-            ? `无权限（403）：${error.message}`
-            : errorMessage(error, "门户配置保存失败");
+            ? tr("无权限（403）：__p0__", { p0: error.message })
+            : errorMessage(error, tr("门户配置保存失败"));
       message.error(text);
     },
   });
@@ -113,7 +114,7 @@ export default function PortalAppearancePanel() {
       message.success(t("portal.resetDone"));
       invalidate();
     },
-    onError: (error) => message.error(errorMessage(error, "门户配置重置失败")),
+    onError: (error) => message.error(errorMessage(error, tr("门户配置重置失败"))),
   });
 
   const setCopyValue = (locale: string, key: string, value: string) => {

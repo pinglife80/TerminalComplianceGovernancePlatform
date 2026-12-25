@@ -15,6 +15,7 @@ import {
   type PortalLocale,
 } from "./i18n";
 import { usePortal } from "./PortalContext";
+import { setActiveLocale } from "./text";
 
 interface AppearanceContextValue {
   config: PortalConfig;
@@ -115,6 +116,7 @@ export function PortalAppearanceProvider({ children }: { children: ReactNode }) 
     localeOverride ?? normalizeLocale(config.defaultLocale) ?? "zh-CN";
   const timezone = timezoneOverride ?? config.timezone ?? "Asia/Shanghai";
   configureFormatting({ locale, timeZone: timezone });
+  setActiveLocale(locale);
 
   const t = useCallback(
     (key: string, values?: Record<string, string>) => {

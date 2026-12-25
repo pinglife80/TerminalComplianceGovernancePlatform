@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   COPY_KEYS,
   MESSAGES,
@@ -7,6 +7,12 @@ import {
   normalizeLocale,
   translate,
 } from "./i18n";
+import { localized, setActiveLocale, tr } from "./text";
+import { EN_TEXT } from "./messages-en";
+
+afterEach(() => {
+  setActiveLocale("zh-CN");
+});
 
 describe("门户国际化与文案覆盖（NFR-I18N-01、FR-POR-03）", () => {
   it("仅接受受支持的两种语言", () => {
@@ -69,5 +75,38 @@ describe("门户国际化与文案覆盖（NFR-I18N-01、FR-POR-03）", () => {
       "当前身份：区域运营，区域：{region}",
     );
     expect(interpolate("无占位符", { role: "x" })).toBe("无占位符");
+  });
+
+  it("业务明细英文词典覆盖完整、无中文残留且占位符一致（#306）", () => {
+    const entries = Object.entries(EN_TEXT);
+    expect(entries.length).toBeGreaterThan(1500);
+    for (const [source, target] of entries) {
+      expect(target.trim().length, source).toBeGreaterThan(0);
+      expect(/[\u4e00-\u9fff]/.test(target), `${source} -> ${target}`).toBe(false);
+      const sourcePlaceholders = source.match(/__p\d+__/g) ?? [];
+      const targetPlaceholders = target.match(/__p\d+__/g) ?? [];
+      expect(targetPlaceholders.sort(), `${source} -> ${target}`).toEqual(
+        sourcePlaceholders.sort(),
+      );
+    }
+  });
+
+  it("业务文案翻译与模块级词典代理随 locale 动态切换（#306）", () => {
+    expect(tr("设备摘要")).toBe("设备摘要");
+    expect(tr("__p0__ / __p1__ 尚未产生告警。", { p0: "上海园区", p1: "R-1" })).toBe(
+      "上海园区 / R-1 尚未产生告警。",
+    );
+
+    const labels = localized({ ONLINE: "在线", BLOCKED: "已阻断" });
+    expect(labels.ONLINE).toBe("在线");
+
+    setActiveLocale("en-US");
+    expect(tr("设备摘要")).toBe("Device summary");
+    expect(tr("__p0__ / __p1__ 尚未产生告警。", { p0: "上海园区", p1: "R-1" })).toBe(
+      "上海园区 / R-1 has not generated an alert yet.",
+    );
+    expect(labels.ONLINE).toBe("Online");
+    expect(labels.BLOCKED).toBe("Blocked");
+    expect(tr("unknown.business.key")).toBe("unknown.business.key");
   });
 });

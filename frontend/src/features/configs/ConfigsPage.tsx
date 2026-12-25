@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -35,18 +36,18 @@ import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
 
-const ROLLOUT_OPTIONS: { value: ConfigRolloutMode; label: string }[] = [
+const ROLLOUT_OPTIONS: { value: ConfigRolloutMode; label: string }[] = localized([
   { value: "FULL", label: "全量（FULL）" },
   { value: "INCREMENTAL", label: "增量（INCREMENTAL）" },
   { value: "CANARY", label: "灰度（CANARY）" },
   { value: "SCHEDULED", label: "定时（SCHEDULED）" },
-];
+]);
 
-const STATUS_OPTIONS: { value: ConfigVersionStatus; label: string }[] = [
+const STATUS_OPTIONS: { value: ConfigVersionStatus; label: string }[] = localized([
   { value: "DRAFT", label: "草稿（DRAFT）" },
   { value: "PUBLISHED", label: "已发布（PUBLISHED）" },
   { value: "ARCHIVED", label: "已归档（ARCHIVED）" },
-];
+]);
 
 interface ConfigFormState {
   type: string;
@@ -72,19 +73,19 @@ function initialConfigForm(): ConfigFormState {
 
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof PortalConflictError) {
-    return `状态冲突（409）：${error.message}`;
+    return tr("状态冲突（409）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalForbiddenError) {
-    return `无权限或超出区域作用域（403）：${error.message}`;
+    return tr("无权限或超出区域作用域（403）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalValidationError) {
-    return `参数校验失败（422）：${error.message}`;
+    return tr("参数校验失败（422）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalUnavailableError) {
-    return `配置版本服务暂不可用（503）：${error.message}`;
+    return tr("配置版本服务暂不可用（503）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalTimeoutError) {
-    return "配置版本请求超时（504），请稍后重试。";
+    return tr("配置版本请求超时（504），请稍后重试。");
   }
   return errorMessage(error, fallback);
 }
@@ -92,16 +93,16 @@ function errorText(error: unknown, fallback: string): string {
 function parseContent(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
   if (!trimmed) {
-    throw new Error("请填写配置正文 JSON 对象。");
+    throw new Error(tr("请填写配置正文 JSON 对象。"));
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    throw new Error("配置正文必须为合法 JSON 对象。");
+    throw new Error(tr("配置正文必须为合法 JSON 对象。"));
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("配置正文必须为 JSON 对象。");
+    throw new Error(tr("配置正文必须为 JSON 对象。"));
   }
   const rejectSecrets = (value: unknown, path: string): void => {
     if (Array.isArray(value)) {
@@ -116,7 +117,7 @@ function parseContent(raw: string): Record<string, unknown> {
             (token) => lower.includes(token),
           )
         ) {
-          throw new Error(`配置正文禁止包含凭据字段：${path}.${key}`);
+          throw new Error(tr("配置正文禁止包含凭据字段：__p0__.__p1__", { p0: path, p1: key }));
         }
         rejectSecrets(child, `${path}.${key}`);
       }
@@ -133,7 +134,7 @@ function toIsoInstant(raw: string, label: string): string | undefined {
   }
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
-    throw new Error(`${label}必须为合法时间（ISO 8601，例如 2026-12-25T00:00:00Z）。`);
+    throw new Error(tr("__p0__必须为合法时间（ISO 8601，例如 2026-12-25T00:00:00Z）。", { p0: label }));
   }
   return parsed.toISOString();
 }
@@ -144,12 +145,12 @@ function rolloutLabel(mode: string): string {
 
 function statusTag(status: ConfigVersionStatus) {
   if (status === "PUBLISHED") {
-    return <Tag color="green">已发布</Tag>;
+    return <Tag color="green">{tr("已发布")}</Tag>;
   }
   if (status === "ARCHIVED") {
-    return <Tag>已归档</Tag>;
+    return <Tag>{tr("已归档")}</Tag>;
   }
-  return <Tag>草稿</Tag>;
+  return <Tag>{tr("草稿")}</Tag>;
 }
 
 export default function ConfigsPage() {
@@ -196,12 +197,12 @@ export default function ConfigsPage() {
         rolloutMode === "CANARY" &&
         (!Number.isInteger(canaryPercent) || (canaryPercent ?? 0) < 1 || (canaryPercent ?? 0) > 100)
       ) {
-        throw new Error("灰度比例必须为 1-100 的整数。");
+        throw new Error(tr("灰度比例必须为 1-100 的整数。"));
       }
-      const effectiveFrom = toIsoInstant(form.effectiveFrom, "生效开始时间");
-      const effectiveUntil = toIsoInstant(form.effectiveUntil, "生效结束时间");
+      const effectiveFrom = toIsoInstant(form.effectiveFrom, tr("生效开始时间"));
+      const effectiveUntil = toIsoInstant(form.effectiveUntil, tr("生效结束时间"));
       if (rolloutMode === "SCHEDULED" && !effectiveFrom) {
-        throw new Error("定时模式必须填写生效开始时间。");
+        throw new Error(tr("定时模式必须填写生效开始时间。"));
       }
       return createConfig({
         ...context,
@@ -218,13 +219,13 @@ export default function ConfigsPage() {
       setModalOpen(false);
       setFormError(null);
       setNotice(
-        `配置 ${outcome.data.type}/${outcome.data.scope} v${outcome.data.version} 草稿已创建（${rolloutLabel(outcome.data.rolloutMode)}，checksum ${outcome.data.checksum.slice(0, 12)}…）；已写入 config.create 审计。`,
+        tr("配置 __p0__/__p1__ v__p2__ 草稿已创建（__p3__，checksum __p4__…）；已写入 config.create 审计。", { p0: outcome.data.type, p1: outcome.data.scope, p2: outcome.data.version, p3: rolloutLabel(outcome.data.rolloutMode), p4: outcome.data.checksum.slice(0, 12) }),
       );
-      message.success("配置草稿已创建");
+      message.success(tr("配置草稿已创建"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "配置草稿创建失败");
+      const text = errorText(error, tr("配置草稿创建失败"));
       setFormError(text);
       message.error(text);
     },
@@ -235,13 +236,13 @@ export default function ConfigsPage() {
       publishConfig({ ...context, configId: config.configId }),
     onSuccess: (outcome) => {
       setNotice(
-        `配置 ${outcome.data.type}/${outcome.data.scope} v${outcome.data.version} 已发布（发布人 ${outcome.data.publishedBy ?? "—"}）；已写入 config.publish 审计。`,
+        tr("配置 __p0__/__p1__ v__p2__ 已发布（发布人 __p3__）；已写入 config.publish 审计。", { p0: outcome.data.type, p1: outcome.data.scope, p2: outcome.data.version, p3: outcome.data.publishedBy ?? "—" }),
       );
-      message.success("配置版本已发布");
+      message.success(tr("配置版本已发布"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "配置版本发布失败");
+      const text = errorText(error, tr("配置版本发布失败"));
       setNotice(text);
       message.error(text);
     },
@@ -252,13 +253,13 @@ export default function ConfigsPage() {
       rollbackConfig({ ...context, configId: config.configId }),
     onSuccess: (outcome, target) => {
       setNotice(
-        `配置 ${outcome.data.type}/${outcome.data.scope} 已回滚到 v${target.version} 内容并生成 v${outcome.data.version}（${outcome.data.status}）；已写入 config.rollback 审计。`,
+        tr("配置 __p0__/__p1__ 已回滚到 v__p2__ 内容并生成 v__p3__（__p4__）；已写入 config.rollback 审计。", { p0: outcome.data.type, p1: outcome.data.scope, p2: target.version, p3: outcome.data.version, p4: outcome.data.status }),
       );
-      message.success("配置版本已回滚");
+      message.success(tr("配置版本已回滚"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "配置版本回滚失败");
+      const text = errorText(error, tr("配置版本回滚失败"));
       setNotice(text);
       message.error(text);
     },
@@ -272,30 +273,30 @@ export default function ConfigsPage() {
 
   const submitForm = () => {
     if (!form.type.trim()) {
-      setFormError("请填写配置类型（1-64 字符，字母开头）。");
+      setFormError(tr("请填写配置类型（1-64 字符，字母开头）。"));
       return;
     }
     try {
       parseContent(form.content);
       if (form.rolloutMode === "SCHEDULED" && !form.effectiveFrom.trim()) {
-        setFormError("定时模式必须填写生效开始时间。");
+        setFormError(tr("定时模式必须填写生效开始时间。"));
         return;
       }
-      const from = toIsoInstant(form.effectiveFrom, "生效开始时间");
-      const until = toIsoInstant(form.effectiveUntil, "生效结束时间");
+      const from = toIsoInstant(form.effectiveFrom, tr("生效开始时间"));
+      const until = toIsoInstant(form.effectiveUntil, tr("生效结束时间"));
       if (from && until && new Date(until) <= new Date(from)) {
-        setFormError("生效结束时间必须晚于生效开始时间。");
+        setFormError(tr("生效结束时间必须晚于生效开始时间。"));
         return;
       }
       if (form.rolloutMode === "CANARY") {
         const percent = Number(form.canaryPercent);
         if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
-          setFormError("灰度比例必须为 1-100 的整数。");
+          setFormError(tr("灰度比例必须为 1-100 的整数。"));
           return;
         }
       }
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "配置正文非法");
+      setFormError(error instanceof Error ? error.message : tr("配置正文非法"));
       return;
     }
     setFormError(null);
@@ -305,7 +306,7 @@ export default function ConfigsPage() {
   const columns: DataTableColumn<ConfigVersion>[] = [
     {
       key: "config",
-      title: "配置类型 / 范围",
+      title: tr("配置类型 / 范围"),
       width: 240,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -317,7 +318,7 @@ export default function ConfigsPage() {
     },
     {
       key: "version",
-      title: "版本 / 校验和",
+      title: tr("版本 / 校验和"),
       width: 200,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -330,7 +331,7 @@ export default function ConfigsPage() {
     },
     {
       key: "rollout",
-      title: "下发模式",
+      title: tr("下发模式"),
       width: 180,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -338,12 +339,12 @@ export default function ConfigsPage() {
             {rolloutLabel(record.rolloutMode)}
           </Tag>
           {record.canaryPercent != null ? (
-            <Typography.Text type="secondary">灰度 {record.canaryPercent}%</Typography.Text>
+            <Typography.Text type="secondary">{tr("灰度 ")}{record.canaryPercent}%</Typography.Text>
           ) : null}
           {record.effectiveFrom ? (
             <Typography.Text type="secondary">
               {formatDateTime(record.effectiveFrom)} →{" "}
-              {record.effectiveUntil ? formatDateTime(record.effectiveUntil) : "长期"}
+              {record.effectiveUntil ? formatDateTime(record.effectiveUntil) : tr("长期")}
             </Typography.Text>
           ) : null}
         </Space>
@@ -351,7 +352,7 @@ export default function ConfigsPage() {
     },
     {
       key: "content",
-      title: "正文键",
+      title: tr("正文键"),
       render: (record) => (
         <Typography.Text>
           {Object.keys(record.content ?? {}).sort().join(", ") || "—"}
@@ -360,17 +361,17 @@ export default function ConfigsPage() {
     },
     {
       key: "status",
-      title: "状态 / 轨迹",
+      title: tr("状态 / 轨迹"),
       width: 200,
       render: (record) => (
         <Space direction="vertical" size={2}>
           {statusTag(record.status)}
           <Typography.Text type="secondary">
-            创建：{record.createdBy} · {formatDateTime(record.createdAt)}
+            {tr("创建：")}{record.createdBy} · {formatDateTime(record.createdAt)}
           </Typography.Text>
           {record.publishedAt ? (
             <Typography.Text type="secondary">
-              发布：{record.publishedBy ?? "—"} · {formatDateTime(record.publishedAt)}
+              {tr("发布：")}{record.publishedBy ?? "—"} · {formatDateTime(record.publishedAt)}
             </Typography.Text>
           ) : null}
         </Space>
@@ -378,7 +379,7 @@ export default function ConfigsPage() {
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 210,
       render: (record) => (
         <Space size="small" wrap>
@@ -389,8 +390,7 @@ export default function ConfigsPage() {
             }
             onClick={() => publishMutation.mutate(record)}
           >
-            发布
-          </Button>
+            {tr("发布")}</Button>
           <Button
             size="small"
             disabled={
@@ -398,8 +398,7 @@ export default function ConfigsPage() {
             }
             onClick={() => rollbackMutation.mutate(record)}
           >
-            回滚到此版本
-          </Button>
+            {tr("回滚到此版本")}</Button>
         </Space>
       ),
     },
@@ -409,38 +408,37 @@ export default function ConfigsPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.configs"
-        description="配置按类型与范围版本化（版本号单调递增）、规范化 checksum 与内容引用、全量/增量/灰度/定时下发元数据与发布轨迹审计。"
+        description={tr("配置按类型与范围版本化（版本号单调递增）、规范化 checksum 与内容引用、全量/增量/灰度/定时下发元数据与发布轨迹审计。")}
         extra={
           <Button type="primary" disabled={!canWrite} onClick={openModal}>
-            新建配置草稿
-          </Button>
+            {tr("新建配置草稿")}</Button>
         }
       />
       {!canWrite ? (
-        <Alert type="info" showIcon message="当前角色只读：仅可查看配置版本，发布由管理员执行。" />
+        <Alert type="info" showIcon message={tr("当前角色只读：仅可查看配置版本，发布由管理员执行。")} />
       ) : null}
       {notice ? <Alert type="success" showIcon message={notice} /> : null}
       <Card
-        title="配置版本列表"
+        title={tr("配置版本列表")}
         extra={
           <Space wrap>
             <Input
-              aria-label="按类型过滤配置"
-              placeholder="配置类型（如 INGESTION）"
+              aria-label={tr("按类型过滤配置")}
+              placeholder={tr("配置类型（如 INGESTION）")}
               value={typeFilter}
               allowClear
               style={{ width: 200 }}
               onChange={(event) => setTypeFilter(event.target.value)}
             />
             <select
-              aria-label="按状态过滤配置"
+              aria-label={tr("按状态过滤配置")}
               style={{ height: 32, minWidth: 160, padding: "0 8px" }}
               value={statusFilter ?? ""}
               onChange={(event) =>
                 setStatusFilter((event.target.value || undefined) as ConfigVersionStatus | undefined)
               }
             >
-              <option value="">全部状态</option>
+              <option value="">{tr("全部状态")}</option>
               {STATUS_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
@@ -454,11 +452,11 @@ export default function ConfigsPage() {
           loading={canRead && query.isPending}
           error={query.error}
           forbidden={!canRead}
-          forbiddenTitle="无权限访问配置版本管理"
-          loadingLabel="正在加载配置版本…"
+          forbiddenTitle={tr("无权限访问配置版本管理")}
+          loadingLabel={tr("正在加载配置版本…")}
           empty={!query.isPending && !query.error && configs.length === 0}
-          emptyTitle="当前区域暂无配置版本"
-          emptyDescription="管理员可点击「新建配置草稿」创建版本化配置并发布下发。"
+          emptyTitle={tr("当前区域暂无配置版本")}
+          emptyDescription={tr("管理员可点击「新建配置草稿」创建版本化配置并发布下发。")}
           partial={false}
           failedRegions={[]}
           onRetry={() => {
@@ -466,7 +464,7 @@ export default function ConfigsPage() {
           }}
         >
           <DataTable<ConfigVersion>
-            caption="配置版本列表"
+            caption={tr("配置版本列表")}
             columns={columns}
             rows={configs}
             rowKey={(record) => record.configId}
@@ -479,17 +477,17 @@ export default function ConfigsPage() {
       </Card>
 
       <Modal
-        title="新建配置草稿"
+        title={tr("新建配置草稿")}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={submitForm}
-        okText="创建配置草稿"
+        okText={tr("创建配置草稿")}
         confirmLoading={createMutation.isPending}
         destroyOnHidden
       >
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           <div>
-            <label htmlFor="config-type">配置类型</label>
+            <label htmlFor="config-type">{tr("配置类型")}</label>
             <Input
               id="config-type"
               value={form.type}
@@ -500,18 +498,18 @@ export default function ConfigsPage() {
             />
           </div>
           <div>
-            <label htmlFor="config-scope">作用范围（可选）</label>
+            <label htmlFor="config-scope">{tr("作用范围（可选）")}</label>
             <Input
               id="config-scope"
               value={form.scope}
-              placeholder={`缺省为 region:${region.id}`}
+              placeholder={tr("缺省为 region:__p0__", { p0: region.id })}
               onChange={(event) =>
                 setForm((current) => ({ ...current, scope: event.target.value }))
               }
             />
           </div>
           <div>
-            <label htmlFor="config-rollout">下发模式</label>
+            <label htmlFor="config-rollout">{tr("下发模式")}</label>
             <Select
               id="config-rollout"
               style={{ width: "100%" }}
@@ -524,7 +522,7 @@ export default function ConfigsPage() {
           </div>
           {form.rolloutMode === "CANARY" ? (
             <div>
-              <label htmlFor="config-canary">灰度比例（1-100）</label>
+              <label htmlFor="config-canary">{tr("灰度比例（1-100）")}</label>
               <Input
                 id="config-canary"
                 value={form.canaryPercent}
@@ -537,7 +535,7 @@ export default function ConfigsPage() {
           {form.rolloutMode === "SCHEDULED" || form.rolloutMode === "CANARY" ? (
             <>
               <div>
-                <label htmlFor="config-from">生效开始时间（ISO 8601）</label>
+                <label htmlFor="config-from">{tr("生效开始时间（ISO 8601）")}</label>
                 <Input
                   id="config-from"
                   value={form.effectiveFrom}
@@ -548,7 +546,7 @@ export default function ConfigsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="config-until">生效结束时间（可选）</label>
+                <label htmlFor="config-until">{tr("生效结束时间（可选）")}</label>
                 <Input
                   id="config-until"
                   value={form.effectiveUntil}
@@ -561,7 +559,7 @@ export default function ConfigsPage() {
             </>
           ) : null}
           <div>
-            <label htmlFor="config-content">配置正文（JSON 对象，禁止内嵌凭据）</label>
+            <label htmlFor="config-content">{tr("配置正文（JSON 对象，禁止内嵌凭据）")}</label>
             <Input.TextArea
               id="config-content"
               rows={6}

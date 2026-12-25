@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -43,7 +44,7 @@ import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
 
-const PROTOCOL_OPTIONS: { value: DatasourceProtocol; label: string }[] = [
+const PROTOCOL_OPTIONS: { value: DatasourceProtocol; label: string }[] = localized([
   { value: "SYSLOG", label: "Syslog（SYSLOG）" },
   { value: "SNMP", label: "SNMP v1/v2c/v3" },
   { value: "DHCP", label: "DHCP" },
@@ -60,13 +61,13 @@ const PROTOCOL_OPTIONS: { value: DatasourceProtocol; label: string }[] = [
   { value: "ZEEK", label: "Zeek" },
   { value: "SURICATA", label: "Suricata" },
   { value: "CUSTOM", label: "自定义 SDK（CUSTOM）" },
-];
+]);
 
-const MODE_OPTIONS: { value: DatasourceMode; label: string }[] = [
+const MODE_OPTIONS: { value: DatasourceMode; label: string }[] = localized([
   { value: "PULL", label: "拉取（PULL）" },
   { value: "PUSH", label: "推送（PUSH）" },
   { value: "HYBRID", label: "混合（HYBRID）" },
-];
+]);
 
 interface DatasourceFormState {
   name: string;
@@ -116,19 +117,19 @@ function initialTaskForm(): TaskFormState {
 
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof PortalConflictError) {
-    return `状态冲突（409）：${error.message}`;
+    return tr("状态冲突（409）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalForbiddenError) {
-    return `无权限或超出区域作用域（403）：${error.message}`;
+    return tr("无权限或超出区域作用域（403）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalValidationError) {
-    return `参数校验失败（422）：${error.message}`;
+    return tr("参数校验失败（422）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalUnavailableError) {
-    return `数据面采集服务暂不可用（503）：${error.message}`;
+    return tr("数据面采集服务暂不可用（503）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalTimeoutError) {
-    return "数据源或采集任务请求超时（504），请稍后重试。";
+    return tr("数据源或采集任务请求超时（504），请稍后重试。");
   }
   return errorMessage(error, fallback);
 }
@@ -139,20 +140,20 @@ function parseJsonObject(raw: string, label: string): Record<string, unknown> {
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    throw new Error(`${label}必须为合法 JSON 对象`);
+    throw new Error(tr("__p0__必须为合法 JSON 对象", { p0: label }));
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`${label}必须为 JSON 对象`);
+    throw new Error(tr("__p0__必须为 JSON 对象", { p0: label }));
   }
   return parsed as Record<string, unknown>;
 }
 
 function parseBatchParams(raw: string): Record<string, string> {
-  const parsed = parseJsonObject(raw, "批量参数");
+  const parsed = parseJsonObject(raw, tr("批量参数"));
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(parsed)) {
     if (typeof value !== "string") {
-      throw new Error(`批量参数 ${key} 的值必须为字符串`);
+      throw new Error(tr("批量参数 __p0__ 的值必须为字符串", { p0: key }));
     }
     result[key] = value;
   }
@@ -239,7 +240,7 @@ export default function DatasourcesPage() {
 
   const createDatasourceMutation = useMutation({
     mutationFn: () => {
-      const config = parseJsonObject(datasourceForm.config, "协议配置");
+      const config = parseJsonObject(datasourceForm.config, tr("协议配置"));
       return createDatasource({
         ...context,
         datasource: {
@@ -263,13 +264,13 @@ export default function DatasourcesPage() {
       setSelectedDatasourceId(outcome.data.datasourceId);
       setSelectedTaskId(null);
       setNotice(
-        `数据源 ${outcome.data.name}（${outcome.data.protocol}/${outcome.data.mode}）已创建，版本 v${outcome.data.version}；已写入 datasource.create 审计。`,
+        tr("数据源 __p0__（__p1__/__p2__）已创建，版本 v__p3__；已写入 datasource.create 审计。", { p0: outcome.data.name, p1: outcome.data.protocol, p2: outcome.data.mode, p3: outcome.data.version }),
       );
-      message.success("数据源已创建");
+      message.success(tr("数据源已创建"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "数据源创建失败");
+      const text = errorText(error, tr("数据源创建失败"));
       setDatasourceError(text);
       message.error(text);
     },
@@ -284,13 +285,13 @@ export default function DatasourcesPage() {
       }),
     onSuccess: (outcome) => {
       setNotice(
-        `数据源 ${outcome.data.name} 已${outcome.data.enabled ? "启用" : "停用"}，版本 v${outcome.data.version}；已写入 datasource.update 审计。`,
+        tr("数据源 __p0__ 已__p1__，版本 v__p2__；已写入 datasource.update 审计。", { p0: outcome.data.name, p1: outcome.data.enabled ? tr("启用") : tr("停用"), p2: outcome.data.version }),
       );
-      message.success(outcome.data.enabled ? "数据源已启用" : "数据源已停用");
+      message.success(outcome.data.enabled ? tr("数据源已启用") : tr("数据源已停用"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "数据源状态更新失败");
+      const text = errorText(error, tr("数据源状态更新失败"));
       setNotice(text);
       message.error(text);
     },
@@ -300,17 +301,17 @@ export default function DatasourcesPage() {
     mutationFn: (datasourceId: string) => testDatasource({ ...context, datasourceId }),
     onSuccess: (outcome) => {
       const result = outcome.data;
-      const summary = `连通性测试：${result.reachable ? "通过" : "失败"}（HTTP ${result.statusCode || "-"}，${result.latencyMs}ms）：${result.message}`;
+      const summary = tr("连通性测试：__p0__（HTTP __p1__，__p2__ms）：__p3__", { p0: result.reachable ? tr("通过") : tr("失败"), p1: result.statusCode || "-", p2: result.latencyMs, p3: result.message });
       setNotice(summary);
       if (result.reachable) {
-        message.success("连通性测试通过");
+        message.success(tr("连通性测试通过"));
       } else {
-        message.error("连通性测试失败");
+        message.error(tr("连通性测试失败"));
       }
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      const text = errorText(error, "连通性测试失败");
+      const text = errorText(error, tr("连通性测试失败"));
       setNotice(text);
       message.error(text);
     },
@@ -335,13 +336,13 @@ export default function DatasourcesPage() {
       setTaskError(null);
       setSelectedTaskId(outcome.data.taskId);
       setNotice(
-        `采集任务 ${outcome.data.name} 已创建（Cron ${outcome.data.cron}，时区 ${outcome.data.timezone}），下次执行 ${outcome.data.nextRunAt ?? "—"}；已写入 task.create 审计。`,
+        tr("采集任务 __p0__ 已创建（Cron __p1__，时区 __p2__），下次执行 __p3__；已写入 task.create 审计。", { p0: outcome.data.name, p1: outcome.data.cron, p2: outcome.data.timezone, p3: outcome.data.nextRunAt ?? "—" }),
       );
-      message.success("采集任务已创建");
+      message.success(tr("采集任务已创建"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "采集任务创建失败");
+      const text = errorText(error, tr("采集任务创建失败"));
       setTaskError(text);
       message.error(text);
     },
@@ -352,13 +353,13 @@ export default function DatasourcesPage() {
       updateTask({ ...context, taskId: target.taskId, fields: { enabled: !target.enabled } }),
     onSuccess: (outcome) => {
       setNotice(
-        `采集任务 ${outcome.data.name} 已${outcome.data.enabled ? "启用" : "停用"}，版本 v${outcome.data.version}。`,
+        tr("采集任务 __p0__ 已__p1__，版本 v__p2__。", { p0: outcome.data.name, p1: outcome.data.enabled ? tr("启用") : tr("停用"), p2: outcome.data.version }),
       );
-      message.success(outcome.data.enabled ? "采集任务已启用" : "采集任务已停用");
+      message.success(outcome.data.enabled ? tr("采集任务已启用") : tr("采集任务已停用"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "采集任务状态更新失败");
+      const text = errorText(error, tr("采集任务状态更新失败"));
       setNotice(text);
       message.error(text);
     },
@@ -371,18 +372,18 @@ export default function DatasourcesPage() {
       setSelectedTaskId(run.taskId);
       const summary =
         run.status === "SUCCEEDED"
-          ? `任务执行成功：解析 ${run.eventsIngested} 条记录，耗时 ${run.durationMs}ms（attempt ${run.attempt}）`
-          : `任务执行失败：${run.errorCode ?? "UNKNOWN"} ${run.errorMessage ?? ""}（attempt ${run.attempt}）`;
+          ? tr("任务执行成功：解析 __p0__ 条记录，耗时 __p1__ms（attempt __p2__）", { p0: run.eventsIngested, p1: run.durationMs, p2: run.attempt })
+          : tr("任务执行失败：__p0__ __p1__（attempt __p2__）", { p0: run.errorCode ?? "UNKNOWN", p1: run.errorMessage ?? "", p2: run.attempt });
       setNotice(summary);
       if (run.status === "SUCCEEDED") {
-        message.success("采集任务执行成功");
+        message.success(tr("采集任务执行成功"));
       } else {
-        message.error("采集任务执行失败");
+        message.error(tr("采集任务执行失败"));
       }
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "采集任务执行失败");
+      const text = errorText(error, tr("采集任务执行失败"));
       setNotice(text);
       message.error(text);
     },
@@ -394,17 +395,17 @@ export default function DatasourcesPage() {
     onSuccess: (outcome) => {
       const run = outcome.data;
       setNotice(
-        `重试执行 ${run.status === "SUCCEEDED" ? "成功" : "失败"}（attempt ${run.attempt}，原记录 ${run.retryOf ?? "—"}）。`,
+        tr("重试执行 __p0__（attempt __p1__，原记录 __p2__）。", { p0: run.status === "SUCCEEDED" ? tr("成功") : tr("失败"), p1: run.attempt, p2: run.retryOf ?? "—" }),
       );
       if (run.status === "SUCCEEDED") {
-        message.success("重试执行成功");
+        message.success(tr("重试执行成功"));
       } else {
-        message.error("重试执行失败");
+        message.error(tr("重试执行失败"));
       }
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "重试失败");
+      const text = errorText(error, tr("重试失败"));
       setNotice(text);
       message.error(text);
     },
@@ -424,32 +425,32 @@ export default function DatasourcesPage() {
 
   const submitDatasource = () => {
     if (!datasourceForm.name.trim()) {
-      setDatasourceError("请填写数据源名称（1-128 字符）。");
+      setDatasourceError(tr("请填写数据源名称（1-128 字符）。"));
       return;
     }
     if (datasourceForm.mode !== "PUSH" && !datasourceForm.endpoint.trim()) {
-      setDatasourceError("PULL/HYBRID 模式必须填写端点（endpoint）。");
+      setDatasourceError(tr("PULL/HYBRID 模式必须填写端点（endpoint）。"));
       return;
     }
     const rate = Number(datasourceForm.ratePerSecond);
     const burst = Number(datasourceForm.burst);
     const maxInFlight = Number(datasourceForm.maxInFlight);
     if (!Number.isFinite(rate) || rate <= 0 || rate > 100000) {
-      setDatasourceError("限流（req/s）必须大于 0 且不超过 100000。");
+      setDatasourceError(tr("限流（req/s）必须大于 0 且不超过 100000。"));
       return;
     }
     if (!Number.isInteger(burst) || burst < 1 || burst > 100000) {
-      setDatasourceError("突发容量必须为 1-100000 的整数。");
+      setDatasourceError(tr("突发容量必须为 1-100000 的整数。"));
       return;
     }
     if (!Number.isInteger(maxInFlight) || maxInFlight < 1 || maxInFlight > 4096) {
-      setDatasourceError("最大并发必须为 1-4096 的整数。");
+      setDatasourceError(tr("最大并发必须为 1-4096 的整数。"));
       return;
     }
     try {
-      parseJsonObject(datasourceForm.config, "协议配置");
+      parseJsonObject(datasourceForm.config, tr("协议配置"));
     } catch (error) {
-      setDatasourceError(error instanceof Error ? error.message : "协议配置非法");
+      setDatasourceError(error instanceof Error ? error.message : tr("协议配置非法"));
       return;
     }
     setDatasourceError(null);
@@ -458,21 +459,21 @@ export default function DatasourcesPage() {
 
   const submitTask = () => {
     if (!taskForm.name.trim()) {
-      setTaskError("请填写采集任务名称（1-128 字符）。");
+      setTaskError(tr("请填写采集任务名称（1-128 字符）。"));
       return;
     }
     if (!taskForm.cron.trim()) {
-      setTaskError("请填写 5 字段 Cron 表达式（分 时 日 月 周）。");
+      setTaskError(tr("请填写 5 字段 Cron 表达式（分 时 日 月 周）。"));
       return;
     }
     if (!taskForm.timezone.trim()) {
-      setTaskError("请填写 IANA 时区标识（例如 Asia/Shanghai）。");
+      setTaskError(tr("请填写 IANA 时区标识（例如 Asia/Shanghai）。"));
       return;
     }
     try {
       parseBatchParams(taskForm.batchParams);
     } catch (error) {
-      setTaskError(error instanceof Error ? error.message : "批量参数非法");
+      setTaskError(error instanceof Error ? error.message : tr("批量参数非法"));
       return;
     }
     setTaskError(null);
@@ -482,7 +483,7 @@ export default function DatasourcesPage() {
   const datasourceColumns: DataTableColumn<DatasourceModel>[] = [
     {
       key: "name",
-      title: "数据源",
+      title: tr("数据源"),
       width: 220,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -494,7 +495,7 @@ export default function DatasourcesPage() {
     },
     {
       key: "protocol",
-      title: "协议 / 模式",
+      title: tr("协议 / 模式"),
       width: 220,
       render: (record) => (
         <Space wrap size={[4, 4]}>
@@ -505,19 +506,19 @@ export default function DatasourcesPage() {
     },
     {
       key: "endpoint",
-      title: "端点与配置",
+      title: tr("端点与配置"),
       render: (record) => (
         <Space direction="vertical" size={2}>
           <Typography.Text>{record.endpoint || "—"}</Typography.Text>
           <Typography.Text type="secondary">
-            配置键：{Object.keys(record.config ?? {}).sort().join(", ") || "—"}
+            {tr("配置键：")}{Object.keys(record.config ?? {}).sort().join(", ") || "—"}
           </Typography.Text>
         </Space>
       ),
     },
     {
       key: "limits",
-      title: "限流 / 并发",
+      title: tr("限流 / 并发"),
       width: 160,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -530,17 +531,17 @@ export default function DatasourcesPage() {
     },
     {
       key: "status",
-      title: "状态",
+      title: tr("状态"),
       width: 100,
       render: (record) => (
         <Tag color={record.enabled ? "green" : "default"}>
-          {record.enabled ? "已启用" : "已停用"}
+          {record.enabled ? tr("已启用") : tr("已停用")}
         </Tag>
       ),
     },
     {
       key: "version",
-      title: "版本 / 更新",
+      title: tr("版本 / 更新"),
       width: 180,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -553,26 +554,24 @@ export default function DatasourcesPage() {
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 240,
       render: (record) => (
         <Space wrap size={[4, 4]}>
           <Button size="small" onClick={() => setSelectedDatasourceId(record.datasourceId)}>
-            查看任务
-          </Button>
+            {tr("查看任务")}</Button>
           <Button
             size="small"
             disabled={!canWriteDatasource || testMutation.isPending}
             onClick={() => testMutation.mutate(record.datasourceId)}
           >
-            测试连通性
-          </Button>
+            {tr("测试连通性")}</Button>
           <Button
             size="small"
             disabled={!canWriteDatasource || toggleDatasourceMutation.isPending}
             onClick={() => toggleDatasourceMutation.mutate(record)}
           >
-            {record.enabled ? "停用" : "启用"}
+            {record.enabled ? tr("停用") : tr("启用")}
           </Button>
         </Space>
       ),
@@ -582,7 +581,7 @@ export default function DatasourcesPage() {
   const taskColumns: DataTableColumn<CollectionTask>[] = [
     {
       key: "name",
-      title: "采集任务",
+      title: tr("采集任务"),
       width: 220,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -593,7 +592,7 @@ export default function DatasourcesPage() {
     },
     {
       key: "schedule",
-      title: "Cron / 时区",
+      title: tr("Cron / 时区"),
       width: 200,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -604,7 +603,7 @@ export default function DatasourcesPage() {
     },
     {
       key: "params",
-      title: "批量参数",
+      title: tr("批量参数"),
       render: (record) => (
         <Typography.Text>
           {Object.entries(record.batchParams ?? {})
@@ -615,43 +614,41 @@ export default function DatasourcesPage() {
     },
     {
       key: "status",
-      title: "状态 / 调度",
+      title: tr("状态 / 调度"),
       width: 200,
       render: (record) => (
         <Space direction="vertical" size={2}>
           <Tag color={record.enabled ? "green" : "default"}>
-            {record.enabled ? "已启用" : "已停用"}
+            {record.enabled ? tr("已启用") : tr("已停用")}
           </Tag>
           <Typography.Text type="secondary">
-            下次：{record.nextRunAt ? formatDateTime(record.nextRunAt) : "—"}
+            {tr("下次：")}{record.nextRunAt ? formatDateTime(record.nextRunAt) : "—"}
           </Typography.Text>
           <Typography.Text type="secondary">
-            最近：{record.lastStatus || "—"}
+            {tr("最近：")}{record.lastStatus || "—"}
           </Typography.Text>
         </Space>
       ),
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       render: (record) => (
         <Space wrap size={[4, 4]}>
           <Button size="small" onClick={() => setSelectedTaskId(record.taskId)}>
-            查看记录
-          </Button>
+            {tr("查看记录")}</Button>
           <Button
             size="small"
             disabled={!canWriteTask || runTaskMutation.isPending}
             onClick={() => runTaskMutation.mutate(record.taskId)}
           >
-            立即执行
-          </Button>
+            {tr("立即执行")}</Button>
           <Button
             size="small"
             disabled={!canWriteTask || toggleTaskMutation.isPending}
             onClick={() => toggleTaskMutation.mutate(record)}
           >
-            {record.enabled ? "停用" : "启用"}
+            {record.enabled ? tr("停用") : tr("启用")}
           </Button>
         </Space>
       ),
@@ -661,7 +658,7 @@ export default function DatasourcesPage() {
   const runColumns: DataTableColumn<TaskRun>[] = [
     {
       key: "run",
-      title: "执行记录",
+      title: tr("执行记录"),
       width: 200,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -675,28 +672,28 @@ export default function DatasourcesPage() {
     },
     {
       key: "status",
-      title: "状态",
+      title: tr("状态"),
       width: 110,
       render: (record) => (
         <Tag color={record.status === "SUCCEEDED" ? "green" : "red"}>
-          {record.status === "SUCCEEDED" ? "成功" : "失败"}
+          {record.status === "SUCCEEDED" ? tr("成功") : tr("失败")}
         </Tag>
       ),
     },
     {
       key: "metrics",
-      title: "事件 / 耗时",
+      title: tr("事件 / 耗时"),
       width: 150,
       render: (record) => (
         <Space direction="vertical" size={2}>
-          <span>{record.eventsIngested} 条</span>
+          <span>{record.eventsIngested}{tr(" 条")}</span>
           <Typography.Text type="secondary">{record.durationMs} ms</Typography.Text>
         </Space>
       ),
     },
     {
       key: "summary",
-      title: "摘要 / 错误",
+      title: tr("摘要 / 错误"),
       render: (record) => (
         <Space direction="vertical" size={2}>
           <Typography.Text>{record.summary}</Typography.Text>
@@ -710,13 +707,13 @@ export default function DatasourcesPage() {
     },
     {
       key: "time",
-      title: "开始时间",
+      title: tr("开始时间"),
       width: 180,
       render: (record) => formatDateTime(record.startedAt),
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 110,
       render: (record) => (
         <Button
@@ -729,8 +726,7 @@ export default function DatasourcesPage() {
           }
           onClick={() => retryMutation.mutate(record)}
         >
-          重试
-        </Button>
+          {tr("重试")}</Button>
       ),
     },
   ];
@@ -739,32 +735,31 @@ export default function DatasourcesPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.datasources"
-        description="数据源协议/模式/端点与连接级限流配置、连通性测试，以及采集任务 Cron 调度、批量参数、立即执行、执行记录与失败重试。"
+        description={tr("数据源协议/模式/端点与连接级限流配置、连通性测试，以及采集任务 Cron 调度、批量参数、立即执行、执行记录与失败重试。")}
         extra={
           <Button type="primary" disabled={!canWriteDatasource} onClick={openDatasourceModal}>
-            新建数据源
-          </Button>
+            {tr("新建数据源")}</Button>
         }
       />
       {readOnly ? (
-        <Alert type="info" showIcon message="当前角色只读：仅可查看数据源与采集任务。" />
+        <Alert type="info" showIcon message={tr("当前角色只读：仅可查看数据源与采集任务。")} />
       ) : null}
       {notice ? <Alert type="success" showIcon message={notice} /> : null}
 
-      <Card title="数据源">
+      <Card title={tr("数据源")}>
         <AsyncPage
           loading={canRead && datasourcesQuery.isPending}
           error={datasourcesQuery.error}
           forbidden={!canRead}
-          forbiddenTitle="无权限访问数据源与采集任务"
-          loadingLabel="正在加载数据源与采集任务…"
+          forbiddenTitle={tr("无权限访问数据源与采集任务")}
+          loadingLabel={tr("正在加载数据源与采集任务…")}
           empty={
             !datasourcesQuery.isPending &&
             !datasourcesQuery.error &&
             datasources.length === 0
           }
-          emptyTitle="当前区域暂无数据源"
-          emptyDescription="管理员/运营可点击「新建数据源」配置采集协议、端点与限流参数。"
+          emptyTitle={tr("当前区域暂无数据源")}
+          emptyDescription={tr("管理员/运营可点击「新建数据源」配置采集协议、端点与限流参数。")}
           partial={false}
           failedRegions={[]}
           onRetry={() => {
@@ -772,7 +767,7 @@ export default function DatasourcesPage() {
           }}
         >
           <DataTable<DatasourceModel>
-            caption="数据源列表"
+            caption={tr("数据源列表")}
             columns={datasourceColumns}
             rows={datasources}
             rowKey={(record) => record.datasourceId}
@@ -786,31 +781,30 @@ export default function DatasourcesPage() {
 
       {activeDatasource ? (
         <Card
-          title={`采集任务：${activeDatasource.name}`}
+          title={tr("采集任务：__p0__", { p0: activeDatasource.name })}
           extra={
             <Button
               size="small"
               disabled={!canWriteTask || activeDatasource.mode === "PUSH"}
               onClick={openTaskModal}
             >
-              新建采集任务
-            </Button>
+              {tr("新建采集任务")}</Button>
           }
         >
           {activeDatasource.mode === "PUSH" ? (
             <Alert
               type="info"
               showIcon
-              message="PUSH 模式数据源由采集端主动上报，不支持定时拉取任务。"
+              message={tr("PUSH 模式数据源由采集端主动上报，不支持定时拉取任务。")}
             />
           ) : null}
           {tasksQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载采集任务…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载采集任务…")}</Typography.Text>
           ) : tasks.length === 0 ? (
-            <Typography.Text type="secondary">当前数据源暂无采集任务。</Typography.Text>
+            <Typography.Text type="secondary">{tr("当前数据源暂无采集任务。")}</Typography.Text>
           ) : (
             <DataTable<CollectionTask>
-              caption="采集任务列表"
+              caption={tr("采集任务列表")}
               columns={taskColumns}
               rows={tasks}
               rowKey={(record) => record.taskId}
@@ -824,14 +818,14 @@ export default function DatasourcesPage() {
       ) : null}
 
       {activeTask ? (
-        <Card title={`执行记录：${activeTask.name}`}>
+        <Card title={tr("执行记录：__p0__", { p0: activeTask.name })}>
           {runsQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载执行记录…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载执行记录…")}</Typography.Text>
           ) : runs.length === 0 ? (
-            <Typography.Text type="secondary">暂无执行记录。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无执行记录。")}</Typography.Text>
           ) : (
             <DataTable<TaskRun>
-              caption="执行记录列表"
+              caption={tr("执行记录列表")}
               columns={runColumns}
               rows={runs}
               rowKey={(record) => record.runId}
@@ -845,17 +839,17 @@ export default function DatasourcesPage() {
       ) : null}
 
       <Modal
-        title="新建数据源"
+        title={tr("新建数据源")}
         open={datasourceModalOpen}
         onCancel={() => setDatasourceModalOpen(false)}
         onOk={submitDatasource}
-        okText="创建数据源"
+        okText={tr("创建数据源")}
         confirmLoading={createDatasourceMutation.isPending}
         destroyOnHidden
       >
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           <div>
-            <label htmlFor="datasource-name">数据源名称</label>
+            <label htmlFor="datasource-name">{tr("数据源名称")}</label>
             <Input
               id="datasource-name"
               value={datasourceForm.name}
@@ -865,7 +859,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-protocol">协议</label>
+            <label htmlFor="datasource-protocol">{tr("协议")}</label>
             <Select
               id="datasource-protocol"
               style={{ width: "100%" }}
@@ -877,7 +871,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-mode">采集模式</label>
+            <label htmlFor="datasource-mode">{tr("采集模式")}</label>
             <Select
               id="datasource-mode"
               style={{ width: "100%" }}
@@ -887,11 +881,11 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-endpoint">端点</label>
+            <label htmlFor="datasource-endpoint">{tr("端点")}</label>
             <Input
               id="datasource-endpoint"
               value={datasourceForm.endpoint}
-              placeholder="PULL/HYBRID 必填，例如 https://ingest.example/events"
+              placeholder={tr("PULL/HYBRID 必填，例如 https://ingest.example/events")}
               onChange={(event) =>
                 setDatasourceForm((current) => ({ ...current, endpoint: event.target.value }))
               }
@@ -908,7 +902,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-description">描述</label>
+            <label htmlFor="datasource-description">{tr("描述")}</label>
             <Input
               id="datasource-description"
               value={datasourceForm.description}
@@ -918,7 +912,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-rate">限流（req/s）</label>
+            <label htmlFor="datasource-rate">{tr("限流（req/s）")}</label>
             <Input
               id="datasource-rate"
               value={datasourceForm.ratePerSecond}
@@ -931,7 +925,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-burst">突发容量</label>
+            <label htmlFor="datasource-burst">{tr("突发容量")}</label>
             <Input
               id="datasource-burst"
               value={datasourceForm.burst}
@@ -941,7 +935,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-inflight">最大并发</label>
+            <label htmlFor="datasource-inflight">{tr("最大并发")}</label>
             <Input
               id="datasource-inflight"
               value={datasourceForm.maxInFlight}
@@ -951,7 +945,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="datasource-config">协议配置（JSON 对象）</label>
+            <label htmlFor="datasource-config">{tr("协议配置（JSON 对象）")}</label>
             <Input.TextArea
               id="datasource-config"
               rows={3}
@@ -966,17 +960,17 @@ export default function DatasourcesPage() {
       </Modal>
 
       <Modal
-        title="新建采集任务"
+        title={tr("新建采集任务")}
         open={taskModalOpen}
         onCancel={() => setTaskModalOpen(false)}
         onOk={submitTask}
-        okText="创建采集任务"
+        okText={tr("创建采集任务")}
         confirmLoading={createTaskMutation.isPending}
         destroyOnHidden
       >
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           <div>
-            <label htmlFor="task-name">任务名称</label>
+            <label htmlFor="task-name">{tr("任务名称")}</label>
             <Input
               id="task-name"
               value={taskForm.name}
@@ -986,7 +980,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="task-cron">Cron（分 时 日 月 周）</label>
+            <label htmlFor="task-cron">{tr("Cron（分 时 日 月 周）")}</label>
             <Input
               id="task-cron"
               value={taskForm.cron}
@@ -996,7 +990,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="task-timezone">时区（IANA）</label>
+            <label htmlFor="task-timezone">{tr("时区（IANA）")}</label>
             <Input
               id="task-timezone"
               value={taskForm.timezone}
@@ -1006,7 +1000,7 @@ export default function DatasourcesPage() {
             />
           </div>
           <div>
-            <label htmlFor="task-params">批量参数（JSON 字符串映射）</label>
+            <label htmlFor="task-params">{tr("批量参数（JSON 字符串映射）")}</label>
             <Input.TextArea
               id="task-params"
               rows={3}

@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -45,18 +46,18 @@ import { usePortal } from "../../shared/portal/PortalContext";
 
 const PAGE_SIZE = 20;
 
-const ACTION_STATE_OPTIONS = (Object.keys(ACTION_STATE_LABELS) as ActionState[]).map((value) => ({
+const ACTION_STATE_OPTIONS = localized((Object.keys(ACTION_STATE_LABELS) as ActionState[]).map((value) => ({
   value,
   label: ACTION_STATE_LABELS[value],
-}));
+})));
 
-const APPROVAL_STATE_LABELS: Record<NonNullable<Action["approvalState"]>, string> = {
+const APPROVAL_STATE_LABELS: Record<NonNullable<Action["approvalState"]>, string> = localized({
   NOT_REQUIRED: "无需审批",
   PENDING: "待审批",
   APPROVED: "审批通过",
   REJECTED: "已拒绝",
   EXPIRED: "审批逾期",
-};
+});
 
 const APPROVAL_STATE_COLORS: Record<NonNullable<Action["approvalState"]>, string> = {
   NOT_REQUIRED: "default",
@@ -66,10 +67,10 @@ const APPROVAL_STATE_COLORS: Record<NonNullable<Action["approvalState"]>, string
   EXPIRED: "red",
 };
 
-const DECISION_LABELS: Record<ActionApprovalRecord["decision"], string> = {
+const DECISION_LABELS: Record<ActionApprovalRecord["decision"], string> = localized({
   APPROVED: "通过",
   REJECTED: "拒绝",
-};
+});
 
 interface ApprovalFailure {
   title: string;
@@ -80,49 +81,49 @@ interface ApprovalFailure {
 function approvalFailureOf(error: unknown): ApprovalFailure {
   if (error instanceof PortalConflictError) {
     return {
-      title: "状态冲突（409）",
-      description: `${error.message}。动作可能已被其他审批人处理、审批已逾期或当前状态不允许该决定，请刷新后重试。`,
+      title: tr("状态冲突（409）"),
+      description: tr("__p0__。动作可能已被其他审批人处理、审批已逾期或当前状态不允许该决定，请刷新后重试。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalValidationError) {
     return {
-      title: "参数校验失败（422）",
+      title: tr("参数校验失败（422）"),
       description: error.message,
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalForbiddenError) {
     return {
-      title: "无权限（403）",
-      description: `${error.message}。需要 enforcement:execute 权限，且 OIDC 会话写请求需携带有效 CSRF 令牌。`,
+      title: tr("无权限（403）"),
+      description: tr("__p0__。需要 enforcement:execute 权限，且 OIDC 会话写请求需携带有效 CSRF 令牌。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalUnauthorizedError) {
     return {
-      title: "会话已过期（401）",
-      description: `${error.message}，请重新登录后重试。`,
+      title: tr("会话已过期（401）"),
+      description: tr("__p0__，请重新登录后重试。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalUnavailableError) {
     return {
-      title: "依赖暂时不可用（503）",
-      description: `${error.message}；可使用相同幂等键安全重试。`,
+      title: tr("依赖暂时不可用（503）"),
+      description: tr("__p0__；可使用相同幂等键安全重试。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalTimeoutError) {
     return {
-      title: "请求超时",
-      description: "BFF 在约定时限内未返回；可使用相同幂等键安全重试，避免重复审批。",
+      title: tr("请求超时"),
+      description: tr("BFF 在约定时限内未返回；可使用相同幂等键安全重试，避免重复审批。"),
     };
   }
   const apiError = error as PortalApiError | undefined;
   return {
-    title: "审批操作失败",
-    description: error instanceof Error ? error.message : "请稍后重试。",
+    title: tr("审批操作失败"),
+    description: error instanceof Error ? error.message : tr("请稍后重试。"),
     traceId: apiError?.traceId,
   };
 }
@@ -237,14 +238,14 @@ export default function ActionStatusPage() {
       const action = outcome.data;
       const required = action.requiredApprovals ?? 2;
       if (!variables.approved) {
-        setOutcomeNotice(`已拒绝动作 ${action.actionId}，动作状态 ${action.state}。`);
+        setOutcomeNotice(tr("已拒绝动作 __p0__，动作状态 __p1__。", { p0: action.actionId, p1: action.state }));
       } else if (action.approvalState === "PENDING" && approvedCount(action) < required) {
         setOutcomeNotice(
-          `已记录第 ${approvedCount(action)}/${required} 次通过，仍需另一位不同审批人复核。`,
+          tr("已记录第 __p0__/__p1__ 次通过，仍需另一位不同审批人复核。", { p0: approvedCount(action), p1: required }),
         );
       } else {
         setOutcomeNotice(
-          `审批已通过（审批人 ${approvedCount(action)}/${required}）。${action.effectiveUntil ? `生效窗口截止 ${formatDateTime(action.effectiveUntil)}。` : ""}`,
+          tr("审批已通过（审批人 __p0__/__p1__）。__p2__", { p0: approvedCount(action), p1: required, p2: action.effectiveUntil ? tr("生效窗口截止 __p0__。", { p0: formatDateTime(action.effectiveUntil) }) : "" }),
         );
       }
       void queryClient.invalidateQueries({ queryKey: ["actions"] });
@@ -288,30 +289,30 @@ export default function ActionStatusPage() {
     const trimmedNote = note.trim();
     const trimmedTicket = changeTicket.trim();
     if (!trimmedNote) {
-      setFormError("请填写审批意见（不能为空，最多 500 字符）。");
+      setFormError(tr("请填写审批意见（不能为空，最多 500 字符）。"));
       return;
     }
     if (trimmedNote.length > 500) {
-      setFormError("审批意见不能超过 500 字符。");
+      setFormError(tr("审批意见不能超过 500 字符。"));
       return;
     }
     if (approved && singleOperator && !trimmedTicket) {
-      setFormError("单人替代双人复核必须填写变更单号（changeTicket）。");
+      setFormError(tr("单人替代双人复核必须填写变更单号（changeTicket）。"));
       return;
     }
     if (trimmedTicket.length > 128) {
-      setFormError("变更单号不能超过 128 字符。");
+      setFormError(tr("变更单号不能超过 128 字符。"));
       return;
     }
     let validUntil: string | undefined;
     if (approved && validUntilInput.trim()) {
       validUntil = localToIso(validUntilInput);
       if (!validUntil) {
-        setFormError("生效窗口截止时间格式非法。");
+        setFormError(tr("生效窗口截止时间格式非法。"));
         return;
       }
       if (new Date(validUntil).getTime() <= Date.now()) {
-        setFormError("生效窗口截止时间必须晚于当前时间。");
+        setFormError(tr("生效窗口截止时间必须晚于当前时间。"));
         return;
       }
     }
@@ -339,7 +340,7 @@ export default function ActionStatusPage() {
   const columns: DataTableColumn<Action>[] = [
     {
       key: "actionId",
-      title: "处置指令",
+      title: tr("处置指令"),
       width: 220,
       render: (record) => (
         <Typography.Text code title={record.actionId}>
@@ -349,7 +350,7 @@ export default function ActionStatusPage() {
     },
     {
       key: "deviceIdHash",
-      title: "设备摘要",
+      title: tr("设备摘要"),
       width: 200,
       render: (record) => (
         <Typography.Text code title={record.deviceIdHash}>
@@ -359,20 +360,20 @@ export default function ActionStatusPage() {
     },
     {
       key: "actionType",
-      title: "动作",
+      title: tr("动作"),
       width: 130,
       render: (record) => (
         <Space direction="vertical" size={0}>
           <Typography.Text>{ACTION_TYPE_LABELS[record.actionType]}</Typography.Text>
           {record.target ? (
-            <Typography.Text type="secondary">目标：{record.target}</Typography.Text>
+            <Typography.Text type="secondary">{tr("目标：")}{record.target}</Typography.Text>
           ) : null}
         </Space>
       ),
     },
     {
       key: "state",
-      title: "状态",
+      title: tr("状态"),
       width: 140,
       render: (record) => (
         <Tag color={ACTION_STATE_COLORS[record.state]}>{ACTION_STATE_LABELS[record.state]}</Tag>
@@ -380,7 +381,7 @@ export default function ActionStatusPage() {
     },
     {
       key: "approval",
-      title: "审批状态",
+      title: tr("审批状态"),
       width: 220,
       render: (record) => {
         if (!record.requireApproval && !record.approvalState) {
@@ -395,17 +396,17 @@ export default function ActionStatusPage() {
               <Tag color={APPROVAL_STATE_COLORS[approvalState]}>
                 {APPROVAL_STATE_LABELS[approvalState]}
               </Tag>
-              {expired ? <Tag color="red">已逾期</Tag> : null}
+              {expired ? <Tag color="red">{tr("已逾期")}</Tag> : null}
             </Space>
             {approvalState !== "NOT_REQUIRED" && record.requiredApprovals ? (
               <Typography.Text type="secondary">
-                已通过 {approvedCount(record)}/{record.requiredApprovals}
-                {record.requiredApprovals === 1 ? "（单人替代）" : "（双人复核）"}
+                {tr("已通过 ")}{approvedCount(record)}/{record.requiredApprovals}
+                {record.requiredApprovals === 1 ? tr("（单人替代）") : tr("（双人复核）")}
               </Typography.Text>
             ) : null}
             {record.approvalExpiresAt ? (
               <Typography.Text type="secondary">
-                决策截止：{formatDateTime(record.approvalExpiresAt)}
+                {tr("决策截止：")}{formatDateTime(record.approvalExpiresAt)}
               </Typography.Text>
             ) : null}
           </Space>
@@ -414,7 +415,7 @@ export default function ActionStatusPage() {
     },
     {
       key: "commandId",
-      title: "命令 ID",
+      title: tr("命令 ID"),
       width: 200,
       render: (record) => (
         <Typography.Text code title={record.commandId}>
@@ -424,31 +425,31 @@ export default function ActionStatusPage() {
     },
     {
       key: "ruleVersion",
-      title: "规则版本",
+      title: tr("规则版本"),
       width: 100,
       render: (record) => record.ruleVersion,
     },
     {
       key: "rollbackState",
-      title: "回滚状态",
+      title: tr("回滚状态"),
       width: 140,
       render: (record) => record.rollbackState ?? "—",
     },
     {
       key: "createdAt",
-      title: "创建时间",
+      title: tr("创建时间"),
       width: 210,
       render: (record) => formatDateTime(record.createdAt),
     },
     {
       key: "updatedAt",
-      title: "更新时间",
+      title: tr("更新时间"),
       width: 210,
       render: (record) => formatDateTime(record.updatedAt),
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 140,
       render: (record) => (
         <Button
@@ -456,7 +457,7 @@ export default function ActionStatusPage() {
           type={record.approvalState === "PENDING" ? "primary" : "default"}
           onClick={() => openDetail(record)}
         >
-          {record.approvalState === "PENDING" ? "详情与审批" : "查看详情"}
+          {record.approvalState === "PENDING" ? tr("详情与审批") : tr("查看详情")}
         </Button>
       ),
     },
@@ -475,19 +476,18 @@ export default function ActionStatusPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.actions"
-        description={`跟踪异步处置指令状态机与审批流程：待审批动作、双人复核/单人替代、生效窗口与逾期状态。当前区域：${region.name}。`}
+        description={tr("跟踪异步处置指令状态机与审批流程：待审批动作、双人复核/单人替代、生效窗口与逾期状态。当前区域：__p0__。", { p0: region.name })}
         extra={
           <Button onClick={() => void query.refetch()} disabled={!canRead}>
-            刷新
-          </Button>
+            {tr("刷新")}</Button>
         }
       />
 
       <Card size="small">
         <Space wrap size={12}>
           <FilterSelect
-            ariaLabel="按处置状态筛选"
-            placeholder="全部处置状态"
+            ariaLabel={tr("按处置状态筛选")}
+            placeholder={tr("全部处置状态")}
             value={actionState}
             options={ACTION_STATE_OPTIONS}
             onChange={(value) => updateParam("actionState", value)}
@@ -497,8 +497,7 @@ export default function ActionStatusPage() {
             checked={pendingOnly}
             onChange={(event) => updateParam("pending", event.target.checked ? "1" : undefined)}
           >
-            仅看待审批（approvalState=PENDING）
-          </Checkbox>
+            {tr("仅看待审批（approvalState=PENDING）")}</Checkbox>
         </Space>
       </Card>
 
@@ -506,8 +505,8 @@ export default function ActionStatusPage() {
         <Alert
           type="info"
           showIcon
-          message="待审批视图"
-          description="待审批动作以状态 CREATED 查询并在当前页按 approvalState=PENDING 过滤；审批通过或拒绝后请刷新列表。"
+          message={tr("待审批视图")}
+          description={tr("待审批动作以状态 CREATED 查询并在当前页按 approvalState=PENDING 过滤；审批通过或拒绝后请刷新列表。")}
         />
       ) : null}
 
@@ -515,29 +514,29 @@ export default function ActionStatusPage() {
         loading={query.isLoading}
         error={query.error}
         forbidden={!canRead}
-        forbiddenTitle="无权限访问处置状态"
-        loadingLabel="正在加载处置状态…"
+        forbiddenTitle={tr("无权限访问处置状态")}
+        loadingLabel={tr("正在加载处置状态…")}
         empty={query.data ? visibleActions.length === 0 : false}
         emptyTitle={
           pendingOnly
-            ? "当前页暂无待审批动作"
+            ? tr("当前页暂无待审批动作")
             : actionState
-              ? "没有符合筛选条件的处置指令"
-              : "当前数据范围暂无处置指令"
+              ? tr("没有符合筛选条件的处置指令")
+              : tr("当前数据范围暂无处置指令")
         }
         emptyDescription={
           pendingOnly
-            ? "请取消待审批筛选、刷新或前往其他分页查看。"
+            ? tr("请取消待审批筛选、刷新或前往其他分页查看。")
             : actionState
-              ? "请调整处置状态筛选后重试。"
-              : `${tenant.name} / ${region.name} 尚未产生处置指令。`
+              ? tr("请调整处置状态筛选后重试。")
+              : tr("__p0__ / __p1__ 尚未产生处置指令。", { p0: tenant.name, p1: region.name })
         }
         partial={query.data?.partial ?? false}
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
         <DataTable<Action>
-          caption="处置状态列表"
+          caption={tr("处置状态列表")}
           columns={columns}
           rows={visibleActions}
           rowKey={(record) => record.actionId}
@@ -549,7 +548,7 @@ export default function ActionStatusPage() {
       </AsyncPage>
 
       <Modal
-        title={selectedAction ? `动作审批 · ${selectedAction.actionId}` : "动作审批"}
+        title={selectedAction ? tr("动作审批 · __p0__", { p0: selectedAction.actionId }) : tr("动作审批")}
         open={dialogsOpen}
         onCancel={closeModal}
         width={820}
@@ -562,14 +561,13 @@ export default function ActionStatusPage() {
               <Alert
                 type="success"
                 showIcon
-                message={replayedOutcome ? "审批已处理（幂等重放）" : "审批操作已完成"}
+                message={replayedOutcome ? tr("审批已处理（幂等重放）") : tr("审批操作已完成")}
                 description={
                   <Space direction="vertical" size={2}>
                     <span>{outcomeNotice}</span>
                     <span>
-                      操作已写入控制面审计（action.approve，含操作人、时间、决定、意见与变更单号）。
-                    </span>
-                    <Link to={auditLink}>查看对应审计记录</Link>
+                      {tr("操作已写入控制面审计（action.approve，含操作人、时间、决定、意见与变更单号）。")}</span>
+                    <Link to={auditLink}>{tr("查看对应审计记录")}</Link>
                   </Space>
                 }
               />
@@ -592,12 +590,12 @@ export default function ActionStatusPage() {
             ) : null}
 
             <Descriptions size="small" column={2} bordered>
-              <Descriptions.Item label="处置状态">
+              <Descriptions.Item label={tr("处置状态")}>
                 <Tag color={ACTION_STATE_COLORS[selectedAction.state]}>
                   {ACTION_STATE_LABELS[selectedAction.state]}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="审批状态">
+              <Descriptions.Item label={tr("审批状态")}>
                 <Tag
                   color={
                     APPROVAL_STATE_COLORS[
@@ -609,61 +607,59 @@ export default function ActionStatusPage() {
                 </Tag>
                 {selectedAction.approvalState === "PENDING" &&
                 isExpired(selectedAction.approvalExpiresAt) ? (
-                  <Tag color="red">已逾期</Tag>
+                  <Tag color="red">{tr("已逾期")}</Tag>
                 ) : null}
               </Descriptions.Item>
-              <Descriptions.Item label="动作类型">
+              <Descriptions.Item label={tr("动作类型")}>
                 {ACTION_TYPE_LABELS[selectedAction.actionType]}
                 {selectedAction.target ? ` → ${selectedAction.target}` : ""}
               </Descriptions.Item>
-              <Descriptions.Item label="设备摘要（已脱敏哈希）">
+              <Descriptions.Item label={tr("设备摘要（已脱敏哈希）")}>
                 <Typography.Text code title={selectedAction.deviceIdHash}>
                   {truncateHash(selectedAction.deviceIdHash)}
                 </Typography.Text>
               </Descriptions.Item>
-              <Descriptions.Item label="审批模式">
+              <Descriptions.Item label={tr("审批模式")}>
                 {selectedAction.requireApproval === false
-                  ? "无需审批"
+                  ? tr("无需审批")
                   : requiredApprovals === 1
-                    ? "单人替代双人复核（变更单号必填）"
-                    : "双人复核（需 2 名不同审批人）"}
+                    ? tr("单人替代双人复核（变更单号必填）")
+                    : tr("双人复核（需 2 名不同审批人）")}
               </Descriptions.Item>
-              <Descriptions.Item label="审批进度">
+              <Descriptions.Item label={tr("审批进度")}>
                 {selectedAction.approvalState === "NOT_REQUIRED" ||
                 selectedAction.requireApproval === false
                   ? "—"
-                  : `已通过 ${approvedCount(selectedAction)}/${requiredApprovals}`}
+                  : tr("已通过 __p0__/__p1__", { p0: approvedCount(selectedAction), p1: requiredApprovals })}
               </Descriptions.Item>
-              <Descriptions.Item label="决策截止时间">
+              <Descriptions.Item label={tr("决策截止时间")}>
                 {selectedAction.approvalExpiresAt
                   ? formatDateTime(selectedAction.approvalExpiresAt)
                   : "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="审批人">
+              <Descriptions.Item label={tr("审批人")}>
                 {selectedAction.approvedBy ?? "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="生效窗口">
+              <Descriptions.Item label={tr("生效窗口")}>
                 {selectedAction.effectiveFrom || selectedAction.effectiveUntil
-                  ? `${selectedAction.effectiveFrom ? formatDateTime(selectedAction.effectiveFrom) : "—"} 至 ${
-                      selectedAction.effectiveUntil
+                  ? tr("__p0__ 至 __p1__", { p0: selectedAction.effectiveFrom ? formatDateTime(selectedAction.effectiveFrom) : "—", p1: selectedAction.effectiveUntil
                         ? formatDateTime(selectedAction.effectiveUntil)
-                        : "—"
-                    }`
-                  : "未进入生效窗口"}
+                        : "—" })
+                  : tr("未进入生效窗口")}
               </Descriptions.Item>
-              <Descriptions.Item label="审批意见">
+              <Descriptions.Item label={tr("审批意见")}>
                 {selectedAction.approvalNote ?? "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="命令 ID" span={2}>
+              <Descriptions.Item label={tr("命令 ID")} span={2}>
                 <Typography.Text code title={selectedAction.commandId}>
                   {truncateHash(selectedAction.commandId)}
                 </Typography.Text>
               </Descriptions.Item>
             </Descriptions>
 
-            <Card size="small" title="复核记录">
+            <Card size="small" title={tr("复核记录")}>
               {approvalRecords.length === 0 ? (
-                <Typography.Text type="secondary">暂无审批复核记录。</Typography.Text>
+                <Typography.Text type="secondary">{tr("暂无审批复核记录。")}</Typography.Text>
               ) : (
                 <ul style={{ margin: 0, paddingLeft: 20 }}>
                   {approvalRecords.map((record) => (
@@ -676,13 +672,13 @@ export default function ActionStatusPage() {
                         <Typography.Text type="secondary">
                           {formatDateTime(record.decidedAt)}
                         </Typography.Text>
-                        {record.singleOperator ? <Tag color="blue">单人替代</Tag> : null}
+                        {record.singleOperator ? <Tag color="blue">{tr("单人替代")}</Tag> : null}
                         {record.changeTicket ? (
-                          <Tag color="blue">变更单：{record.changeTicket}</Tag>
+                          <Tag color="blue">{tr("变更单：")}{record.changeTicket}</Tag>
                         ) : null}
                       </Space>
                       <Typography.Paragraph style={{ margin: "2px 0 8px" }}>
-                        意见：{record.note}
+                        {tr("意见：")}{record.note}
                       </Typography.Paragraph>
                     </li>
                   ))}
@@ -691,41 +687,38 @@ export default function ActionStatusPage() {
             </Card>
 
             {selectedAction.approvalState === "PENDING" ? (
-              <Card size="small" title="审批决定">
+              <Card size="small" title={tr("审批决定")}>
                 <Space direction="vertical" size="small" style={{ width: "100%" }}>
                   <Typography.Text type="secondary">
-                    审批决定、意见与变更单号将写入审批记录与控制面审计链；未审批通过不会显示为已生效。
-                  </Typography.Text>
+                    {tr("审批决定、意见与变更单号将写入审批记录与控制面审计链；未审批通过不会显示为已生效。")}</Typography.Text>
                   {decision ? (
                     <>
                       <Space wrap size={12}>
                         <Tag color={decision === "approve" ? "green" : "red"}>
-                          {decision === "approve" ? "准备通过" : "准备拒绝"}
+                          {decision === "approve" ? tr("准备通过") : tr("准备拒绝")}
                         </Tag>
                         <Button size="small" onClick={() => setDecision(null)}>
-                          返回
-                        </Button>
+                          {tr("返回")}</Button>
                       </Space>
-                      <label htmlFor="approval-note">审批意见（必填，最多 500 字符）</label>
+                      <label htmlFor="approval-note">{tr("审批意见（必填，最多 500 字符）")}</label>
                       <Input.TextArea
                         id="approval-note"
                         value={note}
                         maxLength={500}
                         showCount
                         rows={3}
-                        aria-label="审批意见"
+                        aria-label={tr("审批意见")}
                         onChange={(event) => setNote(event.target.value)}
                       />
                       {decision === "approve" && singleOperator ? (
                         <>
                           <label htmlFor="approval-change-ticket">
-                            变更单号（单人替代双人复核必填，最多 128 字符）
-                          </label>
+                            {tr("变更单号（单人替代双人复核必填，最多 128 字符）")}</label>
                           <Input
                             id="approval-change-ticket"
                             value={changeTicket}
                             maxLength={128}
-                            aria-label="变更单号"
+                            aria-label={tr("变更单号")}
                             onChange={(event) => setChangeTicket(event.target.value)}
                           />
                         </>
@@ -733,12 +726,11 @@ export default function ActionStatusPage() {
                       {decision === "approve" ? (
                         <>
                           <label htmlFor="approval-valid-until">
-                            生效窗口截止时间（可选，默认使用服务端窗口）
-                          </label>
+                            {tr("生效窗口截止时间（可选，默认使用服务端窗口）")}</label>
                           <Input
                             id="approval-valid-until"
                             type="datetime-local"
-                            aria-label="生效窗口截止时间"
+                            aria-label={tr("生效窗口截止时间")}
                             value={validUntilInput}
                             onChange={(event) => setValidUntilInput(event.target.value)}
                             style={{ maxWidth: 280 }}
@@ -756,12 +748,11 @@ export default function ActionStatusPage() {
                           loading={approvalMutation.isPending}
                           onClick={() => submitDecision(decision === "approve")}
                         >
-                          {decision === "approve" ? "确认通过" : "确认拒绝"}
+                          {decision === "approve" ? tr("确认通过") : tr("确认拒绝")}
                         </Button>
                         {approvalMutation.isError ? (
                           <Typography.Text type="secondary">
-                            可使用同一幂等键重试，避免重复审批。
-                          </Typography.Text>
+                            {tr("可使用同一幂等键重试，避免重复审批。")}</Typography.Text>
                         ) : null}
                       </Space>
                     </>
@@ -770,29 +761,26 @@ export default function ActionStatusPage() {
                       <Button
                         type="primary"
                         disabled={!canApprove}
-                        title={canApprove ? undefined : "需要 enforcement:execute 权限"}
+                        title={canApprove ? undefined : tr("需要 enforcement:execute 权限")}
                         onClick={() => {
                           setDecision("approve");
                           setFormError(null);
                         }}
                       >
-                        通过审批
-                      </Button>
+                        {tr("通过审批")}</Button>
                       <Button
                         danger
                         disabled={!canApprove}
-                        title={canApprove ? undefined : "需要 enforcement:execute 权限"}
+                        title={canApprove ? undefined : tr("需要 enforcement:execute 权限")}
                         onClick={() => {
                           setDecision("reject");
                           setFormError(null);
                         }}
                       >
-                        拒绝审批
-                      </Button>
+                        {tr("拒绝审批")}</Button>
                       {!canApprove ? (
                         <Typography.Text type="secondary">
-                          当前角色缺少 enforcement:execute，仅可查看审批详情。
-                        </Typography.Text>
+                          {tr("当前角色缺少 enforcement:execute，仅可查看审批详情。")}</Typography.Text>
                       ) : null}
                     </Space>
                   )}
@@ -804,8 +792,8 @@ export default function ActionStatusPage() {
                 showIcon
                 message={
                   selectedAction.approvalState === "EXPIRED"
-                    ? "审批已逾期，动作不可执行。"
-                    : "该动作当前无需审批操作。"
+                    ? tr("审批已逾期，动作不可执行。")
+                    : tr("该动作当前无需审批操作。")
                 }
               />
             )}

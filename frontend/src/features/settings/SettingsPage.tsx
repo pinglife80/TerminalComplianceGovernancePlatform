@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -36,16 +37,16 @@ import { formatDateTime } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
 import PortalAppearancePanel from "./PortalAppearancePanel";
 
-const CROSS_BORDER_OPTIONS: { value: CrossBorderPolicy; label: string }[] = [
+const CROSS_BORDER_OPTIONS: { value: CrossBorderPolicy; label: string }[] = localized([
   { value: "ALLOW", label: "允许（ALLOW）" },
   { value: "DENY", label: "禁止（DENY）" },
   { value: "REVIEW", label: "需复核（REVIEW）" },
-];
+]);
 
-const STATUS_OPTIONS: { value: GovernanceStatus; label: string }[] = [
+const STATUS_OPTIONS: { value: GovernanceStatus; label: string }[] = localized([
   { value: "ACTIVE", label: "生效中（ACTIVE）" },
   { value: "SUSPENDED", label: "已暂停（SUSPENDED）" },
-];
+]);
 
 interface RegionFormState {
   name: string;
@@ -65,19 +66,19 @@ interface TenantFormState {
 
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof PortalConflictError) {
-    return `状态冲突（409）：${error.message}`;
+    return tr("状态冲突（409）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalForbiddenError) {
-    return `无权限或超出区域作用域（403）：${error.message}`;
+    return tr("无权限或超出区域作用域（403）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalValidationError) {
-    return `参数校验失败（422）：${error.message}`;
+    return tr("参数校验失败（422）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalUnavailableError) {
-    return `治理服务暂不可用（503）：${error.message}`;
+    return tr("治理服务暂不可用（503）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalTimeoutError) {
-    return "治理配置请求超时（504），请稍后重试。";
+    return tr("治理配置请求超时（504），请稍后重试。");
   }
   return errorMessage(error, fallback);
 }
@@ -141,13 +142,13 @@ export default function SettingsPage() {
       setTenantModalOpen(false);
       setTenantError(null);
       setNotice(
-        `租户 ${outcome.data.name} 已初始化（版本 v${outcome.data.version}），区域 ${outcome.data.regions.length} 个；初始化已写入审计。`,
+        tr("租户 __p0__ 已初始化（版本 v__p1__），区域 __p2__ 个；初始化已写入审计。", { p0: outcome.data.name, p1: outcome.data.version, p2: outcome.data.regions.length }),
       );
-      message.success("租户已初始化");
+      message.success(tr("租户已初始化"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "租户初始化失败");
+      const text = errorText(error, tr("租户初始化失败"));
       setTenantError(text);
       message.error(text);
     },
@@ -168,13 +169,13 @@ export default function SettingsPage() {
       setRegionModalOpen(false);
       setRegionError(null);
       setNotice(
-        `区域 ${outcome.data.name} 已更新到 v${outcome.data.version}：时区 ${outcome.data.timezone}，留存 ${outcome.data.dataRetentionDays} 天，跨境策略 ${outcome.data.crossBorderPolicy}，状态 ${outcome.data.status}。`,
+        tr("区域 __p0__ 已更新到 v__p1__：时区 __p2__，留存 __p3__ 天，跨境策略 __p4__，状态 __p5__。", { p0: outcome.data.name, p1: outcome.data.version, p2: outcome.data.timezone, p3: outcome.data.dataRetentionDays, p4: outcome.data.crossBorderPolicy, p5: outcome.data.status }),
       );
-      message.success("区域治理配置已保存");
+      message.success(tr("区域治理配置已保存"));
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, "区域配置保存失败");
+      const text = errorText(error, tr("区域配置保存失败"));
       setRegionError(text);
       message.error(text);
     },
@@ -206,12 +207,12 @@ export default function SettingsPage() {
 
   const submitTenant = () => {
     if (!tenantForm.name.trim()) {
-      setTenantError("请填写租户名称（1-128 字符）。");
+      setTenantError(tr("请填写租户名称（1-128 字符）。"));
       return;
     }
     const days = Number(tenantForm.dataRetentionDays);
     if (!Number.isInteger(days) || days < 1 || days > 3650) {
-      setTenantError("数据留存天数必须为 1-3650 的整数。");
+      setTenantError(tr("数据留存天数必须为 1-3650 的整数。"));
       return;
     }
     setTenantError(null);
@@ -220,16 +221,16 @@ export default function SettingsPage() {
 
   const submitRegion = () => {
     if (!regionForm.name.trim()) {
-      setRegionError("请填写区域名称（1-128 字符）。");
+      setRegionError(tr("请填写区域名称（1-128 字符）。"));
       return;
     }
     if (!regionForm.timezone.trim()) {
-      setRegionError("请填写 IANA 时区标识（例如 Asia/Shanghai）。");
+      setRegionError(tr("请填写 IANA 时区标识（例如 Asia/Shanghai）。"));
       return;
     }
     const days = Number(regionForm.dataRetentionDays);
     if (!Number.isInteger(days) || days < 1 || days > 3650) {
-      setRegionError("数据留存天数必须为 1-3650 的整数。");
+      setRegionError(tr("数据留存天数必须为 1-3650 的整数。"));
       return;
     }
     setRegionError(null);
@@ -239,7 +240,7 @@ export default function SettingsPage() {
   const columns: DataTableColumn<RegionView>[] = [
     {
       key: "region",
-      title: "区域",
+      title: tr("区域"),
       width: 240,
       render: (record) => (
         <Space direction="vertical" size={2}>
@@ -250,19 +251,19 @@ export default function SettingsPage() {
     },
     {
       key: "timezone",
-      title: "时区",
+      title: tr("时区"),
       width: 150,
       render: (record) => <Tag>{record.timezone}</Tag>,
     },
     {
       key: "retention",
-      title: "数据留存",
+      title: tr("数据留存"),
       width: 120,
-      render: (record) => `${record.dataRetentionDays} 天`,
+      render: (record) => tr("__p0__ 天", { p0: record.dataRetentionDays }),
     },
     {
       key: "crossBorder",
-      title: "跨境策略",
+      title: tr("跨境策略"),
       width: 140,
       render: (record) => (
         <Tag color={record.crossBorderPolicy === "ALLOW" ? "orange" : "blue"}>
@@ -274,17 +275,17 @@ export default function SettingsPage() {
     },
     {
       key: "status",
-      title: "状态",
+      title: tr("状态"),
       width: 120,
       render: (record) => (
         <Tag color={record.status === "ACTIVE" ? "green" : "default"}>
-          {record.status === "ACTIVE" ? "生效中" : "已暂停"}
+          {record.status === "ACTIVE" ? tr("生效中") : tr("已暂停")}
         </Tag>
       ),
     },
     {
       key: "version",
-      title: "版本 / 更新",
+      title: tr("版本 / 更新"),
       render: (record) => (
         <Space direction="vertical" size={2}>
           <span>v{record.version}</span>
@@ -296,7 +297,7 @@ export default function SettingsPage() {
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 150,
       render: (record) =>
         record.regionId === region.id ? (
@@ -305,10 +306,9 @@ export default function SettingsPage() {
             disabled={!canWriteRegion}
             onClick={() => openRegionModal(record)}
           >
-            编辑当前区域
-          </Button>
+            {tr("编辑当前区域")}</Button>
         ) : (
-          <Typography.Text type="secondary">切换区域后可编辑</Typography.Text>
+          <Typography.Text type="secondary">{tr("切换区域后可编辑")}</Typography.Text>
         ),
     },
   ];
@@ -319,30 +319,29 @@ export default function SettingsPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.settings"
-        description="租户与区域治理配置：时区、数据留存天数、跨境策略与启停状态；跨区域访问受数据域约束并写入审计。"
+        description={tr("租户与区域治理配置：时区、数据留存天数、跨境策略与启停状态；跨区域访问受数据域约束并写入审计。")}
         extra={
           <Button
             type="primary"
             disabled={!canCreateTenant || (tenantView?.version ?? 0) > 0}
             onClick={openTenantModal}
           >
-            初始化租户
-          </Button>
+            {tr("初始化租户")}</Button>
         }
       />
-      {readOnly ? <Alert type="info" showIcon message="当前角色只读：仅可查看租户与区域治理配置。" /> : null}
+      {readOnly ? <Alert type="info" showIcon message={tr("当前角色只读：仅可查看租户与区域治理配置。")} /> : null}
       {notice ? <Alert type="success" showIcon message={notice} /> : null}
       <PortalAppearancePanel key={`${tenant.id}-${region.id}`} />
-      <Card title="租户与区域治理">
+      <Card title={tr("租户与区域治理")}>
         <AsyncPage
           loading={canRead && query.isPending}
           error={query.error}
           forbidden={!canRead}
-          forbiddenTitle="无权限访问系统设置"
-          loadingLabel="正在加载租户与区域治理配置…"
+          forbiddenTitle={tr("无权限访问系统设置")}
+          loadingLabel={tr("正在加载租户与区域治理配置…")}
           empty={!query.isPending && !query.error && !tenantView}
-          emptyTitle="暂无租户治理配置"
-          emptyDescription="当前租户尚未初始化，管理员可点击「初始化租户」提交治理配置。"
+          emptyTitle={tr("暂无租户治理配置")}
+          emptyDescription={tr("当前租户尚未初始化，管理员可点击「初始化租户」提交治理配置。")}
           partial={false}
           failedRegions={[]}
           onRetry={() => {
@@ -355,25 +354,25 @@ export default function SettingsPage() {
                 <Alert
                   type="warning"
                   showIcon
-                  message="当前租户/区域尚未初始化，展示默认治理配置（version=0）。"
-                  description="管理员可初始化租户并提交区域时区、数据留存与跨境策略；保存后版本号递增并写入 tenant.create / region.update 审计。"
+                  message={tr("当前租户/区域尚未初始化，展示默认治理配置（version=0）。")}
+                  description={tr("管理员可初始化租户并提交区域时区、数据留存与跨境策略；保存后版本号递增并写入 tenant.create / region.update 审计。")}
                 />
               ) : null}
-              <Descriptions title="当前租户" size="small" column={2} bordered>
-                <Descriptions.Item label="租户名称">{tenantView.name}</Descriptions.Item>
-                <Descriptions.Item label="租户 ID">{tenantView.tenantId}</Descriptions.Item>
-                <Descriptions.Item label="状态">
+              <Descriptions title={tr("当前租户")} size="small" column={2} bordered>
+                <Descriptions.Item label={tr("租户名称")}>{tenantView.name}</Descriptions.Item>
+                <Descriptions.Item label={tr("租户 ID")}>{tenantView.tenantId}</Descriptions.Item>
+                <Descriptions.Item label={tr("状态")}>
                   <Tag color={tenantView.status === "ACTIVE" ? "green" : "default"}>
                     {tenantView.status}
                   </Tag>
                 </Descriptions.Item>
-                <Descriptions.Item label="版本">v{tenantView.version}</Descriptions.Item>
-                <Descriptions.Item label="最近更新">
+                <Descriptions.Item label={tr("版本")}>v{tenantView.version}</Descriptions.Item>
+                <Descriptions.Item label={tr("最近更新")}>
                   {tenantView.updatedBy} · {formatDateTime(tenantView.updatedAt)}
                 </Descriptions.Item>
               </Descriptions>
               <DataTable<RegionView>
-                caption="区域治理配置"
+                caption={tr("区域治理配置")}
                 columns={columns}
                 rows={regions}
                 rowKey={(record) => record.regionId}
@@ -388,17 +387,17 @@ export default function SettingsPage() {
       </Card>
 
       <Modal
-        title="初始化当前租户"
+        title={tr("初始化当前租户")}
         open={tenantModalOpen}
         onCancel={() => setTenantModalOpen(false)}
         onOk={submitTenant}
-        okText="提交初始化"
+        okText={tr("提交初始化")}
         confirmLoading={createTenantMutation.isPending}
         destroyOnHidden
       >
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           <div>
-            <label htmlFor="tenant-name">租户名称</label>
+            <label htmlFor="tenant-name">{tr("租户名称")}</label>
             <Input
               id="tenant-name"
               value={tenantForm.name}
@@ -408,7 +407,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="tenant-region-name">区域名称</label>
+            <label htmlFor="tenant-region-name">{tr("区域名称")}</label>
             <Input
               id="tenant-region-name"
               value={tenantForm.regionName}
@@ -418,7 +417,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="tenant-timezone">时区（IANA）</label>
+            <label htmlFor="tenant-timezone">{tr("时区（IANA）")}</label>
             <Input
               id="tenant-timezone"
               value={tenantForm.timezone}
@@ -428,7 +427,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="tenant-retention">数据留存天数</label>
+            <label htmlFor="tenant-retention">{tr("数据留存天数")}</label>
             <Input
               id="tenant-retention"
               value={tenantForm.dataRetentionDays}
@@ -441,7 +440,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="tenant-cross-border">跨境策略</label>
+            <label htmlFor="tenant-cross-border">{tr("跨境策略")}</label>
             <Select
               id="tenant-cross-border"
               style={{ width: "100%" }}
@@ -457,17 +456,17 @@ export default function SettingsPage() {
       </Modal>
 
       <Modal
-        title="编辑当前区域"
+        title={tr("编辑当前区域")}
         open={regionModalOpen}
         onCancel={() => setRegionModalOpen(false)}
         onOk={submitRegion}
-        okText="保存区域配置"
+        okText={tr("保存区域配置")}
         confirmLoading={updateRegionMutation.isPending}
         destroyOnHidden
       >
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           <div>
-            <label htmlFor="region-name">区域名称</label>
+            <label htmlFor="region-name">{tr("区域名称")}</label>
             <Input
               id="region-name"
               value={regionForm.name}
@@ -477,7 +476,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="region-timezone">时区（IANA）</label>
+            <label htmlFor="region-timezone">{tr("时区（IANA）")}</label>
             <Input
               id="region-timezone"
               value={regionForm.timezone}
@@ -487,7 +486,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="region-retention">数据留存天数</label>
+            <label htmlFor="region-retention">{tr("数据留存天数")}</label>
             <Input
               id="region-retention"
               value={regionForm.dataRetentionDays}
@@ -500,7 +499,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="region-cross-border">跨境策略</label>
+            <label htmlFor="region-cross-border">{tr("跨境策略")}</label>
             <Select
               id="region-cross-border"
               style={{ width: "100%" }}
@@ -512,7 +511,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label htmlFor="region-status">区域状态</label>
+            <label htmlFor="region-status">{tr("区域状态")}</label>
             <Select
               id="region-status"
               style={{ width: "100%" }}

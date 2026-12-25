@@ -1,3 +1,4 @@
+import { tr } from "../shared/portal/text";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -159,7 +160,7 @@ export default function PortalLayout() {
               >
                 {PORTAL_LOCALES.map((item) => (
                   <option key={item} value={item}>
-                    {item === "zh-CN" ? "中文" : "English"}
+                    {item === "zh-CN" ? tr("中文") : "English"}
                   </option>
                 ))}
               </select>
@@ -280,7 +281,7 @@ export default function PortalLayout() {
                   </Tag>
                   {session ? (
                     <Tag color={session.mfaVerified ? "green" : "red"}>
-                      MFA {session.mfaVerified ? "已验证" : "未验证"}
+                      MFA {session.mfaVerified ? tr("已验证") : tr("未验证")}
                     </Tag>
                   ) : null}
                 </Space>
@@ -306,7 +307,7 @@ export default function PortalLayout() {
       </Header>
       <Layout>
         <Sider width={208} theme="dark">
-          <nav aria-label="主导航" style={{ paddingTop: 8 }}>
+          <nav aria-label={tr("主导航")} style={{ paddingTop: 8 }}>
             {NAV_PATHS.map((path) => (
               <NavLink
                 key={path}
@@ -346,7 +347,7 @@ export default function PortalLayout() {
                   </span>
                   <Tag>tenant_id={tenant.id}</Tag>
                   <Tag>region_id={region.id}</Tag>
-                  {isDevIdentity ? <Tag color="blue">DEV 测试身份头</Tag> : null}
+                  {isDevIdentity ? <Tag color="blue">{tr("DEV 测试身份头")}</Tag> : null}
                 </Space>
               }
               description={

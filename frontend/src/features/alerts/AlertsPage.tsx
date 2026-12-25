@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert as AntdAlert,
@@ -46,13 +47,13 @@ import { usePortal } from "../../shared/portal/PortalContext";
 
 const PAGE_SIZE = 20;
 
-const ALERT_STATE_LABELS: Record<AlertState, string> = {
+const ALERT_STATE_LABELS: Record<AlertState, string> = localized({
   NEW: "新建",
   ACKNOWLEDGED: "已确认",
   ESCALATED: "已升级",
   RESOLVED: "已解决",
   CLOSED: "已关闭",
-};
+});
 
 const ALERT_STATE_COLORS: Record<AlertState, string> = {
   NEW: "red",
@@ -62,12 +63,12 @@ const ALERT_STATE_COLORS: Record<AlertState, string> = {
   CLOSED: "default",
 };
 
-const ALERT_LEVEL_LABELS: Record<AlertLevel, string> = {
+const ALERT_LEVEL_LABELS: Record<AlertLevel, string> = localized({
   LOW: "低",
   MEDIUM: "中",
   HIGH: "高",
   CRITICAL: "严重",
-};
+});
 
 const ALERT_LEVEL_COLORS: Record<AlertLevel, string> = {
   LOW: "green",
@@ -76,7 +77,7 @@ const ALERT_LEVEL_COLORS: Record<AlertLevel, string> = {
   CRITICAL: "red",
 };
 
-const ALERT_SOURCE_LABELS: Record<AlertSource, string> = {
+const ALERT_SOURCE_LABELS: Record<AlertSource, string> = localized({
   ENFORCEMENT: "处置执行",
   RECONCILIATION: "对账",
   DELIVERY: "投递/通知",
@@ -85,9 +86,9 @@ const ALERT_SOURCE_LABELS: Record<AlertSource, string> = {
   INGEST: "接入",
   AUDIT: "审计",
   PLATFORM: "平台",
-};
+});
 
-const EVENT_TYPE_LABELS: Record<AlertEventType, string> = {
+const EVENT_TYPE_LABELS: Record<AlertEventType, string> = localized({
   CREATED: "创建",
   RECURRED: "再次发生",
   ACKNOWLEDGED: "确认",
@@ -95,14 +96,14 @@ const EVENT_TYPE_LABELS: Record<AlertEventType, string> = {
   RESOLVED: "解决",
   CLOSED: "关闭",
   NOTIFICATION_FAILED: "通知失败",
-};
+});
 
-const TRANSITION_LABELS: Record<AlertTransitionAction, string> = {
+const TRANSITION_LABELS: Record<AlertTransitionAction, string> = localized({
   ack: "确认（ACK）",
   escalate: "升级（ESCALATE）",
   resolve: "解决（RESOLVE）",
   close: "关闭（CLOSE）",
-};
+});
 
 const ALLOWED_TRANSITIONS: Record<AlertState, AlertTransitionAction[]> = {
   NEW: ["ack", "escalate", "resolve"],
@@ -112,18 +113,18 @@ const ALLOWED_TRANSITIONS: Record<AlertState, AlertTransitionAction[]> = {
   CLOSED: [],
 };
 
-const STATE_OPTIONS = (Object.keys(ALERT_STATE_LABELS) as AlertState[]).map((value) => ({
+const STATE_OPTIONS = localized((Object.keys(ALERT_STATE_LABELS) as AlertState[]).map((value) => ({
   value,
   label: ALERT_STATE_LABELS[value],
-}));
-const LEVEL_OPTIONS = (Object.keys(ALERT_LEVEL_LABELS) as AlertLevel[]).map((value) => ({
+})));
+const LEVEL_OPTIONS = localized((Object.keys(ALERT_LEVEL_LABELS) as AlertLevel[]).map((value) => ({
   value,
   label: ALERT_LEVEL_LABELS[value],
-}));
-const SOURCE_OPTIONS = (Object.keys(ALERT_SOURCE_LABELS) as AlertSource[]).map((value) => ({
+})));
+const SOURCE_OPTIONS = localized((Object.keys(ALERT_SOURCE_LABELS) as AlertSource[]).map((value) => ({
   value,
   label: `${ALERT_SOURCE_LABELS[value]}（${value}）`,
-}));
+})));
 
 function isNotificationFailed(alert: Alert): boolean {
   return (
@@ -142,49 +143,49 @@ interface TransitionFailure {
 function transitionFailureOf(error: unknown): TransitionFailure {
   if (error instanceof PortalConflictError) {
     return {
-      title: "非法状态迁移（409）",
-      description: `${error.message}。告警可能已被其他操作人处理或当前状态不允许该流转，请刷新后重试。`,
+      title: tr("非法状态迁移（409）"),
+      description: tr("__p0__。告警可能已被其他操作人处理或当前状态不允许该流转，请刷新后重试。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalValidationError) {
     return {
-      title: "参数校验失败（422）",
+      title: tr("参数校验失败（422）"),
       description: error.message,
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalForbiddenError) {
     return {
-      title: "无权限（403）",
-      description: `${error.message}。需要 alert:write 权限，且 OIDC 会话写请求需携带有效 CSRF 令牌。`,
+      title: tr("无权限（403）"),
+      description: tr("__p0__。需要 alert:write 权限，且 OIDC 会话写请求需携带有效 CSRF 令牌。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalUnauthorizedError) {
     return {
-      title: "会话已过期（401）",
-      description: `${error.message}，请重新登录后重试。`,
+      title: tr("会话已过期（401）"),
+      description: tr("__p0__，请重新登录后重试。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalUnavailableError) {
     return {
-      title: "依赖暂时不可用（503）",
-      description: `${error.message}；可使用相同幂等键安全重试。`,
+      title: tr("依赖暂时不可用（503）"),
+      description: tr("__p0__；可使用相同幂等键安全重试。", { p0: error.message }),
       traceId: error.traceId,
     };
   }
   if (error instanceof PortalTimeoutError) {
     return {
-      title: "请求超时",
-      description: "BFF 在约定时限内未返回；可使用相同幂等键安全重试。",
+      title: tr("请求超时"),
+      description: tr("BFF 在约定时限内未返回；可使用相同幂等键安全重试。"),
     };
   }
   const apiError = error as PortalApiError | undefined;
   return {
-    title: "告警操作失败",
-    description: error instanceof Error ? error.message : "请稍后重试。",
+    title: tr("告警操作失败"),
+    description: error instanceof Error ? error.message : tr("请稍后重试。"),
     traceId: apiError?.traceId,
   };
 }
@@ -296,12 +297,12 @@ export default function AlertsPage() {
       setWindowKinds("");
       setWindowNote("");
       setWindowFormError(null);
-      message.success(`维护窗口已创建：${outcome.data.windowId}（${outcome.data.name}）`);
+      message.success(tr("维护窗口已创建：__p0__（__p1__）", { p0: outcome.data.windowId, p1: outcome.data.name }));
       void queryClient.invalidateQueries({ queryKey: ["alert-maintenance-windows"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) =>
-      message.error(error instanceof Error ? error.message : "维护窗口创建失败"),
+      message.error(error instanceof Error ? error.message : tr("维护窗口创建失败")),
   });
 
   const deleteWindowMutation = useMutation({
@@ -313,12 +314,12 @@ export default function AlertsPage() {
         windowId,
       }),
     onSuccess: (outcome) => {
-      message.success(`维护窗口已删除：${outcome.data.windowId}`);
+      message.success(tr("维护窗口已删除：__p0__", { p0: outcome.data.windowId }));
       void queryClient.invalidateQueries({ queryKey: ["alert-maintenance-windows"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) =>
-      message.error(error instanceof Error ? error.message : "维护窗口删除失败"),
+      message.error(error instanceof Error ? error.message : tr("维护窗口删除失败")),
   });
 
   const parseCsv = (raw: string) =>
@@ -344,15 +345,15 @@ export default function AlertsPage() {
     const startsAt = windowStartsAt.trim();
     const endsAt = windowEndsAt.trim();
     if (!name) {
-      setWindowFormError("请填写维护窗口名称。");
+      setWindowFormError(tr("请填写维护窗口名称。"));
       return;
     }
     if (!startsAt || !endsAt) {
-      setWindowFormError("请填写开始与结束时间（RFC3339，例如 2026-12-24T09:00:00Z）。");
+      setWindowFormError(tr("请填写开始与结束时间（RFC3339，例如 2026-12-24T09:00:00Z）。"));
       return;
     }
     if (windowNote.trim().length > 500) {
-      setWindowFormError("说明不能超过 500 字符。");
+      setWindowFormError(tr("说明不能超过 500 字符。"));
       return;
     }
     setWindowFormError(null);
@@ -388,7 +389,7 @@ export default function AlertsPage() {
       setLastAction(variables.action);
       setReplayedOutcome(outcome.replayed);
       setOutcomeNotice(
-        `告警 ${outcome.data.alertId} 已执行 ${TRANSITION_LABELS[variables.action]}，当前状态 ${ALERT_STATE_LABELS[outcome.data.state]}，版本 v${outcome.data.version}。`,
+        tr("告警 __p0__ 已执行 __p1__，当前状态 __p2__，版本 v__p3__。", { p0: outcome.data.alertId, p1: TRANSITION_LABELS[variables.action], p2: ALERT_STATE_LABELS[outcome.data.state], p3: outcome.data.version }),
       );
       setPendingAction(null);
       setNote("");
@@ -429,11 +430,11 @@ export default function AlertsPage() {
     }
     const trimmedNote = note.trim();
     if (!trimmedNote) {
-      setFormError("请填写处理说明（不能为空，最多 500 字符）。");
+      setFormError(tr("请填写处理说明（不能为空，最多 500 字符）。"));
       return;
     }
     if (trimmedNote.length > 500) {
-      setFormError("处理说明不能超过 500 字符。");
+      setFormError(tr("处理说明不能超过 500 字符。"));
       return;
     }
     setFormError(null);
@@ -456,7 +457,7 @@ export default function AlertsPage() {
   const columns: DataTableColumn<Alert>[] = [
     {
       key: "alertId",
-      title: "告警 ID",
+      title: tr("告警 ID"),
       width: 200,
       render: (record) => (
         <Typography.Text code title={record.alertId}>
@@ -466,7 +467,7 @@ export default function AlertsPage() {
     },
     {
       key: "level",
-      title: "级别",
+      title: tr("级别"),
       width: 90,
       render: (record) => (
         <Tag color={ALERT_LEVEL_COLORS[record.level]}>{ALERT_LEVEL_LABELS[record.level]}</Tag>
@@ -474,7 +475,7 @@ export default function AlertsPage() {
     },
     {
       key: "state",
-      title: "状态",
+      title: tr("状态"),
       width: 110,
       render: (record) => (
         <Tag color={ALERT_STATE_COLORS[record.state]}>{ALERT_STATE_LABELS[record.state]}</Tag>
@@ -482,19 +483,19 @@ export default function AlertsPage() {
     },
     {
       key: "source",
-      title: "来源",
+      title: tr("来源"),
       width: 170,
       render: (record) => (
         <Space direction="vertical" size={0}>
           <Typography.Text>{ALERT_SOURCE_LABELS[record.source]}</Typography.Text>
           <Typography.Text type="secondary">{record.source}</Typography.Text>
-          {isNotificationFailed(record) ? <Tag color="red">通知失败告警</Tag> : null}
+          {isNotificationFailed(record) ? <Tag color="red">{tr("通知失败告警")}</Tag> : null}
         </Space>
       ),
     },
     {
       key: "title",
-      title: "标题 / 类型",
+      title: tr("标题 / 类型"),
       width: 280,
       render: (record) => (
         <Space direction="vertical" size={0}>
@@ -506,30 +507,30 @@ export default function AlertsPage() {
     },
     {
       key: "occurrences",
-      title: "发生/升级",
+      title: tr("发生/升级"),
       width: 120,
       render: (record) => (
         <Space direction="vertical" size={0}>
-          <span>发生 {record.occurrences} 次</span>
-          <Typography.Text type="secondary">升级 {record.escalationCount} 次</Typography.Text>
+          <span>{tr("发生 ")}{record.occurrences}{tr(" 次")}</span>
+          <Typography.Text type="secondary">{tr("升级 ")}{record.escalationCount}{tr(" 次")}</Typography.Text>
         </Space>
       ),
     },
     {
       key: "lastSeenAt",
-      title: "最近发生",
+      title: tr("最近发生"),
       width: 210,
       render: (record) => formatDateTime(record.lastSeenAt),
     },
     {
       key: "updatedAt",
-      title: "更新时间",
+      title: tr("更新时间"),
       width: 210,
       render: (record) => formatDateTime(record.updatedAt),
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 140,
       render: (record) => (
         <Button
@@ -537,7 +538,7 @@ export default function AlertsPage() {
           type={ALLOWED_TRANSITIONS[record.state].length > 0 ? "primary" : "default"}
           onClick={() => openDetail(record)}
         >
-          {ALLOWED_TRANSITIONS[record.state].length > 0 ? "详情与处理" : "查看详情"}
+          {ALLOWED_TRANSITIONS[record.state].length > 0 ? tr("详情与处理") : tr("查看详情")}
         </Button>
       ),
     },
@@ -561,35 +562,34 @@ export default function AlertsPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.alerts"
-        description={`查询区域告警并执行生命周期流转（NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED），非法迁移由服务端返回 409。当前区域：${region.name}。`}
+        description={tr("查询区域告警并执行生命周期流转（NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED），非法迁移由服务端返回 409。当前区域：__p0__。", { p0: region.name })}
         extra={
           <Button onClick={() => void query.refetch()} disabled={!canRead}>
-            刷新
-          </Button>
+            {tr("刷新")}</Button>
         }
       />
 
       <Card size="small">
         <Space wrap size={12}>
           <FilterSelect
-            ariaLabel="按告警状态筛选"
-            placeholder="全部状态"
+            ariaLabel={tr("按告警状态筛选")}
+            placeholder={tr("全部状态")}
             value={state}
             options={STATE_OPTIONS}
             onChange={(value) => updateParam("state", value)}
             width={150}
           />
           <FilterSelect
-            ariaLabel="按告警级别筛选"
-            placeholder="全部级别"
+            ariaLabel={tr("按告警级别筛选")}
+            placeholder={tr("全部级别")}
             value={level}
             options={LEVEL_OPTIONS}
             onChange={(value) => updateParam("level", value)}
             width={140}
           />
           <FilterSelect
-            ariaLabel="按告警来源筛选"
-            placeholder="全部来源"
+            ariaLabel={tr("按告警来源筛选")}
+            placeholder={tr("全部来源")}
             value={source}
             options={SOURCE_OPTIONS}
             onChange={(value) => updateParam("source", value)}
@@ -600,31 +600,29 @@ export default function AlertsPage() {
 
       <Card
         size="small"
-        title="告警静默/维护窗口"
+        title={tr("告警静默/维护窗口")}
         extra={
           <Button size="small" disabled={!canWrite} onClick={openWindowModal}>
-            新增维护窗口
-          </Button>
+            {tr("新增维护窗口")}</Button>
         }
       >
         <Space direction="vertical" size="small" style={{ width: "100%" }}>
           <Typography.Text type="secondary">
-            窗口内保留告警与事件，通知延迟到窗口结束补发；写操作需 alert:write 并写审计，不支持超过 30 天的长期静默。
-          </Typography.Text>
+            {tr("窗口内保留告警与事件，通知延迟到窗口结束补发；写操作需 alert:write 并写审计，不支持超过 30 天的长期静默。")}</Typography.Text>
           {windowsQuery.error ? (
             <AntdAlert
               type="error"
               showIcon
-              message="维护窗口加载失败"
+              message={tr("维护窗口加载失败")}
               description={
                 windowsQuery.error instanceof Error
                   ? windowsQuery.error.message
-                  : "请稍后重试"
+                  : tr("请稍后重试")
               }
             />
           ) : null}
           {(windowsQuery.data?.items ?? []).length === 0 ? (
-            <Typography.Text type="secondary">暂无维护窗口。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无维护窗口。")}</Typography.Text>
           ) : (
             <Space wrap size={[12, 8]}>
               {(windowsQuery.data?.items ?? []).map((window: AlertMaintenanceWindow) => (
@@ -634,8 +632,7 @@ export default function AlertsPage() {
                     {formatDateTime(window.startsAt)} ~ {formatDateTime(window.endsAt)}
                   </Typography.Text>
                   <Typography.Text type="secondary">
-                    来源：{window.sources?.length ? window.sources.join("、") : "全部"}；级别：
-                    {window.levels?.length ? window.levels.join("、") : "全部"}
+                    {tr("来源：")}{window.sources?.length ? window.sources.join("、") : tr("全部")}{tr("；级别：")}{window.levels?.length ? window.levels.join("、") : tr("全部")}
                   </Typography.Text>
                   {window.note ? <Typography.Text type="secondary">{window.note}</Typography.Text> : null}
                   <Button
@@ -643,11 +640,10 @@ export default function AlertsPage() {
                     danger
                     disabled={!canWrite}
                     loading={deleteWindowMutation.isPending}
-                    aria-label={`删除维护窗口 ${window.name}`}
+                    aria-label={tr("删除维护窗口 __p0__", { p0: window.name })}
                     onClick={() => deleteWindowMutation.mutate(window.windowId)}
                   >
-                    删除
-                  </Button>
+                    {tr("删除")}</Button>
                 </Space>
               ))}
             </Space>
@@ -656,68 +652,68 @@ export default function AlertsPage() {
       </Card>
 
       <Modal
-        title="新增告警静默/维护窗口"
+        title={tr("新增告警静默/维护窗口")}
         open={windowModalOpen}
         onCancel={() => setWindowModalOpen(false)}
         onOk={submitWindow}
-        okText="创建维护窗口"
+        okText={tr("创建维护窗口")}
         confirmLoading={createWindowMutation.isPending}
         okButtonProps={{ disabled: !canWrite }}
         destroyOnHidden
       >
         <Space direction="vertical" size="small" style={{ width: "100%" }}>
-          <label htmlFor="alert-window-name">维护窗口名称</label>
+          <label htmlFor="alert-window-name">{tr("维护窗口名称")}</label>
           <Input
             id="alert-window-name"
-            aria-label="维护窗口名称"
+            aria-label={tr("维护窗口名称")}
             value={windowName}
             maxLength={128}
             onChange={(event) => setWindowName(event.target.value)}
           />
-          <label htmlFor="alert-window-starts">开始时间（RFC3339）</label>
+          <label htmlFor="alert-window-starts">{tr("开始时间（RFC3339）")}</label>
           <Input
             id="alert-window-starts"
-            aria-label="维护窗口开始时间"
+            aria-label={tr("维护窗口开始时间")}
             placeholder="2026-12-24T09:00:00Z"
             value={windowStartsAt}
             onChange={(event) => setWindowStartsAt(event.target.value)}
           />
-          <label htmlFor="alert-window-ends">结束时间（RFC3339）</label>
+          <label htmlFor="alert-window-ends">{tr("结束时间（RFC3339）")}</label>
           <Input
             id="alert-window-ends"
-            aria-label="维护窗口结束时间"
+            aria-label={tr("维护窗口结束时间")}
             placeholder="2026-12-24T11:00:00Z"
             value={windowEndsAt}
             onChange={(event) => setWindowEndsAt(event.target.value)}
           />
-          <label htmlFor="alert-window-sources">来源过滤（可选，逗号分隔）</label>
+          <label htmlFor="alert-window-sources">{tr("来源过滤（可选，逗号分隔）")}</label>
           <Input
             id="alert-window-sources"
-            aria-label="维护窗口来源过滤"
+            aria-label={tr("维护窗口来源过滤")}
             placeholder="CAPACITY,ENFORCEMENT"
             value={windowSources}
             onChange={(event) => setWindowSources(event.target.value)}
           />
-          <label htmlFor="alert-window-levels">级别过滤（可选，逗号分隔）</label>
+          <label htmlFor="alert-window-levels">{tr("级别过滤（可选，逗号分隔）")}</label>
           <Input
             id="alert-window-levels"
-            aria-label="维护窗口级别过滤"
+            aria-label={tr("维护窗口级别过滤")}
             placeholder="HIGH,CRITICAL"
             value={windowLevels}
             onChange={(event) => setWindowLevels(event.target.value)}
           />
-          <label htmlFor="alert-window-kinds">类型过滤（可选，逗号分隔）</label>
+          <label htmlFor="alert-window-kinds">{tr("类型过滤（可选，逗号分隔）")}</label>
           <Input
             id="alert-window-kinds"
-            aria-label="维护窗口类型过滤"
+            aria-label={tr("维护窗口类型过滤")}
             placeholder="INGEST_DEAD_LETTER"
             value={windowKinds}
             onChange={(event) => setWindowKinds(event.target.value)}
           />
-          <label htmlFor="alert-window-note">说明（可选，最多 500 字符）</label>
+          <label htmlFor="alert-window-note">{tr("说明（可选，最多 500 字符）")}</label>
           <Input.TextArea
             id="alert-window-note"
-            aria-label="维护窗口说明"
+            aria-label={tr("维护窗口说明")}
             value={windowNote}
             maxLength={500}
             rows={2}
@@ -733,21 +729,21 @@ export default function AlertsPage() {
         loading={query.isLoading}
         error={query.error}
         forbidden={!canRead}
-        forbiddenTitle="无权限访问告警中心"
-        loadingLabel="正在加载告警…"
+        forbiddenTitle={tr("无权限访问告警中心")}
+        loadingLabel={tr("正在加载告警…")}
         empty={query.data ? query.data.items.length === 0 : false}
-        emptyTitle={state || level || source ? "没有符合筛选条件的告警" : "当前数据范围暂无告警"}
+        emptyTitle={state || level || source ? tr("没有符合筛选条件的告警") : tr("当前数据范围暂无告警")}
         emptyDescription={
           state || level || source
-            ? "请调整状态、级别或来源筛选后重试。"
-            : `${tenant.name} / ${region.name} 尚未产生告警。`
+            ? tr("请调整状态、级别或来源筛选后重试。")
+            : tr("__p0__ / __p1__ 尚未产生告警。", { p0: tenant.name, p1: region.name })
         }
         partial={query.data?.partial ?? false}
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
         <DataTable<Alert>
-          caption="告警列表"
+          caption={tr("告警列表")}
           columns={columns}
           rows={query.data?.items ?? []}
           rowKey={(record) => record.alertId}
@@ -759,7 +755,7 @@ export default function AlertsPage() {
       </AsyncPage>
 
       <Modal
-        title={selectedAlert ? `告警详情 · ${selectedAlert.alertId}` : "告警详情"}
+        title={selectedAlert ? tr("告警详情 · __p0__", { p0: selectedAlert.alertId }) : tr("告警详情")}
         open={selectedAlert !== null}
         onCancel={closeModal}
         width={860}
@@ -772,8 +768,8 @@ export default function AlertsPage() {
               <AntdAlert
                 type="warning"
                 showIcon
-                message="通知投递失败告警"
-                description="该告警与通知渠道投递失败/降级相关（source=DELIVERY 或事件类型 NOTIFICATION_FAILED），请检查通知渠道配置、重试次数与降级日志。"
+                message={tr("通知投递失败告警")}
+                description={tr("该告警与通知渠道投递失败/降级相关（source=DELIVERY 或事件类型 NOTIFICATION_FAILED），请检查通知渠道配置、重试次数与降级日志。")}
               />
             ) : null}
 
@@ -781,15 +777,14 @@ export default function AlertsPage() {
               <AntdAlert
                 type="success"
                 showIcon
-                message={replayedOutcome ? "生命周期操作已完成（幂等重放）" : "生命周期操作已完成"}
+                message={replayedOutcome ? tr("生命周期操作已完成（幂等重放）") : tr("生命周期操作已完成")}
                 description={
                   <Space direction="vertical" size={2}>
                     <span>{outcomeNotice}</span>
                     <span>
-                      操作已写入控制面审计（{auditAction ? `alert.${auditAction}` : "alert.*"}
-                      ，含操作人、时间、状态迁移与处理说明）。
-                    </span>
-                    <Link to={auditLink}>查看对应审计记录</Link>
+                      {tr("操作已写入控制面审计（")}{auditAction ? `alert.${auditAction}` : "alert.*"}
+                      {tr("，含操作人、时间、状态迁移与处理说明）。")}</span>
+                    <Link to={auditLink}>{tr("查看对应审计记录")}</Link>
                   </Space>
                 }
               />
@@ -812,57 +807,57 @@ export default function AlertsPage() {
             ) : null}
 
             <Descriptions size="small" column={2} bordered>
-              <Descriptions.Item label="级别">
+              <Descriptions.Item label={tr("级别")}>
                 <Tag color={ALERT_LEVEL_COLORS[selectedAlert.level]}>
                   {ALERT_LEVEL_LABELS[selectedAlert.level]}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="状态">
+              <Descriptions.Item label={tr("状态")}>
                 <Tag color={ALERT_STATE_COLORS[selectedAlert.state]}>
                   {ALERT_STATE_LABELS[selectedAlert.state]}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="来源">
+              <Descriptions.Item label={tr("来源")}>
                 {ALERT_SOURCE_LABELS[selectedAlert.source]}（{selectedAlert.source}）
               </Descriptions.Item>
-              <Descriptions.Item label="类型">{selectedAlert.kind}</Descriptions.Item>
-              <Descriptions.Item label="标题" span={2}>
+              <Descriptions.Item label={tr("类型")}>{selectedAlert.kind}</Descriptions.Item>
+              <Descriptions.Item label={tr("标题")} span={2}>
                 {selectedAlert.title}
               </Descriptions.Item>
-              <Descriptions.Item label="详情" span={2}>
+              <Descriptions.Item label={tr("详情")} span={2}>
                 {selectedAlert.message}
               </Descriptions.Item>
-              <Descriptions.Item label="发生次数">{selectedAlert.occurrences}</Descriptions.Item>
-              <Descriptions.Item label="升级次数">{selectedAlert.escalationCount}</Descriptions.Item>
-              <Descriptions.Item label="负责人">{selectedAlert.owner ?? "—"}</Descriptions.Item>
-              <Descriptions.Item label="版本">v{selectedAlert.version}</Descriptions.Item>
-              <Descriptions.Item label="确认">
+              <Descriptions.Item label={tr("发生次数")}>{selectedAlert.occurrences}</Descriptions.Item>
+              <Descriptions.Item label={tr("升级次数")}>{selectedAlert.escalationCount}</Descriptions.Item>
+              <Descriptions.Item label={tr("负责人")}>{selectedAlert.owner ?? "—"}</Descriptions.Item>
+              <Descriptions.Item label={tr("版本")}>v{selectedAlert.version}</Descriptions.Item>
+              <Descriptions.Item label={tr("确认")}>
                 {selectedAlert.acknowledgedBy
                   ? `${selectedAlert.acknowledgedBy} · ${selectedAlert.acknowledgedAt ? formatDateTime(selectedAlert.acknowledgedAt) : "—"}`
                   : "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="升级">
+              <Descriptions.Item label={tr("升级")}>
                 {selectedAlert.escalatedBy
                   ? `${selectedAlert.escalatedBy} · ${selectedAlert.escalatedAt ? formatDateTime(selectedAlert.escalatedAt) : "—"}`
                   : "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="解决">
+              <Descriptions.Item label={tr("解决")}>
                 {selectedAlert.resolvedBy
                   ? `${selectedAlert.resolvedBy} · ${selectedAlert.resolvedAt ? formatDateTime(selectedAlert.resolvedAt) : "—"}`
                   : "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="关闭">
+              <Descriptions.Item label={tr("关闭")}>
                 {selectedAlert.closedBy
                   ? `${selectedAlert.closedBy} · ${selectedAlert.closedAt ? formatDateTime(selectedAlert.closedAt) : "—"}`
                   : "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="首次发生">
+              <Descriptions.Item label={tr("首次发生")}>
                 {formatDateTime(selectedAlert.firstSeenAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="最近发生">
+              <Descriptions.Item label={tr("最近发生")}>
                 {formatDateTime(selectedAlert.lastSeenAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="关联设备摘要" span={2}>
+              <Descriptions.Item label={tr("关联设备摘要")} span={2}>
                 {selectedAlert.deviceIdHash ? (
                   <Typography.Text code title={selectedAlert.deviceIdHash}>
                     {truncateHash(selectedAlert.deviceIdHash)}
@@ -871,21 +866,21 @@ export default function AlertsPage() {
                   "—"
                 )}
               </Descriptions.Item>
-              <Descriptions.Item label="关联规则 / 命令">
+              <Descriptions.Item label={tr("关联规则 / 命令")}>
                 {selectedAlert.ruleId || selectedAlert.commandId
                   ? [selectedAlert.ruleId, selectedAlert.commandId && truncateHash(selectedAlert.commandId)]
                       .filter(Boolean)
                       .join(" / ")
                   : "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="租户 / 区域">
+              <Descriptions.Item label={tr("租户 / 区域")}>
                 {selectedAlert.tenantId} / {selectedAlert.regionId}
               </Descriptions.Item>
             </Descriptions>
 
-            <Card size="small" title="事件时间线（通知状态）">
+            <Card size="small" title={tr("事件时间线（通知状态）")}>
               {events.length === 0 ? (
-                <Typography.Text type="secondary">暂无告警事件。</Typography.Text>
+                <Typography.Text type="secondary">{tr("暂无告警事件。")}</Typography.Text>
               ) : (
                 <ul style={{ margin: 0, paddingLeft: 20 }}>
                   {events.map((event) => (
@@ -903,7 +898,7 @@ export default function AlertsPage() {
                           {formatDateTime(event.occurredAt)}
                         </Typography.Text>
                         {event.type === "NOTIFICATION_FAILED" ? (
-                          <Tag color="red">通知失败</Tag>
+                          <Tag color="red">{tr("通知失败")}</Tag>
                         ) : null}
                       </Space>
                       <Typography.Paragraph style={{ margin: "2px 0 8px" }}>
@@ -919,10 +914,10 @@ export default function AlertsPage() {
             </Card>
 
             {ALLOWED_TRANSITIONS[selectedAlert.state].length > 0 ? (
-              <Card size="small" title="生命周期操作">
+              <Card size="small" title={tr("生命周期操作")}>
                 <Space direction="vertical" size="small" style={{ width: "100%" }}>
                   <Typography.Text type="secondary">
-                    合法迁移：{
+                    {tr("合法迁移：")}{
                       selectedAlert.state === "NEW"
                         ? "NEW → ACKNOWLEDGED / ESCALATED / RESOLVED"
                         : selectedAlert.state === "ACKNOWLEDGED"
@@ -931,24 +926,22 @@ export default function AlertsPage() {
                             ? "ESCALATED → RESOLVED"
                             : "RESOLVED → CLOSED"
                     }
-                    。操作将写入告警事件与控制面审计链。
-                  </Typography.Text>
+                    {tr("。操作将写入告警事件与控制面审计链。")}</Typography.Text>
                   {pendingAction ? (
                     <>
                       <Space wrap size={12}>
                         <Tag color="blue">{TRANSITION_LABELS[pendingAction]}</Tag>
                         <Button size="small" onClick={() => setPendingAction(null)}>
-                          返回
-                        </Button>
+                          {tr("返回")}</Button>
                       </Space>
-                      <label htmlFor="alert-transition-note">处理说明（必填，最多 500 字符）</label>
+                      <label htmlFor="alert-transition-note">{tr("处理说明（必填，最多 500 字符）")}</label>
                       <Input.TextArea
                         id="alert-transition-note"
                         value={note}
                         maxLength={500}
                         showCount
                         rows={3}
-                        aria-label="处理说明"
+                        aria-label={tr("处理说明")}
                         onChange={(event) => setNote(event.target.value)}
                       />
                       {formError ? (
@@ -961,12 +954,11 @@ export default function AlertsPage() {
                           loading={transitionMutation.isPending}
                           onClick={submitTransition}
                         >
-                          执行{TRANSITION_LABELS[pendingAction]}
+                          {tr("执行")}{TRANSITION_LABELS[pendingAction]}
                         </Button>
                         {transitionMutation.isError ? (
                           <Typography.Text type="secondary">
-                            可使用同一幂等键重试；若冲突为 409，请刷新后按最新状态处理。
-                          </Typography.Text>
+                            {tr("可使用同一幂等键重试；若冲突为 409，请刷新后按最新状态处理。")}</Typography.Text>
                         ) : null}
                       </Space>
                     </>
@@ -978,7 +970,7 @@ export default function AlertsPage() {
                           type={action === "close" ? "default" : "primary"}
                           danger={action === "close"}
                           disabled={!canWrite}
-                          title={canWrite ? undefined : "需要 alert:write 权限"}
+                          title={canWrite ? undefined : tr("需要 alert:write 权限")}
                           onClick={() => {
                             setPendingAction(action);
                             setNote("");
@@ -992,15 +984,14 @@ export default function AlertsPage() {
                       ))}
                       {!canWrite ? (
                         <Typography.Text type="secondary">
-                          当前角色缺少 alert:write，仅可查看告警详情与事件。
-                        </Typography.Text>
+                          {tr("当前角色缺少 alert:write，仅可查看告警详情与事件。")}</Typography.Text>
                       ) : null}
                     </Space>
                   )}
                 </Space>
               </Card>
             ) : (
-              <AntdAlert type="info" showIcon message="告警已关闭，无可用生命周期操作。" />
+              <AntdAlert type="info" showIcon message={tr("告警已关闭，无可用生命周期操作。")} />
             )}
           </Space>
         ) : null}

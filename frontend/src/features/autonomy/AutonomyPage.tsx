@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -35,11 +36,11 @@ import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
 
-const STATE_LABELS: Record<string, string> = {
+const STATE_LABELS: Record<string, string> = localized({
   ONLINE: "在线",
   OFFLINE: "中心不可达/离线",
   OUT_OF_SYNC: "存在版本差异",
-};
+});
 
 const STATE_COLORS: Record<string, string> = {
   ONLINE: "green",
@@ -47,11 +48,11 @@ const STATE_COLORS: Record<string, string> = {
   OUT_OF_SYNC: "blue",
 };
 
-const DIFF_KIND_LABELS: Record<string, string> = {
+const DIFF_KIND_LABELS: Record<string, string> = localized({
   MISSING: "缺失",
   DIVERGED: "版本落后",
   CONFLICT: "冲突（需人工确认）",
-};
+});
 
 const DIFF_KIND_COLORS: Record<string, string> = {
   MISSING: "red",
@@ -62,32 +63,32 @@ const DIFF_KIND_COLORS: Record<string, string> = {
 function autonomyFailure(error: unknown): { title: string; description: string; auditLink?: string } {
   if (error instanceof PortalForbiddenError) {
     return {
-      title: "越域或无权限（403）",
-      description: `${error.message}。自治对账状态仅允许当前会话区域查询；触发对账与冲突确认需要 rule:write（ADMIN）。`,
+      title: tr("越域或无权限（403）"),
+      description: tr("__p0__。自治对账状态仅允许当前会话区域查询；触发对账与冲突确认需要 rule:write（ADMIN）。", { p0: error.message }),
       auditLink: "/audit?action=access",
     };
   }
   if (error instanceof PortalUnavailableError) {
     return {
-      title: "自治对账服务暂不可用（503）",
-      description: `${error.message}；请确认区域数据面已启用 AUTONOMY_ENABLED 且中心可达。`,
+      title: tr("自治对账服务暂不可用（503）"),
+      description: tr("__p0__；请确认区域数据面已启用 AUTONOMY_ENABLED 且中心可达。", { p0: error.message }),
     };
   }
   if (error instanceof PortalTimeoutError) {
     return {
-      title: "自治对账请求超时（504）",
-      description: "可稍后重试；对账失败计数与升级告警由区域自治对账器维护。",
+      title: tr("自治对账请求超时（504）"),
+      description: tr("可稍后重试；对账失败计数与升级告警由区域自治对账器维护。"),
     };
   }
   if (error instanceof PortalApiError && error.status === 404) {
     return {
-      title: "自治对账未启用（404）",
-      description: "区域数据面未启用 AUTONOMY_ENABLED 或未注册自治内部端点。",
+      title: tr("自治对账未启用（404）"),
+      description: tr("区域数据面未启用 AUTONOMY_ENABLED 或未注册自治内部端点。"),
     };
   }
   return {
-    title: "区域自治对账操作失败",
-    description: errorMessage(error, "请稍后重试。"),
+    title: tr("区域自治对账操作失败"),
+    description: errorMessage(error, tr("请稍后重试。")),
   };
 }
 
@@ -117,12 +118,12 @@ function formatDurationNs(value: unknown): string {
   }
   const seconds = value / 1_000_000_000;
   if (seconds >= 3600) {
-    return `${(seconds / 3600).toFixed(2)} 小时`;
+    return tr("__p0__ 小时", { p0: (seconds / 3600).toFixed(2) });
   }
   if (seconds >= 60) {
-    return `${(seconds / 60).toFixed(1)} 分钟`;
+    return tr("__p0__ 分钟", { p0: (seconds / 60).toFixed(1) });
   }
-  return `${seconds.toFixed(1)} 秒`;
+  return tr("__p0__ 秒", { p0: seconds.toFixed(1) });
 }
 
 export default function AutonomyPage() {
@@ -151,9 +152,9 @@ export default function AutonomyPage() {
     onSuccess: (outcome) => {
       const report: AutonomyReport = outcome.data;
       setNotice(
-        `对账完成：状态 ${report.state}，期望版本 ${report.desiredVersion}，实际版本 ${report.actualVersion}，差异 ${report.diffs.length} 条，连续失败 ${report.consecutiveFailures} 次${report.alertRaised ? "（已触发升级告警）" : ""}。`,
+        tr("对账完成：状态 __p0__，期望版本 __p1__，实际版本 __p2__，差异 __p3__ 条，连续失败 __p4__ 次__p5__。", { p0: report.state, p1: report.desiredVersion, p2: report.actualVersion, p3: report.diffs.length, p4: report.consecutiveFailures, p5: report.alertRaised ? tr("（已触发升级告警）") : "" }),
       );
-      message.success(`对账完成：${report.state}`);
+      message.success(tr("对账完成：__p0__", { p0: report.state }));
       invalidateAll();
     },
     onError: (error) => message.error(autonomyFailure(error).description),
@@ -164,9 +165,9 @@ export default function AutonomyPage() {
     onSuccess: (outcome) => {
       setLastConfirmed(outcome.data);
       setNotice(
-        `冲突项 ${outcome.data.diff.ruleId} 已由 ${outcome.data.confirmedBy ?? role.name} 人工确认（幂等，不重复处置）；后续可出现新的冲突项。`,
+        tr("冲突项 __p0__ 已由 __p1__ 人工确认（幂等，不重复处置）；后续可出现新的冲突项。", { p0: outcome.data.diff.ruleId, p1: outcome.data.confirmedBy ?? role.name }),
       );
-      message.success("冲突已人工确认");
+      message.success(tr("冲突已人工确认"));
       invalidateAll();
     },
     onError: (error) => message.error(autonomyFailure(error).description),
@@ -177,8 +178,8 @@ export default function AutonomyPage() {
     onSuccess: (csv) => {
       const trimmed = csv.trim();
       const rows = trimmed ? Math.max(0, trimmed.split(/\r?\n/).length - 1) : 0;
-      setNotice(`差异 CSV 已导出：${rows} 条差异行${rows === 0 ? "（仅表头）" : ""}，导出行为已写入审计。`);
-      message.success(`差异 CSV 已导出（${rows} 行）`);
+      setNotice(tr("差异 CSV 已导出：__p0__ 条差异行__p1__，导出行为已写入审计。", { p0: rows, p1: rows === 0 ? tr("（仅表头）") : "" }));
+      message.success(tr("差异 CSV 已导出（__p0__ 行）", { p0: rows }));
       invalidateAll();
       downloadCsv(`autonomy-diff-${region.id}.csv`, csv);
     },
@@ -200,13 +201,13 @@ export default function AutonomyPage() {
   const diffColumns: DataTableColumn<AutonomyDiff>[] = [
     {
       key: "ruleId",
-      title: "规则 ID",
+      title: tr("规则 ID"),
       width: 150,
       render: (record) => <Typography.Text code>{record.ruleId}</Typography.Text>,
     },
     {
       key: "kind",
-      title: "差异类型",
+      title: tr("差异类型"),
       width: 150,
       render: (record) => (
         <Tag color={DIFF_KIND_COLORS[record.kind] ?? "default"}>
@@ -216,7 +217,7 @@ export default function AutonomyPage() {
     },
     {
       key: "desired",
-      title: "期望版本/校验和",
+      title: tr("期望版本/校验和"),
       width: 190,
       render: (record) =>
         `${record.desiredVersion ?? "—"} / ${
@@ -225,7 +226,7 @@ export default function AutonomyPage() {
     },
     {
       key: "actual",
-      title: "实际版本/校验和",
+      title: tr("实际版本/校验和"),
       width: 190,
       render: (record) =>
         `${record.actualVersion ?? "—"} / ${
@@ -234,22 +235,22 @@ export default function AutonomyPage() {
     },
     {
       key: "manual",
-      title: "需人工确认",
+      title: tr("需人工确认"),
       width: 110,
-      render: (record) => (record.requiresManualConfirm ? "是" : "否"),
+      render: (record) => (record.requiresManualConfirm ? tr("是") : tr("否")),
     },
   ];
 
   const conflictColumns: DataTableColumn<AutonomyConflictItem>[] = [
     {
       key: "ruleId",
-      title: "规则 ID",
+      title: tr("规则 ID"),
       width: 150,
       render: (record) => <Typography.Text code>{record.diff.ruleId}</Typography.Text>,
     },
     {
       key: "kind",
-      title: "冲突类型",
+      title: tr("冲突类型"),
       width: 140,
       render: (record) => (
         <Tag color={DIFF_KIND_COLORS[record.diff.kind] ?? "red"}>
@@ -259,19 +260,19 @@ export default function AutonomyPage() {
     },
     {
       key: "desired",
-      title: "期望版本",
+      title: tr("期望版本"),
       width: 110,
       render: (record) => record.diff.desiredVersion ?? "—",
     },
     {
       key: "actual",
-      title: "实际版本",
+      title: tr("实际版本"),
       width: 110,
       render: (record) => record.diff.actualVersion ?? "—",
     },
     {
       key: "status",
-      title: "确认状态",
+      title: tr("确认状态"),
       width: 110,
       render: (record) => (
         <Tag color={record.status === "CONFIRMED" ? "green" : "blue"}>{record.status}</Tag>
@@ -279,7 +280,7 @@ export default function AutonomyPage() {
     },
     {
       key: "actions",
-      title: "操作",
+      title: tr("操作"),
       width: 130,
       render: (record) => (
         <Button
@@ -289,17 +290,16 @@ export default function AutonomyPage() {
           loading={confirmMutation.isPending}
           onClick={() =>
             Modal.confirm({
-              title: `确认冲突规则 ${record.diff.ruleId}？`,
+              title: tr("确认冲突规则 __p0__？", { p0: record.diff.ruleId }),
               content:
-                "人工确认仅标记冲突并记录审计，不自动覆盖区域版本；重复确认幂等，不会重复处置。",
-              okText: "确认冲突",
-              cancelText: "取消",
+                tr("人工确认仅标记冲突并记录审计，不自动覆盖区域版本；重复确认幂等，不会重复处置。"),
+              okText: tr("确认冲突"),
+              cancelText: tr("取消"),
               onOk: () => confirmMutation.mutateAsync(record.diff.ruleId),
             })
           }
         >
-          人工确认
-        </Button>
+          {tr("人工确认")}</Button>
       ),
     },
   ];
@@ -308,27 +308,24 @@ export default function AutonomyPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.autonomy"
-        description={`区域期望/实际版本对账、离线缓存与事件缓冲、连续失败升级告警与冲突人工确认。当前区域：${region.name}。`}
+        description={tr("区域期望/实际版本对账、离线缓存与事件缓冲、连续失败升级告警与冲突人工确认。当前区域：__p0__。", { p0: region.name })}
         extra={
           <Space wrap>
             <Button onClick={() => void statusQuery.refetch()} disabled={!canRead}>
-              刷新
-            </Button>
+              {tr("刷新")}</Button>
             <Button
               onClick={() => diffExportMutation.mutate()}
               disabled={!canRead}
               loading={diffExportMutation.isPending}
             >
-              导出差异 CSV
-            </Button>
+              {tr("导出差异 CSV")}</Button>
             <Button
               type="primary"
               disabled={!canWrite}
               loading={reconcileMutation.isPending}
               onClick={() => reconcileMutation.mutate()}
             >
-              立即对账
-            </Button>
+              {tr("立即对账")}</Button>
           </Space>
         }
       />
@@ -336,14 +333,12 @@ export default function AutonomyPage() {
       <Alert
         type="info"
         showIcon
-        message="自治对账审计与边界"
+        message={tr("自治对账审计与边界")}
         description={
           <Space direction="vertical" size={2}>
             <span>
-              手动触发对账与冲突人工确认会写入控制面审计 autonomy.reconcile / autonomy.conflict.confirm，
-              并同步区域审计哈希链；中心不可达时区域继续使用最后已知缓存与本地缓冲事件。
-            </span>
-            <Link to="/audit?action=autonomy.reconcile">查看自治对账审计</Link>
+              {tr("手动触发对账与冲突人工确认会写入控制面审计 autonomy.reconcile / autonomy.conflict.confirm， 并同步区域审计哈希链；中心不可达时区域继续使用最后已知缓存与本地缓冲事件。")}</span>
+            <Link to="/audit?action=autonomy.reconcile">{tr("查看自治对账审计")}</Link>
           </Space>
         }
       />
@@ -352,8 +347,8 @@ export default function AutonomyPage() {
         <Alert
           type="warning"
           showIcon
-          message="当前角色只读"
-          description="“立即对账”与冲突“人工确认”需要 rule:write 权限（对应 ADMIN 角色）。"
+          message={tr("当前角色只读")}
+          description={tr("“立即对账”与冲突“人工确认”需要 rule:write 权限（对应 ADMIN 角色）。")}
         />
       ) : null}
 
@@ -362,7 +357,7 @@ export default function AutonomyPage() {
           type="success"
           showIcon
           closable
-          message="最近一次自治对账操作"
+          message={tr("最近一次自治对账操作")}
           description={notice}
           onClose={() => setNotice(null)}
         />
@@ -376,7 +371,7 @@ export default function AutonomyPage() {
           description={
             <Space direction="vertical" size={2}>
               <span>{failure.description}</span>
-              {failure.auditLink ? <Link to={failure.auditLink}>查看访问拒绝审计</Link> : null}
+              {failure.auditLink ? <Link to={failure.auditLink}>{tr("查看访问拒绝审计")}</Link> : null}
             </Space>
           }
         />
@@ -386,11 +381,11 @@ export default function AutonomyPage() {
         loading={statusQuery.isLoading}
         error={statusQuery.error}
         forbidden={!canRead}
-        forbiddenTitle="无权限访问区域自治对账"
-        loadingLabel="正在加载区域自治对账状态…"
+        forbiddenTitle={tr("无权限访问区域自治对账")}
+        loadingLabel={tr("正在加载区域自治对账状态…")}
         empty={false}
-        emptyTitle="暂无对账记录"
-        emptyDescription="区域尚未执行过对账。"
+        emptyTitle={tr("暂无对账记录")}
+        emptyDescription={tr("区域尚未执行过对账。")}
         partial={false}
         failedRegions={[]}
         onRetry={() => void statusQuery.refetch()}
@@ -401,65 +396,62 @@ export default function AutonomyPage() {
               <Alert
                 type="error"
                 showIcon
-                message="中心不可达：区域处于离线自治状态"
-                description="区域继续使用最后已知缓存运行并按 5 分钟周期尝试对账；连续 3 次失败仅触发一次升级告警，恢复后按版本对账。"
+                message={tr("中心不可达：区域处于离线自治状态")}
+                description={tr("区域继续使用最后已知缓存运行并按 5 分钟周期尝试对账；连续 3 次失败仅触发一次升级告警，恢复后按版本对账。")}
               />
             ) : status.state === "OUT_OF_SYNC" ? (
               <Alert
                 type="warning"
                 showIcon
-                message="存在版本差异，需要处理"
-                description="可自动追平的缺失/落后差异按期望版本重推；冲突项必须人工确认。"
+                message={tr("存在版本差异，需要处理")}
+                description={tr("可自动追平的缺失/落后差异按期望版本重推；冲突项必须人工确认。")}
               />
             ) : (
-              <Alert type="success" showIcon message="区域期望与实际版本一致" />
+              <Alert type="success" showIcon message={tr("区域期望与实际版本一致")} />
             )}
 
-            <Card size="small" title="对账状态总览">
+            <Card size="small" title={tr("对账状态总览")}>
               <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
-                <Descriptions.Item label="区域状态">
+                <Descriptions.Item label={tr("区域状态")}>
                   <Tag color={STATE_COLORS[status.state] ?? "default"}>
                     {STATE_LABELS[status.state] ?? status.state}
                   </Tag>
                 </Descriptions.Item>
-                <Descriptions.Item label="缓存版本">v{status.cachedVersion}</Descriptions.Item>
-                <Descriptions.Item label="是否同步">
+                <Descriptions.Item label={tr("缓存版本")}>v{status.cachedVersion}</Descriptions.Item>
+                <Descriptions.Item label={tr("是否同步")}>
                   <Tag color={report.inSync ? "green" : "red"}>
-                    {report.inSync ? "已同步" : "未同步"}
+                    {report.inSync ? tr("已同步") : tr("未同步")}
                   </Tag>
                 </Descriptions.Item>
-                <Descriptions.Item label="期望版本">v{report.desiredVersion}</Descriptions.Item>
-                <Descriptions.Item label="实际版本">v{report.actualVersion}</Descriptions.Item>
-                <Descriptions.Item label="连续失败次数">
-                  {report.consecutiveFailures}（阈值 3）
-                </Descriptions.Item>
-                <Descriptions.Item label="离线起点">
+                <Descriptions.Item label={tr("期望版本")}>v{report.desiredVersion}</Descriptions.Item>
+                <Descriptions.Item label={tr("实际版本")}>v{report.actualVersion}</Descriptions.Item>
+                <Descriptions.Item label={tr("连续失败次数")}>
+                  {report.consecutiveFailures}{tr("（阈值 3）")}</Descriptions.Item>
+                <Descriptions.Item label={tr("离线起点")}>
                   {report.offlineSince ? formatDateTime(report.offlineSince) : "—"}
                 </Descriptions.Item>
-                <Descriptions.Item label="离线时长">
+                <Descriptions.Item label={tr("离线时长")}>
                   {formatDurationNs(report.offlineDuration)}
                 </Descriptions.Item>
-                <Descriptions.Item label="升级告警">
-                  {report.alertRaised ? "已触发（RECONCILE_FAILED）" : "未触发"}
+                <Descriptions.Item label={tr("升级告警")}>
+                  {report.alertRaised ? tr("已触发（RECONCILE_FAILED）") : tr("未触发")}
                 </Descriptions.Item>
-                <Descriptions.Item label="最近对账时间">
+                <Descriptions.Item label={tr("最近对账时间")}>
                   {report.reconciledAt ? formatDateTime(report.reconciledAt) : "—"}
                 </Descriptions.Item>
-                <Descriptions.Item label="离线事件缓冲">
-                  {status.bufferedEvents} 条（恢复后幂等补传）
-                </Descriptions.Item>
-                <Descriptions.Item label="待确认冲突">
-                  {pendingConflicts.length} 条
-                </Descriptions.Item>
+                <Descriptions.Item label={tr("离线事件缓冲")}>
+                  {status.bufferedEvents}{tr(" 条（恢复后幂等补传）")}</Descriptions.Item>
+                <Descriptions.Item label={tr("待确认冲突")}>
+                  {pendingConflicts.length}{tr(" 条")}</Descriptions.Item>
               </Descriptions>
             </Card>
 
-            <Card size="small" title={`版本差异（${diffs.length} 条）`}>
+            <Card size="small" title={tr("版本差异（__p0__ 条）", { p0: diffs.length })}>
               {diffs.length === 0 ? (
-                <Typography.Text type="secondary">当前期望与实际版本一致，无差异。</Typography.Text>
+                <Typography.Text type="secondary">{tr("当前期望与实际版本一致，无差异。")}</Typography.Text>
               ) : (
                 <DataTable<AutonomyDiff>
-                  caption="区域自治对账差异"
+                  caption={tr("区域自治对账差异")}
                   columns={diffColumns}
                   rows={diffs}
                   rowKey={(record) => `${record.ruleId}:${record.kind}`}
@@ -471,25 +463,25 @@ export default function AutonomyPage() {
               )}
             </Card>
 
-            <Card size="small" title={`待人工确认冲突（${pendingConflicts.length} 条）`}>
+            <Card size="small" title={tr("待人工确认冲突（__p0__ 条）", { p0: pendingConflicts.length })}>
               {lastConfirmed ? (
                 <Alert
                   type="info"
                   showIcon
                   style={{ marginBottom: 12 }}
-                  message={`最近确认：${lastConfirmed.diff.ruleId}（${lastConfirmed.status}，确认人 ${lastConfirmed.confirmedBy ?? "—"}）`}
+                  message={tr("最近确认：__p0__（__p1__，确认人 __p2__）", { p0: lastConfirmed.diff.ruleId, p1: lastConfirmed.status, p2: lastConfirmed.confirmedBy ?? "—" })}
                   description={
                     lastConfirmed.confirmedAt
-                      ? `确认时间 ${formatDateTime(lastConfirmed.confirmedAt)}；重复确认不会重复处置。`
+                      ? tr("确认时间 __p0__；重复确认不会重复处置。", { p0: formatDateTime(lastConfirmed.confirmedAt) })
                       : undefined
                   }
                 />
               ) : null}
               {pendingConflicts.length === 0 ? (
-                <Typography.Text type="secondary">当前没有待人工确认的冲突项。</Typography.Text>
+                <Typography.Text type="secondary">{tr("当前没有待人工确认的冲突项。")}</Typography.Text>
               ) : (
                 <DataTable<AutonomyConflictItem>
-                  caption="区域自治待确认冲突"
+                  caption={tr("区域自治待确认冲突")}
                   columns={conflictColumns}
                   rows={pendingConflicts}
                   rowKey={(record) => record.diff.ruleId}
@@ -502,7 +494,7 @@ export default function AutonomyPage() {
             </Card>
           </Space>
         ) : (
-          <PageLoading label="正在加载区域自治对账状态…" />
+          <PageLoading label={tr("正在加载区域自治对账状态…")} />
         )}
       </AsyncPage>
     </Space>

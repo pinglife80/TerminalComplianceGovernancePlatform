@@ -1,3 +1,4 @@
+import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -66,81 +67,81 @@ import { usePortal } from "../../shared/portal/PortalContext";
 
 const PAGE_SIZE = 20;
 
-const DEVICE_STATUS_OPTIONS: readonly { value: DeviceStatus; label: string }[] = [
+const DEVICE_STATUS_OPTIONS: readonly { value: DeviceStatus; label: string }[] = localized([
   { value: "ONLINE", label: "在线" },
   { value: "STALE", label: "失联" },
   { value: "OFFLINE", label: "离线" },
   { value: "ARCHIVED", label: "已归档" },
   { value: "QUARANTINED", label: "隔离中" },
   { value: "BLOCKED", label: "已阻断" },
-];
+]);
 
-const IDENTITY_FIELD_LABELS: Record<string, string> = {
+const IDENTITY_FIELD_LABELS: Record<string, string> = localized({
   mac: "MAC",
   ip: "IP",
   hostname: "主机名",
-};
+});
 
-const IDENTITY_CONFLICT_STATUS_LABELS: Record<string, string> = {
+const IDENTITY_CONFLICT_STATUS_LABELS: Record<string, string> = localized({
   OPEN: "待确认",
   CONFIRMED: "已确认",
   DISMISSED: "已忽略",
-};
+});
 
-const IDENTITY_CONFLICT_STATUS_OPTIONS: readonly { value: string; label: string }[] = [
+const IDENTITY_CONFLICT_STATUS_OPTIONS: readonly { value: string; label: string }[] = localized([
   { value: "OPEN", label: "待确认" },
   { value: "CONFIRMED", label: "已确认" },
   { value: "DISMISSED", label: "已忽略" },
-];
+]);
 
-const SNAPSHOT_SOURCE_LABELS: Record<string, string> = {
+const SNAPSHOT_SOURCE_LABELS: Record<string, string> = localized({
   MANUAL: "人工",
   PRE_COMMAND: "下发前",
   PRE_RESTORE: "恢复前",
-};
+});
 
-const FINGERPRINT_SIGNAL_OPTIONS: readonly { value: FingerprintSignalType; label: string }[] = [
+const FINGERPRINT_SIGNAL_OPTIONS: readonly { value: FingerprintSignalType; label: string }[] = localized([
   { value: "UA", label: "UA（User-Agent）" },
   { value: "JA3", label: "TLS JA3" },
   { value: "DHCP_OPTION55", label: "DHCP Option 55" },
   { value: "SNMP_DESC", label: "SNMP 描述" },
-];
+]);
 
-const FINGERPRINT_MATCH_OPTIONS: readonly { value: FingerprintMatchType; label: string }[] = [
+const FINGERPRINT_MATCH_OPTIONS: readonly { value: FingerprintMatchType; label: string }[] = localized([
   { value: "EXACT", label: "精确匹配" },
   { value: "PREFIX", label: "前缀匹配" },
   { value: "CONTAINS", label: "包含匹配" },
-];
+]);
 
-const FINGERPRINT_REVIEW_STATUS_LABELS: Record<string, string> = {
+const FINGERPRINT_REVIEW_STATUS_LABELS: Record<string, string> = localized({
   OPEN: "待复核",
   CONFIRMED: "已确认",
   CORRECTED: "已纠正",
   DISMISSED: "已忽略",
-};
+});
 
-const FINGERPRINT_REVIEW_STATUS_OPTIONS: readonly { value: string; label: string }[] = [
+const FINGERPRINT_REVIEW_STATUS_OPTIONS: readonly { value: string; label: string }[] = localized([
   { value: "OPEN", label: "待复核" },
   { value: "CONFIRMED", label: "已确认" },
   { value: "CORRECTED", label: "已纠正" },
   { value: "DISMISSED", label: "已忽略" },
-];
+]);
 
 function identityErrorText(error: unknown, fallback: string): string {
   if (error instanceof PortalConflictError) {
-    return `状态冲突（409）：${error.message}`;
+    return tr("状态冲突（409）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalForbiddenError) {
-    return `无权限或超出区域作用域（403）：${error.message}`;
+    return tr("无权限或超出区域作用域（403）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalValidationError) {
-    return `参数校验失败（422）：${error.message}`;
+    return tr("参数校验失败（422）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalUnavailableError) {
-    return `区域设备服务暂不可用（503）：${error.message}`;
+    return tr("区域设备服务暂不可用（503）：__p0__", { p0: error.message });
   }
   if (error instanceof PortalTimeoutError) {
-    return "设备治理请求超时（504），请稍后重试。";
+    return tr("设备治理请求超时（504），请稍后重试。");
   }
   return errorMessage(error, fallback);
 }
@@ -223,14 +224,14 @@ export default function DeviceListPage() {
       setMergeReason("");
       setIdentityError(null);
       setAuditNotice(
-        `设备 ${truncateHash(operation.targetDeviceIdHash)} 已合并来源 ${truncateHash(operation.sourceDeviceIdHash)}（mergeId ${operation.mergeId}，移动身份历史 ${operation.movedHistoryCount} 条、检测结果 ${operation.movedResultCount} 条）；已写入 device.merge 审计。`,
+        tr("设备 __p0__ 已合并来源 __p1__（mergeId __p2__，移动身份历史 __p3__ 条、检测结果 __p4__ 条）；已写入 device.merge 审计。", { p0: truncateHash(operation.targetDeviceIdHash), p1: truncateHash(operation.sourceDeviceIdHash), p2: operation.mergeId, p3: operation.movedHistoryCount, p4: operation.movedResultCount }),
       );
       void queryClient.invalidateQueries({ queryKey: ["devices"] });
       void queryClient.invalidateQueries({ queryKey: ["device-merges"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      setIdentityError(identityErrorText(error, "设备合并失败"));
+      setIdentityError(identityErrorText(error, tr("设备合并失败")));
     },
   });
 
@@ -247,14 +248,14 @@ export default function DeviceListPage() {
       setSplitReason("");
       setIdentityError(null);
       setAuditNotice(
-        `设备 ${truncateHash(operation.targetDeviceIdHash)} 已拆分来源 ${truncateHash(operation.sourceDeviceIdHash)}（mergeId ${operation.mergeId}，回迁身份历史 ${operation.movedHistoryCount} 条、检测结果 ${operation.movedResultCount} 条）；已写入 device.split 审计。`,
+        tr("设备 __p0__ 已拆分来源 __p1__（mergeId __p2__，回迁身份历史 __p3__ 条、检测结果 __p4__ 条）；已写入 device.split 审计。", { p0: truncateHash(operation.targetDeviceIdHash), p1: truncateHash(operation.sourceDeviceIdHash), p2: operation.mergeId, p3: operation.movedHistoryCount, p4: operation.movedResultCount }),
       );
       void queryClient.invalidateQueries({ queryKey: ["devices"] });
       void queryClient.invalidateQueries({ queryKey: ["device-merges"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      setIdentityError(identityErrorText(error, "设备拆分失败"));
+      setIdentityError(identityErrorText(error, tr("设备拆分失败")));
     },
   });
 
@@ -283,13 +284,13 @@ export default function DeviceListPage() {
       setSnapshotReason("");
       setSnapshotError(null);
       setAuditNotice(
-        `已抓取配置快照 ${snapshot.snapshotId}（${snapshot.entryCount} 条配置，checksum ${snapshot.checksum.slice(0, 12)}…）；已写入 device.config_snapshot.create 审计。`,
+        tr("已抓取配置快照 __p0__（__p1__ 条配置，checksum __p2__…）；已写入 device.config_snapshot.create 审计。", { p0: snapshot.snapshotId, p1: snapshot.entryCount, p2: snapshot.checksum.slice(0, 12) }),
       );
       void queryClient.invalidateQueries({ queryKey: ["device-snapshots"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      setSnapshotError(identityErrorText(error, "配置快照抓取失败"));
+      setSnapshotError(identityErrorText(error, tr("配置快照抓取失败")));
     },
   });
 
@@ -306,7 +307,7 @@ export default function DeviceListPage() {
       setSnapshotDiff(diff);
     },
     onError: (error) => {
-      setSnapshotError(identityErrorText(error, "配置快照差异比对失败"));
+      setSnapshotError(identityErrorText(error, tr("配置快照差异比对失败")));
     },
   });
 
@@ -324,14 +325,14 @@ export default function DeviceListPage() {
       setSnapshotError(null);
       setSnapshotDiff(null);
       setAuditNotice(
-        `已恢复配置快照 ${result.snapshotId}（${result.entryCount} 条配置，回读校验${result.verified ? "通过" : "未通过"}，恢复前快照 ${result.preRestoreSnapshotId}）；已写入 device.config_snapshot.restore 审计。`,
+        tr("已恢复配置快照 __p0__（__p1__ 条配置，回读校验__p2__，恢复前快照 __p3__）；已写入 device.config_snapshot.restore 审计。", { p0: result.snapshotId, p1: result.entryCount, p2: result.verified ? tr("通过") : tr("未通过"), p3: result.preRestoreSnapshotId }),
       );
       void queryClient.invalidateQueries({ queryKey: ["device-snapshots"] });
       void queryClient.invalidateQueries({ queryKey: ["devices"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      setSnapshotError(identityErrorText(error, "配置快照恢复失败"));
+      setSnapshotError(identityErrorText(error, tr("配置快照恢复失败")));
     },
   });
 
@@ -387,7 +388,7 @@ export default function DeviceListPage() {
       resetFingerprintForm();
       setFpError(null);
       setAuditNotice(
-        `指纹规则 ${rule.fingerprintId} 已保存（${rule.signalType} → ${rule.deviceType}，置信度 ${rule.confidence}，v${rule.version}）；已写入 fingerprint.upsert 审计。`,
+        tr("指纹规则 __p0__ 已保存（__p1__ → __p2__，置信度 __p3__，v__p4__）；已写入 fingerprint.upsert 审计。", { p0: rule.fingerprintId, p1: rule.signalType, p2: rule.deviceType, p3: rule.confidence, p4: rule.version }),
       );
       void queryClient.invalidateQueries({ queryKey: ["fingerprints"] });
       void queryClient.invalidateQueries({ queryKey: ["fingerprint-accuracy"] });
@@ -395,7 +396,7 @@ export default function DeviceListPage() {
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      setFpError(identityErrorText(error, "指纹规则保存失败"));
+      setFpError(identityErrorText(error, tr("指纹规则保存失败")));
     },
   });
 
@@ -417,7 +418,7 @@ export default function DeviceListPage() {
       setReviewTypes((previous) => ({ ...previous, [review.reviewId]: "" }));
       setReviewNotes((previous) => ({ ...previous, [review.reviewId]: "" }));
       setAuditNotice(
-        `指纹复核 ${review.reviewId} 已处理（${review.status}，类型 ${review.reviewedType || review.observedType}）；已写入 fingerprint.review.resolve 审计。`,
+        tr("指纹复核 __p0__ 已处理（__p1__，类型 __p2__）；已写入 fingerprint.review.resolve 审计。", { p0: review.reviewId, p1: review.status, p2: review.reviewedType || review.observedType }),
       );
       void queryClient.invalidateQueries({ queryKey: ["fingerprint-reviews"] });
       void queryClient.invalidateQueries({ queryKey: ["fingerprint-accuracy"] });
@@ -425,7 +426,7 @@ export default function DeviceListPage() {
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      setFpError(identityErrorText(error, "指纹复核处理失败"));
+      setFpError(identityErrorText(error, tr("指纹复核处理失败")));
     },
   });
 
@@ -476,13 +477,13 @@ export default function DeviceListPage() {
       resetIPPoolForm();
       setIpPoolError(null);
       setAuditNotice(
-        `IP 池 ${pool.name}（${pool.cidr}，VLAN ${pool.vlan || "未指定"}）已创建；可用 ${pool.totalAddresses}，已用 ${pool.usedAddresses}，利用率 ${(pool.utilization * 100).toFixed(2)}%；已写入 ip_pool.create 审计。`,
+        tr("IP 池 __p0__（__p1__，VLAN __p2__）已创建；可用 __p3__，已用 __p4__，利用率 __p5__%；已写入 ip_pool.create 审计。", { p0: pool.name, p1: pool.cidr, p2: pool.vlan || tr("未指定"), p3: pool.totalAddresses, p4: pool.usedAddresses, p5: (pool.utilization * 100).toFixed(2) }),
       );
       void queryClient.invalidateQueries({ queryKey: ["ip-pools"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
-      setIpPoolError(identityErrorText(error, "IP 池创建失败"));
+      setIpPoolError(identityErrorText(error, tr("IP 池创建失败")));
     },
   });
 
@@ -494,25 +495,25 @@ export default function DeviceListPage() {
 
   const submitIPPool = () => {
     if (!ipPoolName.trim() || !ipPoolCidr.trim()) {
-      setIpPoolError("IP 池名称与 IPv4 CIDR 必填。");
+      setIpPoolError(tr("IP 池名称与 IPv4 CIDR 必填。"));
       return;
     }
     const cidr = ipPoolCidr.trim();
     const match = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(cidr);
     const prefix = match ? Number(match[2]) : Number.NaN;
     if (!match || prefix < 8 || prefix > 32) {
-      setIpPoolError("CIDR 必须为 IPv4 网段且前缀为 /8 到 /32。");
+      setIpPoolError(tr("CIDR 必须为 IPv4 网段且前缀为 /8 到 /32。"));
       return;
     }
     const octetsValid = match[1].split(".").every((octet) => Number(octet) <= 255);
     if (!octetsValid) {
-      setIpPoolError("CIDR 必须为合法 IPv4 地址段。");
+      setIpPoolError(tr("CIDR 必须为合法 IPv4 地址段。"));
       return;
     }
     if (ipPoolVlan.trim()) {
       const vlan = Number(ipPoolVlan.trim());
       if (!Number.isInteger(vlan) || vlan < 1 || vlan > 4094) {
-        setIpPoolError("VLAN 必须为 1-4094 的整数。");
+        setIpPoolError(tr("VLAN 必须为 1-4094 的整数。"));
         return;
       }
     }
@@ -546,14 +547,14 @@ export default function DeviceListPage() {
       setConflictError(null);
       setConflictNotes((previous) => ({ ...previous, [conflict.conflictId]: "" }));
       setAuditNotice(
-        `身份冲突 ${conflict.conflictId.slice(0, 8)}… 已处理（${IDENTITY_CONFLICT_STATUS_LABELS[conflict.status] ?? conflict.status}，字段 ${IDENTITY_FIELD_LABELS[conflict.field] ?? conflict.field}）；已写入 identity.conflict.resolve 审计。`,
+        tr("身份冲突 __p0__… 已处理（__p1__，字段 __p2__）；已写入 identity.conflict.resolve 审计。", { p0: conflict.conflictId.slice(0, 8), p1: IDENTITY_CONFLICT_STATUS_LABELS[conflict.status] ?? conflict.status, p2: IDENTITY_FIELD_LABELS[conflict.field] ?? conflict.field }),
       );
       void queryClient.invalidateQueries({ queryKey: ["identity-conflicts"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
       void queryClient.invalidateQueries({ queryKey: ["devices"] });
     },
     onError: (error) => {
-      setConflictError(identityErrorText(error, "身份冲突处理失败"));
+      setConflictError(identityErrorText(error, tr("身份冲突处理失败")));
     },
   });
 
@@ -565,17 +566,17 @@ export default function DeviceListPage() {
 
   const submitFingerprintRule = () => {
     if (!fpName.trim() || !fpPattern.trim() || !fpDeviceType.trim()) {
-      setFpError("规则名称、匹配模式与设备类型必填。");
+      setFpError(tr("规则名称、匹配模式与设备类型必填。"));
       return;
     }
     const confidence = Number(fpConfidence);
     if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
-      setFpError("置信度必须为 0 到 1 之间的数字。");
+      setFpError(tr("置信度必须为 0 到 1 之间的数字。"));
       return;
     }
     const priority = Number(fpPriority);
     if (!Number.isInteger(priority) || priority < 0 || priority > 1000) {
-      setFpError("优先级必须为 0 到 1000 之间的整数。");
+      setFpError(tr("优先级必须为 0 到 1000 之间的整数。"));
       return;
     }
     setFpError(null);
@@ -597,7 +598,7 @@ export default function DeviceListPage() {
     decision: "CONFIRMED" | "CORRECTED" | "DISMISSED",
   ) => {
     if (decision === "CORRECTED" && !(reviewTypes[reviewId] ?? "").trim()) {
-      setFpError("纠正复核时必须填写纠正后的设备类型。");
+      setFpError(tr("纠正复核时必须填写纠正后的设备类型。"));
       return;
     }
     setFpError(null);
@@ -618,11 +619,11 @@ export default function DeviceListPage() {
     }
     const normalized = sourceHash.trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(normalized)) {
-      setIdentityError("请填写 64 位十六进制的来源设备摘要（sourceDeviceIdHash）。");
+      setIdentityError(tr("请填写 64 位十六进制的来源设备摘要（sourceDeviceIdHash）。"));
       return;
     }
     if (normalized === mergeTarget.deviceIdHash) {
-      setIdentityError("来源设备不能与当前目标设备相同。");
+      setIdentityError(tr("来源设备不能与当前目标设备相同。"));
       return;
     }
     setIdentityError(null);
@@ -665,7 +666,7 @@ export default function DeviceListPage() {
   const columns: DataTableColumn<DeviceSummary>[] = [
     {
       key: "deviceIdHash",
-      title: "设备摘要",
+      title: tr("设备摘要"),
       width: 220,
       render: (record) => (
         <Typography.Text code title={record.deviceIdHash}>
@@ -675,11 +676,11 @@ export default function DeviceListPage() {
     },
     {
       key: "hostname",
-      title: "主机名（L3 脱敏）",
+      title: tr("主机名（L3 脱敏）"),
       width: 260,
       render: (record) => (
         <SensitiveValue
-          label="主机名"
+          label={tr("主机名")}
           masked={record.hostnameMasked}
           canReveal={canRevealSensitive}
           permission="device:sensitive:read"
@@ -698,11 +699,11 @@ export default function DeviceListPage() {
     },
     {
       key: "ip",
-      title: "IP 地址（L3 脱敏）",
+      title: tr("IP 地址（L3 脱敏）"),
       width: 260,
       render: (record) => (
         <SensitiveValue
-          label="IP 地址"
+          label={tr("IP 地址")}
           masked={record.ipMasked}
           canReveal={canRevealSensitive}
           permission="device:sensitive:read"
@@ -721,7 +722,7 @@ export default function DeviceListPage() {
     },
     {
       key: "status",
-      title: "状态",
+      title: tr("状态"),
       width: 110,
       render: (record) => (
         <Tag color={DEVICE_STATUS_COLORS[record.status]}>
@@ -731,7 +732,7 @@ export default function DeviceListPage() {
     },
     {
       key: "riskLevel",
-      title: "风险等级",
+      title: tr("风险等级"),
       width: 110,
       render: (record) => (
         <Tag color={RISK_LEVEL_COLORS[record.riskLevel]}>
@@ -741,17 +742,17 @@ export default function DeviceListPage() {
     },
     {
       key: "profile",
-      title: "设备画像",
+      title: tr("设备画像"),
       width: 280,
       render: (record) => {
         const hardware = [record.vendor, record.model].filter(Boolean).join(" ");
         const os = [record.osType, record.osVersion].filter(Boolean).join(" ");
-        const summary = [record.deviceType, hardware, os].filter(Boolean).join(" · ") || "未识别";
+        const summary = [record.deviceType, hardware, os].filter(Boolean).join(" · ") || tr("未识别");
         const ports = record.openPorts ?? [];
         const portText =
           ports.length > 0
-            ? `开放端口：${ports.slice(0, 6).join(", ")}${ports.length > 6 ? ` 等 ${ports.length} 个` : ""}`
-            : "开放端口：未观测";
+            ? tr("开放端口：__p0____p1__", { p0: ports.slice(0, 6).join(", "), p1: ports.length > 6 ? tr(" 等 __p0__ 个", { p0: ports.length }) : "" })
+            : tr("开放端口：未观测");
         return (
           <Space direction="vertical" size={0}>
             <Typography.Text>{summary}</Typography.Text>
@@ -762,33 +763,30 @@ export default function DeviceListPage() {
     },
     {
       key: "lastSeenAt",
-      title: "最近上报",
+      title: tr("最近上报"),
       width: 210,
       render: (record) => formatDateTime(record.lastSeenAt),
     },
     {
       key: "identity",
-      title: "身份治理",
+      title: tr("身份治理"),
       width: 210,
       render: (record) => (
         <Space size="small" wrap>
           <Button size="small" disabled={!canRead} onClick={() => setIdentityTarget(record)}>
-            绑定历史
-          </Button>
+            {tr("绑定历史")}</Button>
           <Button size="small" disabled={!canWrite} onClick={() => openMergeModal(record)}>
-            合并/拆分
-          </Button>
+            {tr("合并/拆分")}</Button>
         </Space>
       ),
     },
     {
       key: "configSnapshot",
-      title: "配置快照",
+      title: tr("配置快照"),
       width: 130,
       render: (record) => (
         <Button size="small" disabled={!canReadEnforcement} onClick={() => openSnapshotModal(record)}>
-          快照/恢复
-        </Button>
+          {tr("快照/恢复")}</Button>
       ),
     },
   ];
@@ -800,26 +798,22 @@ export default function DeviceListPage() {
       <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.devices"
-        description={`设备列表按当前租户与区域收敛，L3 字段默认脱敏。当前区域：${region.name}。`}
+        description={tr("设备列表按当前租户与区域收敛，L3 字段默认脱敏。当前区域：__p0__。", { p0: region.name })}
         extra={
           <Space wrap>
             <Button disabled={!canRead} onClick={openConflictModal}>
-              身份冲突
-            </Button>
+              {tr("身份冲突")}</Button>
             <Button disabled={!canRead} onClick={openIPPoolModal}>
-              IP 池
-            </Button>
+              {tr("IP 池")}</Button>
             <Button
               disabled={!canRead}
               onClick={() => {
                 openFingerprintModal();
               }}
             >
-              指纹库
-            </Button>
+              {tr("指纹库")}</Button>
             <Button onClick={() => void query.refetch()} disabled={!canRead}>
-              刷新
-            </Button>
+              {tr("刷新")}</Button>
           </Space>
         }
       />
@@ -829,15 +823,15 @@ export default function DeviceListPage() {
           <Input.Search
             key={keyword}
             allowClear
-            placeholder="搜索设备摘要或脱敏主机名"
-            aria-label="搜索设备"
+            placeholder={tr("搜索设备摘要或脱敏主机名")}
+            aria-label={tr("搜索设备")}
             defaultValue={keyword}
             onSearch={(value) => updateParam("keyword", value.trim() || undefined)}
             style={{ width: 280 }}
           />
           <FilterSelect
-            ariaLabel="按状态筛选"
-            placeholder="全部状态"
+            ariaLabel={tr("按状态筛选")}
+            placeholder={tr("全部状态")}
             value={status}
             options={DEVICE_STATUS_OPTIONS}
             onChange={(value) => updateParam("status", value)}
@@ -860,21 +854,21 @@ export default function DeviceListPage() {
         loading={query.isLoading}
         error={query.error}
         forbidden={!canRead}
-        forbiddenTitle="无权限访问设备资产"
-        loadingLabel="正在加载设备资产…"
+        forbiddenTitle={tr("无权限访问设备资产")}
+        loadingLabel={tr("正在加载设备资产…")}
         empty={query.data ? query.data.items.length === 0 : false}
-        emptyTitle={hasFilter ? "没有符合筛选条件的设备" : "当前数据范围暂无设备"}
+        emptyTitle={hasFilter ? tr("没有符合筛选条件的设备") : tr("当前数据范围暂无设备")}
         emptyDescription={
           hasFilter
-            ? "请调整关键字或状态筛选后重试。"
-            : `${tenant.name} / ${region.name} 尚未接入设备。`
+            ? tr("请调整关键字或状态筛选后重试。")
+            : tr("__p0__ / __p1__ 尚未接入设备。", { p0: tenant.name, p1: region.name })
         }
         partial={query.data?.partial ?? false}
         failedRegions={query.data?.failedRegions ?? []}
         onRetry={() => void query.refetch()}
       >
         <DataTable<DeviceSummary>
-          caption="设备资产列表"
+          caption={tr("设备资产列表")}
           columns={columns}
           rows={query.data?.items ?? []}
           rowKey={(record) => record.deviceIdHash}
@@ -886,7 +880,7 @@ export default function DeviceListPage() {
       </AsyncPage>
 
       <Modal
-        title="跨设备身份冲突待确认队列"
+        title={tr("跨设备身份冲突待确认队列")}
         open={conflictOpen}
         onCancel={() => setConflictOpen(false)}
         footer={null}
@@ -897,13 +891,13 @@ export default function DeviceListPage() {
           <Alert
             type="info"
             showIcon
-            message="身份字段按来源可信度（控制器 1.0 / DHCP 0.95 / SNMP 0.85 / RADIUS 0.8 / DNS 0.7 / NetFlow 0.6）与 24 小时半衰期融合；同一字段归属多个设备时进入待确认队列，仅展示 L3 掩码值。"
+            message={tr("身份字段按来源可信度（控制器 1.0 / DHCP 0.95 / SNMP 0.85 / RADIUS 0.8 / DNS 0.7 / NetFlow 0.6）与 24 小时半衰期融合；同一字段归属多个设备时进入待确认队列，仅展示 L3 掩码值。")}
           />
           <Space wrap>
-            <Typography.Text strong>身份冲突列表</Typography.Text>
+            <Typography.Text strong>{tr("身份冲突列表")}</Typography.Text>
             <FilterSelect
-              ariaLabel="冲突状态筛选"
-              placeholder="全部状态"
+              ariaLabel={tr("冲突状态筛选")}
+              placeholder={tr("全部状态")}
               value={conflictStatusFilter || undefined}
               options={IDENTITY_CONFLICT_STATUS_OPTIONS}
               onChange={(value) => setConflictStatusFilter(value ?? "")}
@@ -911,9 +905,9 @@ export default function DeviceListPage() {
             />
           </Space>
           {identityConflictsQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载身份冲突…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载身份冲突…")}</Typography.Text>
           ) : identityConflicts.length === 0 ? (
-            <Typography.Text type="secondary">暂无身份冲突记录。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无身份冲突记录。")}</Typography.Text>
           ) : (
             <Space direction="vertical" size="small" style={{ width: "100%" }}>
               {identityConflicts.map((item) => (
@@ -928,22 +922,22 @@ export default function DeviceListPage() {
                       {IDENTITY_CONFLICT_STATUS_LABELS[item.status] ?? item.status}
                     </Tag>
                     <Typography.Text type="secondary">
-                      新归属设备 {truncateHash(item.deviceIdHash)} ↔ 冲突设备{" "}
+                      {tr("新归属设备 ")}{truncateHash(item.deviceIdHash)}{tr(" ↔ 冲突设备")}{" "}
                       {truncateHash(item.conflictingDeviceIdHash)}
                     </Typography.Text>
                     <Typography.Text type="secondary">
-                      来源 {item.source} · 权重 {item.weight} · {formatDateTime(item.observedAt)}
+                      {tr("来源 ")}{item.source}{tr(" · 权重 ")}{item.weight} · {formatDateTime(item.observedAt)}
                     </Typography.Text>
                   </Space>
                   {item.status === "OPEN" ? (
                     <Space wrap align="end">
                       <div>
-                        <label htmlFor={`identity-conflict-note-${item.conflictId}`}>处理备注</label>
+                        <label htmlFor={`identity-conflict-note-${item.conflictId}`}>{tr("处理备注")}</label>
                         <Input
                           id={`identity-conflict-note-${item.conflictId}`}
                           value={conflictNotes[item.conflictId] ?? ""}
                           maxLength={512}
-                          placeholder="例如：确认归属新设备"
+                          placeholder={tr("例如：确认归属新设备")}
                           onChange={(event) =>
                             setConflictNotes((previous) => ({
                               ...previous,
@@ -962,8 +956,7 @@ export default function DeviceListPage() {
                           })
                         }
                       >
-                        确认新归属
-                      </Button>
+                        {tr("确认新归属")}</Button>
                       <Button
                         size="small"
                         disabled={!canWrite || resolveConflictMutation.isPending}
@@ -974,12 +967,11 @@ export default function DeviceListPage() {
                           })
                         }
                       >
-                        忽略
-                      </Button>
+                        {tr("忽略")}</Button>
                     </Space>
                   ) : item.note || item.resolvedBy ? (
                     <Typography.Text type="secondary">
-                      处理结果：{item.resolvedBy || "—"}
+                      {tr("处理结果：")}{item.resolvedBy || "—"}
                       {item.note ? ` · ${item.note}` : ""}
                     </Typography.Text>
                   ) : null}
@@ -992,7 +984,7 @@ export default function DeviceListPage() {
       </Modal>
 
       <Modal
-        title={`设备绑定历史：${identityTarget ? truncateHash(identityTarget.deviceIdHash) : ""}`}
+        title={tr("设备绑定历史：__p0__", { p0: identityTarget ? truncateHash(identityTarget.deviceIdHash) : "" })}
         open={Boolean(identityTarget)}
         onCancel={() => setIdentityTarget(null)}
         footer={null}
@@ -1003,12 +995,12 @@ export default function DeviceListPage() {
           <Alert
             type="info"
             showIcon
-            message="展示 IP/MAC/主机名绑定变化的观测时间、来源与权重；L3 字段仅返回掩码值，不展示明文。"
+            message={tr("展示 IP/MAC/主机名绑定变化的观测时间、来源与权重；L3 字段仅返回掩码值，不展示明文。")}
           />
           {identityHistoryQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载绑定历史…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载绑定历史…")}</Typography.Text>
           ) : identityBindings.length === 0 ? (
-            <Typography.Text type="secondary">暂无绑定历史记录。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无绑定历史记录。")}</Typography.Text>
           ) : (
             <Space direction="vertical" size="small" style={{ width: "100%" }}>
               {identityBindings.map((item, index) => (
@@ -1016,7 +1008,7 @@ export default function DeviceListPage() {
                   <Tag>{IDENTITY_FIELD_LABELS[item.field] ?? item.field}</Tag>
                   <Typography.Text code>{item.valueMasked}</Typography.Text>
                   <Typography.Text type="secondary">
-                    来源 {item.source} · 权重 {item.weight} · {formatDateTime(item.observedAt)}
+                    {tr("来源 ")}{item.source}{tr(" · 权重 ")}{item.weight} · {formatDateTime(item.observedAt)}
                   </Typography.Text>
                 </Space>
               ))}
@@ -1026,7 +1018,7 @@ export default function DeviceListPage() {
       </Modal>
 
       <Modal
-        title="区域 IP 池与利用率"
+        title={tr("区域 IP 池与利用率")}
         open={ipPoolOpen}
         onCancel={() => setIpPoolOpen(false)}
         footer={null}
@@ -1037,13 +1029,13 @@ export default function DeviceListPage() {
           <Alert
             type="info"
             showIcon
-            message="IP 池按 IPv4 CIDR 管理，利用率依据设备当前 IP 去重统计；仅返回网段与统计结果。"
+            message={tr("IP 池按 IPv4 CIDR 管理，利用率依据设备当前 IP 去重统计；仅返回网段与统计结果。")}
           />
-          <Typography.Text strong>IP 池列表</Typography.Text>
+          <Typography.Text strong>{tr("IP 池列表")}</Typography.Text>
           {ipPoolsQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载 IP 池…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载 IP 池…")}</Typography.Text>
           ) : ipPools.length === 0 ? (
-            <Typography.Text type="secondary">当前区域暂无 IP 池。</Typography.Text>
+            <Typography.Text type="secondary">{tr("当前区域暂无 IP 池。")}</Typography.Text>
           ) : (
             <Space direction="vertical" size="small" style={{ width: "100%" }}>
               {ipPools.map((pool) => (
@@ -1055,7 +1047,7 @@ export default function DeviceListPage() {
                   <Tag>{pool.cidr}</Tag>
                   {pool.vlan ? <Tag>VLAN {pool.vlan}</Tag> : null}
                   <Typography.Text type="secondary">
-                    可用 {pool.totalAddresses} · 已用 {pool.usedAddresses} · 利用率{" "}
+                    {tr("可用 ")}{pool.totalAddresses}{tr(" · 已用 ")}{pool.usedAddresses}{tr(" · 利用率")}{" "}
                     {(pool.utilization * 100).toFixed(2)}%
                     {pool.description ? ` · ${pool.description}` : ""}
                   </Typography.Text>
@@ -1064,16 +1056,16 @@ export default function DeviceListPage() {
             </Space>
           )}
           <Divider style={{ margin: "8px 0" }} />
-          <Typography.Text strong>创建 IP 池</Typography.Text>
+          <Typography.Text strong>{tr("创建 IP 池")}</Typography.Text>
           <Space wrap align="end">
             <div>
-              <label htmlFor="ip-pool-name">名称</label>
+              <label htmlFor="ip-pool-name">{tr("名称")}</label>
               <Input
                 id="ip-pool-name"
                 value={ipPoolName}
                 maxLength={128}
                 disabled={!canWrite}
-                placeholder="例如：办公网段"
+                placeholder={tr("例如：办公网段")}
                 onChange={(event) => setIpPoolName(event.target.value)}
               />
             </div>
@@ -1084,12 +1076,12 @@ export default function DeviceListPage() {
                 value={ipPoolCidr}
                 maxLength={64}
                 disabled={!canWrite}
-                placeholder="例如：192.0.2.0/24"
+                placeholder={tr("例如：192.0.2.0/24")}
                 onChange={(event) => setIpPoolCidr(event.target.value)}
               />
             </div>
             <div>
-              <label htmlFor="ip-pool-vlan">VLAN（可选）</label>
+              <label htmlFor="ip-pool-vlan">{tr("VLAN（可选）")}</label>
               <Input
                 id="ip-pool-vlan"
                 value={ipPoolVlan}
@@ -1100,13 +1092,13 @@ export default function DeviceListPage() {
               />
             </div>
             <div>
-              <label htmlFor="ip-pool-description">描述（可选）</label>
+              <label htmlFor="ip-pool-description">{tr("描述（可选）")}</label>
               <Input
                 id="ip-pool-description"
                 value={ipPoolDescription}
                 maxLength={256}
                 disabled={!canWrite}
-                placeholder="例如：办公终端地址池"
+                placeholder={tr("例如：办公终端地址池")}
                 onChange={(event) => setIpPoolDescription(event.target.value)}
               />
             </div>
@@ -1116,19 +1108,18 @@ export default function DeviceListPage() {
               loading={createIPPoolMutation.isPending}
               onClick={submitIPPool}
             >
-              创建 IP 池
-            </Button>
+              {tr("创建 IP 池")}</Button>
           </Space>
           {ipPoolError ? <Alert type="error" showIcon message={ipPoolError} /> : null}
         </Space>
       </Modal>
 
       <Modal
-        title={`设备合并/拆分：${mergeTarget ? truncateHash(mergeTarget.deviceIdHash) : ""}`}
+        title={tr("设备合并/拆分：__p0__", { p0: mergeTarget ? truncateHash(mergeTarget.deviceIdHash) : "" })}
         open={Boolean(mergeTarget)}
         onCancel={() => setMergeTarget(null)}
         onOk={submitMerge}
-        okText="合并到当前设备"
+        okText={tr("合并到当前设备")}
         confirmLoading={mergeMutation.isPending}
         destroyOnHidden
       >
@@ -1136,42 +1127,42 @@ export default function DeviceListPage() {
           <Alert
             type="info"
             showIcon
-            message="人工合并会把来源设备的身份历史与检测结果迁移到当前目标设备，来源设备软删除并保留可逆快照；拆分可按合并记录恢复。"
+            message={tr("人工合并会把来源设备的身份历史与检测结果迁移到当前目标设备，来源设备软删除并保留可逆快照；拆分可按合并记录恢复。")}
           />
           <div>
-            <label htmlFor="device-merge-source">来源设备摘要（sourceDeviceIdHash）</label>
+            <label htmlFor="device-merge-source">{tr("来源设备摘要（sourceDeviceIdHash）")}</label>
             <Input
               id="device-merge-source"
               value={sourceHash}
-              placeholder="64 位十六进制 deviceIdHash"
+              placeholder={tr("64 位十六进制 deviceIdHash")}
               onChange={(event) => setSourceHash(event.target.value)}
             />
           </div>
           <div>
-            <label htmlFor="device-merge-reason">合并原因</label>
+            <label htmlFor="device-merge-reason">{tr("合并原因")}</label>
             <Input
               id="device-merge-reason"
               value={mergeReason}
               maxLength={512}
-              placeholder="例如：同一终端因缺少 MAC 产生重复资产"
+              placeholder={tr("例如：同一终端因缺少 MAC 产生重复资产")}
               onChange={(event) => setMergeReason(event.target.value)}
             />
           </div>
           <Divider style={{ margin: "8px 0" }} />
-          <Typography.Text strong>已合并来源（可拆分）</Typography.Text>
+          <Typography.Text strong>{tr("已合并来源（可拆分）")}</Typography.Text>
           {mergesQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载合并记录…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载合并记录…")}</Typography.Text>
           ) : activeMerges.length === 0 ? (
-            <Typography.Text type="secondary">暂无生效的合并记录。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无生效的合并记录。")}</Typography.Text>
           ) : (
             <Space direction="vertical" size="small" style={{ width: "100%" }}>
               <div>
-                <label htmlFor="device-split-reason">拆分原因</label>
+                <label htmlFor="device-split-reason">{tr("拆分原因")}</label>
                 <Input
                   id="device-split-reason"
                   value={splitReason}
                   maxLength={512}
-                  placeholder="例如：确认不是同一终端"
+                  placeholder={tr("例如：确认不是同一终端")}
                   onChange={(event) => setSplitReason(event.target.value)}
                 />
               </div>
@@ -1179,15 +1170,14 @@ export default function DeviceListPage() {
                 <Space key={item.mergeId} wrap>
                   <Typography.Text code>{truncateHash(item.sourceDeviceIdHash)}</Typography.Text>
                   <Typography.Text type="secondary">
-                    mergeId {item.mergeId} · 历史 {item.movedHistoryCount} · 结果 {item.movedResultCount}
+                    mergeId {item.mergeId}{tr(" · 历史 ")}{item.movedHistoryCount}{tr(" · 结果 ")}{item.movedResultCount}
                   </Typography.Text>
                   <Button
                     size="small"
                     disabled={!canWrite || splitMutation.isPending}
                     onClick={() => splitMutation.mutate(item.mergeId)}
                   >
-                    拆分
-                  </Button>
+                    {tr("拆分")}</Button>
                 </Space>
               ))}
             </Space>
@@ -1197,7 +1187,7 @@ export default function DeviceListPage() {
       </Modal>
 
       <Modal
-        title={`设备配置快照：${snapshotTarget ? truncateHash(snapshotTarget.deviceIdHash) : ""}`}
+        title={tr("设备配置快照：__p0__", { p0: snapshotTarget ? truncateHash(snapshotTarget.deviceIdHash) : "" })}
         open={Boolean(snapshotTarget)}
         onCancel={() => setSnapshotTarget(null)}
         footer={null}
@@ -1207,25 +1197,25 @@ export default function DeviceListPage() {
           <Alert
             type="info"
             showIcon
-            message="快照保存设备当前受限 ACL 配置（不含明文凭据）；一键恢复前会自动保存当前状态快照，恢复后回读校验。"
+            message={tr("快照保存设备当前受限 ACL 配置（不含明文凭据）；一键恢复前会自动保存当前状态快照，恢复后回读校验。")}
           />
           <div>
-            <label htmlFor="device-snapshot-label">快照标签（可选）</label>
+            <label htmlFor="device-snapshot-label">{tr("快照标签（可选）")}</label>
             <Input
               id="device-snapshot-label"
               value={snapshotLabel}
               maxLength={128}
-              placeholder="例如：变更前基线"
+              placeholder={tr("例如：变更前基线")}
               onChange={(event) => setSnapshotLabel(event.target.value)}
             />
           </div>
           <div>
-            <label htmlFor="device-snapshot-reason">快照原因（可选）</label>
+            <label htmlFor="device-snapshot-reason">{tr("快照原因（可选）")}</label>
             <Input
               id="device-snapshot-reason"
               value={snapshotReason}
               maxLength={512}
-              placeholder="例如：变更前手工留档"
+              placeholder={tr("例如：变更前手工留档")}
               onChange={(event) => setSnapshotReason(event.target.value)}
             />
           </div>
@@ -1235,24 +1225,23 @@ export default function DeviceListPage() {
             loading={captureSnapshotMutation.isPending}
             onClick={() => captureSnapshotMutation.mutate()}
           >
-            抓取当前配置快照
-          </Button>
+            {tr("抓取当前配置快照")}</Button>
           <Divider style={{ margin: "8px 0" }} />
           <div>
-            <label htmlFor="device-snapshot-restore-reason">恢复原因（可选）</label>
+            <label htmlFor="device-snapshot-restore-reason">{tr("恢复原因（可选）")}</label>
             <Input
               id="device-snapshot-restore-reason"
               value={restoreReason}
               maxLength={512}
-              placeholder="例如：回退误配置"
+              placeholder={tr("例如：回退误配置")}
               onChange={(event) => setRestoreReason(event.target.value)}
             />
           </div>
-          <Typography.Text strong>配置快照列表</Typography.Text>
+          <Typography.Text strong>{tr("配置快照列表")}</Typography.Text>
           {snapshotsQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载配置快照…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载配置快照…")}</Typography.Text>
           ) : snapshots.length === 0 ? (
-            <Typography.Text type="secondary">暂无配置快照。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无配置快照。")}</Typography.Text>
           ) : (
             <Space direction="vertical" size="small" style={{ width: "100%" }}>
               {snapshots.map((item) => (
@@ -1262,15 +1251,14 @@ export default function DeviceListPage() {
                   </Typography.Text>
                   <Tag>{SNAPSHOT_SOURCE_LABELS[item.source] ?? item.source}</Tag>
                   <Typography.Text type="secondary">
-                    {item.entryCount} 条 · {formatDateTime(item.capturedAt)}
+                    {item.entryCount}{tr(" 条 · ")}{formatDateTime(item.capturedAt)}
                   </Typography.Text>
                   <Button
                     size="small"
                     loading={diffSnapshotMutation.isPending}
                     onClick={() => diffSnapshotMutation.mutate(item.snapshotId)}
                   >
-                    比对当前
-                  </Button>
+                    {tr("比对当前")}</Button>
                   <Button
                     size="small"
                     danger
@@ -1278,8 +1266,7 @@ export default function DeviceListPage() {
                     loading={restoreSnapshotMutation.isPending}
                     onClick={() => restoreSnapshotMutation.mutate(item.snapshotId)}
                   >
-                    一键恢复
-                  </Button>
+                    {tr("一键恢复")}</Button>
                 </Space>
               ))}
             </Space>
@@ -1290,8 +1277,8 @@ export default function DeviceListPage() {
               showIcon
               message={
                 snapshotDiff.identical
-                  ? `与 ${snapshotDiff.against} 比对：无差异`
-                  : `与 ${snapshotDiff.against} 比对：新增 ${snapshotDiff.added.length} 项、移除 ${snapshotDiff.removed.length} 项`
+                  ? tr("与 __p0__ 比对：无差异", { p0: snapshotDiff.against })
+                  : tr("与 __p0__ 比对：新增 __p1__ 项、移除 __p2__ 项", { p0: snapshotDiff.against, p1: snapshotDiff.added.length, p2: snapshotDiff.removed.length })
               }
               description={
                 <Space direction="vertical" size={2}>
@@ -1314,7 +1301,7 @@ export default function DeviceListPage() {
       </Modal>
 
       <Modal
-        title="设备指纹库运营"
+        title={tr("设备指纹库运营")}
         open={fingerprintOpen}
         onCancel={() => setFingerprintOpen(false)}
         footer={null}
@@ -1325,50 +1312,49 @@ export default function DeviceListPage() {
           <Alert
             type="info"
             showIcon
-            message="从 UA、TLS JA3、DHCP Option 55、SNMP 描述提取被动指纹并匹配设备类型；置信度低于 0.6 自动进入人工复核并影响准确率统计。"
+            message={tr("从 UA、TLS JA3、DHCP Option 55、SNMP 描述提取被动指纹并匹配设备类型；置信度低于 0.6 自动进入人工复核并影响准确率统计。")}
           />
-          <Typography.Text strong>准确率统计</Typography.Text>
+          <Typography.Text strong>{tr("准确率统计")}</Typography.Text>
           {fingerprintAccuracy ? (
             <Space direction="vertical" size={2}>
               <Space wrap size="large">
                 <Typography.Text>
-                  规则 {fingerprintAccuracy.ruleCount}（启用 {fingerprintAccuracy.enabledRuleCount}）
+                  {tr("规则 ")}{fingerprintAccuracy.ruleCount}{tr("（启用 ")}{fingerprintAccuracy.enabledRuleCount}）
                 </Typography.Text>
-                <Typography.Text>待复核 {fingerprintAccuracy.openReviewCount}</Typography.Text>
-                <Typography.Text>已确认 {fingerprintAccuracy.confirmedCount}</Typography.Text>
-                <Typography.Text>已纠正 {fingerprintAccuracy.correctedCount}</Typography.Text>
-                <Typography.Text>已忽略 {fingerprintAccuracy.dismissedCount}</Typography.Text>
+                <Typography.Text>{tr("待复核 ")}{fingerprintAccuracy.openReviewCount}</Typography.Text>
+                <Typography.Text>{tr("已确认 ")}{fingerprintAccuracy.confirmedCount}</Typography.Text>
+                <Typography.Text>{tr("已纠正 ")}{fingerprintAccuracy.correctedCount}</Typography.Text>
+                <Typography.Text>{tr("已忽略 ")}{fingerprintAccuracy.dismissedCount}</Typography.Text>
                 <Typography.Text strong>
-                  复核准确率 {(fingerprintAccuracy.accuracy * 100).toFixed(1)}%
+                  {tr("复核准确率 ")}{(fingerprintAccuracy.accuracy * 100).toFixed(1)}%
                 </Typography.Text>
               </Space>
               {fingerprintAccuracy.byDeviceType.map((item) => (
                 <Typography.Text key={item.deviceType} type="secondary">
-                  {item.deviceType}：准确率 {(item.accuracy * 100).toFixed(1)}%（确认 {item.confirmed} /
-                  纠正 {item.corrected} / 待复核 {item.open}）
+                  {item.deviceType}{tr("：准确率 ")}{(item.accuracy * 100).toFixed(1)}{tr("%（确认 ")}{item.confirmed}{tr(" / 纠正 ")}{item.corrected}{tr(" / 待复核 ")}{item.open}）
                 </Typography.Text>
               ))}
             </Space>
           ) : fingerprintAccuracyQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载准确率统计…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载准确率统计…")}</Typography.Text>
           ) : (
-            <Typography.Text type="secondary">暂无准确率数据。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无准确率数据。")}</Typography.Text>
           )}
           <Divider style={{ margin: "8px 0" }} />
-          <Typography.Text strong>{fpEditId ? `编辑指纹规则：${fpEditId}` : "新增指纹规则"}</Typography.Text>
+          <Typography.Text strong>{fpEditId ? tr("编辑指纹规则：__p0__", { p0: fpEditId }) : tr("新增指纹规则")}</Typography.Text>
           <Space wrap align="end">
             <div>
-              <label htmlFor="fingerprint-name">规则名称</label>
+              <label htmlFor="fingerprint-name">{tr("规则名称")}</label>
               <Input
                 id="fingerprint-name"
                 value={fpName}
                 maxLength={128}
-                placeholder="例如：Windows 10 工作站"
+                placeholder={tr("例如：Windows 10 工作站")}
                 onChange={(event) => setFpName(event.target.value)}
               />
             </div>
             <div>
-              <label htmlFor="fingerprint-signal">信号类型</label>
+              <label htmlFor="fingerprint-signal">{tr("信号类型")}</label>
               <select
                 id="fingerprint-signal"
                 value={fpSignalType}
@@ -1383,7 +1369,7 @@ export default function DeviceListPage() {
               </select>
             </div>
             <div>
-              <label htmlFor="fingerprint-match">匹配模式</label>
+              <label htmlFor="fingerprint-match">{tr("匹配模式")}</label>
               <select
                 id="fingerprint-match"
                 value={fpMatchType}
@@ -1400,37 +1386,37 @@ export default function DeviceListPage() {
           </Space>
           <Space wrap align="end">
             <div>
-              <label htmlFor="fingerprint-pattern">匹配模式值</label>
+              <label htmlFor="fingerprint-pattern">{tr("匹配模式值")}</label>
               <Input
                 id="fingerprint-pattern"
                 value={fpPattern}
                 maxLength={256}
-                placeholder="例如：Windows NT 10.0"
+                placeholder={tr("例如：Windows NT 10.0")}
                 onChange={(event) => setFpPattern(event.target.value)}
               />
             </div>
             <div>
-              <label htmlFor="fingerprint-device-type">设备类型</label>
+              <label htmlFor="fingerprint-device-type">{tr("设备类型")}</label>
               <Input
                 id="fingerprint-device-type"
                 value={fpDeviceType}
                 maxLength={64}
-                placeholder="例如：WORKSTATION"
+                placeholder={tr("例如：WORKSTATION")}
                 onChange={(event) => setFpDeviceType(event.target.value)}
               />
             </div>
             <div>
-              <label htmlFor="fingerprint-vendor">厂商（可选）</label>
+              <label htmlFor="fingerprint-vendor">{tr("厂商（可选）")}</label>
               <Input
                 id="fingerprint-vendor"
                 value={fpVendor}
                 maxLength={64}
-                placeholder="例如：Microsoft"
+                placeholder={tr("例如：Microsoft")}
                 onChange={(event) => setFpVendor(event.target.value)}
               />
             </div>
             <div>
-              <label htmlFor="fingerprint-confidence">置信度</label>
+              <label htmlFor="fingerprint-confidence">{tr("置信度")}</label>
               <Input
                 id="fingerprint-confidence"
                 value={fpConfidence}
@@ -1439,7 +1425,7 @@ export default function DeviceListPage() {
               />
             </div>
             <div>
-              <label htmlFor="fingerprint-priority">优先级</label>
+              <label htmlFor="fingerprint-priority">{tr("优先级")}</label>
               <Input
                 id="fingerprint-priority"
                 value={fpPriority}
@@ -1453,19 +1439,18 @@ export default function DeviceListPage() {
               loading={upsertFingerprintMutation.isPending}
               onClick={submitFingerprintRule}
             >
-              {fpEditId ? "更新指纹规则" : "新增指纹规则"}
+              {fpEditId ? tr("更新指纹规则") : tr("新增指纹规则")}
             </Button>
             {fpEditId ? (
               <Button onClick={resetFingerprintForm} disabled={upsertFingerprintMutation.isPending}>
-                取消编辑
-              </Button>
+                {tr("取消编辑")}</Button>
             ) : null}
           </Space>
-          <Typography.Text strong>指纹规则列表</Typography.Text>
+          <Typography.Text strong>{tr("指纹规则列表")}</Typography.Text>
           {fingerprintsQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载指纹规则…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载指纹规则…")}</Typography.Text>
           ) : fingerprints.length === 0 ? (
-            <Typography.Text type="secondary">暂无指纹规则。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无指纹规则。")}</Typography.Text>
           ) : (
             <Space direction="vertical" size="small" style={{ width: "100%" }}>
               {fingerprints.map((item) => (
@@ -1478,8 +1463,8 @@ export default function DeviceListPage() {
                     {item.name} · {item.matchType} {item.pattern} → {item.deviceType}
                   </Typography.Text>
                   <Typography.Text type="secondary">
-                    置信度 {item.confidence} · 优先级 {item.priority} · v{item.version}
-                    {item.enabled ? "" : " · 已停用"}
+                    {tr("置信度 ")}{item.confidence}{tr(" · 优先级 ")}{item.priority} · v{item.version}
+                    {item.enabled ? "" : tr(" · 已停用")}
                   </Typography.Text>
                   <Button
                     size="small"
@@ -1496,18 +1481,17 @@ export default function DeviceListPage() {
                       setFpPriority(String(item.priority));
                     }}
                   >
-                    编辑
-                  </Button>
+                    {tr("编辑")}</Button>
                 </Space>
               ))}
             </Space>
           )}
           <Divider style={{ margin: "8px 0" }} />
           <Space wrap>
-            <Typography.Text strong>误识别 / 低置信度复核</Typography.Text>
+            <Typography.Text strong>{tr("误识别 / 低置信度复核")}</Typography.Text>
             <FilterSelect
-              ariaLabel="复核状态筛选"
-              placeholder="全部状态"
+              ariaLabel={tr("复核状态筛选")}
+              placeholder={tr("全部状态")}
               value={fpReviewStatus || undefined}
               options={FINGERPRINT_REVIEW_STATUS_OPTIONS}
               onChange={(value) => setFpReviewStatus(value ?? "")}
@@ -1515,9 +1499,9 @@ export default function DeviceListPage() {
             />
           </Space>
           {fingerprintReviewsQuery.isPending ? (
-            <Typography.Text type="secondary">正在加载复核记录…</Typography.Text>
+            <Typography.Text type="secondary">{tr("正在加载复核记录…")}</Typography.Text>
           ) : fingerprintReviews.length === 0 ? (
-            <Typography.Text type="secondary">暂无复核记录。</Typography.Text>
+            <Typography.Text type="secondary">{tr("暂无复核记录。")}</Typography.Text>
           ) : (
             <Space direction="vertical" size="small" style={{ width: "100%" }}>
               {fingerprintReviews.map((item) => (
@@ -1528,26 +1512,26 @@ export default function DeviceListPage() {
                     </Typography.Text>
                     <Tag>{FINGERPRINT_REVIEW_STATUS_LABELS[item.status] ?? item.status}</Tag>
                     <Typography.Text>
-                      {item.observedType}（置信度 {item.observedConfidence}，信号 {item.signalType || "—"}）
+                      {item.observedType}{tr("（置信度 ")}{item.observedConfidence}{tr("，信号 ")}{item.signalType || "—"}）
                     </Typography.Text>
                     <Typography.Text type="secondary">
-                      设备 {truncateHash(item.deviceIdHash)}
+                      {tr("设备 ")}{truncateHash(item.deviceIdHash)}
                     </Typography.Text>
                     {item.reviewedType ? (
                       <Typography.Text type="secondary">
-                        复核类型 {item.reviewedType}
+                        {tr("复核类型 ")}{item.reviewedType}
                       </Typography.Text>
                     ) : null}
                   </Space>
                   {item.status === "OPEN" ? (
                     <Space wrap align="end">
                       <div>
-                        <label htmlFor={`fingerprint-review-type-${item.reviewId}`}>纠正设备类型</label>
+                        <label htmlFor={`fingerprint-review-type-${item.reviewId}`}>{tr("纠正设备类型")}</label>
                         <Input
                           id={`fingerprint-review-type-${item.reviewId}`}
                           value={reviewTypes[item.reviewId] ?? ""}
                           maxLength={64}
-                          placeholder="例如：LAPTOP"
+                          placeholder={tr("例如：LAPTOP")}
                           onChange={(event) =>
                             setReviewTypes((previous) => ({
                               ...previous,
@@ -1557,12 +1541,12 @@ export default function DeviceListPage() {
                         />
                       </div>
                       <div>
-                        <label htmlFor={`fingerprint-review-note-${item.reviewId}`}>复核备注</label>
+                        <label htmlFor={`fingerprint-review-note-${item.reviewId}`}>{tr("复核备注")}</label>
                         <Input
                           id={`fingerprint-review-note-${item.reviewId}`}
                           value={reviewNotes[item.reviewId] ?? ""}
                           maxLength={512}
-                          placeholder="例如：人工复核为笔记本"
+                          placeholder={tr("例如：人工复核为笔记本")}
                           onChange={(event) =>
                             setReviewNotes((previous) => ({
                               ...previous,
@@ -1576,22 +1560,19 @@ export default function DeviceListPage() {
                         disabled={!canWrite || resolveReviewMutation.isPending}
                         onClick={() => submitReviewResolution(item.reviewId, "CONFIRMED")}
                       >
-                        确认
-                      </Button>
+                        {tr("确认")}</Button>
                       <Button
                         size="small"
                         disabled={!canWrite || resolveReviewMutation.isPending}
                         onClick={() => submitReviewResolution(item.reviewId, "CORRECTED")}
                       >
-                        纠正
-                      </Button>
+                        {tr("纠正")}</Button>
                       <Button
                         size="small"
                         disabled={!canWrite || resolveReviewMutation.isPending}
                         onClick={() => submitReviewResolution(item.reviewId, "DISMISSED")}
                       >
-                        忽略
-                      </Button>
+                        {tr("忽略")}</Button>
                     </Space>
                   ) : null}
                 </Space>
