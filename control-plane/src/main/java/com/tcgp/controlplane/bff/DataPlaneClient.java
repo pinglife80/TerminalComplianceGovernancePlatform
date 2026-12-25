@@ -738,6 +738,27 @@ public class DataPlaneClient {
                 .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
     }
 
+    /** 区域统一告警中心记录/恢复平台 SLO 告警（内部系统身份，固定 ADMIN 角色与审计主体）。 */
+    public Map<String, Object> recordPlatformAlert(
+            TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
+        String requestId = context.requestId() == null || context.requestId().isBlank()
+                ? "slo-evaluator"
+                : context.requestId();
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/alerts:record")
+                .headers(headers -> {
+                    headers.set("X-Tenant-Id", tenantId.toString());
+                    headers.set("X-Region-Id", regionId.toString());
+                    headers.set("X-User-Id", "slo-evaluator");
+                    headers.set("X-Request-Id", requestId);
+                    headers.set("X-Roles", "ADMIN");
+                })
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
     public Map<String, Object> listDatasources(
             TenantContext context,
             UUID tenantId,

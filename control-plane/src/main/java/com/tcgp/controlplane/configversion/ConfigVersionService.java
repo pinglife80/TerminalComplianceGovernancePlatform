@@ -3,6 +3,7 @@ package com.tcgp.controlplane.configversion;
 import com.tcgp.controlplane.audit.AuditEvent;
 import com.tcgp.controlplane.audit.AuditSink;
 import com.tcgp.controlplane.security.TenantContext;
+import com.tcgp.controlplane.slo.ReleaseFreezeGuard;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.JsonNode;
@@ -46,6 +48,12 @@ public class ConfigVersionService {
     private final AuditSink auditSink;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private ReleaseFreezeGuard releaseFreezeGuard;
+
+    @Autowired(required = false)
+    public void setReleaseFreezeGuard(ReleaseFreezeGuard releaseFreezeGuard) {
+        this.releaseFreezeGuard = releaseFreezeGuard;
+    }
 
     public ConfigVersionService(
             ConfigVersionStore store, AuditSink auditSink, ObjectMapper objectMapper, Clock clock) {
@@ -122,6 +130,9 @@ public class ConfigVersionService {
     }
 
     public ConfigVersion publish(TenantContext context, UUID configId) {
+        if (releaseFreezeGuard != null) {
+            releaseFreezeGuard.ensureReleaseAllowed(context, "config.publish");
+        }
         ConfigVersion existing = store.find(context.tenantId(), context.regionId(), configId)
                 .orElseThrow(() -> new ConfigVersionNotFoundException("配置版本不存在"));
         if (!"DRAFT".equals(existing.status())) {

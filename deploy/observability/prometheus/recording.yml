@@ -1,0 +1,85 @@
+# M4-04 SLO 记录规则（FR-OBS-02、系统设计 §11.3）：
+# 为检测时延、处置成功率、接口可用性与区域同步滞后计算 5m/30m/1h/6h/3d/30d 达标比例；
+# 控制面 SLO 看板与多窗口燃烧率告警基于这些记录规则计算错误预算与 1h/6h/3d 联合判定。
+groups:
+  - name: tcgp-slo-detection-latency
+    interval: 15s
+    rules:
+      - record: tcgp:slo_detection_latency:ratio_5m
+        expr: sum(rate(detection_latency_seconds_bucket{le="10"}[5m])) / sum(rate(detection_latency_seconds_count[5m]))
+      - record: tcgp:slo_detection_latency:ratio_30m
+        expr: sum(rate(detection_latency_seconds_bucket{le="10"}[30m])) / sum(rate(detection_latency_seconds_count[30m]))
+      - record: tcgp:slo_detection_latency:ratio_1h
+        expr: sum(rate(detection_latency_seconds_bucket{le="10"}[1h])) / sum(rate(detection_latency_seconds_count[1h]))
+      - record: tcgp:slo_detection_latency:ratio_6h
+        expr: sum(rate(detection_latency_seconds_bucket{le="10"}[6h])) / sum(rate(detection_latency_seconds_count[6h]))
+      - record: tcgp:slo_detection_latency:ratio_3d
+        expr: sum(rate(detection_latency_seconds_bucket{le="10"}[3d])) / sum(rate(detection_latency_seconds_count[3d]))
+      - record: tcgp:slo_detection_latency:ratio_30d
+        expr: sum(rate(detection_latency_seconds_bucket{le="10"}[30d])) / sum(rate(detection_latency_seconds_count[30d]))
+
+  - name: tcgp-slo-enforcement-success
+    interval: 15s
+    rules:
+      - record: tcgp:slo_enforcement_success:ratio_5m
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[5m])) / sum(rate(enforcement_commands_total[5m]))
+      - record: tcgp:slo_enforcement_success:ratio_30m
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[30m])) / sum(rate(enforcement_commands_total[30m]))
+      - record: tcgp:slo_enforcement_success:ratio_1h
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[1h])) / sum(rate(enforcement_commands_total[1h]))
+      - record: tcgp:slo_enforcement_success:ratio_6h
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[6h])) / sum(rate(enforcement_commands_total[6h]))
+      - record: tcgp:slo_enforcement_success:ratio_3d
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[3d])) / sum(rate(enforcement_commands_total[3d]))
+      - record: tcgp:slo_enforcement_success:ratio_30d
+        expr: sum(rate(enforcement_commands_total{outcome="succeeded"}[30d])) / sum(rate(enforcement_commands_total[30d]))
+
+  - name: tcgp-slo-api-availability
+    interval: 15s
+    rules:
+      - record: tcgp:slo_api_availability:ratio_5m
+        expr: >-
+          (sum(rate(tcgp_http_requests_total{status_class!="5xx"}[5m])) + sum(rate(http_server_requests_seconds_count{status!~"5.."}[5m])))
+          / (sum(rate(tcgp_http_requests_total[5m])) + sum(rate(http_server_requests_seconds_count[5m])))
+          * min(avg_over_time(up{job=~"data-plane|control-plane-runtime"}[5m]))
+      - record: tcgp:slo_api_availability:ratio_30m
+        expr: >-
+          (sum(rate(tcgp_http_requests_total{status_class!="5xx"}[30m])) + sum(rate(http_server_requests_seconds_count{status!~"5.."}[30m])))
+          / (sum(rate(tcgp_http_requests_total[30m])) + sum(rate(http_server_requests_seconds_count[30m])))
+          * min(avg_over_time(up{job=~"data-plane|control-plane-runtime"}[30m]))
+      - record: tcgp:slo_api_availability:ratio_1h
+        expr: >-
+          (sum(rate(tcgp_http_requests_total{status_class!="5xx"}[1h])) + sum(rate(http_server_requests_seconds_count{status!~"5.."}[1h])))
+          / (sum(rate(tcgp_http_requests_total[1h])) + sum(rate(http_server_requests_seconds_count[1h])))
+          * min(avg_over_time(up{job=~"data-plane|control-plane-runtime"}[1h]))
+      - record: tcgp:slo_api_availability:ratio_6h
+        expr: >-
+          (sum(rate(tcgp_http_requests_total{status_class!="5xx"}[6h])) + sum(rate(http_server_requests_seconds_count{status!~"5.."}[6h])))
+          / (sum(rate(tcgp_http_requests_total[6h])) + sum(rate(http_server_requests_seconds_count[6h])))
+          * min(avg_over_time(up{job=~"data-plane|control-plane-runtime"}[6h]))
+      - record: tcgp:slo_api_availability:ratio_3d
+        expr: >-
+          (sum(rate(tcgp_http_requests_total{status_class!="5xx"}[3d])) + sum(rate(http_server_requests_seconds_count{status!~"5.."}[3d])))
+          / (sum(rate(tcgp_http_requests_total[3d])) + sum(rate(http_server_requests_seconds_count[3d])))
+          * min(avg_over_time(up{job=~"data-plane|control-plane-runtime"}[3d]))
+      - record: tcgp:slo_api_availability:ratio_30d
+        expr: >-
+          (sum(rate(tcgp_http_requests_total{status_class!="5xx"}[30d])) + sum(rate(http_server_requests_seconds_count{status!~"5.."}[30d])))
+          / (sum(rate(tcgp_http_requests_total[30d])) + sum(rate(http_server_requests_seconds_count[30d])))
+          * min(avg_over_time(up{job=~"data-plane|control-plane-runtime"}[30d]))
+
+  - name: tcgp-slo-region-sync
+    interval: 15s
+    rules:
+      - record: tcgp:slo_region_sync:ratio_5m
+        expr: avg_over_time((max(tcgp_reconciliation_diff) == bool 0)[5m:1m])
+      - record: tcgp:slo_region_sync:ratio_30m
+        expr: avg_over_time((max(tcgp_reconciliation_diff) == bool 0)[30m:1m])
+      - record: tcgp:slo_region_sync:ratio_1h
+        expr: avg_over_time((max(tcgp_reconciliation_diff) == bool 0)[1h:1m])
+      - record: tcgp:slo_region_sync:ratio_6h
+        expr: avg_over_time((max(tcgp_reconciliation_diff) == bool 0)[6h:1m])
+      - record: tcgp:slo_region_sync:ratio_3d
+        expr: avg_over_time((max(tcgp_reconciliation_diff) == bool 0)[3d:1m])
+      - record: tcgp:slo_region_sync:ratio_30d
+        expr: avg_over_time((max(tcgp_reconciliation_diff) == bool 0)[30d:1m])

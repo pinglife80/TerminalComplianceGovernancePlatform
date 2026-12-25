@@ -6,6 +6,7 @@ import com.tcgp.controlplane.rule.RuleRegressionService.RegressionReport;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionRequest;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionSample;
 import com.tcgp.controlplane.security.TenantContext;
+import com.tcgp.controlplane.slo.ReleaseFreezeGuard;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -24,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -43,6 +45,12 @@ public class RuleReleaseService {
     private final AuditSink auditSink;
     private final RuleReleaseRepository repository;
     private final ObjectMapper objectMapper;
+    private ReleaseFreezeGuard releaseFreezeGuard;
+
+    @Autowired(required = false)
+    public void setReleaseFreezeGuard(ReleaseFreezeGuard releaseFreezeGuard) {
+        this.releaseFreezeGuard = releaseFreezeGuard;
+    }
 
     public RuleReleaseService(
             RuleVersionStore versionStore,
@@ -62,6 +70,9 @@ public class RuleReleaseService {
     @Transactional
     public synchronized RuleRelease publish(
             TenantContext context, PublishRequest request, String idempotencyKey) {
+        if (releaseFreezeGuard != null) {
+            releaseFreezeGuard.ensureReleaseAllowed(context, "rule.release");
+        }
         JsonNode rule = request == null ? null : request.rule();
         if (rule == null || !rule.isObject()) {
             throw invalid("$.rule", "RULE_REQUIRED", "必须提供待发布的规则");

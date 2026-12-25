@@ -18,7 +18,7 @@ class PermissionCatalogTest {
         assertThat(resources).containsExactlyInAnyOrder(
                 "device", "rule", "policy", "node", "list", "enforcement", "alert", "audit",
                 "false_positive", "report", "control", "auth", "access", "tenant", "region",
-                "config", "datasource", "task", "model");
+                "config", "datasource", "task", "model", "slo");
     }
 
     @Test

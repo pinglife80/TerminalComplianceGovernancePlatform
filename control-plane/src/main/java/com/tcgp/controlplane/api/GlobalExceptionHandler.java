@@ -337,6 +337,27 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("VAL_422", ex.getMessage(), ex.details(), requestId, false));
     }
 
+    @ExceptionHandler(com.tcgp.controlplane.slo.SloExceptions.ReleaseFrozenException.class)
+    public ResponseEntity<ApiError> handleReleaseFrozen(
+            com.tcgp.controlplane.slo.SloExceptions.ReleaseFrozenException ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError(
+                        "RELEASE_FROZEN",
+                        ex.getMessage(),
+                        List.of(
+                                new ApiError.Detail("releaseType", ex.releaseType()),
+                                new ApiError.Detail("source", String.valueOf(ex.source())),
+                                new ApiError.Detail("triggerSlo", String.valueOf(ex.triggerSlo())),
+                                new ApiError.Detail(
+                                        "emergencyHeader",
+                                        "紧急发布需 ADMIN + X-Emergency-Release: true + X-Change-Ticket")),
+                        requestId,
+                        false));
+    }
+
     private static String headerOrNull(HttpServletRequest request, String name) {
         String value = request.getHeader(name);
         if (value == null || value.isBlank()) {

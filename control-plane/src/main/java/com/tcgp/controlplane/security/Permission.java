@@ -36,6 +36,8 @@ public enum Permission {
     CONFIG_WRITE("config", "write"),
     MODEL_READ("model", "read"),
     MODEL_WRITE("model", "write"),
+    SLO_READ("slo", "read"),
+    SLO_WRITE("slo", "write"),
     DATASOURCE_READ("datasource", "read"),
     DATASOURCE_WRITE("datasource", "write"),
     TASK_READ("task", "read"),

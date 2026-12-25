@@ -28,6 +28,9 @@ tcgp:
     store: memory
   model:
     store: memory
+  slo:
+    store: memory
+    worker-enabled: false
   audit:
     store: memory
     export-signing-key: local-test-audit-export-signing-key-0123456789abcdef

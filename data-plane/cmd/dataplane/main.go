@@ -590,8 +590,9 @@ func main() {
 	mux.Handle("/api/v1/ingest/plugins", pluginHandler)
 	mux.Handle("/api/v1/ingest/plugins/", pluginHandler)
 	mux.Handle("/api/v1/enforcement/stats", enforcement.NewStatsHandler(enforcementStats))
+	httpMetrics := metrics.NewHTTPMetrics()
 	mux.Handle("/api/v1/metrics", metrics.NewHandler(processor.Stats(), detectionStats, enforcementStats))
-	mux.Handle("/metrics", metrics.NewPrometheusHandler(processor.Stats(), detectionStats, enforcementStats))
+	mux.Handle("/metrics", metrics.NewPrometheusHandler(processor.Stats(), detectionStats, enforcementStats, httpMetrics))
 	if detectionStats != nil {
 		mux.Handle("/api/v1/detection/stats", detection.NewStatsHandler(detectionStats))
 	}
@@ -647,6 +648,7 @@ func main() {
 	if alertRuntime != nil {
 		mux.Handle("GET /api/v1/alerts", alerting.NewListHandler(alertRuntime.service))
 		mux.Handle("GET /api/v1/alerts/{alertId}", alerting.NewDetailHandler(alertRuntime.service))
+		mux.Handle("POST /api/v1/alerts:record", alerting.NewRecordHandler(alertRuntime.service))
 		mux.Handle("POST /api/v1/alerts/", alerting.NewTransitionHandler(alertRuntime.service))
 		mux.Handle("/api/v1/alert-maintenance-windows", alertRuntime.maintenanceHandler)
 		mux.Handle("/api/v1/alert-maintenance-windows/", alertRuntime.maintenanceHandler)
@@ -961,7 +963,7 @@ func main() {
 	}
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           observability.Middleware(logger, emergency.ReadOnlyMiddleware(mux, emergencyGuard)),
+		Handler:           observability.Middleware(logger, httpMetrics.Wrap(emergency.ReadOnlyMiddleware(mux, emergencyGuard))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

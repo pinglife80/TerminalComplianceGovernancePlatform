@@ -17,6 +17,28 @@ type DedupeRecoveryStore interface {
 	) (Alert, AlertEvent, bool, error)
 }
 
+// ResolveByDedupe 供内部告警记录端点按去重键恢复活跃告警并写审计（无活跃告警幂等返回 false）。
+func (s *Service) ResolveByDedupe(
+	ctx context.Context, scope Scope, dedupeKey, actor, note string,
+) (bool, error) {
+	resolver, ok := s.store.(DedupeRecoveryStore)
+	if !ok {
+		return false, nil
+	}
+	now := s.now().UTC()
+	alert, event, resolved, err := resolver.ResolveActiveByDedupe(
+		ctx, scope, dedupeKey, actor, note, now)
+	if err != nil || !resolved {
+		return resolved, err
+	}
+	if s.audit != nil {
+		if err := s.auditEvent(ctx, scope, event, alert.AlertID, actor, note, ""); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
 // ResolveActiveByDedupe 在平台运维条件恢复后自动把对应活跃告警迁移到 RESOLVED，
 // 写入 RESOLVED 事件并入队恢复通知；无活跃告警时幂等返回 false（系统设计 §5.8）。
 func (s *PostgresStore) ResolveActiveByDedupe(
