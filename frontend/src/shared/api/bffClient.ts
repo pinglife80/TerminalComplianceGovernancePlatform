@@ -13,6 +13,7 @@ import type { components as FingerprintComponents } from "../../api/generated/fi
 import type { components as GovernanceComponents } from "../../api/generated/governance";
 import type { components as IngestComponents } from "../../api/generated/ingest";
 import type { components as ListComponents } from "../../api/generated/lists";
+import type { components as ModelComponents } from "../../api/generated/models";
 import type { components as OperationComponents } from "../../api/generated/operations";
 import type { components as PoliciesComponents } from "../../api/generated/policies";
 import type { components as PortalComponents } from "../../api/generated/portal";
@@ -118,6 +119,18 @@ export type ReportSubscription = ReportComponents["schemas"]["ReportSubscription
 export type ReportSubscriptionListResult = ReportComponents["schemas"]["ReportSubscriptionPage"];
 export type ReportSubscriptionRun = ReportComponents["schemas"]["ReportSubscriptionRun"];
 export type ReportSubscriptionRunListResult = ReportComponents["schemas"]["ReportSubscriptionRunPage"];
+export type ModelGovernancePage = ModelComponents["schemas"]["ModelGovernancePage"];
+export type ModelGovernanceSummary = ModelComponents["schemas"]["ModelGovernanceSummary"];
+export type ModelGovernanceDetail = ModelComponents["schemas"]["ModelGovernanceDetail"];
+export type ModelGovernanceVersion = ModelComponents["schemas"]["ModelGovernanceVersion"];
+export type ModelGovernanceRouting = ModelComponents["schemas"]["ModelGovernanceRouting"];
+export type ModelGovernanceDriftRecord = ModelComponents["schemas"]["ModelGovernanceDriftRecord"];
+export type ModelRoutingView = ModelComponents["schemas"]["ModelRoutingView"];
+export type ModelDriftResult = ModelComponents["schemas"]["ModelDriftResult"];
+export type ModelRegisterInput = ModelComponents["schemas"]["ModelRegisterRequest"];
+export type ModelPublishInput = ModelComponents["schemas"]["ModelPublishRequest"];
+export type ModelRollbackInput = ModelComponents["schemas"]["ModelRollbackRequest"];
+export type ModelDriftInput = ModelComponents["schemas"]["ModelDriftRequest"];
 export type EmergencyStopScope = ControlComponents["schemas"]["EmergencyStopScope"];
 export type EmergencyStopView = ControlComponents["schemas"]["EmergencyStopView"];
 export type EmergencyStopStatus = ControlComponents["schemas"]["EmergencyStopStatus"];
@@ -3084,4 +3097,134 @@ export async function openPortalEventStream(
     throw await apiErrorFromResponse(response);
   }
   return response;
+}
+
+// ---------------------------------------------------------------------------
+// M4-02 行为基线与模型治理（FR-AI-02/03/04、系统设计 §5.10/§6.2）
+// ---------------------------------------------------------------------------
+
+export interface ListGovernanceModelsParams extends PortalRequestContext {
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listGovernanceModels(
+  params: ListGovernanceModelsParams,
+): Promise<ModelGovernancePage> {
+  const { tenantId, regionId, role, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  return requestJson<ModelGovernancePage>("/api/v1/models", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface GetGovernanceModelParams extends PortalRequestContext {
+  name: string;
+}
+
+export async function getGovernanceModel(
+  params: GetGovernanceModelParams,
+): Promise<ModelGovernanceDetail> {
+  const { tenantId, regionId, role, name } = params;
+  return requestJson<ModelGovernanceDetail>(
+    `/api/v1/models/${encodeURIComponent(name)}`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface RegisterGovernanceModelParams extends PortalRequestContext {
+  input: ModelRegisterInput;
+  idempotencyKey?: string;
+}
+
+export async function registerGovernanceModel(
+  params: RegisterGovernanceModelParams,
+): Promise<MutationOutcome<ModelGovernanceDetail>> {
+  const { tenantId, regionId, role, input, idempotencyKey } = params;
+  return requestJsonDetailed<ModelGovernanceDetail>(
+    "/api/v1/models",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: input, idempotencyKey },
+  );
+}
+
+export interface PublishGovernanceModelParams extends PortalRequestContext {
+  name: string;
+  input: ModelPublishInput;
+  idempotencyKey?: string;
+}
+
+export async function publishGovernanceModel(
+  params: PublishGovernanceModelParams,
+): Promise<MutationOutcome<ModelGovernanceDetail>> {
+  const { tenantId, regionId, role, name, input, idempotencyKey } = params;
+  return requestJsonDetailed<ModelGovernanceDetail>(
+    `/api/v1/models/${encodeURIComponent(name)}:publish`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: input, idempotencyKey },
+  );
+}
+
+export interface RollbackGovernanceModelParams extends PortalRequestContext {
+  name: string;
+  input?: ModelRollbackInput;
+  idempotencyKey?: string;
+}
+
+export async function rollbackGovernanceModel(
+  params: RollbackGovernanceModelParams,
+): Promise<MutationOutcome<ModelGovernanceDetail>> {
+  const { tenantId, regionId, role, name, input, idempotencyKey } = params;
+  return requestJsonDetailed<ModelGovernanceDetail>(
+    `/api/v1/models/${encodeURIComponent(name)}:rollback`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: input ?? {}, idempotencyKey },
+  );
+}
+
+export interface RecordGovernanceModelDriftParams extends PortalRequestContext {
+  name: string;
+  input: ModelDriftInput;
+  idempotencyKey?: string;
+}
+
+export async function recordGovernanceModelDrift(
+  params: RecordGovernanceModelDriftParams,
+): Promise<MutationOutcome<ModelDriftResult>> {
+  const { tenantId, regionId, role, name, input, idempotencyKey } = params;
+  return requestJsonDetailed<ModelDriftResult>(
+    `/api/v1/models/${encodeURIComponent(name)}:drift`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: input, idempotencyKey },
+  );
+}
+
+export interface ResolveGovernanceModelRoutingParams extends PortalRequestContext {
+  name: string;
+  deviceGroup?: string;
+}
+
+export async function resolveGovernanceModelRouting(
+  params: ResolveGovernanceModelRoutingParams,
+): Promise<ModelRoutingView> {
+  const { tenantId, regionId, role, name, deviceGroup } = params;
+  const query = new URLSearchParams();
+  if (deviceGroup?.trim()) {
+    query.set("deviceGroup", deviceGroup.trim());
+  }
+  return requestJson<ModelRoutingView>(
+    `/api/v1/models/${encodeURIComponent(name)}:routing`,
+    query,
+    { tenantId, regionId, role },
+  );
 }

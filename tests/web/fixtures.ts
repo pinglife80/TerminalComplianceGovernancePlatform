@@ -27,6 +27,16 @@ export interface PageFixture {
 
 export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
+    path: "/overview",
+    title: "态势总览",
+    loading: "正在聚合态势指标、分布与实时告警…",
+    empty: "当前数据范围暂无态势数据",
+    forbidden: "无权限访问态势总览",
+    partial: "部分态势模块加载失败",
+    tables: ["区域地理分布", "设备类型分布", "合规率趋势", "实时告警流"],
+    retainedTables: ["设备类型分布", "合规率趋势", "实时告警流"],
+  },
+  {
     path: "/devices",
     title: "设备资产",
     loading: "正在加载设备资产…",
@@ -96,6 +106,16 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
     tables: [],
     retainedTables: [],
   },
+  {
+    path: "/models",
+    title: "模型治理",
+    loading: "正在加载模型治理数据…",
+    empty: "当前数据范围暂无模型版本",
+    forbidden: "无权限访问模型治理",
+    partial: "模型详情加载失败",
+    tables: ["模型治理列表", "模型版本列表", "模型漂移记录"],
+    retainedTables: ["模型治理列表"],
+  },
 ];
 
 type MockMode = "success" | "empty" | "forbidden" | "partial" | "timeout" | "loading";
@@ -143,6 +163,7 @@ function device() {
     ipMasked: "192.0.***.23",
     status: "BLOCKED",
     riskLevel: "CRITICAL",
+    deviceType: "WORKSTATION",
     lastSeenAt: NOW,
   };
 }
@@ -517,6 +538,7 @@ function accessOverviewFixture(regionId: string) {
     "audit:read",
     "false_positive:read",
     "report:read",
+    "model:read",
   ];
   const operatorPermissions = [
     ...viewerPermissions,
@@ -546,6 +568,7 @@ function accessOverviewFixture(regionId: string) {
       "audit:archive:delete",
       "auth:breakglass",
       "access:read",
+      "model:write",
     ]),
   ];
   return {
@@ -1156,7 +1179,30 @@ function runtime(empty = false, partial = false) {
 }
 
 
-function reportMetricsFixture() {
+function reportMetricsFixture(empty = false) {
+  if (empty) {
+    return {
+      totalDevices: 0,
+      evaluatedDevices: 0,
+      coverageRate: 0,
+      complianceTotal: 0,
+      pass: 0,
+      fail: 0,
+      unknown: 0,
+      complianceRate: 0,
+      actionTotal: 0,
+      effective: 0,
+      failed: 0,
+      rolledBack: 0,
+      otherActions: 0,
+      enforcementRate: 0,
+      falsePositiveRate: 0,
+      alertTotal: 0,
+      alertOpen: 0,
+      alertResolved: 0,
+      alertClosed: 0,
+    };
+  }
   return {
     totalDevices: 10,
     evaluatedDevices: 8,
@@ -1221,11 +1267,113 @@ function complianceReportFixture(
       enforcementRate: "EFFECTIVE / (EFFECTIVE+FAILED+ROLLED_BACK)",
       falsePositiveRate: "被独立标记为误报的 FAIL 结果数 / FAIL 结果总数（false_positive=true 且原 verdict=FAIL）",
     },
-    summary: reportMetricsFixture(),
+    summary: reportMetricsFixture(empty),
     byRule: rules.slice((page - 1) * pageSize, page * pageSize),
     page,
     pageSize,
     total: rules.length,
+  };
+}
+
+function modelVersionFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "10000000-0000-4000-8000-000000000002",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "behavior-baseline",
+    version: 2,
+    groupKey: "group-a",
+    featureVersion: "features-v1",
+    trainingRange: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" },
+    metrics: { precision: 0.92, recall: 0.88 },
+    checksum: HASH,
+    signature: "sig-model",
+    owner: "team-ml",
+    status: "PRODUCTION",
+    modelCard: { algorithm: "autoencoder" },
+    createdBy: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function defaultModelVersions() {
+  return [
+    modelVersionFixture({
+      id: "10000000-0000-4000-8000-000000000003",
+      version: 3,
+      status: "CANARY",
+    }),
+    modelVersionFixture(),
+    modelVersionFixture({
+      id: "10000000-0000-4000-8000-000000000001",
+      version: 1,
+      status: "RETIRED",
+    }),
+  ];
+}
+
+function modelRoutingFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "behavior-baseline",
+    productionVersion: 2,
+    previousProductionVersion: 1,
+    canaryVersion: 3,
+    canaryDeviceGroups: ["group-a"],
+    canaryPercent: 10,
+    updatedBy: "oidc-admin-001",
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function modelSummaryFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    name: "behavior-baseline",
+    productionVersion: 2,
+    previousProductionVersion: 1,
+    canaryVersion: 3,
+    canaryDeviceGroups: ["group-a"],
+    canaryPercent: 10,
+    versionCount: 3,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function modelDriftRecordFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "20000000-0000-4000-8000-000000000001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "behavior-baseline",
+    version: 2,
+    psi: 0.12,
+    kl: 0.08,
+    thresholdPsi: 0.25,
+    thresholdKl: 0.2,
+    featureVersion: "features-v1",
+    breached: false,
+    action: "NONE",
+    rolledBack: false,
+    activeVersion: 2,
+    actor: "oidc-admin-001",
+    recordedAt: NOW,
+    createdAt: NOW,
+    ...overrides,
+  };
+}
+
+function modelDetailFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    name: "behavior-baseline",
+    routing: modelRoutingFixture(),
+    versions: defaultModelVersions(),
+    driftRecords: [modelDriftRecordFixture()],
+    ...overrides,
   };
 }
 
@@ -1502,6 +1650,31 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
   const authMode = options.authMode ?? "dev";
   const mutationMode = options.mutationMode ?? "success";
   const portalConfigs = new Map<string, Record<string, unknown>>();
+  const modelState = {
+    name: "behavior-baseline",
+    productionVersion: 2 as number | null,
+    previousProductionVersion: 1 as number | null,
+    canaryVersion: 3 as number | null,
+    canaryDeviceGroups: ["group-a"] as string[],
+    canaryPercent: 10 as number | null,
+    versions: defaultModelVersions(),
+    driftRecords: [modelDriftRecordFixture()],
+  };
+  const currentModelDetail = () =>
+    modelDetailFixture({
+      name: modelState.name,
+      routing: modelRoutingFixture({
+        name: modelState.name,
+        productionVersion: modelState.productionVersion,
+        previousProductionVersion: modelState.previousProductionVersion,
+        canaryVersion: modelState.canaryVersion,
+        canaryDeviceGroups: modelState.canaryDeviceGroups,
+        canaryPercent: modelState.canaryPercent,
+        updatedAt: NOW,
+      }),
+      versions: modelState.versions,
+      driftRecords: modelState.driftRecords,
+    });
   let openGate: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
     openGate = () => resolve();
@@ -2064,6 +2237,14 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
       await fulfill(route, 503, { message: "audit verification unavailable" });
       return;
     }
+    if (mode === "partial" && path === "/api/v1/reports/regions") {
+      await fulfill(route, 503, { message: "region comparison unavailable" });
+      return;
+    }
+    if (mode === "partial" && /^\/api\/v1\/models\/[^/:]+$/.test(path)) {
+      await fulfill(route, 503, { message: "model detail unavailable" });
+      return;
+    }
 
 
     if (path === "/api/v1/audit:archives:run" && method === "POST") {
@@ -2125,7 +2306,23 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         await fulfill(route, 200, complianceReportFixture(regionId, page, pageSize, timezone, true));
         return;
       }
-      await fulfill(route, 200, complianceReportFixture(regionId, page, pageSize, timezone));
+      const base = complianceReportFixture(regionId, page, pageSize, timezone);
+      const from = url.searchParams.get("from");
+      if (!from) {
+        await fulfill(route, 200, base);
+        return;
+      }
+      const dayIndex = Math.abs(Math.floor(Date.parse(from) / 86_400_000)) % 7;
+      const pass = 10 + dayIndex;
+      await fulfill(route, 200, {
+        ...base,
+        summary: {
+          ...base.summary,
+          pass,
+          fail: 20 - pass - base.summary.unknown,
+          complianceRate: pass / base.summary.complianceTotal,
+        },
+      });
       return;
     }
     if (path === "/api/v1/reports/regions" && method === "GET") {
@@ -2155,6 +2352,220 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
           summary: reportMetricsFixture(),
         })),
       });
+      return;
+    }
+    if (path === "/api/v1/models" && method === "GET") {
+      const page = Number(url.searchParams.get("page") ?? "1") || 1;
+      const pageSize = Number(url.searchParams.get("pageSize") ?? "20") || 20;
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [], page, pageSize, total: 0 }
+          : {
+              items: [
+                modelSummaryFixture({
+                  name: modelState.name,
+                  productionVersion: modelState.productionVersion,
+                  previousProductionVersion: modelState.previousProductionVersion,
+                  canaryVersion: modelState.canaryVersion,
+                  canaryDeviceGroups: modelState.canaryDeviceGroups,
+                  canaryPercent: modelState.canaryPercent,
+                  versionCount: modelState.versions.length,
+                  updatedAt: NOW,
+                }),
+              ],
+              page,
+              pageSize,
+              total: 1,
+            },
+      );
+      return;
+    }
+    if (path === "/api/v1/models" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const name = String(body.name ?? modelState.name);
+      const version = Number(body.version ?? 1);
+      modelState.name = name;
+      modelState.productionVersion = null;
+      modelState.previousProductionVersion = null;
+      modelState.canaryVersion = null;
+      modelState.canaryDeviceGroups = [];
+      modelState.canaryPercent = null;
+      modelState.versions = [
+        modelVersionFixture({
+          id: "10000000-0000-4000-8000-000000000009",
+          name,
+          version,
+          groupKey: String(body.groupKey ?? "group-a"),
+          featureVersion: String(body.featureVersion ?? "features-v1"),
+          checksum: String(body.checksum ?? HASH),
+          signature: String(body.signature ?? "sig-model"),
+          owner: String(body.owner ?? "team-ml"),
+          status: "CANDIDATE",
+          metrics: (body.metrics ?? {}) as Record<string, unknown>,
+          createdAt: NOW,
+          updatedAt: NOW,
+        }),
+      ];
+      modelState.driftRecords = [];
+      await fulfill(route, 201, currentModelDetail());
+      return;
+    }
+    const modelPublishMatch = path.match(/^\/api\/v1\/models\/([^/:]+):publish$/);
+    if (modelPublishMatch && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const name = decodeURIComponent(modelPublishMatch[1]);
+      const version = Number(body.version ?? 1);
+      const publishMode = String(body.mode ?? "CANARY");
+      const previousProduction = modelState.productionVersion;
+      modelState.name = name;
+      if (publishMode === "PRODUCTION") {
+        modelState.previousProductionVersion = previousProduction;
+        modelState.productionVersion = version;
+        modelState.canaryVersion = null;
+        modelState.canaryDeviceGroups = [];
+        modelState.canaryPercent = null;
+      } else {
+        modelState.canaryVersion = version;
+        modelState.canaryDeviceGroups = Array.isArray(body.deviceGroups)
+          ? body.deviceGroups.map(String)
+          : [];
+        modelState.canaryPercent =
+          body.canaryPercent === null || body.canaryPercent === undefined
+            ? null
+            : Number(body.canaryPercent);
+      }
+      modelState.versions = modelState.versions.map((item) => ({
+        ...item,
+        status:
+          item.version === version
+            ? publishMode === "PRODUCTION"
+              ? "PRODUCTION"
+              : "CANARY"
+            : publishMode === "PRODUCTION" && item.version === previousProduction
+              ? "RETIRED"
+              : item.status,
+      }));
+      await fulfill(route, 200, currentModelDetail());
+      return;
+    }
+    const modelRollbackMatch = path.match(/^\/api\/v1\/models\/([^/:]+):rollback$/);
+    if (modelRollbackMatch && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as { targetVersion?: number };
+      const name = decodeURIComponent(modelRollbackMatch[1]);
+      const previousProduction = modelState.productionVersion;
+      const targetVersion = Number(body.targetVersion ?? modelState.previousProductionVersion ?? 1);
+      modelState.name = name;
+      modelState.previousProductionVersion = previousProduction;
+      modelState.productionVersion = targetVersion;
+      modelState.canaryVersion = null;
+      modelState.canaryDeviceGroups = [];
+      modelState.canaryPercent = null;
+      modelState.versions = modelState.versions.map((item) => ({
+        ...item,
+        status:
+          item.version === targetVersion
+            ? "PRODUCTION"
+            : item.version === previousProduction
+              ? "RETIRED"
+              : item.status,
+      }));
+      await fulfill(route, 200, currentModelDetail());
+      return;
+    }
+    const modelDriftMatch = path.match(/^\/api\/v1\/models\/([^/:]+):drift$/);
+    if (modelDriftMatch && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const name = decodeURIComponent(modelDriftMatch[1]);
+      const psi = Number(body.psi ?? 0);
+      const kl = Number(body.kl ?? 0);
+      const thresholdPsi =
+        body.thresholdPsi === null || body.thresholdPsi === undefined
+          ? 0.25
+          : Number(body.thresholdPsi);
+      const thresholdKl =
+        body.thresholdKl === null || body.thresholdKl === undefined
+          ? 0.2
+          : Number(body.thresholdKl);
+      const breached = psi > thresholdPsi || kl > thresholdKl;
+      const record = modelDriftRecordFixture({
+        id: `20000000-0000-4000-8000-00000000000${modelState.driftRecords.length + 2}`,
+        name,
+        version: Number(body.version ?? 1),
+        psi,
+        kl,
+        thresholdPsi,
+        thresholdKl,
+        featureVersion: String(body.featureVersion ?? "features-v1"),
+        breached,
+        action: breached ? "ALERT" : "NONE",
+        rolledBack: false,
+        activeVersion: modelState.productionVersion,
+        recordedAt: NOW,
+        createdAt: NOW,
+      });
+      modelState.driftRecords = [record, ...modelState.driftRecords];
+      await fulfill(route, 200, {
+        record,
+        activeVersion: modelState.productionVersion,
+        rolledBack: false,
+        alert: breached,
+      });
+      return;
+    }
+    const modelRoutingMatch = path.match(/^\/api\/v1\/models\/([^/:]+):routing$/);
+    if (modelRoutingMatch && method === "GET") {
+      const name = decodeURIComponent(modelRoutingMatch[1]);
+      const deviceGroup = url.searchParams.get("deviceGroup") ?? null;
+      const canaryMatches =
+        modelState.canaryVersion !== null &&
+        deviceGroup !== null &&
+        (modelState.canaryDeviceGroups.length > 0
+          ? modelState.canaryDeviceGroups.includes(deviceGroup)
+          : modelState.canaryPercent !== null);
+      const resolvedVersion = canaryMatches
+        ? modelState.canaryVersion
+        : modelState.productionVersion;
+      const status =
+        modelState.versions.find((item) => item.version === resolvedVersion)?.status ?? null;
+      await fulfill(route, 200, {
+        name,
+        deviceGroup,
+        version: resolvedVersion,
+        status,
+        productionVersion: modelState.productionVersion,
+        previousProductionVersion: modelState.previousProductionVersion,
+        canaryVersion: modelState.canaryVersion,
+        canaryDeviceGroups: modelState.canaryDeviceGroups,
+        canaryPercent: modelState.canaryPercent,
+        updatedAt: NOW,
+      });
+      return;
+    }
+    const modelDetailMatch = path.match(/^\/api\/v1\/models\/([^/]+)$/);
+    if (modelDetailMatch && method === "GET") {
+      await fulfill(route, 200, currentModelDetail());
       return;
     }
     if (path === "/api/v1/reports/export" && method === "POST") {

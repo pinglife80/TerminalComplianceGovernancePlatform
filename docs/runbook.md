@@ -758,6 +758,8 @@ M3-12 在门户补齐 M3-03/M3-04/M3-05 的治理运营页面及控制面 BFF �
 | 区域态势与联邦聚合 | `/federation` | `device:read` | 仅展示 `total/pass/fail/unknown`、风险级别与规则聚合，不请求或展示任何明细；区分 403/422/503/504 并提示审计链接 |
 | 区域自治对账 | `/autonomy` | `rule:read` / `rule:write`（对账与冲突确认） | 展示在线/离线/差异状态、缓存版本、连续失败、离线缓冲、版本差异与待确认冲突；支持导出差异 CSV（`autonomy.diff.export` 审计）；对账与冲突人工确认二次确认并提示 `autonomy.reconcile` / `autonomy.conflict.confirm` 审计 |
 | 用户与权限管理（只读） | `/access` | `access:read`（仅 ADMIN） | IdP 组映射模式只读展示当前身份/数据范围、四角色权限矩阵、OIDC 组→角色映射与 MFA 约束；不提供用户 CRUD/口令存储，不返回跨租户用户、令牌或 L3 明文；非 ADMIN 请求返回 403 并写 DENY 审计 |
+| 态势总览 | `/overview` | `report:read` / `device:read` / `alert:read` | 四项 KPI（合规率/在线终端/未闭环告警/处置成功率）、区域地理分布（区域聚合快照）、设备类型分布（设备列表画像样本）、合规趋势（近 7 个 24 小时滚动窗口报表）与实时告警流（复用 SSE 失效刷新）；仅展示聚合计数与脱敏摘要，不展示设备/IP/主机名或 L3 明文 |
+| 模型治理 | `/models` | `model:read` / `model:write`（仅 ADMIN） | 模型列表与详情（版本、路由、灰度设备组/比例、离线指标与漂移记录）；ADMIN 可注册版本（不可覆盖）、灰度/生产发布、回滚、记录 PSI/KL 漂移与解析设备组路由；写操作携带 `Idempotency-Key` 并写 `model.register/model.publish/model.rollback/model.drift.record` 审计；只读角色禁用写操作 |
 | 审计查询与归档导出（增强） | `/audit` | `audit:read` / `audit:archive`（仅 ADMIN）/ `audit:archive:delete`（仅 ADMIN）/ `audit:export` | 原有审计查询与哈希链校验之外，新增归档校验状态、归档清单、删除证明列表；立即归档（仅 ADMIN）、到期删除审批（必填审批编号与用途，仅 ADMIN）、审计导出（沿用当前筛选条件，必填审批编号与用途，展示水印/HMAC-SHA256 签名/链域根哈希/导出记录预览） |
 
 - 控制面 BFF（写请求强制 `Idempotency-Key`，审计不记录导入内容/条目明文/解封原因）：
@@ -1411,6 +1413,25 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 开发态短时验证：在干净代码基线 `d5fef1b`（`worktree_dirty=0`、`worktree_hash=e3b0c44298fc1c14`）上完成两次可配置短时运行（原始产物 `.artifacts/perf-m4-baseline/`、`.artifacts/perf-m4-probe/`，未纳入 Git）：① 基线（1000 终端、20 EPS 稳态 60s + 2× 突发 10s，共 1600 事件/1000 唯一动作）PASS：检测 P95 354.063ms/P99 438.705ms、处置 P95 2027.551ms、API 读 P95 7.42/13.009ms、成功率 1.0、错误率 0、Outbox 峰值积压 11/排空 909ms；② 速率探测（2000 终端、100 EPS 稳态 30s + 3× 突发 10s，共 6000 事件/2000 唯一动作）正确性/API/积压排空正常但延迟门槛 FAIL：检测 P95 32,682ms/P99 35,522ms、处置 P95 64,002ms，定位为本地单机 PostgreSQL CPU 354.74% 与 Kafka 203.26% 饱和（规则评估管道 P95 25.011ms 未饱和），已按未达标项移交 M6-05，不在 M4 宣称达标。完整命令、环境与数据见 [perf-m4-baseline.md](perf-m4-baseline.md)，开发态结果不外推为目标环境验证。
 - 本地验证：`python3 -m unittest scripts/release/test_capacity_model.py`、`python3 scripts/release/capacity_model.py --format markdown`、`bash scripts/release/perf-m3-baseline.sh`（或按 `M3_*` 参数短时验证）、`python3 scripts/check_docs.py`、`make verify-strict`。
 - 边界：本模型与本地短时验证仅用于 M4 开发态容量规划、瓶颈定位与 M6 移交输入；不得外推为 100,000 终端/50,000 EPS 已在目标环境验证或作为硬件采购承诺；目标环境真实压测、参数校准与 NFR-PERF-01~05 达标验收归 M6-05。
+
+### 4.62 门户态势总览与模型治理页面（#317，FR-POR-01、FR-AI-02/03/04、系统设计 §5.12/§5.10）
+
+为对齐系统设计 §5.12 页面清单与 FR-POR-01 的“全球态势/模型”页面要求，门户新增两个独立路由，均只调用控制面 BFF `/api/v1/**` 并沿用现有权限、脱敏、五态与 axe/Playwright 回归：
+
+- **态势总览 `/overview`**（`nav.overview` / `page.overview`）：
+  - 四项 KPI：合规率（`/api/v1/reports/compliance` 的 `summary.complianceRate`）、在线终端（`/api/v1/devices?status=ONLINE` 分页 `total`）、未闭环告警（`summary.alertOpen`）与处置成功率（`summary.enforcementRate`）。
+  - 地理分布：`/api/v1/reports/regions` 的区域聚合快照表（非 ADMIN 仅返回当前会话区域快照 `scope=CURRENT_REGION`；ADMIN 返回同租户区域快照 `scope=TENANT`），展示区域名称（来自门户区域目录）、合规率、设备数、未闭环告警与快照时间。
+  - 设备类型分布：基于 `/api/v1/devices` 单页最多 200 条设备画像样本聚合 `deviceType` 计数与占比；超过样本上限时在页面明确标注样本数与设备总数。
+  - 合规趋势：复用 `/api/v1/reports/compliance` 按近 7 个 24 小时滚动窗口查询 `from`/`to`/`timezone`（写入 `report.compliance.query` 审计）并展示窗口合规率/PASS/FAIL/检测总数。
+  - 实时告警流：读取 `/api/v1/alerts` 最近告警列表，查询键前缀为 `["alerts"]`，由门户 SSE `/api/v1/bff/events` 或断线轮询降级触发 TanStack Query 失效刷新；提供“查看全部告警”入口。
+  - 不展示主机名、IP、MAC 或设备明细；任一辅助模块失败时展示“部分态势模块加载失败”并保留已成功模块；`report:read` 缺失显示解释页。
+- **模型治理 `/models`**（`nav.models` / `page.models`）：
+  - 读权限 `model:read` 已同步到前端角色目录（VIEWER/OPERATOR/AUDITOR/ADMIN），写权限 `model:write` 仅 ADMIN；与后端 `Role` 映射一致。
+  - 列表读取 `GET /api/v1/models`（分页摘要：生产/上一稳定/灰度版本、灰度设备组/比例、版本数）；详情读取 `GET /api/v1/models/{name}`（版本列表、路由、漂移记录）；详情加载失败时保留列表并提示重试（部分失败态）。
+  - 管理操作（仅 ADMIN）：注册 `POST /api/v1/models`（模型名称、版本、分组键、特征版本、64 位十六进制校验和、签名、负责人、可选 JSON 指标）、灰度/生产发布 `POST /api/v1/models/{name}:publish`、回滚 `POST /api/v1/models/{name}:rollback`、漂移记录 `POST /api/v1/models/{name}:drift`（PSI/KL 与可选阈值/特征版本）与只读路由解析 `GET /api/v1/models/{name}:routing?deviceGroup=...`；所有写请求携带 `Idempotency-Key`（OIDC 模式同时携带双提交 CSRF 令牌），成功提示附模型治理审计查询入口。
+  - 页面明确模型治理边界：仅展示元数据/脱敏指标与漂移摘要，不存训练明细与 L3 明文；漂移越界按后端语义告警或回滚模型版本，不直接阻断终端；发布/回滚受发布冻结约束。
+- **本地验证**：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（新增态势总览与模型治理页单测）；`cd frontend && pnpm test:e2e:states`（新增 `/overview`、`/models` 五态与 axe 扫描及 `tests/web/ops/m5-pages.spec.ts` 角色/请求/脱敏回归）；`make verify-strict`、`python3 scripts/check_docs.py`。
+- **边界**：本页为开发态运营增强页面，不新增/修改 `contracts/**` 与后端接口；合规趋势与设备类型分布采用现有 BFF/报表接口在页侧组合的明示口径（7 个 24h 窗口与最多 200 条设备样本），目标环境大数据量趋势/分布聚合如需要由后续接口演进评估；业务明细逐字段中英双语仍按 #306 单独跟踪。
 
 ## 5. 故障处置
 

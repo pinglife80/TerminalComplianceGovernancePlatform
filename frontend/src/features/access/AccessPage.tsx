@@ -48,6 +48,8 @@ const PERMISSION_LABELS: Record<string, string> = {
   "report:read": "报表查看",
   "report:write": "报表订阅维护",
   "report:export": "报表导出",
+  "model:read": "模型治理查看",
+  "model:write": "模型发布与回滚（仅管理员）",
   "control:emergency_stop": "急停开关操作",
   "auth:breakglass": "应急登录",
   "access:read": "权限概览查看",

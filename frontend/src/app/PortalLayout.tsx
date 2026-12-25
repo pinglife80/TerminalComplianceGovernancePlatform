@@ -24,6 +24,7 @@ import { useRealtimeEvents } from "../shared/realtime/useRealtimeEvents";
 const { Header, Sider, Content } = Layout;
 
 const NAV_PATHS = [
+  "/overview",
   "/devices",
   "/compliance-results",
   "/actions",
@@ -36,6 +37,7 @@ const NAV_PATHS = [
   "/autonomy",
   "/audit",
   "/reports",
+  "/models",
   "/access",
   "/datasources",
   "/settings",
