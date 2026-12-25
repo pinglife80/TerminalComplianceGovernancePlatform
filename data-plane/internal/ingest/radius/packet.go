@@ -49,7 +49,7 @@ func VerifyRequestAuthenticator(packet []byte, secret string) bool {
 	}
 	digest := md5.New()
 	_, _ = digest.Write(buffer)
-	// codeql[go/weak-sensitive-data-hashing] RFC 2865 Response Authenticator 固定使用 MD5。
+	// lgtm[go/weak-sensitive-data-hashing] RFC 2865 Response Authenticator 固定使用 MD5。
 	_, _ = digest.Write([]byte(secret))
 	expected := digest.Sum(nil)
 	return subtle.ConstantTimeCompare(expected, packet[4:20]) == 1
