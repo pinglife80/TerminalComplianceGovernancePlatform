@@ -49,7 +49,21 @@ def build_schedule(args) -> list[dict]:
         raise SystemExit("FAIL steady_ms/burst_ms/burst_multiplier/soak_cycles 参数非法")
     events: list[dict] = []
     seq = 0
-    steady_rate = args.devices / (args.steady_ms / 1000.0)
+    rate_override = float(getattr(args, "rate_eps", 0.0) or 0.0)
+    if rate_override < 0:
+        raise SystemExit("FAIL rate_eps 不得为负数")
+    if rate_override > 0:
+        steady_count = int(round(rate_override * args.steady_ms / 1000.0))
+        if steady_count < args.devices:
+            raise SystemExit(
+                f"FAIL rate_eps 过低：稳态事件数 {steady_count} 少于终端数 {args.devices}，"
+                "无法覆盖全部终端；请增大 steady_ms、提高 rate_eps 或降低 devices"
+            )
+        steady_count = max(1, steady_count)
+        steady_rate = steady_count / (args.steady_ms / 1000.0)
+    else:
+        steady_count = args.devices
+        steady_rate = args.devices / (args.steady_ms / 1000.0)
 
     def add(device_index: int, release_ms: int, phase: str):
         nonlocal seq
@@ -66,10 +80,11 @@ def build_schedule(args) -> list[dict]:
         )
         seq += 1
 
-    # 第 1 个稳态周期：每终端 1 条事件，均匀分布；全部 10,000 终端均被覆盖。
-    for index in range(args.devices):
-        release_ms = args.start_ms + int(index * args.steady_ms / args.devices)
-        add(index, release_ms, "steady")
+    # 第 1 个稳态周期：默认每终端 1 条事件；指定 rate_eps 时按总速率均匀铺满全部终端。
+    for index in range(steady_count):
+        device_index = index * args.devices // steady_count
+        release_ms = args.start_ms + int(index * args.steady_ms / steady_count)
+        add(device_index, release_ms, "steady")
 
     burst_start = args.start_ms + args.steady_ms
     burst_end = burst_start + args.burst_ms
@@ -84,9 +99,10 @@ def build_schedule(args) -> list[dict]:
     # 长稳周期（默认 1 表示仅基础稳态；M3-10 24h 窗口可配置更多周期）。
     cycle_start = burst_end
     for cycle in range(1, args.soak_cycles):
-        for index in range(args.devices):
-            release_ms = cycle_start + int(index * args.steady_ms / args.devices)
-            add(index, release_ms, f"soak-{cycle}")
+        for index in range(steady_count):
+            device_index = index * args.devices // steady_count
+            release_ms = cycle_start + int(index * args.steady_ms / steady_count)
+            add(device_index, release_ms, f"soak-{cycle}")
         cycle_start += args.steady_ms
 
     events.sort(key=lambda item: (item["release_ms"], item["event_id"]))
@@ -94,7 +110,12 @@ def build_schedule(args) -> list[dict]:
 
 
 def phase_metadata(args, events: list[dict]) -> dict:
-    steady_rate = args.devices / (args.steady_ms / 1000.0)
+    rate_override = float(getattr(args, "rate_eps", 0.0) or 0.0)
+    if rate_override > 0:
+        steady_count = int(round(rate_override * args.steady_ms / 1000.0))
+        steady_rate = steady_count / (args.steady_ms / 1000.0)
+    else:
+        steady_rate = args.devices / (args.steady_ms / 1000.0)
     burst_start = args.start_ms + args.steady_ms
     burst_end = burst_start + args.burst_ms
     return {
@@ -107,6 +128,7 @@ def phase_metadata(args, events: list[dict]) -> dict:
         "burstMs": args.burst_ms,
         "burstMultiplier": args.burst_multiplier,
         "soakCycles": args.soak_cycles,
+        "rateEpsOverride": rate_override if rate_override > 0 else None,
         "steadyRatePerSec": round(steady_rate, 3),
         "burstRatePerSec": round(steady_rate * args.burst_multiplier, 3),
         "totalEvents": len(events),
@@ -116,7 +138,7 @@ def phase_metadata(args, events: list[dict]) -> dict:
         "burstStartMs": burst_start,
         "burstEndMs": burst_end,
         "timelineEndMs": max((item["release_ms"] for item in events), default=args.start_ms),
-        "loadModel": "all M3 devices emit 1 steady event evenly across steadyMs; burst emits burstMultiplier x steady rate for burstMs; optional soak cycles repeat steady",
+        "loadModel": "all M3 devices emit 1 steady event evenly across steadyMs unless rateEps override; burst emits burstMultiplier x steady rate for burstMs; optional soak cycles repeat steady",
     }
 
 
@@ -228,6 +250,12 @@ def main() -> int:
     common.add_argument("--devices", type=int, required=True)
     common.add_argument("--syslog-devices", type=int, required=True)
     common.add_argument("--steady-ms", type=int, required=True)
+    common.add_argument(
+        "--rate-eps",
+        type=float,
+        default=0.0,
+        help="可选：稳态总事件速率（EPS）；默认每终端 1 条事件均匀分布，指定时须覆盖全部终端",
+    )
     common.add_argument("--burst-ms", type=int, default=0)
     common.add_argument("--burst-multiplier", type=int, default=3)
     common.add_argument("--soak-cycles", type=int, default=1)
