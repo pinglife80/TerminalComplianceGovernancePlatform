@@ -1175,7 +1175,7 @@ func configureIngestPlugins(cfg config.Config, manager *plugin.Manager) error {
 	if cfg.Ingest.PullURL != "" {
 		if err := manager.Load("http_pull", map[string]any{
 			"id": cfg.Ingest.PullSourceID, "url": cfg.Ingest.PullURL,
-			"interval": cfg.Ingest.PullInterval, "timeout": cfg.Ingest.HTTPTimeout,
+			"interval": cfg.Ingest.PullInterval.String(), "timeout": cfg.Ingest.HTTPTimeout.String(),
 			"requireTls": cfg.Ingest.PullRequireTLS, "caFile": cfg.Ingest.PullCAFile,
 			"clientCertFile": cfg.Ingest.PullClientCertFile, "clientKeyFile": cfg.Ingest.PullClientKeyFile,
 		}, true); err != nil {

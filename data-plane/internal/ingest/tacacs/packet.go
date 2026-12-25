@@ -172,7 +172,7 @@ func cryptBody(body, sessionID []byte, secret string, version, seqNo byte) []byt
 	base = append(base, sessionID...)
 	base = append(base, []byte(secret)...)
 	base = append(base, version, seqNo)
-	pad := md5.Sum(base)
+	pad := md5.Sum(base) // lgtm[go/weak-sensitive-data-hashing] TACACS+ 协议固定使用 MD5 链式混淆
 	crypted := make([]byte, len(body))
 	for offset := 0; offset < len(body); offset += 16 {
 		blockLength := 16

@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,6 +54,55 @@ func TestLoadProcessPluginsRegistersAndLoadsDefinitions_STD_ING_02(t *testing.T)
 	}
 	if err := loadProcessPlugins(invalidPath, manager); err == nil {
 		t.Fatal("definition without command must fail")
+	}
+}
+
+type countingIngestHandler struct {
+	count atomic.Int32
+}
+
+func (h *countingIngestHandler) Handle(context.Context, ingest.RawEvent) (ingest.Outcome, error) {
+	h.count.Add(1)
+	return ingest.OutcomeEmitted, nil
+}
+
+func TestConfigureIngestPluginsHTTPPullPreservesDurations_STD_ING_02(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"event_id":"evt-pull-interval","source":"edge-pull","mac":"00:00:5E:00:53:72"}`))
+	}))
+	defer server.Close()
+	handler := &countingIngestHandler{}
+	manager, err := plugin.NewManager(handler, plugin.Options{MaxRestarts: 0})
+	if err != nil {
+		t.Fatalf("new plugin manager: %v", err)
+	}
+	if err := plugin.RegisterBuiltins(manager, ingest.NewStats(), nil, nil); err != nil {
+		t.Fatalf("register builtins: %v", err)
+	}
+	cfg := config.Config{Ingest: config.Ingest{
+		PullURL: server.URL, PullSourceID: "http-pull-interval",
+		PullInterval: 20 * time.Millisecond, HTTPTimeout: time.Second,
+	}}
+	if err := configureIngestPlugins(cfg, manager); err != nil {
+		t.Fatalf("configure http pull plugin: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- manager.Run(ctx) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for handler.count.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	received := handler.count.Load()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("plugin manager did not stop")
+	}
+	if received < 2 {
+		t.Fatalf("http pull interval must stay 20ms after load, received=%d", received)
 	}
 }
 

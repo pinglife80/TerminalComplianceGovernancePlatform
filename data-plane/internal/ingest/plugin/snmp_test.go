@@ -432,13 +432,13 @@ func TestSNMPTrapPluginAuthPriv_USM_STD_ING_01(t *testing.T) {
 
 	if err := instance.UpdateConfig(map[string]any{
 		"udpAddr": addr, "v3User": "privuser", "v3AuthProtocol": "SHA256",
-		"v3AuthPassphrase": "newauthpass123", "v3PrivProtocol": "AES", "v3PrivPassphrase": "newprivpass123",
+		"v3AuthPassphrase": "aaaaaaaaaaaa", "v3PrivProtocol": "AES", "v3PrivPassphrase": "bbbbbbbbbbbb",
 		"sourceId": "snmp-authpriv-v2",
 	}); err != nil {
 		t.Fatalf("hot update SNMP authPriv config: %v", err)
 	}
 	waitForCondition(t, 3*time.Second, func() bool {
-		send(snmpTestAuthPrivPacket("privuser", engineID, 4, 30, "newauthpass123", "newprivpass123"))
+		send(snmpTestAuthPrivPacket("privuser", engineID, 4, 30, "aaaaaaaaaaaa", "bbbbbbbbbbbb"))
 		handler.mu.Lock()
 		defer handler.mu.Unlock()
 		for _, event := range handler.events {
