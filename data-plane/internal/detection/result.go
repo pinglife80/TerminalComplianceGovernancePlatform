@@ -21,11 +21,20 @@ type Result struct {
 	RuleVersion          string    `json:"rule_version"`
 	Verdict              Verdict   `json:"verdict"`
 	RiskLevel            RiskLevel `json:"risk_level"`
-	ActionType           string    `json:"action_type,omitempty"`
-	ActionTarget         string    `json:"action_target,omitempty"`
-	RequireApproval      bool      `json:"require_approval,omitempty"`
-	MatchedEvidence      []string  `json:"matched_evidence"`
-	EvaluatedAt          time.Time `json:"evaluated_at"`
+	// RiskScore 是评估窗口内累计风险分（系统设计 §5.4）；落库时按窗口计算。
+	RiskScore        float64 `json:"risk_score,omitempty"`
+	Confidence       float64 `json:"-"`
+	riskContribution float64
+	DeviceGroup      string `json:"device_group,omitempty"`
+	ActionType       string `json:"action_type,omitempty"`
+	ActionTarget     string `json:"action_target,omitempty"`
+	RequireApproval  bool   `json:"require_approval,omitempty"`
+	// CooldownMs 是规则冷却窗口（毫秒），仅 FAIL 结果携带，用于动作生成去抖。
+	CooldownMs      int64     `json:"cooldown_ms,omitempty"`
+	MatchedEvidence []string  `json:"matched_evidence"`
+	EvaluatedAt     time.Time `json:"evaluated_at"`
+	// CostMs 是单条规则评估耗时（毫秒），用于执行成本观测与 SLO 统计（FR-DET-05）。
+	CostMs float64 `json:"cost_ms,omitempty"`
 }
 
 // ResultID 按租户 + 区域 + 事件 + 规则 + 版本生成确定性 ID，

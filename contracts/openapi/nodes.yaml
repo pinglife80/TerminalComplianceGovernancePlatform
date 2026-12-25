@@ -1,0 +1,371 @@
+openapi: 3.0.3
+info:
+  title: TCGP Node Registry API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    节点治理接口（FR-GOV-04、系统设计 §5.11/§6.2/§8.1）：节点列表、一次性注册令牌签发、
+    优雅下线/恢复、升级目标与吊销；节点侧注册与心跳使用节点令牌认证（默认要求 mTLS 客户端证书）。
+    健康状态由最近心跳时间派生；节点密钥与注册令牌仅存 SHA-256 哈希，明文只返回一次。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: nodes
+    description: 节点注册、心跳与治理
+paths:
+  /api/v1/nodes:
+    get:
+      operationId: listNodes
+      summary: 分页查询当前租户/区域节点
+      tags: [nodes]
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, required: false, schema: {$ref: "#/components/schemas/NodeStatus"}}
+      responses:
+        "200":
+          description: 节点分页（不返回节点令牌哈希）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodePage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes/registration-tokens:
+    post:
+      operationId: issueNodeRegistrationToken
+      summary: 签发一次性节点注册令牌（仅 ADMIN）
+      tags: [nodes]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NodeRegistrationTokenRequest"}
+      responses:
+        "201":
+          description: 一次性注册令牌（明文仅本次返回，绑定当前租户/区域并带过期时间）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodeRegistrationTokenView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes/register:
+    post:
+      operationId: registerNode
+      summary: 节点注册（节点令牌认证）
+      description: 使用一次性注册令牌（或本地 demo bootstrap 令牌）注册节点并返回节点密钥明文一次。
+      tags: [nodes]
+      security: [{}]
+      parameters:
+        - {name: X-Node-Token, in: header, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+        - {name: X-Tenant-Id, in: header, required: false, schema: {type: string, format: uuid}, description: 仅本地 bootstrap 令牌路径需要；一次性令牌从令牌绑定派生数据域}
+        - {name: X-Region-Id, in: header, required: false, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NodeRegistrationRequest"}
+      responses:
+        "201":
+          description: 节点已注册，响应包含仅返回一次的节点密钥
+          headers:
+            Cache-Control:
+              schema: {type: string}
+              description: no-store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodeRegistrationResponse"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes:health:
+    get:
+      operationId: getNodeHealthSnapshot
+      summary: 节点健康快照（节点令牌认证）
+      description: 返回调用节点同租户/区域的节点列表与健康状态，供区域告警中心评估节点离线（FR-ALT-04）。
+      tags: [nodes]
+      security: [{}]
+      parameters:
+        - {name: X-Node-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: 节点健康快照（不返回节点令牌哈希）
+          headers:
+            Cache-Control:
+              schema: {type: string}
+              description: no-store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodePage"}
+        "401": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes:heartbeat:
+    post:
+      operationId: nodeHeartbeat
+      summary: 节点心跳与版本/容量上报（节点令牌认证）
+      tags: [nodes]
+      security: [{}]
+      parameters:
+        - {name: X-Node-Token, in: header, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NodeHeartbeatRequest"}
+      responses:
+        "200":
+          description: 节点当前生命周期状态与升级目标
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodeHeartbeatResponse"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes/{nodeId}:drain:
+    post:
+      operationId: drainNode
+      summary: 优雅下线节点（仅 ADMIN，写审计）
+      tags: [nodes]
+      parameters:
+        - {name: nodeId, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NodeDrainRequest"}
+      responses:
+        "200":
+          description: 节点已进入 DRAINING
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodeView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes/{nodeId}:resume:
+    post:
+      operationId: resumeNode
+      summary: 恢复已下线节点上线（仅 ADMIN，写审计）
+      tags: [nodes]
+      parameters:
+        - {name: nodeId, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NodeDrainRequest"}
+      responses:
+        "200":
+          description: 节点已恢复 ONLINE
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodeView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes/{nodeId}:upgrade:
+    post:
+      operationId: upgradeNode
+      summary: 设置节点升级目标版本（仅 ADMIN，写审计）
+      tags: [nodes]
+      parameters:
+        - {name: nodeId, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NodeUpgradeRequest"}
+      responses:
+        "200":
+          description: 节点进入 UPGRADING 并记录 targetVersion
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodeView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/nodes/{nodeId}:revoke:
+    post:
+      operationId: revokeNode
+      summary: 吊销节点并作废节点令牌（仅 ADMIN，写审计）
+      tags: [nodes]
+      parameters:
+        - {name: nodeId, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NodeDrainRequest"}
+      responses:
+        "200":
+          description: 节点已吊销
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NodeView"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    NodeStatus:
+      type: string
+      enum: [PENDING, ONLINE, DRAINING, DRAINED, UPGRADING, REVOKED]
+    NodeHealth:
+      type: string
+      enum: [UNKNOWN, ONLINE, OFFLINE, REVOKED]
+    NodeRole:
+      type: string
+      enum: [CONTROL_PLANE, GATEWAY, DATA_PLANE, INGEST, DETECTION, ENFORCEMENT]
+    NodeView:
+      type: object
+      required:
+        - tenantId
+        - nodeId
+        - name
+        - role
+        - regionId
+        - agentVersion
+        - status
+        - health
+        - capacity
+        - registeredAt
+        - updatedAt
+        - revision
+      properties:
+        tenantId: {type: string, format: uuid}
+        nodeId: {type: string}
+        name: {type: string}
+        role: {$ref: "#/components/schemas/NodeRole"}
+        regionId: {type: string, format: uuid}
+        agentVersion: {type: string}
+        status: {$ref: "#/components/schemas/NodeStatus"}
+        health: {$ref: "#/components/schemas/NodeHealth"}
+        targetVersion: {type: string, nullable: true}
+        capacity:
+          type: object
+          additionalProperties: true
+        drainReason: {type: string, nullable: true}
+        drainRequestedBy: {type: string, nullable: true}
+        drainRequestedAt: {type: string, format: date-time, nullable: true}
+        upgradeRequestedBy: {type: string, nullable: true}
+        upgradeRequestedAt: {type: string, format: date-time, nullable: true}
+        registeredAt: {type: string, format: date-time}
+        lastHeartbeatAt: {type: string, format: date-time, nullable: true}
+        updatedAt: {type: string, format: date-time}
+        revision: {type: integer, minimum: 1}
+      additionalProperties: false
+    NodePage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/NodeView"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+    NodeRegistrationTokenRequest:
+      type: object
+      properties:
+        ttlSeconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+          default: 3600
+        note:
+          type: string
+          maxLength: 256
+      additionalProperties: false
+    NodeRegistrationTokenView:
+      type: object
+      required: [tokenId, tenantId, regionId, token, note, createdAt, expiresAt]
+      properties:
+        tokenId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        token: {type: string, description: 一次性注册令牌明文，仅本次返回}
+        note: {type: string}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+      additionalProperties: false
+    NodeRegistrationRequest:
+      type: object
+      required: [nodeId, role, agentVersion]
+      properties:
+        nodeId: {type: string, pattern: "^[A-Za-z0-9_.:-]{1,128}$"}
+        name: {type: string, maxLength: 128}
+        role: {$ref: "#/components/schemas/NodeRole"}
+        agentVersion: {type: string, maxLength: 64}
+        capacity:
+          type: object
+          additionalProperties: true
+      additionalProperties: false
+    NodeRegistrationResponse:
+      type: object
+      required: [node, nodeToken]
+      properties:
+        node: {$ref: "#/components/schemas/NodeView"}
+        nodeToken: {type: string, description: 节点心跳密钥明文，仅本次注册返回}
+      additionalProperties: false
+    NodeHeartbeatRequest:
+      type: object
+      required: [nodeId, agentVersion]
+      properties:
+        nodeId: {type: string, pattern: "^[A-Za-z0-9_.:-]{1,128}$"}
+        agentVersion: {type: string, maxLength: 64}
+        capacity:
+          type: object
+          additionalProperties: true
+      additionalProperties: false
+    NodeHeartbeatResponse:
+      type: object
+      required: [node, desiredStatus]
+      properties:
+        node: {$ref: "#/components/schemas/NodeView"}
+        desiredStatus: {$ref: "#/components/schemas/NodeStatus"}
+        targetVersion: {type: string, nullable: true}
+      additionalProperties: false
+    NodeDrainRequest:
+      type: object
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+      additionalProperties: false
+    NodeUpgradeRequest:
+      type: object
+      required: [targetVersion]
+      properties:
+        targetVersion: {type: string, minLength: 1, maxLength: 64}
+        reason: {type: string, maxLength: 500}
+      additionalProperties: false

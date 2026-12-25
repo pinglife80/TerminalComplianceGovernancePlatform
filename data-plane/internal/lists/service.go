@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -30,7 +31,10 @@ type Options struct {
 	BloomConfig       BloomConfig
 	MaxBatchEntries   int
 	MaxImportRows     int
+	MaxExportRows     int
 	RegexCacheSize    int
+	CacheSize         int
+	CacheSync         CacheSync
 	Now               func() time.Time
 	IDGenerator       func(prefix string) string
 	Audit             AuditLogger
@@ -47,14 +51,11 @@ type Service struct {
 	bloomConfig     BloomConfig
 	maxBatchEntries int
 	maxImportRows   int
+	maxExportRows   int
 	regexes         *regexCache
 	mu              sync.Mutex
-	cache           map[string]*cachedIndex
-}
-
-type cachedIndex struct {
-	version int64
-	index   *listIndex
+	cache           *indexCache
+	cacheSync       CacheSync
 }
 
 type indexedEntry struct {
@@ -99,6 +100,9 @@ func NewService(store Store, kms l3.KMS, options Options) (*Service, error) {
 	if options.MaxImportRows <= 0 {
 		options.MaxImportRows = DefaultMaxImportRows
 	}
+	if options.MaxExportRows <= 0 {
+		options.MaxExportRows = maxExportRows
+	}
 	if options.Audit == nil {
 		options.Audit = NewMemoryAuditLog(options.Now, options.IDGenerator)
 	}
@@ -112,8 +116,10 @@ func NewService(store Store, kms l3.KMS, options Options) (*Service, error) {
 		bloomConfig:     options.BloomConfig,
 		maxBatchEntries: options.MaxBatchEntries,
 		maxImportRows:   options.MaxImportRows,
+		maxExportRows:   options.MaxExportRows,
 		regexes:         newRegexCache(options.RegexCacheSize),
-		cache:           make(map[string]*cachedIndex),
+		cache:           newIndexCache(options.CacheSize),
+		cacheSync:       options.CacheSync,
 	}, nil
 }
 
@@ -160,6 +166,32 @@ type UnblockResult struct {
 	State   EntryState
 	Reason  string
 	Version int64
+}
+
+// RevokeMode 是名单条目批量撤销模式。
+const (
+	RevokeModeAll = "ALL"
+	RevokeModeIDs = "IDS"
+)
+
+// RevokeRequest 是名单条目批量撤销请求（§11.4 应急）：all=true 撤销全部 ACTIVE 条目，
+// 否则按 entryIds 批量撤销；两种方式互斥，reason 必填并写入审计。
+type RevokeRequest struct {
+	ListID   string
+	EntryIDs []string
+	All      bool
+	Reason   string
+}
+
+// RevokeResult 是名单条目批量撤销结果。
+type RevokeResult struct {
+	ListID    string
+	Mode      string
+	Requested int
+	Revoked   int
+	Version   int64
+	Reason    string
+	RevokedAt time.Time
 }
 
 // RotateResult 是 DEK 轮换结果。
@@ -601,6 +633,91 @@ func (s *Service) disableEntry(ctx context.Context, entry *Entry, actor, reason 
 	return s.store.UpdateEntry(ctx, *entry)
 }
 
+// RevokeEntries 批量撤销名单条目（§11.4 应急能力）：支持撤销全部 ACTIVE 条目或按 entryIds 批量撤销，
+// 在目标区域副本一次性置为 DISABLED、推进名单版本使缓存失效并写入区域审计；不回显 L3 明文。
+func (s *Service) RevokeEntries(ctx context.Context, scope Scope, actor string, req RevokeRequest) (RevokeResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	actor = normalizeActor(actor)
+	if !scope.Valid() {
+		return RevokeResult{}, fmt.Errorf("%w: 租户与区域上下文必填", ErrValidation)
+	}
+	list, err := s.loadListForWrite(ctx, scope, req.ListID)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		return RevokeResult{}, fmt.Errorf("%w: reason 不能为空", ErrValidation)
+	}
+	if err := ValidateReason(reason); err != nil {
+		return RevokeResult{}, err
+	}
+	entryIDs := make([]string, 0, len(req.EntryIDs))
+	seen := make(map[string]struct{}, len(req.EntryIDs))
+	for _, raw := range req.EntryIDs {
+		entryID := strings.TrimSpace(raw)
+		if entryID == "" {
+			continue
+		}
+		if len([]rune(entryID)) > 128 {
+			return RevokeResult{}, fmt.Errorf("%w: entryId 长度不能超过 128", ErrValidation)
+		}
+		if _, duplicate := seen[entryID]; duplicate {
+			continue
+		}
+		seen[entryID] = struct{}{}
+		entryIDs = append(entryIDs, entryID)
+	}
+	if req.All && len(entryIDs) > 0 {
+		return RevokeResult{}, fmt.Errorf("%w: all 与 entryIds 不能同时指定", ErrValidation)
+	}
+	if !req.All && len(entryIDs) == 0 {
+		return RevokeResult{}, fmt.Errorf("%w: all=true 或 entryIds 至少提供一个", ErrValidation)
+	}
+	if len(entryIDs) > s.maxBatchEntries {
+		return RevokeResult{}, fmt.Errorf("%w: 单次批量撤销条数不能超过 %d", ErrValidation, s.maxBatchEntries)
+	}
+	now := s.now().UTC()
+	revoked := 0
+	for _, region := range list.TargetRegions {
+		count, err := s.store.RevokeEntries(ctx, RevokeQuery{
+			TenantID: list.TenantID, ListID: list.ID, RegionID: region,
+			EntryIDs: entryIDs, All: req.All, Actor: actor, Reason: reason, Now: now,
+		})
+		if err != nil {
+			return RevokeResult{}, err
+		}
+		revoked += count
+	}
+	mode, requested := RevokeModeIDs, len(entryIDs)
+	if req.All {
+		mode, requested = RevokeModeAll, 0
+	}
+	if revoked > 0 {
+		list.Version++
+		list.UpdatedAt = now
+		list.UpdatedBy = actor
+		if err := s.store.UpdateList(ctx, list); err != nil {
+			return RevokeResult{}, err
+		}
+		s.invalidateList(list)
+	}
+	if err := s.appendAudit(ctx, auditParams{
+		TenantID: list.TenantID, RegionID: list.RegionID, Actor: actor,
+		Action: AuditEntriesRevoked, Resource: list.ID, Reason: reason,
+		Detail: map[string]any{
+			"mode": mode, "requested": requested, "revoked": revoked, "version": list.Version,
+		},
+	}); err != nil {
+		return RevokeResult{}, err
+	}
+	return RevokeResult{
+		ListID: list.ID, Mode: mode, Requested: requested, Revoked: revoked,
+		Version: list.Version, Reason: reason, RevokedAt: now,
+	}, nil
+}
+
 // RotateDEK 为名单生成新 DEK 版本并按目标区域重新封装；历史条目仍可按旧版本读取。
 func (s *Service) RotateDEK(ctx context.Context, scope Scope, actor, listID string) (RotateResult, error) {
 	s.mu.Lock()
@@ -834,14 +951,14 @@ func (s *Service) matchCandidates(ctx context.Context, scope Scope, listIDs []st
 
 func (s *Service) resolveIndex(ctx context.Context, list List, regionID string) (*listIndex, error) {
 	key := indexCacheKey(list.TenantID, regionID, list.ID)
-	if cached := s.cache[key]; cached != nil && cached.version == list.Version {
-		return cached.index, nil
+	if index, ok := s.cache.Get(key, list.Version); ok {
+		return index, nil
 	}
 	index, err := s.buildIndex(ctx, list, regionID)
 	if err != nil {
 		return nil, err
 	}
-	s.cache[key] = &cachedIndex{version: list.Version, index: index}
+	s.cache.Put(key, list.Version, index)
 	return index, nil
 }
 
@@ -996,10 +1113,33 @@ func (s *Service) loadListForRead(ctx context.Context, scope Scope, listID strin
 }
 
 func (s *Service) invalidateList(list List) {
-	for _, region := range list.TargetRegions {
-		delete(s.cache, indexCacheKey(list.TenantID, region, list.ID))
+	regions := make([]string, 0, len(list.TargetRegions)+1)
+	seen := make(map[string]bool, len(list.TargetRegions)+1)
+	for _, region := range append(append([]string(nil), list.TargetRegions...), list.RegionID) {
+		if region == "" || seen[region] {
+			continue
+		}
+		seen[region] = true
+		regions = append(regions, region)
+		s.cache.Delete(indexCacheKey(list.TenantID, region, list.ID))
 	}
-	delete(s.cache, indexCacheKey(list.TenantID, list.RegionID, list.ID))
+	if s.cacheSync == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	for _, region := range regions {
+		if err := s.cacheSync.Notify(ctx, list.TenantID, region, list.ID, list.Version); err != nil {
+			log.Printf("lists cache invalidation notify failed listId=%s version=%d error=%v",
+				list.ID, list.Version, err)
+		}
+	}
+}
+
+// InvalidateCachedIndex 处理来自 Redis 等失效事件的跨副本缓存失效；
+// 仅删除不高于事件版本的本地索引，避免旧事件误删新版本缓存。
+func (s *Service) InvalidateCachedIndex(tenantID, regionID, listID string, version int64) {
+	s.cache.DeleteIfVersionAtMost(indexCacheKey(tenantID, regionID, listID), version)
 }
 
 func indexCacheKey(tenantID, regionID, listID string) string {

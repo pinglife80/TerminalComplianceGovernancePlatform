@@ -226,6 +226,79 @@ paths:
           $ref: "#/components/responses/InvalidArgument"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/alert-maintenance-windows:
+    get:
+      operationId: listAlertMaintenanceWindows
+      summary: 查询当前租户/区域告警静默/维护窗口
+      tags:
+        - alerts
+      responses:
+        "200":
+          description: 维护窗口列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceWindowPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+    post:
+      operationId: createAlertMaintenanceWindow
+      summary: 创建告警静默/维护窗口（窗口内延迟通知并保留告警，结束后补发）
+      tags:
+        - alerts
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenanceWindowRequest"
+      responses:
+        "201":
+          description: 维护窗口已创建并写审计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceWindow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+  /api/v1/alert-maintenance-windows/{windowId}:
+    delete:
+      operationId: deleteAlertMaintenanceWindow
+      summary: 删除告警静默/维护窗口
+      tags:
+        - alerts
+      parameters:
+        - name: windowId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+      responses:
+        "200":
+          description: 维护窗口已删除并写审计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceWindowDeleteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
 components:
   securitySchemes:
     bearerAuth:
@@ -483,4 +556,103 @@ components:
           type: array
           items:
             type: string
+      additionalProperties: false
+    MaintenanceWindowRequest:
+      type: object
+      required:
+        - name
+        - startsAt
+        - endsAt
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/AlertSource"
+        levels:
+          type: array
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/AlertLevel"
+        kinds:
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            maxLength: 64
+        note:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    MaintenanceWindow:
+      type: object
+      required:
+        - windowId
+        - name
+        - startsAt
+        - endsAt
+        - createdBy
+      properties:
+        windowId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+        name:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertSource"
+        levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertLevel"
+        kinds:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+        createdBy:
+          type: string
+      additionalProperties: false
+    MaintenanceWindowPage:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MaintenanceWindow"
+        total:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    MaintenanceWindowDeleteResult:
+      type: object
+      required:
+        - deleted
+        - windowId
+      properties:
+        deleted:
+          type: boolean
+        windowId:
+          type: string
       additionalProperties: false

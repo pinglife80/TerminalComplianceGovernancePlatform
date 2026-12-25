@@ -24,7 +24,11 @@ type PostgresAuditWriter struct {
 }
 
 func NewPostgresAuditWriter(pool *pgxpool.Pool) *PostgresAuditWriter {
-	return &PostgresAuditWriter{pool: pool}
+	writer := &PostgresAuditWriter{pool: pool}
+	if pool != nil {
+		writer.writer = regionaudit.NewWriter(pool)
+	}
+	return writer
 }
 
 func (w *PostgresAuditWriter) RecordCommand(ctx context.Context, command Command) error {

@@ -39,6 +39,19 @@ export type PermissionId =
   | "report:read"
   | "report:write"
   | "report:export"
+  | "node:read"
+  | "node:write"
+  | "tenant:read"
+  | "tenant:write"
+  | "region:read"
+  | "region:write"
+  | "config:read"
+  | "config:write"
+  | "datasource:read"
+  | "datasource:write"
+  | "task:read"
+  | "task:write"
+  | "control:emergency_stop"
   | "access:read";
 
 export interface Role {
@@ -88,6 +101,14 @@ export const ROLES: readonly Role[] = [
       "device:sensitive:read",
       "rule:read",
       "policy:read",
+      "node:read",
+      "tenant:read",
+      "region:read",
+      "config:read",
+      "datasource:read",
+      "datasource:write",
+      "task:read",
+      "task:write",
       "list:read",
       "list:write",
       "enforcement:read",
@@ -99,6 +120,7 @@ export const ROLES: readonly Role[] = [
       "false_positive:write",
       "report:read",
       "report:write",
+      "control:emergency_stop",
     ],
   },
   {
@@ -110,6 +132,12 @@ export const ROLES: readonly Role[] = [
       "device:read",
       "rule:read",
       "policy:read",
+      "node:read",
+      "tenant:read",
+      "region:read",
+      "config:read",
+      "datasource:read",
+      "task:read",
       "list:read",
       "enforcement:read",
       "alert:read",
@@ -129,6 +157,12 @@ export const ROLES: readonly Role[] = [
       "device:read",
       "rule:read",
       "policy:read",
+      "node:read",
+      "tenant:read",
+      "region:read",
+      "config:read",
+      "datasource:read",
+      "task:read",
       "list:read",
       "enforcement:read",
       "alert:read",
@@ -151,6 +185,18 @@ export const ROLES: readonly Role[] = [
       "rule:write",
       "policy:read",
       "policy:write",
+      "node:read",
+      "node:write",
+      "tenant:read",
+      "tenant:write",
+      "region:read",
+      "region:write",
+      "config:read",
+      "config:write",
+      "datasource:read",
+      "datasource:write",
+      "task:read",
+      "task:write",
       "list:read",
       "list:write",
       "enforcement:read",
@@ -166,6 +212,7 @@ export const ROLES: readonly Role[] = [
       "report:read",
       "report:write",
       "report:export",
+      "control:emergency_stop",
     ],
   },
 ];

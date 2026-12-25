@@ -27,6 +27,15 @@ type evaluation struct {
 
 type predicate interface {
 	evaluate(ctx *evalContext) evaluation
+	// cost 返回执行成本估计（相对单位），用于按成本升序安排规则评估（FR-DET-05）。
+	cost() int
+}
+
+// evidenceRuleTimeout 是单规则超过执行超时时结果附带的证据标记（TC-DET-02）。
+const evidenceRuleTimeout = "rule_timeout"
+
+func timeoutEvaluation() evaluation {
+	return evaluation{verdict: verdictUnknown, evidence: []string{evidenceRuleTimeout}}
 }
 
 // ListCatalog 提供名单快照；未配置或名单缺失时相关条件返回 UNKNOWN。
@@ -62,6 +71,12 @@ type evalContext struct {
 	tenantID   string
 	regionID   string
 	deviceHash string
+	// deadline 是当前规则评估的截止时间；零值表示不设置单规则超时。
+	deadline time.Time
+}
+
+func (c *evalContext) expired() bool {
+	return !c.deadline.IsZero() && time.Now().After(c.deadline)
 }
 
 // lookup 先查标准化字段；event.timestamp 由规范化事件时间兜底。
@@ -167,7 +182,12 @@ type inListPredicate struct {
 	field string
 }
 
+func (p inListPredicate) cost() int { return 3 }
+
 func (p inListPredicate) evaluate(ctx *evalContext) evaluation {
+	if ctx.expired() {
+		return timeoutEvaluation()
+	}
 	actual, ok := ctx.lookup(p.field)
 	if !ok {
 		return evaluation{verdict: verdictUnknown, evidence: []string{p.field + " missing"}}
@@ -212,12 +232,20 @@ type timeWindowPredicate struct {
 	agg  string
 }
 
+func (p timeWindowPredicate) cost() int { return 5 }
+
 func (p timeWindowPredicate) evaluate(ctx *evalContext) evaluation {
+	if ctx.expired() {
+		return timeoutEvaluation()
+	}
 	if ctx.history == nil || ctx.event == nil {
 		return evaluation{verdict: verdictUnknown, evidence: []string{"time_window history unavailable"}}
 	}
 	until := ctx.event.Time
 	history := ctx.history.Within(ctx.tenantID, ctx.regionID, ctx.deviceHash, until.Add(-p.size), until)
+	if ctx.expired() {
+		return timeoutEvaluation()
+	}
 	if len(history) == 0 {
 		return evaluation{verdict: verdictNoMatch, evidence: []string{"time_window " + p.size.String() + " empty"}}
 	}
@@ -348,7 +376,25 @@ type fieldPredicate struct {
 	network *net.IPNet
 }
 
+func (p fieldPredicate) cost() int {
+	switch p.op {
+	case "matches":
+		return 4
+	case "cidr":
+		return 3
+	case "in":
+		return 2
+	case "gt", "ge", "lt", "le":
+		return 2
+	default:
+		return 1
+	}
+}
+
 func (p fieldPredicate) evaluate(ctx *evalContext) evaluation {
+	if ctx.expired() {
+		return timeoutEvaluation()
+	}
 	actual, present := ctx.lookup(p.field)
 	if p.op == "exists" {
 		if present && !emptyValue(actual) {
@@ -510,10 +556,21 @@ func safeValue(typ fieldType, value any) string {
 
 type allPredicate []predicate
 
+func (p allPredicate) cost() int {
+	total := 0
+	for _, child := range p {
+		total += child.cost()
+	}
+	return total
+}
+
 func (p allPredicate) evaluate(ctx *evalContext) evaluation {
 	var evidence []string
 	unknown := false
 	for _, child := range p {
+		if ctx.expired() {
+			return timeoutEvaluation()
+		}
 		result := child.evaluate(ctx)
 		if result.verdict == verdictNoMatch {
 			return result
@@ -531,10 +588,21 @@ func (p allPredicate) evaluate(ctx *evalContext) evaluation {
 
 type anyPredicate []predicate
 
+func (p anyPredicate) cost() int {
+	total := 0
+	for _, child := range p {
+		total += child.cost()
+	}
+	return total
+}
+
 func (p anyPredicate) evaluate(ctx *evalContext) evaluation {
 	var evidence []string
 	unknown := false
 	for _, child := range p {
+		if ctx.expired() {
+			return timeoutEvaluation()
+		}
 		result := child.evaluate(ctx)
 		if result.verdict == verdictMatch {
 			return evaluation{verdict: verdictMatch, evidence: append(evidence, result.evidence...)}
@@ -554,7 +622,12 @@ type notPredicate struct {
 	child predicate
 }
 
+func (p notPredicate) cost() int { return p.child.cost() + 1 }
+
 func (p notPredicate) evaluate(ctx *evalContext) evaluation {
+	if ctx.expired() {
+		return timeoutEvaluation()
+	}
 	result := p.child.evaluate(ctx)
 	switch result.verdict {
 	case verdictMatch:

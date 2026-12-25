@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TCGP Rule Governance BFF API
-  version: 1.1.0
+  version: 1.2.0
   x-owner: control-plane
   x-data-scope: tenant-region
 servers:
@@ -44,6 +44,26 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/RegressionReport"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:impact:
+    post:
+      operationId: evaluateRuleImpact
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImpactRequest"}
+      responses:
+        "200":
+          description: 规则影响面评估报告（基于脱敏样本事件估算命中设备数）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImpactReport"}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/ValidationError"}
@@ -247,6 +267,72 @@ components:
               actual: {type: string}
             additionalProperties: false
       additionalProperties: false
+    ImpactSample:
+      type: object
+      required: [deviceId, event]
+      properties:
+        deviceId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 样本设备标识（仅用于去重统计，建议使用脱敏标识）
+        event:
+          type: object
+          additionalProperties: true
+          description: 脱敏标准化事件对象（device/event 字段结构）
+        history:
+          type: array
+          maxItems: 1000
+          description: 可选历史事件，用于 time_window 条件评估
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: false
+    ImpactRequest:
+      type: object
+      required: [rule, samples]
+      properties:
+        rule: {$ref: "#/components/schemas/RuleDocument"}
+        samples:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: {$ref: "#/components/schemas/ImpactSample"}
+        totalDevices:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 10000000
+          nullable: true
+          description: 可选目标设备总数，用于按样本命中率外推预计命中设备数
+      additionalProperties: false
+    ImpactReport:
+      type: object
+      required:
+        - ruleId
+        - ruleVersion
+        - engineVersion
+        - sampleSize
+        - sampledDevices
+        - matchedSamples
+        - matchedDevices
+        - hitRate
+        - estimatedDeviceCount
+        - totalDevices
+        - evaluatedAt
+      properties:
+        ruleId: {type: string}
+        ruleVersion: {type: integer}
+        engineVersion: {type: string}
+        sampleSize: {type: integer, minimum: 0}
+        sampledDevices: {type: integer, minimum: 0}
+        matchedSamples: {type: integer, minimum: 0}
+        matchedDevices: {type: integer, minimum: 0}
+        hitRate: {type: number, minimum: 0, maximum: 1}
+        estimatedDeviceCount: {type: integer, format: int64, minimum: 0}
+        totalDevices: {type: integer, format: int64, minimum: 0, nullable: true}
+        evaluatedAt: {type: string, format: date-time}
+      additionalProperties: false
     PublishRequest:
       type: object
       required: [rule]
@@ -332,13 +418,54 @@ components:
       additionalProperties: false
     RuleDesiredState:
       type: object
-      required: [tenantId, regionId, releases]
+      required: [tenantId, regionId, releases, policies]
       properties:
         tenantId: {type: string, format: uuid}
         regionId: {type: string, format: uuid}
         releases:
           type: array
           items: {$ref: "#/components/schemas/DesiredRuleRelease"}
+        policies:
+          type: array
+          description: 当前区域生效策略期望项（含绑定设备组与生效窗口，供数据面热替换与冲突裁决）
+          items: {$ref: "#/components/schemas/DesiredPolicy"}
+      additionalProperties: false
+    DesiredPolicy:
+      type: object
+      required:
+        - policyId
+        - name
+        - priority
+        - matchRuleIds
+        - matchRiskLevels
+        - actionType
+        - actionTarget
+        - requireApproval
+        - deviceGroup
+        - effectiveFrom
+        - effectiveUntil
+        - version
+        - updatedAt
+      properties:
+        policyId: {type: string, format: uuid}
+        name: {type: string}
+        priority: {type: integer, minimum: 1, maximum: 1000}
+        matchRuleIds:
+          type: array
+          items: {type: string}
+        matchRiskLevels:
+          type: array
+          items: {type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL]}
+        actionType:
+          type: string
+          enum: [INHERIT, ALLOW, BLOCK, QUARANTINE, RATE_LIMIT, PORT_ISOLATE, VLAN_MOVE]
+        actionTarget: {type: string}
+        requireApproval: {type: boolean, nullable: true}
+        deviceGroup: {type: string}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
+        version: {type: integer, minimum: 1}
+        updatedAt: {type: string, format: date-time}
       additionalProperties: false
     RuleReleaseDiff:
       type: object

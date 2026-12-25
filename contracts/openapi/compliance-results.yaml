@@ -234,6 +234,10 @@ components:
           $ref: "#/components/schemas/Verdict"
         riskLevel:
           $ref: "#/components/schemas/RiskLevel"
+        riskScore:
+          type: number
+          minimum: 0
+          description: 评估窗口内累计风险分（风险权重 × 置信度累加，同规则去重；系统设计 §5.4），旧数据可能缺省
         ruleId:
           type: string
         ruleVersion:
@@ -247,6 +251,10 @@ components:
         evaluatedAt:
           type: string
           format: date-time
+        costMs:
+          type: number
+          minimum: 0
+          description: 单条规则评估耗时（毫秒，FR-DET-05）；旧数据可能缺省
         falsePositive:
           type: boolean
           description: 是否已被分析员独立标记为误报（UC-05），不改变原始 verdict 与证据

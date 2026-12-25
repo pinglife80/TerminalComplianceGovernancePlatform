@@ -26,21 +26,25 @@ type Sleeper func(ctx context.Context, delay time.Duration) error
 type Jitter func(delay time.Duration) time.Duration
 
 type Orchestrator struct {
-	adapter      Adapter
-	store        CommandStore
-	persistent   PersistentCommandStore
-	deadLetters  DeadLetterQueue
-	alerter      Alerter
-	stats        *Stats
-	now          func() time.Time
-	sleeper      Sleeper
-	jitter       Jitter
-	maxAttempts  int
-	baseBackoff  time.Duration
-	commandLease time.Duration
-	workerID     string
-	scopesMu     sync.RWMutex
-	scopes       map[string]CommandScope
+	adapter          Adapter
+	store            CommandStore
+	persistent       PersistentCommandStore
+	deadLetters      DeadLetterQueue
+	alerter          Alerter
+	snapshotRecorder PreCommandSnapshotRecorder
+	breaker          *CircuitBreaker
+	stats            *Stats
+	now              func() time.Time
+	sleeper          Sleeper
+	jitter           Jitter
+	maxAttempts      int
+	baseBackoff      time.Duration
+	commandLease     time.Duration
+	workerID         string
+	scopesMu         sync.RWMutex
+	scopes           map[string]CommandScope
+	deviceLocksMu    sync.Mutex
+	deviceLocks      map[string]chan struct{}
 }
 
 type OrchestratorOption func(*Orchestrator)
@@ -82,6 +86,24 @@ func WithStats(stats *Stats) OrchestratorOption {
 	return func(o *Orchestrator) {
 		if stats != nil {
 			o.stats = stats
+		}
+	}
+}
+
+// WithCircuitBreaker 注入设备维度执行熔断器（FR-ENF-03，系统设计 §5.7）。
+func WithCircuitBreaker(breaker *CircuitBreaker) OrchestratorOption {
+	return func(o *Orchestrator) {
+		if breaker != nil {
+			o.breaker = breaker
+		}
+	}
+}
+
+// WithConfigSnapshotRecorder 在下发处置前保存设备配置快照（FR-ENF-07）。
+func WithConfigSnapshotRecorder(recorder PreCommandSnapshotRecorder) OrchestratorOption {
+	return func(o *Orchestrator) {
+		if recorder != nil {
+			o.snapshotRecorder = recorder
 		}
 	}
 }
@@ -150,9 +172,13 @@ func NewOrchestrator(adapter Adapter, options ...OrchestratorOption) *Orchestrat
 		sleeper: sleepWithContext, jitter: defaultJitter, maxAttempts: DefaultMaxAttempts,
 		baseBackoff: DefaultBaseBackoff, commandLease: DefaultCommandLease,
 		workerID: defaultWorkerID(), scopes: make(map[string]CommandScope),
+		deviceLocks: make(map[string]chan struct{}),
 	}
 	for _, option := range options {
 		option(orchestrator)
+	}
+	if orchestrator.breaker == nil {
+		orchestrator.breaker = NewCircuitBreaker(WithCircuitClock(orchestrator.now))
 	}
 	return orchestrator
 }
@@ -203,7 +229,39 @@ func (o *Orchestrator) Process(ctx context.Context, commandID string) (Command, 
 	if !ok {
 		return Command{}, fmt.Errorf("%w: %s", ErrCommandNotFound, commandID)
 	}
+	if command.State.Terminal() {
+		return command, nil
+	}
+	// 内存路径仅用于本地/测试，按设备串行化；持久路径由 PostgreSQL 租约与咨询锁保证跨副本串行。
+	release, err := o.acquireMemoryDeviceLock(ctx, command.Action.DeviceIDHash)
+	if err != nil {
+		return command, err
+	}
+	defer release()
+	command, ok = o.store.Get(commandID)
+	if !ok {
+		return Command{}, fmt.Errorf("%w: %s", ErrCommandNotFound, commandID)
+	}
 	return o.processClaimed(ctx, command)
+}
+
+func (o *Orchestrator) acquireMemoryDeviceLock(ctx context.Context, deviceIDHash string) (func(), error) {
+	o.deviceLocksMu.Lock()
+	if o.deviceLocks == nil {
+		o.deviceLocks = make(map[string]chan struct{})
+	}
+	lock, ok := o.deviceLocks[deviceIDHash]
+	if !ok {
+		lock = make(chan struct{}, 1)
+		o.deviceLocks[deviceIDHash] = lock
+	}
+	o.deviceLocksMu.Unlock()
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // ProcessInScope 原子领取指定命令；其他副本持有有效租约时不调用设备。
@@ -265,6 +323,17 @@ func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Com
 		snapshot, err := o.adapter.Readback(ctx, command.Action.DeviceIDHash)
 		switch {
 		case err == nil:
+			if o.snapshotRecorder != nil {
+				scope := CommandScope{
+					TenantID: command.Action.TenantID,
+					RegionID: command.Action.RegionID,
+				}
+				if _, recordErr := o.snapshotRecorder.CapturePreCommand(
+					ctx, scope, command.Action.DeviceIDHash, command.Action.CommandID, snapshot,
+				); recordErr != nil {
+					return o.pause(command, recordErr)
+				}
+			}
 			command.Snapshot = snapshot
 			command.SnapshotTaken = true
 			command.UpdatedAt = o.now()
@@ -298,7 +367,25 @@ func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Com
 			return command, err
 		}
 
-		result, applyErr := o.adapter.Apply(ctx, command.Action)
+		var (
+			result   ExecutionResult
+			applyErr error
+		)
+		if allowErr := o.breaker.Allow(command.Action.DeviceIDHash); allowErr != nil {
+			// 熔断打开或半开探测占用时不再调用设备，按可重试失败进入退避与死信链路。
+			result = ExecutionResult{
+				CommandID:    command.Action.CommandID,
+				DeviceIDHash: command.Action.DeviceIDHash,
+				ActionType:   command.Action.ActionType,
+				Status:       StatusFailed,
+				ErrorKind:    ErrorKindCircuitOpen,
+				Message:      allowErr.Error(),
+				AppliedAt:    o.now(),
+			}
+			applyErr = allowErr
+		} else {
+			result, applyErr = o.adapter.Apply(ctx, command.Action)
+		}
 		command.Result = result
 		if err := ctx.Err(); err != nil {
 			return o.pause(command, err)
@@ -316,6 +403,7 @@ func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Com
 				return o.succeed(command)
 			}
 			if verifyErr != nil {
+				o.breaker.RecordFailure(command.Action.DeviceIDHash)
 				command.LastError = verifyErr.Error()
 				command.AttemptFinishedAt = o.now()
 				if !retryable(KindOf(verifyErr)) {
@@ -327,6 +415,7 @@ func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Com
 					return o.succeed(command)
 				}
 				command.AttemptFinishedAt = o.now()
+				o.breaker.RecordFailure(command.Action.DeviceIDHash)
 				if verifyErr == nil {
 					return o.compensate(ctx, command, "readback mismatch")
 				}
@@ -339,6 +428,9 @@ func (o *Orchestrator) processClaimed(ctx context.Context, command Command) (Com
 			kind := KindOf(applyErr)
 			command.LastError = describeFailure(result, applyErr)
 			command.AttemptFinishedAt = o.now()
+			if circuitFailure(kind) {
+				o.breaker.RecordFailure(command.Action.DeviceIDHash)
+			}
 			if !retryable(kind) {
 				return o.fail(command, fmt.Sprintf("non-retryable %s", kind))
 			}
@@ -446,6 +538,36 @@ func (o *Orchestrator) RecoverPendingInScope(ctx context.Context, scope CommandS
 	return processed, errors.Join(failures...)
 }
 
+// HasRecentAction 判断同设备同规则在 [from, to] 窗口内是否已有其他动作。
+// 相同 command_id 的幂等重放不计入，重复提交仍由既有命令幂等链路处理。
+func (o *Orchestrator) HasRecentAction(
+	ctx context.Context, scope CommandScope,
+	deviceIDHash, ruleID, excludeCommandID string,
+	from, to time.Time,
+) (bool, error) {
+	if o.persistent != nil {
+		if checker, ok := o.persistent.(RecentActionChecker); ok {
+			return checker.HasRecentAction(ctx, scope, deviceIDHash, ruleID, excludeCommandID, from, to)
+		}
+	}
+	for _, command := range o.store.List() {
+		action := command.Action
+		if action.TenantID != scope.TenantID || action.RegionID != scope.RegionID ||
+			action.DeviceIDHash != deviceIDHash || action.RuleID != ruleID ||
+			action.CommandID == excludeCommandID {
+			continue
+		}
+		requestedAt := action.RequestedAt
+		if requestedAt.IsZero() {
+			requestedAt = command.CreatedAt
+		}
+		if !requestedAt.Before(from) && !requestedAt.After(to) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (o *Orchestrator) Command(commandID string) (Command, bool) {
 	if o.persistent != nil {
 		scope, ok := o.scope(commandID)
@@ -491,6 +613,7 @@ func (o *Orchestrator) verify(ctx context.Context, command Command, desired []AC
 }
 
 func (o *Orchestrator) succeed(command Command) (Command, error) {
+	o.breaker.RecordSuccess(command.Action.DeviceIDHash)
 	command.State = StateSucceeded
 	command.LastError = ""
 	command.AttemptFinishedAt = o.now()
@@ -503,6 +626,7 @@ func (o *Orchestrator) succeed(command Command) (Command, error) {
 }
 
 func (o *Orchestrator) pause(command Command, cause error) (Command, error) {
+	o.breaker.ReleaseProbe(command.Action.DeviceIDHash)
 	if command.Approval.State == ApprovalApproved {
 		// 已审批动作因进程中断暂停时保留 APPROVED，避免落入未审批的 PENDING 而无法被恢复领取。
 		command.State = StateApproved
@@ -656,7 +780,19 @@ func (o *Orchestrator) backoff(failedAttempt int) time.Duration {
 	return o.jitter(o.baseBackoff << uint(shift))
 }
 
-func retryable(kind ErrorKind) bool { return kind == ErrorKindTimeout }
+func retryable(kind ErrorKind) bool {
+	return kind == ErrorKindTimeout || kind == ErrorKindCircuitOpen
+}
+
+// circuitFailure 判断失败是否计入设备熔断计数；不支持、非法动作与熔断拒绝本身不计入。
+func circuitFailure(kind ErrorKind) bool {
+	switch kind {
+	case ErrorKindCircuitOpen, ErrorKindUnsupported, ErrorKindInvalid:
+		return false
+	default:
+		return true
+	}
+}
 
 func describeFailure(result ExecutionResult, err error) string {
 	switch {

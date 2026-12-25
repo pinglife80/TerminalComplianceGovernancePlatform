@@ -7,6 +7,23 @@ spring:
 tcgp:
   security:
     trusted-headers-enabled: true
+  auth:
+    api-key:
+      store: memory
+      require-mtls: false
+  policy:
+    store: memory
+  emergency-stop:
+    store: memory
+  emergency-mode:
+    store: memory
+  node:
+    store: memory
+    require-mtls: false
+  governance:
+    store: memory
+  config-version:
+    store: memory
   audit:
     store: memory
     export-signing-key: local-test-audit-export-signing-key-0123456789abcdef
@@ -15,3 +32,4 @@ tcgp:
     export-signing-key: local-test-report-export-signing-key-0123456789abcdef
     subscription:
       worker-enabled: false
+      webhook-secret: local-test-report-webhook-signing-key-0123456789abcdef

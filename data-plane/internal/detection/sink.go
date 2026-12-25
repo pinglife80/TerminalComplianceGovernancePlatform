@@ -55,17 +55,18 @@ func (r *Runtime) EvaluateResults(ctx context.Context, event ingest.NormalizedEv
 		return nil, err
 	}
 	r.stats.MarkEvaluated()
-	for _, result := range results {
-		saved, err := r.store.Save(ctx, result)
+	for index := range results {
+		saved, enriched, err := saveOnce(ctx, r.store, results[index])
 		if err != nil {
 			r.stats.MarkError()
 			return nil, err
 		}
+		results[index] = enriched
 		if !saved {
 			r.stats.MarkDeduplicated()
 			continue
 		}
-		if err := r.emitter.Emit(ctx, result); err != nil {
+		if err := r.emitter.Emit(ctx, enriched); err != nil {
 			r.stats.MarkError()
 			return nil, err
 		}

@@ -119,6 +119,7 @@ const (
 	EventResolved          EventType = "RESOLVED"
 	EventClosed            EventType = "CLOSED"
 	EventNotificationError EventType = "NOTIFICATION_FAILED"
+	EventDigest            EventType = "DIGEST"
 )
 
 // TransitionState 校验告警状态机合法迁移；非法迁移返回 ErrInvalidTransition。
@@ -205,17 +206,23 @@ type AlertEvent struct {
 	TraceID    string    `json:"traceId,omitempty"`
 }
 
+// DefaultAggregationWindow 是告警聚合窗口（系统设计 §5.8：同设备同规则 5 分钟内合并并计数）。
+const DefaultAggregationWindow = 5 * time.Minute
+
 type AlertInput struct {
-	AlertID              string
-	Source               Source
-	Kind                 string
-	Level                Level
-	Title                string
-	Message              string
-	DeviceIDHash         string
-	RuleID               string
-	CommandID            string
-	DedupKey             string
+	AlertID      string
+	Source       Source
+	Kind         string
+	Level        Level
+	Title        string
+	Message      string
+	DeviceIDHash string
+	RuleID       string
+	CommandID    string
+	DedupKey     string
+	// SourceKey 是来源事件幂等键；相同 SourceKey 重复上报不重复计数，
+	// 不同 SourceKey 在同一聚合窗口内命中同设备/规则/告警维度时合并计数。
+	SourceKey            string
 	OccurredAt           time.Time
 	Actor                string
 	TraceID              string
@@ -236,6 +243,8 @@ func (in AlertInput) Validate() error {
 		return invalidInput("message 长度必须在 1 到 1000 之间")
 	case len(in.DedupKey) == 0 || len(in.DedupKey) > 256:
 		return invalidInput("dedupKey 长度必须在 1 到 256 之间")
+	case len(in.SourceKey) > 256:
+		return invalidInput("sourceKey 不能超过 256 字符")
 	case len(in.AlertID) > 128:
 		return invalidInput("alertId 不能超过 128 字符")
 	case len(in.DeviceIDHash) > 0 && len(in.DeviceIDHash) != 64:
@@ -248,24 +257,125 @@ func invalidInput(message string) error {
 	return errors.Join(ErrInvalidAlert, errors.New(message))
 }
 
+// EscalationPolicy 配置告警两级升级（系统设计 §5.8）：
+// 一级阈值到达后升级至区域负责人，二级阈值到达后升级至中心值班负责人；
+// 目标为路由别名，具体通知渠道由渠道适配器配置决定。
 type EscalationPolicy struct {
-	Thresholds map[Level]time.Duration
+	Thresholds       map[Level]time.Duration
+	SecondThresholds map[Level]time.Duration
+	Targets          map[Level]string
+	SecondTargets    map[Level]string
 }
 
 func (p EscalationPolicy) Normalize() EscalationPolicy {
+	thresholds := make(map[Level]time.Duration, len(p.Thresholds))
 	if len(p.Thresholds) == 0 {
-		return EscalationPolicy{Thresholds: map[Level]time.Duration{
-			LevelCritical: 5 * time.Minute,
-			LevelHigh:     15 * time.Minute,
-		}}
-	}
-	copied := make(map[Level]time.Duration, len(p.Thresholds))
-	for level, threshold := range p.Thresholds {
-		if threshold > 0 {
-			copied[level] = threshold
+		thresholds[LevelCritical] = 5 * time.Minute
+		thresholds[LevelHigh] = 15 * time.Minute
+	} else {
+		for level, threshold := range p.Thresholds {
+			if threshold > 0 {
+				thresholds[level] = threshold
+			}
 		}
 	}
-	return EscalationPolicy{Thresholds: copied}
+	secondThresholds := make(map[Level]time.Duration, len(thresholds))
+	if len(p.SecondThresholds) == 0 {
+		if len(p.Thresholds) == 0 {
+			secondThresholds[LevelCritical] = 15 * time.Minute
+			secondThresholds[LevelHigh] = 30 * time.Minute
+		} else {
+			for level, threshold := range thresholds {
+				secondThresholds[level] = threshold * 2
+			}
+		}
+	} else {
+		for level, threshold := range p.SecondThresholds {
+			if threshold > 0 && thresholds[level] > 0 && threshold > thresholds[level] {
+				secondThresholds[level] = threshold
+			}
+		}
+	}
+	targets := map[Level]string{
+		LevelCritical: "region-owner",
+		LevelHigh:     "region-owner",
+	}
+	for level, target := range p.Targets {
+		if validEscalationTargetLevel(level) && thresholdPresent(thresholds, level) {
+			if trimmed := strings.TrimSpace(target); trimmed != "" {
+				targets[level] = trimmed
+			}
+		}
+	}
+	secondTargets := map[Level]string{
+		LevelCritical: "center-duty",
+		LevelHigh:     "center-duty",
+	}
+	for level, target := range p.SecondTargets {
+		if validEscalationTargetLevel(level) && secondThresholds[level] > 0 {
+			if trimmed := strings.TrimSpace(target); trimmed != "" {
+				secondTargets[level] = trimmed
+			}
+		}
+	}
+	return EscalationPolicy{
+		Thresholds:       thresholds,
+		SecondThresholds: secondThresholds,
+		Targets:          targets,
+		SecondTargets:    secondTargets,
+	}
+}
+
+func thresholdPresent(values map[Level]time.Duration, level Level) bool {
+	return values[level] > 0
+}
+
+func validEscalationTargetLevel(level Level) bool {
+	return level == LevelLow || level == LevelMedium || level == LevelHigh || level == LevelCritical
+}
+
+// ParseEscalationTargets 解析环境变量 ALERT_ESCALATION_TARGETS，格式：
+// LEVEL=一级目标,二级目标;LEVEL=一级目标,二级目标（如 HIGH=region-duty,center-duty）。
+// 空字符串返回 nil 映射，使用 Normalize 的默认目标别名。
+func ParseEscalationTargets(raw string) (map[Level]string, map[Level]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil, nil
+	}
+	first := map[Level]string{}
+	second := map[Level]string{}
+	for _, entry := range strings.Split(raw, ";") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		levelRaw, targetsRaw, ok := strings.Cut(entry, "=")
+		if !ok {
+			return nil, nil, fmt.Errorf("alerting: escalation target entry %q must be LEVEL=first,second", entry)
+		}
+		level := Level(strings.ToUpper(strings.TrimSpace(levelRaw)))
+		if !level.Valid() {
+			return nil, nil, fmt.Errorf("alerting: invalid escalation level %q", levelRaw)
+		}
+		if _, duplicate := first[level]; duplicate {
+			return nil, nil, fmt.Errorf("alerting: duplicate escalation level %q", level)
+		}
+		parts := strings.Split(targetsRaw, ",")
+		if len(parts) != 2 {
+			return nil, nil, fmt.Errorf("alerting: escalation level %q requires first,second targets", level)
+		}
+		firstTarget := strings.TrimSpace(parts[0])
+		secondTarget := strings.TrimSpace(parts[1])
+		if firstTarget == "" || secondTarget == "" {
+			return nil, nil, fmt.Errorf("alerting: escalation targets for %q must not be empty", level)
+		}
+		if len(firstTarget) > 128 || len(secondTarget) > 128 {
+			return nil, nil, fmt.Errorf("alerting: escalation targets for %q exceed 128 characters", level)
+		}
+		first[level] = firstTarget
+		second[level] = secondTarget
+	}
+	return first, second, nil
 }
 
 type NotificationPolicy struct {
@@ -325,30 +435,48 @@ type AlertPage struct {
 
 // MaintenanceWindow 定义告警通知静默/维护窗口；窗口内仍保留告警与事件，仅延迟通知并在窗口结束后补发。
 type MaintenanceWindow struct {
-	Name     string    `json:"name"`
-	StartsAt time.Time `json:"startsAt"`
-	EndsAt   time.Time `json:"endsAt"`
-	Sources  []Source  `json:"sources,omitempty"`
-	Levels   []Level   `json:"levels,omitempty"`
-	Kinds    []string  `json:"kinds,omitempty"`
-	Note     string    `json:"note,omitempty"`
+	ID        string    `json:"windowId,omitempty"`
+	Name      string    `json:"name"`
+	StartsAt  time.Time `json:"startsAt"`
+	EndsAt    time.Time `json:"endsAt"`
+	Sources   []Source  `json:"sources,omitempty"`
+	Levels    []Level   `json:"levels,omitempty"`
+	Kinds     []string  `json:"kinds,omitempty"`
+	Note      string    `json:"note,omitempty"`
+	CreatedBy string    `json:"createdBy,omitempty"`
 }
+
+const (
+	maintenanceWindowIDPattern = `^[A-Za-z0-9_-]{1,64}$`
+	maxMaintenanceWindowSpan   = 30 * 24 * time.Hour
+)
 
 // NormalizeAndValidate 规范化维护窗口并校验时间与过滤条件。
 func (w *MaintenanceWindow) NormalizeAndValidate() error {
 	if w == nil {
 		return invalidInput("maintenance window 不能为空")
 	}
+	w.ID = strings.TrimSpace(w.ID)
 	w.Name = strings.TrimSpace(w.Name)
 	w.Note = strings.TrimSpace(w.Note)
+	w.CreatedBy = strings.TrimSpace(w.CreatedBy)
+	if w.ID != "" && !validMaintenanceWindowID(w.ID) {
+		return invalidInput("maintenance window windowId 仅允许字母、数字、下划线、连字符（1-64 字符）")
+	}
 	if w.Name == "" || utf8.RuneCountInString(w.Name) > 128 {
 		return invalidInput("maintenance window name 长度必须在 1 到 128 之间")
 	}
 	if utf8.RuneCountInString(w.Note) > 500 {
 		return invalidInput("maintenance window note 不能超过 500 字符")
 	}
+	if len(w.CreatedBy) > 128 {
+		return invalidInput("maintenance window createdBy 不能超过 128 字符")
+	}
 	if w.StartsAt.IsZero() || w.EndsAt.IsZero() || !w.EndsAt.After(w.StartsAt) {
 		return invalidInput("maintenance window 必须包含合法时间且 endsAt 晚于 startsAt")
+	}
+	if w.EndsAt.Sub(w.StartsAt) > maxMaintenanceWindowSpan {
+		return invalidInput("maintenance window 时间跨度不能超过 30 天")
 	}
 	w.StartsAt = w.StartsAt.UTC()
 	w.EndsAt = w.EndsAt.UTC()
@@ -371,6 +499,20 @@ func (w *MaintenanceWindow) NormalizeAndValidate() error {
 		}
 	}
 	return nil
+}
+
+func validMaintenanceWindowID(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for _, char := range value {
+		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') || char == '_' || char == '-' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // ActiveAt 返回给定时刻是否处于维护窗口内（左闭右开）。
@@ -467,6 +609,7 @@ type ActionAlert struct {
 	Kind         string
 	CommandID    string
 	DeviceIDHash string
+	RuleID       string
 	Message      string
 	At           time.Time
 }

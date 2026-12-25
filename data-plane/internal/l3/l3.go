@@ -488,51 +488,22 @@ func aesGCM(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// MaskHostname 仅保留首尾各 2 个字符，其余替换为 ***。空值返回 ***。
+// MaskHostname 使用默认策略保留首尾各 2 个字符，其余替换为 ***。空值返回 ***。
 func MaskHostname(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return masked
-	}
-	runes := []rune(trimmed)
-	if len(runes) <= 4 {
-		return masked
-	}
-	return string(runes[:2]) + masked + string(runes[len(runes)-2:])
+	return DefaultMaskPolicy().MaskHostname(value)
 }
 
-// MaskIP 仅保留 IPv4 前两段（或 IPv6 首段），其余网段脱敏。
+// MaskIP 使用默认策略保留 IPv4 前两段（或 IPv6 首段），其余网段脱敏。
 func MaskIP(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return masked
-	}
-	if strings.Contains(trimmed, ":") {
-		parts := strings.Split(trimmed, ":")
-		kept := make([]string, 0, len(parts))
-		kept = append(kept, parts[0])
-		for range parts[1:] {
-			kept = append(kept, "****")
-		}
-		return strings.Join(kept, ":")
-	}
-	parts := strings.Split(trimmed, ".")
-	if len(parts) != 4 {
-		return masked
-	}
-	return parts[0] + "." + parts[1] + ".***.***"
+	return DefaultMaskPolicy().MaskIP(value)
 }
 
-// MaskMAC 仅保留 OUI 前三段，其余置为 **。
+// MaskMAC 使用默认策略保留 OUI 前三段，其余置为 **。
 func MaskMAC(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return masked
-	}
-	separator := ":"
-	parts := strings.Split(strings.ReplaceAll(strings.ToLower(trimmed), "-", ":"), ":")
-	if len(parts) != 6 {
-		return masked
-	}
-	return strings.Join(parts[:3], separator) + separator + strings.Join([]string{"**", "**", "**"}, separator)
+	return DefaultMaskPolicy().MaskMAC(value)
+}
+
+// MaskAccount 使用默认策略保留账号首字符，其余替换为 ***。
+func MaskAccount(value string) string {
+	return DefaultMaskPolicy().MaskAccount(value)
 }

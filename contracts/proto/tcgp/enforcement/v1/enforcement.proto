@@ -20,6 +20,7 @@ enum ActionType {
   ACTION_TYPE_QUARANTINE = 2;
   ACTION_TYPE_VLAN_MOVE = 3;
   ACTION_TYPE_PORT_ISOLATE = 4;
+  ACTION_TYPE_RATE_LIMIT = 5;
 }
 
 // ActionState 对应 Action Saga 状态机。

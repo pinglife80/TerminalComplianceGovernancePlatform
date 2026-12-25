@@ -14,6 +14,10 @@ type Stats struct {
 	rateLimited   atomic.Uint64
 	backpressured atomic.Uint64
 	sinkErrors    atomic.Uint64
+	skipped       atomic.Uint64
+	degraded      atomic.Uint64
+	duplicates    atomic.Uint64
+	shed          atomic.Uint64
 
 	syslogEnqueued      atomic.Uint64
 	syslogProcessed     atomic.Uint64
@@ -30,6 +34,10 @@ type StatsSnapshot struct {
 	RateLimited   uint64 `json:"rate_limited"`
 	Backpressured uint64 `json:"backpressured"`
 	SinkErrors    uint64 `json:"sink_errors"`
+	Skipped       uint64 `json:"skipped"`
+	Degraded      uint64 `json:"degraded"`
+	Duplicates    uint64 `json:"duplicates"`
+	Shed          uint64 `json:"shed"`
 
 	SyslogEnqueued      uint64 `json:"syslog_enqueued"`
 	SyslogProcessed     uint64 `json:"syslog_processed"`
@@ -49,6 +57,10 @@ func (s *Stats) MarkDeadLettered()  { s.deadLettered.Add(1) }
 func (s *Stats) MarkRateLimited()   { s.rateLimited.Add(1) }
 func (s *Stats) MarkBackpressured() { s.backpressured.Add(1) }
 func (s *Stats) MarkSinkError()     { s.sinkErrors.Add(1) }
+func (s *Stats) MarkSkipped()       { s.skipped.Add(1) }
+func (s *Stats) MarkDegraded()      { s.degraded.Add(1) }
+func (s *Stats) MarkDuplicate()     { s.duplicates.Add(1) }
+func (s *Stats) MarkShed()          { s.shed.Add(1) }
 
 // MarkSyslogEnqueued 记录 UDP 报文成功进入处理队列后的入队计数与队列深度。
 func (s *Stats) MarkSyslogEnqueued(depth, capacity int) {
@@ -90,6 +102,10 @@ func (s *Stats) Snapshot() StatsSnapshot {
 		RateLimited:         s.rateLimited.Load(),
 		Backpressured:       s.backpressured.Load(),
 		SinkErrors:          s.sinkErrors.Load(),
+		Skipped:             s.skipped.Load(),
+		Degraded:            s.degraded.Load(),
+		Duplicates:          s.duplicates.Load(),
+		Shed:                s.shed.Load(),
 		SyslogEnqueued:      s.syslogEnqueued.Load(),
 		SyslogProcessed:     s.syslogProcessed.Load(),
 		SyslogDropped:       s.syslogDropped.Load(),

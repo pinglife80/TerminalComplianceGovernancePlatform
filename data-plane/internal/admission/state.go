@@ -188,13 +188,15 @@ func (s *Service) exportState() ([]byte, error) {
 	s.mu.Unlock()
 
 	nacState := s.nac.ExportState()
-	dhcpState := s.dhcp.ExportState()
 	state.Sessions = nacState.Sessions
 	state.NACFaults = nacState.Faults
 	state.NACDrift = nacState.Drift
-	state.DHCPLeases = dhcpState.Leases
-	state.DHCPBlocked = dhcpState.Blocked
-	state.DHCPOffered = dhcpState.Offered
+	if s.dhcp != nil {
+		dhcpState := s.dhcp.ExportState()
+		state.DHCPLeases = dhcpState.Leases
+		state.DHCPBlocked = dhcpState.Blocked
+		state.DHCPOffered = dhcpState.Offered
+	}
 	return json.Marshal(state)
 }
 
@@ -209,9 +211,11 @@ func (s *Service) restoreState(raw []byte) error {
 	s.nac.ImportState(nacPersistedState{
 		Sessions: state.Sessions, Faults: state.NACFaults, Drift: state.NACDrift,
 	})
-	s.dhcp.ImportState(dhcpPersistedState{
-		Leases: state.DHCPLeases, Blocked: state.DHCPBlocked, Offered: state.DHCPOffered,
-	})
+	if s.dhcp != nil {
+		s.dhcp.ImportState(dhcpPersistedState{
+			Leases: state.DHCPLeases, Blocked: state.DHCPBlocked, Offered: state.DHCPOffered,
+		})
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.events = make(map[string]EventResult, len(state.Events))

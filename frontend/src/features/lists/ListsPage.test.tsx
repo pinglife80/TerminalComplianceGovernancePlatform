@@ -170,6 +170,50 @@ describe("名单管理页", () => {
     expect(await screen.findByText(/影响区域副本 1 个/)).toBeInTheDocument();
   });
 
+  it("运营角色可批量撤销条目并携带幂等键与原因", async () => {
+    const captured: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/lists/lst-demo-001/entries:revoke") {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        captured.push({ headers, body });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/lists"], "operator");
+    await screen.findByRole("table", { name: "名单列表" });
+    fireEvent.click(screen.getByRole("button", { name: "条目与导入" }));
+    await screen.findByRole("table", { name: "名单条目（脱敏与 HMAC 索引）" });
+
+    fireEvent.click(screen.getByRole("button", { name: "批量撤销" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
+    expect(
+      await screen.findByText("请选择撤销全部 ACTIVE 条目，或填写至少一个条目 ID。"),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("批量撤销条目 ID"), {
+      target: { value: "ent-demo-001\nent-demo-002" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
+    expect(await screen.findByText(/请填写撤销原因/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("批量撤销原因"), {
+      target: { value: "应急事件批量撤销" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
+
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].body).toEqual({
+      entryIds: ["ent-demo-001", "ent-demo-002"],
+      reason: "应急事件批量撤销",
+    });
+    expect(captured[0].headers["Idempotency-Key"]).toBeTruthy();
+    expect(captured[0].headers["X-Roles"]).toBe("OPERATOR");
+    expect(await screen.findByText(/批量撤销完成：模式 IDS/)).toBeInTheDocument();
+  });
+
   it("DEK 轮换与到期回收二次确认后展示结果", async () => {
     renderPortal(["/lists"], "operator");
     await screen.findByRole("table", { name: "名单列表" });
@@ -197,12 +241,36 @@ describe("名单管理页", () => {
     await screen.findByRole("table", { name: "名单条目（脱敏与 HMAC 索引）" });
     expect(screen.getByRole("button", { name: "批量导入" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "按条目/值解封" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "批量撤销" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "轮换 DEK" })).toBeDisabled();
     const unblockButtons = screen.getAllByRole("button", { name: /^解\s*封$/ });
     expect(unblockButtons.length).toBeGreaterThan(0);
     for (const button of unblockButtons) {
       expect(button).toBeDisabled();
     }
+  });
+
+  it("导出脱敏 CSV 携带角色头并展示审计提示", async () => {
+    const captured: { headers: Record<string, string>; url: string }[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/lists/lst-demo-001/export") {
+        captured.push({ headers: (init?.headers ?? {}) as Record<string, string>, url: url.pathname });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/lists"], "operator");
+    await screen.findByRole("table", { name: "名单列表" });
+    fireEvent.click(screen.getByRole("button", { name: "条目与导入" }));
+    await screen.findByRole("table", { name: "名单条目（脱敏与 HMAC 索引）" });
+
+    fireEvent.click(screen.getByRole("button", { name: "导出 CSV（脱敏）" }));
+
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].url).toBe("/api/v1/lists/lst-demo-001/export");
+    expect(captured[0].headers["X-Roles"]).toBe("OPERATOR");
+    expect(await screen.findByText(/已导出脱敏 CSV/)).toBeInTheDocument();
   });
 
   it("名单接口返回 403 时展示无权限状态", async () => {

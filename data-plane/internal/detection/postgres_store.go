@@ -19,57 +19,84 @@ var ErrInvalidDeviceIDHash = errors.New("detection: invalid device id hash")
 
 // PostgresStore 将检测结果与对应的 Outbox 事件写入同一事务。
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool       *pgxpool.Pool
+	riskWindow time.Duration
 }
 
 // NewPostgresStore 创建区域 PostgreSQL 结果存储。
-func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
-	return &PostgresStore{pool: pool}
+func NewPostgresStore(pool *pgxpool.Pool, options ...StoreOption) *PostgresStore {
+	settings := resolveStoreSettings(options)
+	return &PostgresStore{pool: pool, riskWindow: settings.riskWindow}
 }
 
 // Save 返回 false 表示结果已存在；只有首次插入才同时创建 Outbox 记录。
 func (s *PostgresStore) Save(ctx context.Context, result Result) (bool, error) {
+	inserted, _, err := s.SaveResult(ctx, result)
+	return inserted, err
+}
+
+// SaveResult 在同一事务内按设备与评估窗口累计风险后落库并返回增强结果。
+func (s *PostgresStore) SaveResult(ctx context.Context, result Result) (bool, Result, error) {
 	if s == nil || s.pool == nil {
-		return false, errors.New("detection: postgres store requires a pool")
+		return false, result, errors.New("detection: postgres store requires a pool")
 	}
-	artifacts, err := buildResultArtifacts(result)
-	if err != nil {
-		return false, err
+	deviceIDHash, err := hex.DecodeString(result.DeviceIDHash)
+	if err != nil || len(deviceIDHash) != sha256.Size {
+		return false, result, ErrInvalidDeviceIDHash
 	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return false, fmt.Errorf("detection: begin result transaction: %w", err)
+		return false, result, fmt.Errorf("detection: begin result transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if err := setRLSScope(ctx, tx, result.TenantID, result.RegionID); err != nil {
-		return false, err
+		return false, result, err
+	}
+	if result.Verdict == VerdictFail {
+		if err := lockRiskWindowTx(ctx, tx, result); err != nil {
+			return false, result, err
+		}
+		window := s.riskWindow
+		if window <= 0 {
+			window = DefaultRiskWindow
+		}
+		history, err := loadRiskHistoryTx(ctx, tx, result, deviceIDHash, window)
+		if err != nil {
+			return false, result, err
+		}
+		enrichRisk(&result, history, window)
+	}
+	artifacts, err := buildResultArtifacts(result)
+	if err != nil {
+		return false, result, err
 	}
 	command, err := tx.Exec(ctx, `
 		INSERT INTO compliance_result (
 			result_id, tenant_id, region_id, device_id, device_id_hash,
 			event_id, rule_id, rule_version, verdict, risk_level,
 			matched_evidence, evidence_schema_version, evaluated_at,
-			device_id_hash_previous
+			cost_ms, device_id_hash_previous, risk_score, risk_contribution
 		) VALUES (
 			$1, $2, $3, NULL, $4,
 			$5, $6, $7, $8, $9,
 			$10, 1, $11,
-			$12
+			$12, $13, $14, $15
 		)
 		ON CONFLICT (tenant_id, region_id, result_id) DO NOTHING`,
 		result.ResultID, result.TenantID, result.RegionID, artifacts.deviceIDHash,
 		result.EventID, result.RuleID, result.RuleVersion, result.Verdict, result.RiskLevel,
-		artifacts.matchedEvidence, result.EvaluatedAt, nullableHash(artifacts.previousDeviceIDHash))
+		artifacts.matchedEvidence, result.EvaluatedAt, result.CostMs,
+		nullableHash(artifacts.previousDeviceIDHash), result.RiskScore, result.riskContribution)
 	if err != nil {
-		return false, fmt.Errorf("detection: insert compliance result: %w", err)
+		return false, result, fmt.Errorf("detection: insert compliance result: %w", err)
 	}
 	if command.RowsAffected() == 0 {
 		if err := tx.Commit(ctx); err != nil {
-			return false, fmt.Errorf("detection: commit duplicate result: %w", err)
+			return false, result, fmt.Errorf("detection: commit duplicate result: %w", err)
 		}
-		return false, nil
+		return false, result, nil
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -79,12 +106,55 @@ func (s *PostgresStore) Save(ctx context.Context, result Result) (bool, error) {
 		) VALUES ($1, $2, 'compliance_result', $3, $4, $5, $6, $3)`,
 		result.TenantID, result.RegionID, result.ResultID, EventType,
 		artifacts.payload, artifacts.headers); err != nil {
-		return false, fmt.Errorf("detection: insert compliance result outbox: %w", err)
+		return false, result, fmt.Errorf("detection: insert compliance result outbox: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("detection: commit compliance result: %w", err)
+		return false, result, fmt.Errorf("detection: commit compliance result: %w", err)
 	}
-	return true, nil
+	return true, result, nil
+}
+
+// lockRiskWindowTx 串行化同一设备的风险累计写事务，避免并发事件遗漏窗口贡献。
+func lockRiskWindowTx(ctx context.Context, tx pgx.Tx, result Result) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
+		result.TenantID+"|"+result.RegionID, result.DeviceIDHash); err != nil {
+		return fmt.Errorf("detection: lock risk window: %w", err)
+	}
+	return nil
+}
+
+// loadRiskHistoryTx 读取同设备在评估窗口内的历史 FAIL 结果（同规则去重由累计算法处理）。
+func loadRiskHistoryTx(ctx context.Context, tx pgx.Tx, result Result, deviceIDHash []byte, window time.Duration) ([]RiskRecord, error) {
+	from := result.EvaluatedAt.Add(-window)
+	rows, err := tx.Query(ctx, `
+		SELECT rule_id, risk_level, COALESCE(risk_contribution, 0), evaluated_at
+		FROM compliance_result
+		WHERE tenant_id = $1 AND region_id = $2 AND device_id_hash = $3
+		  AND verdict = 'FAIL' AND result_id <> $4
+		  AND evaluated_at >= $5 AND evaluated_at <= $6`,
+		result.TenantID, result.RegionID, deviceIDHash, result.ResultID,
+		from, result.EvaluatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("detection: load risk history: %w", err)
+	}
+	defer rows.Close()
+	history := make([]RiskRecord, 0)
+	for rows.Next() {
+		var record RiskRecord
+		var level string
+		if err := rows.Scan(&record.RuleID, &level, &record.Contribution, &record.EvaluatedAt); err != nil {
+			return nil, fmt.Errorf("detection: scan risk history: %w", err)
+		}
+		record.RiskLevel = RiskLevel(level)
+		if record.Contribution <= 0 {
+			record.Contribution = RiskContribution(record.RiskLevel, 1)
+		}
+		history = append(history, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("detection: iterate risk history: %w", err)
+	}
+	return history, nil
 }
 
 type resultArtifacts struct {
@@ -177,31 +247,45 @@ func NewRetryStore(store ResultStore, maxAttempts int, baseBackoff time.Duration
 
 // Save 在上下文取消或达到尝试上限时停止，已成功去重的结果不会重试。
 func (s *RetryStore) Save(ctx context.Context, result Result) (bool, error) {
+	inserted, _, err := s.SaveResult(ctx, result)
+	return inserted, err
+}
+
+// SaveResult 保留风险增强结果并向底层支持增强的存储透传。
+func (s *RetryStore) SaveResult(ctx context.Context, result Result) (bool, Result, error) {
 	if s == nil || s.store == nil {
-		return false, errors.New("detection: retry store requires a delegate")
+		return false, result, errors.New("detection: retry store requires a delegate")
 	}
 	var lastErr error
 	for attempt := 1; attempt <= s.maxAttempts; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return false, result, err
 		}
-		inserted, err := s.store.Save(ctx, result)
+		inserted, enriched, err := saveOnce(ctx, s.store, result)
 		if err == nil {
-			return inserted, nil
+			return inserted, enriched, nil
 		}
 		lastErr = err
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return false, result, ctx.Err()
 		}
 		if errors.Is(err, ErrInvalidDeviceIDHash) || attempt == s.maxAttempts {
 			break
 		}
 		delay := jitterBackoff(exponentialBackoff(s.baseBackoff, attempt))
 		if err := sleepWithContext(ctx, delay); err != nil {
-			return false, err
+			return false, result, err
 		}
 	}
-	return false, fmt.Errorf("detection: save result after %d attempts: %w", s.maxAttempts, lastErr)
+	return false, result, fmt.Errorf("detection: save result after %d attempts: %w", s.maxAttempts, lastErr)
+}
+
+func saveOnce(ctx context.Context, store ResultStore, result Result) (bool, Result, error) {
+	if enriched, ok := store.(RiskEnrichedResultStore); ok {
+		return enriched.SaveResult(ctx, result)
+	}
+	inserted, err := store.Save(ctx, result)
+	return inserted, result, err
 }
 
 // exponentialBackoff 计算第 failedAttempt 次失败后的退避，并限制移位与溢出。

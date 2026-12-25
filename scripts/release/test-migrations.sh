@@ -85,24 +85,52 @@ assert_migration_count() {
   fi
 }
 
+assert_column() {
+  local database="$1" table="$2" column="$3" expected="$4" actual
+  actual="$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${database}" \
+    -Atqc "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = '${table}' AND column_name = '${column}')")"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "FAIL ${database}.${table}.${column} 存在性=${actual}，预期=${expected}" >&2
+    exit 1
+  fi
+}
+
 migrate_twice control-plane tcgp_control
 migrate_twice data-plane tcgp_data
 
-assert_migration_count tcgp_control 5
-assert_migration_count tcgp_data 18
+assert_migration_count tcgp_control 13
+assert_migration_count tcgp_data 30
+assert_column tcgp_data compliance_result cost_ms t
+assert_column tcgp_data device merged_into t
+assert_column tcgp_data device mac_score t
+assert_column tcgp_data device open_ports t
+assert_column tcgp_data compliance_result risk_score t
+assert_column tcgp_data compliance_result risk_contribution t
+assert_column tcgp_data alert_event seq t
+assert_column tcgp_control compliance_result cost_ms f
+assert_column tcgp_control compliance_result risk_score f
+assert_column tcgp_control device open_ports f
 
-for table in rule_version rule_release audit_record audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run; do
+ACTION_TYPE_CHECK="$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d tcgp_data -Atqc \
+  "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'action_action_type_check'")"
+if [[ "${ACTION_TYPE_CHECK}" != *RATE_LIMIT* ]]; then
+  echo "FAIL data-plane action.action_type 约束未包含 RATE_LIMIT" >&2
+  exit 1
+fi
+
+for table in rule_version rule_release audit_record audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run emergency_stop emergency_mode node node_registration_token tenant region config_version; do
   assert_table tcgp_control "${table}" t
 done
-for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_archive_index audit_archive_anchor audit_archive_deletion_proof false_positive_review rule_sample improvement_item admission_state list list_entry list_version_key list_import_report; do
+for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_archive_index audit_archive_anchor audit_archive_deletion_proof false_positive_review rule_sample improvement_item admission_state list list_entry list_version_key list_import_report alert_maintenance_window datasource collection_task collection_task_run device_merge_history device_config_snapshot fingerprint_rule fingerprint_review ip_pool device_identity_conflict alert_occurrence; do
   assert_table tcgp_control "${table}" f
 done
 
-for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_record audit_archive_index audit_archive_anchor audit_archive_deletion_proof false_positive_review rule_sample improvement_item admission_state list list_entry list_version_key list_import_report; do
+for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_record audit_archive_index audit_archive_anchor audit_archive_deletion_proof false_positive_review rule_sample improvement_item admission_state list list_entry list_version_key list_import_report alert_maintenance_window datasource collection_task collection_task_run device_merge_history device_config_snapshot fingerprint_rule fingerprint_review ip_pool device_identity_conflict alert_occurrence; do
   assert_table tcgp_data "${table}" t
 done
-for table in rule_version rule_release audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run; do
+for table in rule_version rule_release audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run emergency_stop emergency_mode node node_registration_token tenant region config_version; do
   assert_table tcgp_data "${table}" f
 done
 
-echo "PASS control-plane/data-plane 空库迁移各执行两次，角色表隔离且迁移数保持 5/18"
+echo "PASS control-plane/data-plane 空库迁移各执行两次，角色表隔离且迁移数保持 13/30"

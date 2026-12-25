@@ -217,7 +217,13 @@ class ControllerOpenApiContractTest {
                                 "192.0.x.x",
                                 "BLOCKED",
                                 "HIGH",
-                                Instant.parse("2026-12-21T00:00:00Z"))),
+                                Instant.parse("2026-12-21T00:00:00Z"),
+                                "WORKSTATION",
+                                "Acme",
+                                "Model-X",
+                                "linux",
+                                "6.1",
+                                List.of(22, 443))),
                         1,
                         200,
                         1));
@@ -501,6 +507,41 @@ class ControllerOpenApiContractTest {
         assertResponseSchema("rules.yaml", "/api/v1/rules:ack", "post", "200", acknowledged);
         assertThat(JSON.readTree(acknowledged.getBody()).get("regionId").asString())
                 .isEqualTo(REGION_ID.toString());
+    }
+
+    @Test
+    void ruleImpactMatchesOpenApiSchema() {
+        ObjectNode impact = JSON.createObjectNode();
+        impact.set("rule", JSON.readTree("""
+                {
+                  "id": "R-IMPACT-001",
+                  "name": "契约影响面规则",
+                  "version": 1,
+                  "dslVersion": 1,
+                  "scope": {"tenant": "*", "region": "*"},
+                  "when": {"all": [
+                    {"field": "device.type", "op": "eq", "value": "storage"},
+                    {"field": "device.authorized", "op": "eq", "value": false}
+                  ]},
+                  "risk": "HIGH",
+                  "action": {"type": "BLOCK", "target": "device", "requireApproval": false},
+                  "window": {
+                    "cooldown": "10m",
+                    "effective": {"from": "2026-01-01T00:00:00Z", "to": "2027-12-31T23:59:59Z"}
+                  }
+                }
+                """));
+        impact.set("samples", JSON.readTree("""
+                [
+                  {"deviceId": "sample-1", "event": {"device": {"type": "storage", "authorized": false}}},
+                  {"deviceId": "sample-2", "event": {"device": {"type": "printer", "authorized": false}}}
+                ]
+                """));
+        impact.put("totalDevices", 100);
+        assertRequestSchemaAccepts("rules.yaml", "/api/v1/rules:impact", "post", impact);
+
+        ResponseEntity<String> response = post("/api/v1/rules:impact", impact, "contract-impact");
+        assertResponseSchema("rules.yaml", "/api/v1/rules:impact", "post", "200", response);
     }
 
     @Test

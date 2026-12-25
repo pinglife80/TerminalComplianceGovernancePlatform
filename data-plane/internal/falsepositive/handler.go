@@ -295,6 +295,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, codeNotFound, "检测结果或复核记录不存在")
 	case errors.Is(err, ErrUnblock):
 		writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, stripValidation(err))
+	case errors.Is(err, ErrAlertClose):
+		writeError(w, http.StatusServiceUnavailable, codeInternal, "关联告警关闭失败")
 	case errors.Is(err, ErrValidation):
 		writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, stripValidation(err))
 	case errors.Is(err, context.DeadlineExceeded):

@@ -22,6 +22,8 @@
         "device_id_hash_previous": { "type": "string", "description": "仅 HMAC 盐轮换双写窗口内可选携带的上一代 device_id_hash，供下游双写过渡；窗口关闭后可省略" },
         "verdict": { "type": "string", "enum": ["PASS", "FAIL", "UNKNOWN"] },
         "risk_level": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "risk_score": { "type": "number", "minimum": 0, "description": "评估窗口内累计风险分（风险权重 × 置信度累加，同规则去重；系统设计 §5.4）" },
+        "device_group": { "type": "string", "description": "可选；设备组标识（device.group），用于设备组级急停开关匹配，不携带 L3 明文" },
         "action_type": {
           "type": "string",
           "enum": ["BLOCK", "ALLOW", "QUARANTINE", "RATE_LIMIT", "PORT_ISOLATE", "VLAN_MOVE"],
@@ -38,6 +40,11 @@
           "type": "boolean",
           "description": "仅 FAIL 结果携带；阻断/隔离类动作或 HIGH/CRITICAL 风险默认 true"
         },
+        "cooldown_ms": {
+          "type": "integer",
+          "minimum": 60000,
+          "description": "仅 FAIL 结果携带；规则 window.cooldown 毫秒值，用于同一设备同一规则冷却窗口内只产生一次动作"
+        },
         "rule_id": { "type": "string" },
         "rule_version": { "type": "string" },
         "matched_evidence": {
@@ -46,7 +53,12 @@
           "maxItems": 20,
           "description": "脱敏后的证据摘要，禁止包含 L3 明文"
         },
-        "evaluated_at": { "type": "string", "format": "date-time" }
+        "evaluated_at": { "type": "string", "format": "date-time" },
+        "cost_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "单条规则评估耗时（毫秒）；用于执行成本排序、超时保护与 SLO 统计（FR-DET-05）"
+        }
       },
       "additionalProperties": true
     }

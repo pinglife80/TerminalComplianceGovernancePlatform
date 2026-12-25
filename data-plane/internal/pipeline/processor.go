@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tcgp/data-plane/internal/ingest"
@@ -24,7 +25,11 @@ type Options struct {
 	Stats                 *ingest.Stats
 	Limits                *ingest.LimiterRegistry
 	Alerts                ingest.Alerter
-	Now                   func() time.Time
+	ErrorPolicies         ingest.ErrorPolicyResolver
+	Dedup                 ingest.Deduplicator
+	// Shedding 返回 true 时进入单区域摘流：新事件丢弃并计 ingest.shed，不进入标准化与输出。
+	Shedding func() bool
+	Now      func() time.Time
 }
 
 // Processor 对每条原始事件依次执行单源限流、标准化、输出与死信处理。
@@ -37,6 +42,9 @@ type Processor struct {
 	stats                 *ingest.Stats
 	limits                *ingest.LimiterRegistry
 	alerts                ingest.Alerter
+	errorPolicies         ingest.ErrorPolicyResolver
+	dedup                 ingest.Deduplicator
+	shedding              func() bool
 	now                   func() time.Time
 }
 
@@ -59,6 +67,9 @@ func New(options Options) *Processor {
 		stats:                 options.Stats,
 		limits:                options.Limits,
 		alerts:                options.Alerts,
+		errorPolicies:         options.ErrorPolicies,
+		dedup:                 options.Dedup,
+		shedding:              options.Shedding,
 		now:                   options.Now,
 	}
 }
@@ -76,8 +87,37 @@ func (p *Processor) Handle(ctx context.Context, raw ingest.RawEvent) (ingest.Out
 		return ingest.OutcomeDropped, err
 	}
 	p.stats.MarkReceived()
+	if p.shedding != nil && p.shedding() {
+		p.stats.MarkShed()
+		return ingest.OutcomeDropped, nil
+	}
+	var dedupLease ingest.DedupLease
+	if p.dedup != nil && strings.TrimSpace(raw.EventID) != "" {
+		acquired, lease, err := p.dedup.Acquire(ctx, raw.EventID)
+		if err == nil {
+			if !acquired {
+				p.stats.MarkDuplicate()
+				return ingest.OutcomeDropped, nil
+			}
+			dedupLease = lease
+		}
+	}
+	defer func() {
+		if dedupLease != nil {
+			_ = dedupLease.Release(ctx)
+		}
+	}()
+	keepDedup := func() { dedupLease = nil }
+	releaseDedup := func() {
+		if dedupLease != nil {
+			_ = dedupLease.Release(ctx)
+			dedupLease = nil
+		}
+	}
+
 	limiter := p.limits.For(raw.SourceID)
 	if err := limiter.TryAcquire(); err != nil {
+		releaseDedup()
 		p.recordLimit(ctx, raw, err)
 		return ingest.OutcomeDropped, nil
 	}
@@ -85,6 +125,34 @@ func (p *Processor) Handle(ctx context.Context, raw ingest.RawEvent) (ingest.Out
 
 	event, err := p.normalizer.Normalize(raw)
 	if err != nil {
+		switch p.errorPolicy(raw.SourceID) {
+		case ingest.ErrorPolicySkip:
+			p.stats.MarkSkipped()
+			keepDedup()
+			return ingest.OutcomeDropped, nil
+		case ingest.ErrorPolicyDegrade:
+			if degraded, ok := p.degradeEvent(raw, err); ok {
+				p.stats.MarkDegraded()
+				if sinkErr := p.sink.Emit(ctx, degraded); sinkErr != nil {
+					p.stats.MarkSinkError()
+					releaseDedup()
+					if deadLetterErr := p.deadLetter(ctx, raw, sinkErr); deadLetterErr != nil {
+						return ingest.OutcomeDropped, errors.Join(sinkErr, deadLetterErr)
+					}
+					return ingest.OutcomeDeadLettered, sinkErr
+				}
+				p.stats.MarkEmitted()
+				keepDedup()
+				return ingest.OutcomeEmitted, nil
+			}
+		}
+		p.alerts.Alert(ctx, ingest.Alert{
+			SourceID: raw.SourceID,
+			Kind:     "normalize_blocked",
+			Message:  "normalization failed; event dead-lettered",
+			At:       p.now().UTC(),
+		})
+		releaseDedup()
 		if deadLetterErr := p.deadLetter(ctx, raw, err); deadLetterErr != nil {
 			return ingest.OutcomeDropped, deadLetterErr
 		}
@@ -92,13 +160,39 @@ func (p *Processor) Handle(ctx context.Context, raw ingest.RawEvent) (ingest.Out
 	}
 	if err := p.sink.Emit(ctx, event); err != nil {
 		p.stats.MarkSinkError()
+		releaseDedup()
 		if deadLetterErr := p.deadLetter(ctx, raw, err); deadLetterErr != nil {
 			return ingest.OutcomeDropped, errors.Join(err, deadLetterErr)
 		}
 		return ingest.OutcomeDeadLettered, err
 	}
 	p.stats.MarkEmitted()
+	keepDedup()
 	return ingest.OutcomeEmitted, nil
+}
+
+func (p *Processor) errorPolicy(sourceID string) ingest.ErrorPolicy {
+	if p.errorPolicies == nil {
+		return ingest.ErrorPolicyBlock
+	}
+	switch policy := p.errorPolicies.PolicyFor(sourceID); policy {
+	case ingest.ErrorPolicySkip, ingest.ErrorPolicyDegrade, ingest.ErrorPolicyBlock:
+		return policy
+	default:
+		return ingest.ErrorPolicyBlock
+	}
+}
+
+func (p *Processor) degradeEvent(raw ingest.RawEvent, cause error) (ingest.NormalizedEvent, bool) {
+	degrader, ok := p.normalizer.(ingest.DegradingNormalizer)
+	if !ok {
+		return ingest.NormalizedEvent{}, false
+	}
+	degraded, err := degrader.NormalizeDegraded(raw, cause)
+	if err != nil {
+		return ingest.NormalizedEvent{}, false
+	}
+	return degraded, true
 }
 
 func (p *Processor) recordLimit(ctx context.Context, raw ingest.RawEvent, err error) {

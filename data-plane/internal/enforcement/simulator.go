@@ -294,6 +294,8 @@ func desiredEntry(action Action) (ACLEntry, error) {
 		return ACLEntry{Action: "VLAN", Value: action.Target}, nil
 	case ActionPortIsolate:
 		return ACLEntry{Action: "SHUTDOWN", Value: valueOrDefault(action.Target, "port")}, nil
+	case ActionRateLimit:
+		return ACLEntry{Action: "RATE_LIMIT", Value: valueOrDefault(action.Target, "10mbit")}, nil
 	default:
 		return ACLEntry{}, fmt.Errorf("%w: %s", ErrUnsupported, action.ActionType)
 	}

@@ -78,6 +78,11 @@ func TestPostgresStoreEnforcesTenantIsolation(t *testing.T) {
 	if pageA.Total != 2 || len(pageA.Items) != 2 {
 		t.Fatalf("tenant A page = total %d items %d, want 2/2", pageA.Total, len(pageA.Items))
 	}
+	for _, item := range pageA.Items {
+		if item.ResultID == "r-a-1" && item.RiskScore != 6.5 {
+			t.Fatalf("r-a-1 riskScore = %v, want 6.5", item.RiskScore)
+		}
+	}
 
 	pageB, err := store.ListComplianceResults(ctx, Scope{TenantID: tenantB, RegionID: regionB}, Paging{Page: 1, PageSize: 20}, ComplianceFilter{})
 	if err != nil {
@@ -420,10 +425,24 @@ var schemaStatements = []string{
 		hostname_cipher BYTEA,
 		ip_cipher BYTEA,
 		mac_cipher BYTEA,
+		vendor VARCHAR(128),
+		model VARCHAR(128),
+		os_type VARCHAR(64),
+		os_version VARCHAR(64),
+		device_type VARCHAR(32),
+		open_ports JSONB,
 		status TEXT NOT NULL,
 		last_seen TIMESTAMPTZ,
 		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 		deleted_at TIMESTAMPTZ
+	)`,
+	`CREATE TABLE device_merge_history (
+		merge_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		tenant_id UUID NOT NULL,
+		region_id UUID NOT NULL,
+		source_hash BYTEA NOT NULL,
+		target_hash BYTEA NOT NULL,
+		status VARCHAR(16) NOT NULL DEFAULT 'MERGED'
 	)`,
 	`CREATE TABLE compliance_result (
 		result_id TEXT PRIMARY KEY,
@@ -434,10 +453,13 @@ var schemaStatements = []string{
 		device_id_hash_previous BYTEA,
 		verdict TEXT NOT NULL,
 		risk_level TEXT NOT NULL,
+		risk_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+		risk_contribution DOUBLE PRECISION NOT NULL DEFAULT 0,
 		rule_id TEXT NOT NULL,
 		rule_version TEXT NOT NULL,
 		matched_evidence JSONB NOT NULL,
 		evaluated_at TIMESTAMPTZ NOT NULL,
+		cost_ms DOUBLE PRECISION,
 		false_positive BOOLEAN NOT NULL DEFAULT false,
 		false_positive_marked_at TIMESTAMPTZ,
 		false_positive_marked_by TEXT,
@@ -538,14 +560,14 @@ var seedStatements = []string{
 	`INSERT INTO device (id, tenant_id, region_id, hostname_hmac, status, last_seen)
 	 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '` + tenantA + `', '` + regionA + `', decode('abcd', 'hex'), 'ACTIVE', now())`,
 	`INSERT INTO compliance_result
-	 (result_id, tenant_id, region_id, device_id, device_id_hash, verdict, risk_level, rule_id, rule_version, matched_evidence, evaluated_at)
+	 (result_id, tenant_id, region_id, device_id, device_id_hash, verdict, risk_level, risk_score, rule_id, rule_version, matched_evidence, evaluated_at)
 	 VALUES
 	 ('r-a-1', '` + tenantA + `', '` + regionA + `', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', decode('abcd', 'hex'),
-	  'FAIL', 'HIGH', 'R-1', 'v1', '["e"]'::jsonb, now() - interval '1 hour'),
+	  'FAIL', 'HIGH', 6.5, 'R-1', 'v1', '["e"]'::jsonb, now() - interval '1 hour'),
 	 ('r-a-2', '` + tenantA + `', '` + regionA + `', NULL, decode('abcd', 'hex'),
-	  'PASS', 'LOW', 'R-1', 'v1', '[]'::jsonb, now()),
+	  'PASS', 'LOW', 0, 'R-1', 'v1', '[]'::jsonb, now()),
 	 ('r-b-1', '` + tenantB + `', '` + regionB + `', NULL, decode('beef', 'hex'),
-	  'FAIL', 'MEDIUM', 'R-2', 'v1', '[]'::jsonb, now())`,
+	  'FAIL', 'MEDIUM', 2, 'R-2', 'v1', '[]'::jsonb, now())`,
 	`INSERT INTO action
 	 (action_id, tenant_id, region_id, device_id_hash, action_type, state, rule_version, command_id, created_at, updated_at)
 	 VALUES ('a-a-1', '` + tenantA + `', '` + regionA + `', decode('abcd', 'hex'),

@@ -7,6 +7,8 @@ package detection
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -74,12 +76,15 @@ type Rule struct {
 	ActionType      string
 	ActionTarget    string
 	RequireApproval bool
+	Cooldown        time.Duration
 	When            any
 	ValidFrom       *time.Time
 	ValidUntil      *time.Time
 }
 
 // CompiledRule 是可直接执行的规则；predicate 无副作用。
+// RolloutMode/CanaryPercent/EffectiveFrom/EffectiveUntil 来自控制面发布记录的下发策略
+// （FULL/INCREMENTAL/CANARY/SCHEDULED），静态本地规则默认 FULL 且无发布窗口。
 type CompiledRule struct {
 	ID              string
 	Version         int
@@ -88,9 +93,33 @@ type CompiledRule struct {
 	ActionType      string
 	ActionTarget    string
 	RequireApproval bool
-	from            *time.Time
-	to              *time.Time
-	when            predicate
+	// Cooldown 是同一设备同一规则冷却窗口（系统设计 §5.5、STD-RULE 4.4/5）；
+	// 窗口内规则只产生一次动作，由结果事件携带给处置消费端执行。
+	Cooldown       time.Duration
+	RolloutMode    string
+	CanaryPercent  int
+	EffectiveFrom  *time.Time
+	EffectiveUntil *time.Time
+	// Cost 为编译期估计的条件执行成本（相对单位），Priority 由风险等级派生；
+	// 引擎按“成本升序 + 优先级降序”排序评估（FR-DET-05）。
+	Cost     int
+	Priority int
+	from     *time.Time
+	to       *time.Time
+	when     predicate
+}
+
+func riskPriority(risk RiskLevel) int {
+	switch risk {
+	case RiskCritical:
+		return 4
+	case RiskHigh:
+		return 3
+	case RiskMedium:
+		return 2
+	default:
+		return 1
+	}
 }
 
 // LoadAndCompile 读取规则文件或目录，选中每个规则 ID 的最高版本并编译。
@@ -176,6 +205,9 @@ func CompileRules(rules []Rule) ([]*CompiledRule, error) {
 			ActionType:      rule.ActionType,
 			ActionTarget:    rule.ActionTarget,
 			RequireApproval: rule.RequireApproval,
+			Cooldown:        rule.Cooldown,
+			Cost:            condition.cost(),
+			Priority:        riskPriority(rule.Risk),
 			from:            rule.ValidFrom,
 			to:              rule.ValidUntil,
 			when:            condition,
@@ -215,17 +247,41 @@ func loadRuleFile(path string) (Rule, error) {
 	if err != nil {
 		return Rule{}, fmt.Errorf("detection: read rule %s: %w", path, err)
 	}
+	rule, err := ParseRuleJSON(data)
+	if err != nil {
+		if strings.Contains(err.Error(), "parse rule") {
+			return Rule{}, fmt.Errorf("detection: parse rule %s: %w", path, err)
+		}
+		return Rule{}, fmt.Errorf("detection: invalid rule %s: %w", path, err)
+	}
+	return rule, nil
+}
+
+// ParseRuleJSON 解析并校验单条规则 DSL，供本地规则加载与控制面下发共用。
+func ParseRuleJSON(data []byte) (Rule, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var raw ruleJSON
 	if err := decoder.Decode(&raw); err != nil {
-		return Rule{}, fmt.Errorf("detection: parse rule %s: %w", path, err)
+		return Rule{}, fmt.Errorf("parse rule: %w", err)
 	}
-	rule, err := convertRule(raw)
+	return convertRule(raw)
+}
+
+// CompileRuleJSON 解析并编译单条规则 DSL；返回可热替换到 Engine 的 CompiledRule。
+func CompileRuleJSON(data []byte) (*CompiledRule, error) {
+	rule, err := ParseRuleJSON(data)
 	if err != nil {
-		return Rule{}, fmt.Errorf("detection: invalid rule %s: %w", path, err)
+		return nil, err
 	}
-	return rule, nil
+	compiled, err := CompileRules([]Rule{rule})
+	if err != nil {
+		return nil, err
+	}
+	if len(compiled) != 1 {
+		return nil, fmt.Errorf("detection: compile rule %s: unexpected result count %d", rule.ID, len(compiled))
+	}
+	return compiled[0], nil
 }
 
 func convertRule(raw ruleJSON) (Rule, error) {
@@ -294,6 +350,7 @@ func convertRule(raw ruleJSON) (Rule, error) {
 		ActionType:      raw.Action.Type,
 		ActionTarget:    raw.Action.Target,
 		RequireApproval: requiresApproval(raw.Action.Type, risk, raw.Action.RequireApproval),
+		Cooldown:        cooldown,
 		When:            raw.When,
 		ValidFrom:       from,
 		ValidUntil:      to,
@@ -307,6 +364,28 @@ func validActionType(value string) bool {
 	default:
 		return false
 	}
+}
+
+// rolloutAllows 按发布模式与灰度比例判断设备是否进入本次规则生效范围。
+// CANARY/INCREMENTAL 使用稳定哈希分桶（ruleId + deviceIdHash），保证同一设备结果可复现，
+// 且灰度期内不同设备集合稳定；FULL/SCHEDULED 表示全量生效（生效时间由 EffectiveFrom/Until 控制）。
+func rolloutAllows(mode string, percent int, ruleID, deviceHash string) bool {
+	normalized := strings.ToUpper(strings.TrimSpace(mode))
+	if normalized != "CANARY" && normalized != "INCREMENTAL" {
+		return true
+	}
+	if percent >= 100 {
+		return true
+	}
+	if percent <= 0 {
+		return false
+	}
+	if deviceHash == "" {
+		return false
+	}
+	digest := sha256.Sum256([]byte(ruleID + "|" + deviceHash))
+	bucket := int(binary.BigEndian.Uint64(digest[:8]) % 100)
+	return bucket < percent
 }
 
 func requiresApproval(actionType string, risk RiskLevel, explicit *bool) bool {
@@ -350,7 +429,7 @@ func ParseDuration(raw string) (time.Duration, bool) {
 	return time.Duration(amount) * unit, true
 }
 
-func (r *CompiledRule) applies(tenant, region string, fields map[string]any, now time.Time) bool {
+func (r *CompiledRule) applies(tenant, region string, fields map[string]any, now time.Time, deviceHash string) bool {
 	if r.Scope.Tenant != "*" && r.Scope.Tenant != tenant {
 		return false
 	}
@@ -361,6 +440,15 @@ func (r *CompiledRule) applies(tenant, region string, fields map[string]any, now
 		return false
 	}
 	if r.to != nil && now.After(*r.to) {
+		return false
+	}
+	if r.EffectiveFrom != nil && now.Before(*r.EffectiveFrom) {
+		return false
+	}
+	if r.EffectiveUntil != nil && !now.Before(*r.EffectiveUntil) {
+		return false
+	}
+	if !rolloutAllows(r.RolloutMode, r.CanaryPercent, r.ID, deviceHash) {
 		return false
 	}
 	if r.Scope.DeviceGroup != "" {

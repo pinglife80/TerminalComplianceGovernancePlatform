@@ -16,6 +16,18 @@ type EntryQuery struct {
 	PageSize  int
 }
 
+// RevokeQuery 是批量撤销条目条件（§11.4 应急：名单批量撤销）。
+type RevokeQuery struct {
+	TenantID string
+	ListID   string
+	RegionID string
+	EntryIDs []string
+	All      bool
+	Actor    string
+	Reason   string
+	Now      time.Time
+}
+
 // Store 是名单持久化抽象。所有方法必须强制携带租户（区域方法还携带 region_id），
 // 由实现层与数据库 RLS 共同保证跨租户/跨区域不可见（STD-BE-001 §7、STD-DATA-001 §4）。
 // 条目只以密文与 HMAC 索引形式落库，Store 不接触明文。
@@ -33,6 +45,9 @@ type Store interface {
 	UpdateEntry(ctx context.Context, entry Entry) error
 	ListEntries(ctx context.Context, query EntryQuery) (Page[Entry], error)
 	ExpireEntries(ctx context.Context, tenantID, listID, regionID string, now time.Time) ([]Entry, error)
+	// RevokeEntries 将区域内 ACTIVE 条目置为 DISABLED 并写入原因；All 为 true 时撤销全部 ACTIVE 条目，
+	// 否则仅撤销 EntryIDs 命中的条目；返回实际状态迁移的条目副本数。
+	RevokeEntries(ctx context.Context, query RevokeQuery) (int, error)
 
 	PutVersionKey(ctx context.Context, key VersionKey) error
 	GetVersionKey(ctx context.Context, tenantID, listID string, dekVersion int, regionID string) (VersionKey, error)

@@ -28,7 +28,9 @@ export const VERDICT_COLORS: Record<Verdict, string> = {
 
 export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = {
   ONLINE: "在线",
+  STALE: "失联",
   OFFLINE: "离线",
+  ARCHIVED: "已归档",
   QUARANTINED: "隔离中",
   BLOCKED: "已阻断",
   UNKNOWN: "未知",
@@ -36,7 +38,9 @@ export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = {
 
 export const DEVICE_STATUS_COLORS: Record<DeviceStatus, string> = {
   ONLINE: "green",
+  STALE: "orange",
   OFFLINE: "default",
+  ARCHIVED: "default",
   QUARANTINED: "blue",
   BLOCKED: "red",
   UNKNOWN: "default",
@@ -77,6 +81,7 @@ export const ACTION_TYPE_LABELS: Record<ActionType, string> = {
   QUARANTINE: "隔离",
   VLAN_MOVE: "VLAN 迁移",
   PORT_ISOLATE: "端口隔离",
+  RATE_LIMIT: "限速",
 };
 
 const dateTimeFormatter = new Intl.DateTimeFormat("zh-CN", {

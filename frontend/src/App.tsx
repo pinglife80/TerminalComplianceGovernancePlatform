@@ -12,11 +12,15 @@ const ActionStatusPage = lazy(() => import("./features/actions/ActionStatusPage"
 const AlertsPage = lazy(() => import("./features/alerts/AlertsPage"));
 const AuditQueryPage = lazy(() => import("./features/audit/AuditQueryPage"));
 const RulesPage = lazy(() => import("./features/rules/RulesPage"));
+const PoliciesPage = lazy(() => import("./features/policies/PoliciesPage"));
+const ConfigsPage = lazy(() => import("./features/configs/ConfigsPage"));
 const ListsPage = lazy(() => import("./features/lists/ListsPage"));
 const FederationPage = lazy(() => import("./features/federation/FederationPage"));
 const AutonomyPage = lazy(() => import("./features/autonomy/AutonomyPage"));
 const ReportsPage = lazy(() => import("./features/reports/ReportsPage"));
 const AccessPage = lazy(() => import("./features/access/AccessPage"));
+const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
+const DatasourcesPage = lazy(() => import("./features/datasources/DatasourcesPage"));
 const RuntimePage = lazy(() => import("./features/operations/RuntimePage"));
 const LoginPage = lazy(() => import("./features/auth/LoginPage"));
 
@@ -116,6 +120,22 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/policies"
+          element={
+            <LazyPage>
+              <PoliciesPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/configs"
+          element={
+            <LazyPage>
+              <ConfigsPage />
+            </LazyPage>
+          }
+        />
+        <Route
           path="/lists"
           element={
             <LazyPage>
@@ -152,6 +172,22 @@ export function AppRoutes() {
           element={
             <LazyPage>
               <AccessPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/datasources"
+          element={
+            <LazyPage>
+              <DatasourcesPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <LazyPage>
+              <SettingsPage />
             </LazyPage>
           }
         />

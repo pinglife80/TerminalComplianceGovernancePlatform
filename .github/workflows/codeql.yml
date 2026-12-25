@@ -22,6 +22,7 @@ jobs:
       - uses: github/codeql-action/init@v3
         with:
           languages: ${{ matrix.language }}
+          packs: "+codeql/${{ matrix.language == 'javascript-typescript' && 'javascript' || matrix.language }}-queries:AlertSuppression.ql"
       - if: matrix.language == 'java' || matrix.language == 'go'
         uses: github/codeql-action/autobuild@v3
       - uses: github/codeql-action/analyze@v3

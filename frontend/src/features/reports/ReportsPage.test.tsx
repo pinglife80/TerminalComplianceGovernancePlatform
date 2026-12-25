@@ -115,6 +115,35 @@ describe("运营报表与订阅页", () => {
     expect(runRequest?.headers["Idempotency-Key"]).toBeTruthy();
   });
 
+  it("支持 EMAIL 与 IM 订阅通道并按通道展示目标字段", async () => {
+    const captured = captureRequests();
+    renderPortal(["/reports"], "operator");
+    await screen.findByRole("heading", { level: 2, name: /运营报表与订阅/ });
+    await screen.findByText("每日合规日报");
+
+    fireEvent.change(screen.getByLabelText("订阅名称"), { target: { value: "邮件合规日报" } });
+    fireEvent.change(screen.getByLabelText("投递通道"), { target: { value: "EMAIL" } });
+    fireEvent.change(screen.getByLabelText("邮箱收件人"), {
+      target: { value: "ops@example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /创建订阅/ }));
+    expect(await screen.findByText(/已创建订阅/)).toBeInTheDocument();
+    const emailRequest = captured.find(
+      (item) => item.path === "/api/v1/reports/subscriptions" && item.method === "POST",
+    );
+    expect(emailRequest?.body).toMatchObject({
+      name: "邮件合规日报",
+      channel: "EMAIL",
+      target: "ops@example.test",
+    });
+
+    fireEvent.change(screen.getByLabelText("投递通道"), { target: { value: "IM" } });
+    fireEvent.change(screen.getByLabelText("IM 地址"), {
+      target: { value: "http://127.0.0.1:9/im-hook" },
+    });
+    expect(screen.getByLabelText("IM 地址")).toHaveValue("http://127.0.0.1:9/im-hook");
+  });
+
   it("审计员可导出报表但不能创建订阅或手动投递", async () => {
     const captured = captureRequests();
     renderPortal(["/reports"], "auditor");
