@@ -38,8 +38,8 @@ func NewTLSConfig(certFile, keyFile, clientCAFile string) (*tls.Config, error) {
 		Certificates: []tls.Certificate{certificate},
 	}
 	if clientCAFile != "" {
-		// CA 路径来自受信任的运维配置，不来自请求输入。
-		caPEM, err := os.ReadFile(clientCAFile) // lgtm[go/path-injection]
+		// codeql[go/path-injection] CA 路径来自受信任的运维配置，不来自请求输入。
+		caPEM, err := os.ReadFile(clientCAFile)
 		if err != nil {
 			return nil, fmt.Errorf("syslog tls: read client CA: %w", err)
 		}

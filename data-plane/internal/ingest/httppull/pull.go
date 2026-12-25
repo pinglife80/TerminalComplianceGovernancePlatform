@@ -78,8 +78,8 @@ func buildTLSConfig(options TLSOptions) (*tls.Config, error) {
 	}
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if options.CAFile != "" {
-		// CA 路径来自受信任的运维配置，不来自请求输入。
-		caPEM, err := os.ReadFile(options.CAFile) // lgtm[go/path-injection]
+		// codeql[go/path-injection] CA 路径来自受信任的运维配置，不来自请求输入。
+		caPEM, err := os.ReadFile(options.CAFile)
 		if err != nil {
 			return nil, fmt.Errorf("http pull tls: read CA: %w", err)
 		}
