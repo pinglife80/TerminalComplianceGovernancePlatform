@@ -1478,6 +1478,10 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 		}
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
+		// 未审计终态核对需扫描全部终态动作并逐一查审计链，随动作总量增长开销线性上升；
+		// 与 200ms 处置领取解耦为低频核对（首次启动立即执行），避免稳态下占用 Postgres CPU。
+		const unauditedSweepInterval = 10 * time.Second
+		var lastUnauditedSweep time.Time
 		sweep := func() {
 			if _, err := orchestrator.RecoverPendingInScope(ctx, scope); err != nil && ctx.Err() == nil {
 				log.Printf("enforcement worker recover pending failed: %v", err)
@@ -1485,6 +1489,11 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 			if _, err := approvals.Expire(ctx, scope); err != nil && ctx.Err() == nil {
 				log.Printf("enforcement worker expire approvals failed: %v", err)
 			}
+			now := time.Now()
+			if !lastUnauditedSweep.IsZero() && now.Sub(lastUnauditedSweep) < unauditedSweepInterval {
+				return
+			}
+			lastUnauditedSweep = now
 			unaudited, err := commandStore.ListUnauditedTerminal(ctx, scope, 100)
 			if err != nil && ctx.Err() == nil {
 				log.Printf("enforcement worker list unaudited terminal failed: %v", err)
