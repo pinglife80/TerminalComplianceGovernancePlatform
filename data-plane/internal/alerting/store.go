@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -18,15 +19,26 @@ import (
 type PostgresStore struct {
 	pool              *pgxpool.Pool
 	maxNotifyAttempts int
+	aggregationWindow time.Duration
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
-	return &PostgresStore{pool: pool, maxNotifyAttempts: 3}
+	return &PostgresStore{
+		pool:              pool,
+		maxNotifyAttempts: 3,
+		aggregationWindow: DefaultAggregationWindow,
+	}
 }
 
 func (s *PostgresStore) SetNotificationMaxAttempts(attempts int) {
 	if attempts > 0 {
 		s.maxNotifyAttempts = attempts
+	}
+}
+
+func (s *PostgresStore) SetAggregationWindow(window time.Duration) {
+	if window > 0 {
+		s.aggregationWindow = window
 	}
 }
 
@@ -108,7 +120,8 @@ func (s *PostgresStore) scopedTx(ctx context.Context, scope Scope, mode pgx.TxAc
 }
 
 // Record 创建或聚合告警；AlertID 非空时按 alert_id 幂等创建，不聚合计数。
-// 返回告警、对应事件与是否首次创建。
+// SourceKey 非空时按来源事件键幂等；无 AlertID 时在聚合窗口内按去重键或
+// 同来源/类型/设备/规则维度合并计数（系统设计 §5.8、FR-ALT-03）。
 func (s *PostgresStore) Record(
 	ctx context.Context, scope Scope, input AlertInput,
 ) (Alert, AlertEvent, bool, error) {
@@ -121,23 +134,44 @@ func (s *PostgresStore) Record(
 	if strings.TrimSpace(input.Actor) == "" {
 		input.Actor = "system"
 	}
+	occurred := input.OccurredAt.UTC()
+	window := s.aggregationWindow
+	if window <= 0 {
+		window = DefaultAggregationWindow
+	}
+	cutoff := occurred.Add(-window)
 	tx, err := s.scopedTx(ctx, scope, pgx.ReadWrite)
 	if err != nil {
 		return Alert{}, AlertEvent{}, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	lockKey := scope.TenantID + ":" + scope.RegionID + ":alert:" +
-		firstNonEmpty(input.AlertID, input.DedupKey)
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
-		return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: lock alert dedupe: %w", err)
-	}
 	var deviceHash any
+	var deviceHashBytes []byte
 	if input.DeviceIDHash != "" {
 		raw, err := hex.DecodeString(strings.ToLower(input.DeviceIDHash))
 		if err != nil || len(raw) != 32 {
 			return Alert{}, AlertEvent{}, false, invalidInput("deviceIdHash 必须为 64 位十六进制")
 		}
 		deviceHash = raw
+		deviceHashBytes = raw
+	}
+	lockKeys := alertLockKeys(scope, input, deviceHashBytes)
+	for _, lockKey := range lockKeys {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
+			return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: lock alert dedupe: %w", err)
+		}
+	}
+	if input.SourceKey != "" {
+		existing, found, err := getAlertBySourceKeyTx(ctx, tx, scope, input.SourceKey)
+		if err != nil {
+			return Alert{}, AlertEvent{}, false, err
+		}
+		if found {
+			if err := tx.Commit(ctx); err != nil {
+				return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: commit existing occurrence: %w", err)
+			}
+			return existing, AlertEvent{}, false, nil
+		}
 	}
 	if input.AlertID != "" {
 		existing, found, err := getAlertByIDTx(ctx, tx, scope, input.AlertID)
@@ -151,26 +185,23 @@ func (s *PostgresStore) Record(
 			return existing, AlertEvent{}, false, nil
 		}
 	} else {
-		existing, found, err := activeAlertByDedupTx(ctx, tx, scope, input.DedupKey)
+		existing, found, err := activeAlertByDedupTx(ctx, tx, scope, input.DedupKey, cutoff)
 		if err != nil {
 			return Alert{}, AlertEvent{}, false, err
 		}
-		if found {
-			occurred := input.OccurredAt.UTC()
-			row := tx.QueryRow(ctx, `
-				UPDATE alert SET occurrences = occurrences + 1,
-					last_seen_at = GREATEST(last_seen_at, $3),
-					updated_at = GREATEST(updated_at, $3), version = version + 1
-				WHERE id = $1 AND tenant_id = $2 AND region_id = $4
-				RETURNING `+alertSelectColumns,
-				existing.ID, scope.TenantID, occurred, scope.RegionID)
-			updated, err := scanAlert(row)
+		if !found && deviceHashBytes != nil && strings.TrimSpace(input.RuleID) != "" {
+			existing, found, err = activeAlertByDeviceRuleTx(
+				ctx, tx, scope, input, deviceHashBytes, cutoff)
 			if err != nil {
-				return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: aggregate alert: %w", err)
+				return Alert{}, AlertEvent{}, false, err
 			}
-			event, err := insertAlertEventTx(ctx, tx, scope, updated.ID, EventRecurred,
-				updated.State, updated.State, input.Actor, "aggregated", input.TraceID, occurred)
+		}
+		if found {
+			updated, event, err := s.aggregateAlertTx(ctx, tx, scope, existing, input, occurred)
 			if err != nil {
+				return Alert{}, AlertEvent{}, false, err
+			}
+			if err := recordOccurrenceTx(ctx, tx, scope, input.SourceKey, updated.ID, occurred); err != nil {
 				return Alert{}, AlertEvent{}, false, err
 			}
 			if err := tx.Commit(ctx); err != nil {
@@ -187,7 +218,6 @@ func (s *PostgresStore) Record(
 		}
 		alertID = generated
 	}
-	occurred := input.OccurredAt.UTC()
 	row := tx.QueryRow(ctx, `
 		INSERT INTO alert (
 			alert_id, tenant_id, region_id, source, kind, level, state,
@@ -215,11 +245,109 @@ func (s *PostgresStore) Record(
 			return Alert{}, AlertEvent{}, false, err
 		}
 	}
+	if err := recordOccurrenceTx(ctx, tx, scope, input.SourceKey, created.ID, occurred); err != nil {
+		return Alert{}, AlertEvent{}, false, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: commit create alert: %w", err)
 	}
 	created.Events = []AlertEvent{event}
 	return created, event, true, nil
+}
+
+func (s *PostgresStore) aggregateAlertTx(
+	ctx context.Context, tx pgx.Tx, scope Scope, existing Alert,
+	input AlertInput, occurred time.Time,
+) (Alert, AlertEvent, error) {
+	row := tx.QueryRow(ctx, `
+		UPDATE alert SET occurrences = occurrences + 1,
+			last_seen_at = GREATEST(last_seen_at, $3),
+			updated_at = GREATEST(updated_at, $3), version = version + 1
+		WHERE id = $1 AND tenant_id = $2 AND region_id = $4
+		RETURNING `+alertSelectColumns,
+		existing.ID, scope.TenantID, occurred, scope.RegionID)
+	updated, err := scanAlert(row)
+	if err != nil {
+		return Alert{}, AlertEvent{}, fmt.Errorf("alerting: aggregate alert: %w", err)
+	}
+	event, err := insertAlertEventTx(ctx, tx, scope, updated.ID, EventRecurred,
+		updated.State, updated.State, input.Actor, "aggregated", input.TraceID, occurred)
+	if err != nil {
+		return Alert{}, AlertEvent{}, err
+	}
+	return updated, event, nil
+}
+
+func recordOccurrenceTx(
+	ctx context.Context, tx pgx.Tx, scope Scope, sourceKey string, alertID any, occurred time.Time,
+) error {
+	if sourceKey == "" {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO alert_occurrence (tenant_id, region_id, source_key, alert_id, created_at)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (tenant_id, region_id, source_key) DO NOTHING`,
+		scope.TenantID, scope.RegionID, sourceKey, alertID, occurred); err != nil {
+		return fmt.Errorf("alerting: record alert occurrence: %w", err)
+	}
+	return nil
+}
+
+func getAlertBySourceKeyTx(ctx context.Context, tx pgx.Tx, scope Scope, sourceKey string) (Alert, bool, error) {
+	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertSelectColumns+` FROM alert
+		WHERE tenant_id = $1 AND region_id = $2 AND id = (
+			SELECT alert_id FROM alert_occurrence
+			WHERE tenant_id = $1 AND region_id = $2 AND source_key = $3
+		)`, scope.TenantID, scope.RegionID, sourceKey))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Alert{}, false, nil
+	}
+	if err != nil {
+		return Alert{}, false, fmt.Errorf("alerting: load alert by occurrence: %w", err)
+	}
+	return alert, true, nil
+}
+
+func activeAlertByDeviceRuleTx(
+	ctx context.Context, tx pgx.Tx, scope Scope, input AlertInput,
+	deviceHash []byte, cutoff time.Time,
+) (Alert, bool, error) {
+	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertSelectColumns+` FROM alert
+		WHERE tenant_id = $1 AND region_id = $2 AND source = $3 AND kind = $4
+		  AND device_id_hash = $5 AND rule_id = $6
+		  AND state IN ('NEW', 'ACKNOWLEDGED', 'ESCALATED')
+		  AND last_seen_at >= $7
+		ORDER BY last_seen_at DESC, id LIMIT 1 FOR UPDATE`,
+		scope.TenantID, scope.RegionID, string(input.Source), input.Kind,
+		deviceHash, strings.TrimSpace(input.RuleID), cutoff))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Alert{}, false, nil
+	}
+	if err != nil {
+		return Alert{}, false, fmt.Errorf("alerting: load device-rule alert: %w", err)
+	}
+	return alert, true, nil
+}
+
+// alertLockKeys 返回按字典序排序后的锁键，避免多键加锁产生死锁。
+// 同一来源键/去重键串行化幂等写入，同设备同规则串行化聚合窗口合并。
+func alertLockKeys(scope Scope, input AlertInput, deviceHash []byte) []string {
+	prefix := scope.TenantID + ":" + scope.RegionID + ":alert:"
+	if input.AlertID != "" {
+		return []string{prefix + "id:" + input.AlertID}
+	}
+	keys := []string{}
+	dedupe := firstNonEmpty(input.SourceKey, input.DedupKey)
+	if dedupe != "" {
+		keys = append(keys, prefix+"dedupe:"+dedupe)
+	}
+	if len(deviceHash) > 0 && strings.TrimSpace(input.RuleID) != "" {
+		keys = append(keys, prefix+"device-rule:"+string(input.Source)+":"+input.Kind+
+			":"+hex.EncodeToString(deviceHash)+":"+strings.TrimSpace(input.RuleID))
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func firstNonEmpty(values ...string) string {
@@ -252,12 +380,15 @@ func getAlertByIDTx(ctx context.Context, tx pgx.Tx, scope Scope, alertID string)
 	return alert, true, nil
 }
 
-func activeAlertByDedupTx(ctx context.Context, tx pgx.Tx, scope Scope, dedupKey string) (Alert, bool, error) {
+func activeAlertByDedupTx(
+	ctx context.Context, tx pgx.Tx, scope Scope, dedupKey string, cutoff time.Time,
+) (Alert, bool, error) {
 	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertSelectColumns+` FROM alert
 		WHERE tenant_id = $1 AND region_id = $2 AND dedup_key = $3
 		  AND state IN ('NEW', 'ACKNOWLEDGED', 'ESCALATED')
+		  AND last_seen_at >= $4
 		ORDER BY last_seen_at DESC, id LIMIT 1 FOR UPDATE`,
-		scope.TenantID, scope.RegionID, dedupKey))
+		scope.TenantID, scope.RegionID, dedupKey, cutoff))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Alert{}, false, nil
 	}
@@ -435,6 +566,7 @@ func (s *PostgresStore) EscalateOverdue(
 			continue
 		}
 		cutoff := now.Add(-threshold)
+		targetAlias := strings.TrimSpace(policy.Targets[level])
 		rows, err := tx.Query(ctx, `
 			WITH candidate AS (
 				SELECT id FROM alert
@@ -444,7 +576,9 @@ func (s *PostgresStore) EscalateOverdue(
 				FOR UPDATE SKIP LOCKED LIMIT 100
 			), updated AS (
 				UPDATE alert AS target SET
-					state = 'ESCALATED', escalated_by = 'system', escalated_at = $5,
+					state = 'ESCALATED',
+					owner = CASE WHEN $6 <> '' THEN $6 ELSE target.owner END,
+					escalated_by = 'system', escalated_at = $5,
 					escalation_count = target.escalation_count + 1,
 					updated_by = 'system', updated_at = $5, version = target.version + 1
 				FROM candidate WHERE target.id = candidate.id
@@ -454,7 +588,7 @@ func (s *PostgresStore) EscalateOverdue(
 				SELECT alert.* FROM alert JOIN updated ON alert.id = updated.id
 			) AS alert
 			ORDER BY alert.created_at, alert.id`, scope.TenantID, scope.RegionID,
-			string(level), cutoff, now)
+			string(level), cutoff, now, targetAlias)
 		if err != nil {
 			return nil, fmt.Errorf("alerting: escalate overdue alerts: %w", err)
 		}
@@ -473,8 +607,74 @@ func (s *PostgresStore) EscalateOverdue(
 		}
 		rows.Close()
 		for _, alert := range escalatedAlerts {
+			note := "auto escalation threshold exceeded"
+			if targetAlias != "" {
+				note += "; target=" + targetAlias
+			}
 			event, err := insertAlertEventTx(ctx, tx, scope, alert.ID, EventEscalated,
-				StateNew, StateEscalated, "system", "auto escalation threshold exceeded", "", now)
+				StateNew, StateEscalated, "system", note, "", now)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.enqueueNotificationTx(ctx, tx, scope, alert, event, now); err != nil {
+				return nil, err
+			}
+			results = append(results, AlertEscalation{Alert: alert, Event: event})
+		}
+	}
+	for _, level := range []Level{LevelCritical, LevelHigh, LevelMedium, LevelLow} {
+		secondThreshold := policy.SecondThresholds[level]
+		if secondThreshold <= 0 || policy.Thresholds[level] <= 0 {
+			continue
+		}
+		cutoff := now.Add(-secondThreshold)
+		targetAlias := strings.TrimSpace(policy.SecondTargets[level])
+		rows, err := tx.Query(ctx, `
+			WITH candidate AS (
+				SELECT id FROM alert
+				WHERE tenant_id = $1 AND region_id = $2 AND state = 'ESCALATED'
+				  AND escalation_count = 1 AND level = $3
+				  AND COALESCE(escalated_at, created_at) <= $4
+				ORDER BY COALESCE(escalated_at, created_at), id
+				FOR UPDATE SKIP LOCKED LIMIT 100
+			), updated AS (
+				UPDATE alert AS target SET
+					owner = CASE WHEN $6 <> '' THEN $6 ELSE target.owner END,
+					escalated_by = 'system', escalated_at = $5,
+					escalation_count = target.escalation_count + 1,
+					updated_by = 'system', updated_at = $5, version = target.version + 1
+				FROM candidate WHERE target.id = candidate.id
+				RETURNING target.id
+			)
+			SELECT `+alertSelectColumns+` FROM (
+				SELECT alert.* FROM alert JOIN updated ON alert.id = updated.id
+			) AS alert
+			ORDER BY alert.created_at, alert.id`, scope.TenantID, scope.RegionID,
+			string(level), cutoff, now, targetAlias)
+		if err != nil {
+			return nil, fmt.Errorf("alerting: escalate overdue alerts second level: %w", err)
+		}
+		escalatedAlerts := []Alert{}
+		for rows.Next() {
+			alert, err := scanAlert(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			escalatedAlerts = append(escalatedAlerts, alert)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+		for _, alert := range escalatedAlerts {
+			note := "second-level escalation threshold exceeded"
+			if targetAlias != "" {
+				note += "; target=" + targetAlias
+			}
+			event, err := insertAlertEventTx(ctx, tx, scope, alert.ID, EventEscalated,
+				StateEscalated, StateEscalated, "system", note, "", now)
 			if err != nil {
 				return nil, err
 			}
@@ -573,7 +773,7 @@ func (s *PostgresStore) GetAlert(ctx context.Context, scope Scope, alertID strin
 	}
 	rows, err := tx.Query(ctx, `SELECT `+alertEventSelectColumns+` FROM alert_event
 		WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $3
-		ORDER BY occurred_at, created_at, id`, scope.TenantID, scope.RegionID, alert.ID)
+		ORDER BY occurred_at, seq, id`, scope.TenantID, scope.RegionID, alert.ID)
 	if err != nil {
 		return Alert{}, fmt.Errorf("alerting: list alert events: %w", err)
 	}

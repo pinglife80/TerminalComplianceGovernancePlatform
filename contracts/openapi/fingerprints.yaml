@@ -1,0 +1,287 @@
+openapi: 3.0.3
+info:
+  title: TCGP Device Fingerprint Library BFF API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: fingerprints
+paths:
+  /api/v1/fingerprints:
+    get:
+      operationId: listFingerprints
+      tags: [fingerprints]
+      summary: 查询设备被动指纹分类规则（FR-IDN-03/05，需 device:read）
+      responses:
+        "200":
+          description: 指纹规则列表（优先级降序、置信度降序）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FingerprintRuleList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: upsertFingerprint
+      tags: [fingerprints]
+      summary: 新增或更新指纹规则（FR-IDN-05，需 device:write 并写 fingerprint.upsert 审计）
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/FingerprintRuleUpsertRequest"}
+      responses:
+        "200":
+          description: 指纹规则已保存（新增 version=1，更新版本单调递增）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FingerprintRule"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/fingerprints/accuracy:
+    get:
+      operationId: getFingerprintAccuracy
+      tags: [fingerprints]
+      summary: 查询指纹库与人工复核准确率统计（FR-IDN-05，需 device:read）
+      responses:
+        "200":
+          description: 准确率统计（accuracy = confirmed / (confirmed + corrected)，无复核样本时为 0）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FingerprintAccuracy"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/fingerprint-reviews:
+    get:
+      operationId: listFingerprintReviews
+      tags: [fingerprints]
+      summary: 查询指纹低置信度/误识别复核记录（FR-IDN-05，需 device:read）
+      parameters:
+        - {name: status, in: query, required: false, schema: {$ref: "#/components/schemas/FingerprintReviewStatus"}}
+      responses:
+        "200":
+          description: 复核记录列表（按创建时间倒序）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FingerprintReviewList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/fingerprint-reviews/{reviewId}/resolve:
+    post:
+      operationId: resolveFingerprintReview
+      tags: [fingerprints]
+      summary: 人工处理指纹复核记录（FR-IDN-05，需 device:write 并写 fingerprint.review.resolve 审计）
+      parameters:
+        - {name: reviewId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/FingerprintReviewResolveRequest"}
+      responses:
+        "200":
+          description: 复核已处理（CORRECTED 时同步修正设备类型）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FingerprintReview"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    FingerprintSignalType:
+      type: string
+      enum: [UA, JA3, DHCP_OPTION55, SNMP_DESC]
+    FingerprintMatchType:
+      type: string
+      enum: [EXACT, PREFIX, CONTAINS]
+    FingerprintRule:
+      type: object
+      required:
+        - fingerprintId
+        - tenantId
+        - regionId
+        - name
+        - signalType
+        - matchType
+        - pattern
+        - deviceType
+        - confidence
+        - priority
+        - enabled
+        - version
+        - createdBy
+        - createdAt
+        - updatedBy
+        - updatedAt
+      properties:
+        fingerprintId: {type: string, pattern: "^fp-[0-9a-f]{16}$"}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        name: {type: string, maxLength: 128}
+        signalType: {$ref: "#/components/schemas/FingerprintSignalType"}
+        matchType: {$ref: "#/components/schemas/FingerprintMatchType"}
+        pattern: {type: string, maxLength: 256}
+        deviceType: {type: string, maxLength: 64}
+        vendor: {type: string, maxLength: 64}
+        model: {type: string, maxLength: 64}
+        osType: {type: string, maxLength: 64}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        priority: {type: integer, minimum: 0, maximum: 1000}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 1}
+        createdBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedBy: {type: string}
+        updatedAt: {type: string, format: date-time}
+      additionalProperties: false
+    FingerprintRuleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/FingerprintRule"}
+      additionalProperties: false
+    FingerprintRuleUpsertRequest:
+      type: object
+      required: [name, signalType, matchType, pattern, deviceType, confidence]
+      properties:
+        fingerprintId: {type: string, pattern: "^fp-[0-9a-f]{16}$", description: 提供时更新既有规则，否则新增}
+        name: {type: string, maxLength: 128}
+        signalType: {$ref: "#/components/schemas/FingerprintSignalType"}
+        matchType: {$ref: "#/components/schemas/FingerprintMatchType"}
+        pattern: {type: string, maxLength: 256}
+        deviceType: {type: string, maxLength: 64}
+        vendor: {type: string, maxLength: 64}
+        model: {type: string, maxLength: 64}
+        osType: {type: string, maxLength: 64}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        priority: {type: integer, minimum: 0, maximum: 1000, default: 50}
+        enabled: {type: boolean, default: true}
+      additionalProperties: false
+    FingerprintReviewStatus:
+      type: string
+      enum: [OPEN, CONFIRMED, CORRECTED, DISMISSED]
+    FingerprintReview:
+      type: object
+      required:
+        - reviewId
+        - tenantId
+        - regionId
+        - deviceIdHash
+        - observedType
+        - observedConfidence
+        - status
+        - createdAt
+      properties:
+        reviewId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        deviceId: {type: string, format: uuid}
+        deviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$"}
+        eventId: {type: string, maxLength: 128}
+        fingerprintId: {type: string}
+        observedType: {type: string, maxLength: 64}
+        observedConfidence: {type: number, minimum: 0, maximum: 1}
+        signalType: {type: string, maxLength: 32}
+        signalValue: {type: string, maxLength: 512}
+        status: {$ref: "#/components/schemas/FingerprintReviewStatus"}
+        reviewedType: {type: string, maxLength: 64}
+        reviewedBy: {type: string}
+        reviewNote: {type: string, maxLength: 512}
+        reviewedAt: {type: string, format: date-time, nullable: true}
+        createdAt: {type: string, format: date-time}
+      additionalProperties: false
+    FingerprintReviewList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/FingerprintReview"}
+      additionalProperties: false
+    FingerprintReviewResolveRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision: {type: string, enum: [CONFIRMED, CORRECTED, DISMISSED]}
+        deviceType: {type: string, maxLength: 64, description: CORRECTED 时必填，同步修正设备类型}
+        note: {type: string, maxLength: 512}
+      additionalProperties: false
+    FingerprintTypeAccuracy:
+      type: object
+      required: [deviceType, total, confirmed, corrected, dismissed, open, accuracy]
+      properties:
+        deviceType: {type: string}
+        total: {type: integer, minimum: 0}
+        confirmed: {type: integer, minimum: 0}
+        corrected: {type: integer, minimum: 0}
+        dismissed: {type: integer, minimum: 0}
+        open: {type: integer, minimum: 0}
+        accuracy: {type: number, minimum: 0, maximum: 1}
+      additionalProperties: false
+    FingerprintAccuracy:
+      type: object
+      required:
+        - ruleCount
+        - enabledRuleCount
+        - reviewedCount
+        - confirmedCount
+        - correctedCount
+        - dismissedCount
+        - openReviewCount
+        - accuracy
+        - byDeviceType
+      properties:
+        ruleCount: {type: integer, minimum: 0}
+        enabledRuleCount: {type: integer, minimum: 0}
+        reviewedCount: {type: integer, minimum: 0}
+        confirmedCount: {type: integer, minimum: 0}
+        correctedCount: {type: integer, minimum: 0}
+        dismissedCount: {type: integer, minimum: 0}
+        openReviewCount: {type: integer, minimum: 0}
+        accuracy: {type: number, minimum: 0, maximum: 1}
+        byDeviceType:
+          type: array
+          items: {$ref: "#/components/schemas/FingerprintTypeAccuracy"}
+      additionalProperties: false

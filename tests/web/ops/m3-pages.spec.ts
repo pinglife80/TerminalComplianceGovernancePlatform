@@ -374,14 +374,295 @@ test.describe("M3-12 治理运营页面", () => {
       expect(request?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
     }
   });
+
+  test("@states @security 配置版本管理 OIDC 管理员创建草稿并发布", async ({ page }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/configs", { authMode: "oidc", oidcRoles: ["ADMIN"] });
+
+    await expect(
+      page.getByRole("heading", { name: "配置版本管理", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("table", { name: "配置版本列表", exact: true })).toBeVisible();
+    await expect(page.getByText("INGESTION", { exact: true }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "新建配置草稿", exact: true }).click();
+    await page.getByLabel("配置类型", { exact: true }).fill("detection");
+    await page.getByLabel("作用范围（可选）", { exact: true }).fill("device-group:office");
+    await page
+      .getByLabel("配置正文（JSON 对象，禁止内嵌凭据）", { exact: true })
+      .fill('{"batchSize":200}');
+    await page.getByRole("button", { name: "创建配置草稿", exact: true }).click();
+    await expect(page.getByText(/v2 草稿已创建/)).toBeVisible();
+    const createRequest = captured.find(
+      (item) => item.path === "/api/v1/configs" && item.method === "POST",
+    );
+    expect(createRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(createRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(createRequest?.headers["x-roles"]).toBeUndefined();
+    expect(createRequest?.body).toMatchObject({
+      type: "detection",
+      scope: "device-group:office",
+      rolloutMode: "FULL",
+    });
+
+    await page.getByRole("button", { name: /发\s*布/ }).first().click();
+    await expect(page.getByText(/已写入 config\.publish 审计/)).toBeVisible();
+    const publishRequest = captured.find(
+      (item) => item.method === "POST" && item.path.endsWith(":publish"),
+    );
+    expect(publishRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(publishRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+  });
+
+  test("@states @security 设备资产 OIDC 操作员合并与拆分设备并写入审计", async ({ page }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/devices", { authMode: "oidc" });
+
+    await expect(page.getByRole("heading", { name: "设备资产", exact: true })).toBeVisible();
+    await expect(page.getByRole("table", { name: "设备资产列表", exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "合并/拆分", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("已合并来源（可拆分）", { exact: true })).toBeVisible();
+
+    const sourceHash = "c".repeat(64);
+    await page.getByLabel("来源设备摘要（sourceDeviceIdHash）", { exact: true }).fill(sourceHash);
+    await page.getByLabel("合并原因", { exact: true }).fill("重复资产合并");
+    await page.getByRole("button", { name: "合并到当前设备", exact: true }).click();
+    await expect(page.getByText(/已写入 device\.merge 审计/)).toBeVisible();
+
+    const mergeRequest = captured.find(
+      (item) => item.method === "POST" && item.path.endsWith("/merge"),
+    );
+    expect(mergeRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(mergeRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(mergeRequest?.headers["x-roles"]).toBeUndefined();
+    expect(mergeRequest?.body).toMatchObject({
+      sourceDeviceIdHash: sourceHash,
+      reason: "重复资产合并",
+    });
+
+    await expect(dialog.getByText(/mergeId 44444444-4444-4444-8444-444444444444/)).toBeVisible();
+    await page.getByLabel("拆分原因", { exact: true }).fill("确认不是同一终端");
+    await dialog.getByRole("button", { name: /^拆\s*分$/ }).click();
+    await expect(page.getByText(/已写入 device\.split 审计/)).toBeVisible();
+
+    const splitRequest = captured.find(
+      (item) => item.method === "POST" && item.path.endsWith("/split"),
+    );
+    expect(splitRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(splitRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(splitRequest?.headers["x-roles"]).toBeUndefined();
+    expect(splitRequest?.body).toMatchObject({
+      mergeId: "44444444-4444-4444-8444-444444444444",
+      reason: "确认不是同一终端",
+    });
+  });
+
+  test("@states @security 设备资产 OIDC 操作员抓取配置快照、比对差异并一键恢复", async ({
+    page,
+  }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/devices", { authMode: "oidc" });
+
+    await expect(page.getByRole("heading", { name: "设备资产", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "快照/恢复", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("snap-0123456789abcdef", { exact: true })).toBeVisible();
+
+    await page.getByLabel("快照标签（可选）", { exact: true }).fill("变更前基线");
+    await page.getByLabel("快照原因（可选）", { exact: true }).fill("变更前留档");
+    await dialog.getByRole("button", { name: "抓取当前配置快照", exact: true }).click();
+    await expect(page.getByText(/已写入 device\.config_snapshot\.create 审计/)).toBeVisible();
+
+    const captureRequest = captured.find(
+      (item) => item.method === "POST" && item.path.endsWith("/config-snapshots"),
+    );
+    expect(captureRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(captureRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(captureRequest?.headers["x-roles"]).toBeUndefined();
+    expect(captureRequest?.body).toMatchObject({
+      label: "变更前基线",
+      reason: "变更前留档",
+    });
+
+    await dialog.getByRole("button", { name: "比对当前", exact: true }).click();
+    await expect(dialog.getByText(/新增 1 项、移除 1 项/)).toBeVisible();
+    await expect(dialog.getByText("+ VLAN 999", { exact: true })).toBeVisible();
+    const diffRequest = captured.find(
+      (item) => item.method === "GET" && item.path.endsWith("/diff"),
+    );
+    expect(diffRequest?.path).toContain("/snap-0123456789abcdef/diff");
+
+    await page.getByLabel("恢复原因（可选）", { exact: true }).fill("回退误配置");
+    await dialog.getByRole("button", { name: "一键恢复", exact: true }).click();
+    await expect(page.getByText(/已写入 device\.config_snapshot\.restore 审计/)).toBeVisible();
+    const restoreRequest = captured.find(
+      (item) => item.method === "POST" && item.path.endsWith("/restore"),
+    );
+    expect(restoreRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(restoreRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(restoreRequest?.headers["x-roles"]).toBeUndefined();
+    expect(restoreRequest?.body).toMatchObject({ reason: "回退误配置" });
+  });
+
+  test("@states @security 设备资产 OIDC 操作员管理指纹库并处理误识别复核", async ({ page }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/devices", { authMode: "oidc" });
+
+    await expect(page.getByRole("heading", { name: "设备资产", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "指纹库", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/Windows 10 工作站/)).toBeVisible();
+    await expect(dialog.getByText(/复核准确率 100\.0%/)).toBeVisible();
+
+    await page.getByLabel("规则名称", { exact: true }).fill("JA3 摄像头");
+    await page.getByLabel("信号类型", { exact: true }).selectOption("JA3");
+    await page.getByLabel("匹配模式", { exact: true }).selectOption("PREFIX");
+    await page.getByLabel("匹配模式值", { exact: true }).fill("771,4865");
+    await page.getByLabel("设备类型", { exact: true }).fill("IOT_CAMERA");
+    await page.getByLabel("厂商（可选）", { exact: true }).fill("Hikvision");
+    await page.getByLabel("置信度", { exact: true }).fill("0.95");
+    await page.getByLabel("优先级", { exact: true }).fill("20");
+    await dialog.getByRole("button", { name: "新增指纹规则", exact: true }).click();
+    await expect(page.getByText(/已写入 fingerprint\.upsert 审计/)).toBeVisible();
+
+    const ruleRequest = captured.find(
+      (item) => item.method === "POST" && item.path === "/api/v1/fingerprints",
+    );
+    expect(ruleRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(ruleRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(ruleRequest?.headers["x-roles"]).toBeUndefined();
+    expect(ruleRequest?.body).toMatchObject({
+      name: "JA3 摄像头",
+      signalType: "JA3",
+      matchType: "PREFIX",
+      pattern: "771,4865",
+      deviceType: "IOT_CAMERA",
+      vendor: "Hikvision",
+      confidence: 0.95,
+      priority: 20,
+    });
+
+    await page.getByLabel("纠正设备类型", { exact: true }).fill("LAPTOP");
+    await page.getByLabel("复核备注", { exact: true }).fill("实为笔记本");
+    await dialog.getByRole("button", { name: /^纠\s*正$/ }).click();
+    await expect(page.getByText(/已写入 fingerprint\.review\.resolve 审计/)).toBeVisible();
+
+    const reviewRequest = captured.find(
+      (item) => item.method === "POST" && item.path.endsWith("/resolve"),
+    );
+    expect(reviewRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(reviewRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(reviewRequest?.headers["x-roles"]).toBeUndefined();
+    expect(reviewRequest?.body).toMatchObject({
+      decision: "CORRECTED",
+      deviceType: "LAPTOP",
+      note: "实为笔记本",
+    });
+  });
+
+  test("@states @security 设备资产 OIDC 操作员查看绑定历史并创建 IP 池", async ({ page }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/devices", { authMode: "oidc" });
+
+    await expect(page.getByRole("heading", { name: "设备资产", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "绑定历史", exact: true }).click();
+    const historyDialog = page.getByRole("dialog");
+    await expect(historyDialog).toBeVisible();
+    await expect(historyDialog.getByText("192.0.**.*", { exact: true })).toBeVisible();
+    await expect(historyDialog.getByText("00:00:5E:**:**:**", { exact: true })).toBeVisible();
+    await expect(historyDialog.getByText(/来源 syslog-e2e · 权重 0\.95/)).toBeVisible();
+    await expect(historyDialog.getByText("192.0.2.23", { exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "IP 池", exact: true }).click();
+    const poolDialog = page.getByRole("dialog");
+    await expect(poolDialog).toBeVisible();
+    await expect(poolDialog.getByText("pool-0123456789abcdef", { exact: true })).toBeVisible();
+    await expect(poolDialog.getByText("192.0.2.0/24", { exact: true }).first()).toBeVisible();
+    await page.getByLabel("名称", { exact: true }).fill("访客网段");
+    await page.getByLabel("IPv4 CIDR", { exact: true }).fill("198.51.100.0/24");
+    await page.getByLabel("VLAN（可选）", { exact: true }).fill("30");
+    await page.getByLabel("描述（可选）", { exact: true }).fill("访客终端地址池");
+    await poolDialog.getByRole("button", { name: /创\s*建\s*IP\s*池/ }).click();
+    await expect(page.getByText(/已写入 ip_pool\.create 审计/)).toBeVisible();
+
+    const createRequest = captured.find(
+      (item) => item.method === "POST" && item.path === "/api/v1/ip-pools",
+    );
+    expect(createRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(createRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(createRequest?.headers["x-roles"]).toBeUndefined();
+    expect(createRequest?.body).toMatchObject({
+      name: "访客网段",
+      cidr: "198.51.100.0/24",
+      vlan: "30",
+      description: "访客终端地址池",
+    });
+  });
+
+  test("@states @security 设备资产 OIDC 操作员处理身份冲突队列", async ({ page }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/devices", { authMode: "oidc" });
+
+    await expect(page.getByRole("heading", { name: "设备资产", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "身份冲突", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("sha***ost", { exact: true }).first()).toBeVisible();
+    await expect(dialog.getByText(/来源 controller-1 · 权重 1/)).toBeVisible();
+    await page.getByLabel("处理备注", { exact: true }).fill("确认归属新设备");
+    await dialog.getByRole("button", { name: "确认新归属", exact: true }).click();
+    await expect(page.getByText(/已写入 identity\.conflict\.resolve 审计/)).toBeVisible();
+
+    const resolveRequest = captured.find(
+      (item) => item.method === "POST" && item.path.endsWith("/resolve"),
+    );
+    expect(resolveRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(resolveRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(resolveRequest?.headers["x-roles"]).toBeUndefined();
+    expect(resolveRequest?.body).toMatchObject({
+      decision: "CONFIRMED",
+      note: "确认归属新设备",
+    });
+  });
+});
+
+test.describe("M3 策略治理页面", () => {
+  test("@states @security 策略管理 OIDC 审计员只读并展示优先级与区域绑定", async ({ page }) => {
+    await openMockedPage(page, "/policies", { authMode: "oidc", oidcRoles: ["AUDITOR"] });
+
+    await expect(page.getByRole("heading", { name: "策略管理", exact: true })).toBeVisible();
+    await expect(page.getByRole("table", { name: "策略列表", exact: true })).toBeVisible();
+    await expect(page.getByText("办公区 USB 隔离策略", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("当前角色只读", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "新建策略", exact: true })).toBeDisabled();
+
+    await page.getByRole("button", { name: "查看/编辑", exact: true }).click();
+    await expect(page.getByText(/策略详情：办公区 USB 隔离策略/)).toBeVisible();
+    await expect(
+      page.getByRole("table", { name: "策略区域与设备组绑定", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "编辑策略", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "禁用策略", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "添加绑定", exact: true })).toBeDisabled();
+  });
 });
 
 const AXE_PAGES = [
+  { path: "/policies", title: "策略管理", readyTable: "策略列表" },
+  { path: "/configs", title: "配置版本管理", readyTable: "配置版本列表" },
   { path: "/lists", title: "名单管理", readyTable: "名单列表" },
   { path: "/federation", title: "区域态势与联邦聚合", readyText: "查询条件" },
   { path: "/autonomy", title: "区域自治对账", readyText: "对账状态总览" },
   { path: "/reports", title: "运营报表与订阅", readyTable: "报表订阅列表" },
   { path: "/access", title: "用户与权限管理", readyTable: "角色权限矩阵", oidcRoles: ["ADMIN"] },
+  { path: "/settings", title: "系统设置", readyTable: "区域治理配置" },
+  { path: "/datasources", title: "数据源与采集任务", readyTable: "数据源列表" },
 ] as const;
 
 for (const target of AXE_PAGES) {

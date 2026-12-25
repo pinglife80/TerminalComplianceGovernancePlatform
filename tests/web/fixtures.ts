@@ -147,6 +147,161 @@ function device() {
   };
 }
 
+function deviceMergeFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    mergeId: "44444444-4444-4444-8444-444444444444",
+    targetDeviceIdHash: DEVICE_ID_HASH,
+    sourceDeviceIdHash: "c".repeat(64),
+    status: "MERGED",
+    movedHistoryCount: 2,
+    movedResultCount: 3,
+    reason: "重复资产合并",
+    createdBy: "oidc-operator-001",
+    createdAt: NOW,
+    ...overrides,
+  };
+}
+
+function deviceConfigSnapshotFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    snapshotId: "snap-0123456789abcdef",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    deviceIdHash: DEVICE_ID_HASH,
+    label: "变更前基线",
+    reason: "变更前留档",
+    source: "MANUAL",
+    entries: [{ action: "DENY", value: "192.0.2.0/24" }],
+    entryCount: 1,
+    checksum: "d".repeat(64),
+    capturedBy: "oidc-operator-001",
+    capturedAt: NOW,
+    ...overrides,
+  };
+}
+
+function deviceIdentityBindingFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    field: "ip",
+    valueMasked: "192.0.**.*",
+    source: "syslog-e2e",
+    weight: 0.9,
+    observedAt: NOW,
+    ...overrides,
+  };
+}
+
+function ipPoolFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    poolId: "pool-0123456789abcdef",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "办公网段",
+    cidr: "192.0.2.0/24",
+    vlan: "20",
+    description: "办公终端地址池",
+    totalAddresses: 254,
+    usedAddresses: 2,
+    utilization: 0.0079,
+    createdBy: "oidc-operator-001",
+    createdAt: NOW,
+    updatedBy: "oidc-operator-001",
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function identityConflictFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    conflictId: "77777777-7777-4777-8777-777777777777",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    deviceIdHash: DEVICE_ID_HASH,
+    conflictingDeviceIdHash: "c".repeat(64),
+    field: "hostname",
+    valueMasked: "sha***ost",
+    source: "controller-1",
+    weight: 1,
+    observedAt: NOW,
+    status: "OPEN",
+    note: "",
+    createdAt: NOW,
+    ...overrides,
+  };
+}
+
+function fingerprintRuleFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    fingerprintId: "fp-0123456789abcdef",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "Windows 10 工作站",
+    signalType: "UA",
+    matchType: "CONTAINS",
+    pattern: "Windows NT 10.0",
+    deviceType: "WORKSTATION",
+    vendor: "Microsoft",
+    model: "",
+    osType: "Windows",
+    confidence: 0.55,
+    priority: 90,
+    enabled: true,
+    version: 1,
+    createdBy: "oidc-operator-001",
+    createdAt: NOW,
+    updatedBy: "oidc-operator-001",
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function fingerprintReviewFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    reviewId: "66666666-6666-4666-8666-666666666666",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    deviceId: "55555555-5555-4555-8555-555555555555",
+    deviceIdHash: DEVICE_ID_HASH,
+    eventId: "evt-fp-e2e-1",
+    fingerprintId: "fp-0123456789abcdef",
+    observedType: "WORKSTATION",
+    observedConfidence: 0.55,
+    signalType: "UA",
+    signalValue: "Mozilla/5.0 (Windows NT 10.0)",
+    status: "OPEN",
+    reviewedType: "",
+    reviewedBy: "",
+    reviewNote: "",
+    createdAt: NOW,
+    ...overrides,
+  };
+}
+
+function fingerprintAccuracyFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    ruleCount: 1,
+    enabledRuleCount: 1,
+    reviewedCount: 1,
+    confirmedCount: 1,
+    correctedCount: 0,
+    dismissedCount: 0,
+    openReviewCount: 0,
+    accuracy: 1,
+    byDeviceType: [
+      {
+        deviceType: "WORKSTATION",
+        total: 1,
+        confirmed: 1,
+        corrected: 0,
+        dismissed: 0,
+        open: 0,
+        accuracy: 1,
+      },
+    ],
+    ...overrides,
+  };
+}
+
 function complianceResult() {
   return {
     resultId: RESULT_ID,
@@ -155,6 +310,7 @@ function complianceResult() {
     deviceIdHash: DEVICE_ID_HASH,
     verdict: "FAIL",
     riskLevel: "HIGH",
+    riskScore: 6.5,
     ruleId: RULE_ID,
     ruleVersion: "1",
     matchedEvidence: ["未授权 USB 存储接入"],
@@ -349,6 +505,12 @@ function accessOverviewFixture(regionId: string) {
     "device:read",
     "rule:read",
     "policy:read",
+    "node:read",
+    "tenant:read",
+    "region:read",
+    "config:read",
+    "datasource:read",
+    "task:read",
     "list:read",
     "enforcement:read",
     "alert:read",
@@ -365,6 +527,9 @@ function accessOverviewFixture(regionId: string) {
     "alert:write",
     "false_positive:write",
     "report:write",
+    "datasource:write",
+    "task:write",
+    "control:emergency_stop",
   ];
   const auditorPermissions = [...viewerPermissions, "audit:export", "report:export"];
   const adminPermissions = [
@@ -373,6 +538,10 @@ function accessOverviewFixture(regionId: string) {
       ...auditorPermissions,
       "rule:write",
       "policy:write",
+      "node:write",
+      "tenant:write",
+      "region:write",
+      "config:write",
       "audit:archive",
       "audit:archive:delete",
       "auth:breakglass",
@@ -600,6 +769,166 @@ function ruleRelease() {
   };
 }
 
+const POLICY_ID = "pol-e2e-001";
+
+function regionGovernanceFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "上海园区",
+    timezone: "Asia/Shanghai",
+    dataRetentionDays: 365,
+    crossBorderPolicy: "DENY",
+    status: "ACTIVE",
+    createdBy: "oidc-admin-001",
+    updatedBy: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function datasourceFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    datasourceId: "ds-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "边界 HTTP 拉取",
+    protocol: "HTTP_PULL",
+    mode: "PULL",
+    endpoint: "https://ingest.example.test/events",
+    sourceId: "src-http-1",
+    description: "E2E 演示数据源",
+    ratePerSecond: 100,
+    burst: 200,
+    maxInFlight: 16,
+    config: { format: "json" },
+    enabled: true,
+    createdBy: "oidc-operator-001",
+    updatedBy: "oidc-operator-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function collectionTaskFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    taskId: "task-e2e-001",
+    datasourceId: "ds-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    name: "每五分钟拉取",
+    enabled: true,
+    cron: "*/5 * * * *",
+    timezone: "Asia/Shanghai",
+    batchParams: { limit: "100" },
+    nextRunAt: NOW,
+    lastRunAt: null,
+    lastStatus: "",
+    createdBy: "oidc-operator-001",
+    updatedBy: "oidc-operator-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function taskRunFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    runId: "run-e2e-001",
+    taskId: "task-e2e-001",
+    datasourceId: "ds-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    trigger: "MANUAL",
+    status: "FAILED",
+    attempt: 1,
+    startedAt: NOW,
+    finishedAt: NOW,
+    durationMs: 12,
+    eventsIngested: 0,
+    summary: "拉取失败（上游非 2xx）",
+    errorCode: "INGEST_PULL_HTTP_ERROR",
+    errorMessage: "上游返回 HTTP 500",
+    actor: "oidc-operator-001",
+    ...overrides,
+  };
+}
+
+function configVersionFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    configId: "cfg-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    type: "INGESTION",
+    scope: `region:${REGION_ID}`,
+    version: 1,
+    checksum: HASH,
+    contentRef: "config://cfg-e2e-001/v1",
+    content: { batchSize: 100, format: "json" },
+    rolloutMode: "FULL",
+    canaryPercent: null,
+    effectiveFrom: null,
+    effectiveUntil: null,
+    status: "DRAFT",
+    createdBy: "oidc-admin-001",
+    publishedBy: null,
+    publishedAt: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function tenantGovernanceFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    tenantId: TENANT_ID,
+    name: "华东制造集团",
+    status: "ACTIVE",
+    regions: [regionGovernanceFixture()],
+    createdBy: "oidc-admin-001",
+    updatedBy: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function policyRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    policyId: POLICY_ID,
+    tenantId: TENANT_ID,
+    name: "办公区 USB 隔离策略",
+    description: "办公区 USB 违规接入统一隔离",
+    priority: 10,
+    actionType: "QUARANTINE",
+    actionTarget: "vlan-999",
+    requireApproval: false,
+    matchRuleIds: [RULE_ID],
+    matchRiskLevels: ["HIGH"],
+    status: "ACTIVE",
+    bindings: [
+      {
+        regionId: REGION_ID,
+        deviceGroup: "*",
+        effectiveFrom: null,
+        effectiveUntil: null,
+      },
+    ],
+    createdBy: "oidc-admin-001",
+    updatedBy: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 2,
+    ...overrides,
+  };
+}
+
 const LIST_ID = "lst-e2e-001";
 const LIST_ENTRY_ID = "ent-e2e-001";
 
@@ -744,6 +1073,37 @@ function autonomyStatus(empty = false) {
           },
         ],
     bufferedEvents: empty ? 0 : 3,
+  };
+}
+
+function emergencyStopStatus(enabled = false) {
+  const item = {
+    stopId: "stop-e2e-001",
+    scope: "REGION",
+    regionId: REGION_ID,
+    deviceGroup: "",
+    enabled,
+    reason: "E2E 急停演练",
+    approvalId: "CHG-2026-E2E",
+    approvedBy: "reviewer-e2e",
+    actor: "oidc-admin-001",
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 1,
+  };
+  return {
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    items: [item],
+    effective: {
+      tenantId: TENANT_ID,
+      regionId: REGION_ID,
+      stopped: enabled,
+      global: false,
+      region: enabled,
+      deviceGroups: [],
+      updatedAt: enabled ? NOW : null,
+    },
   };
 }
 
@@ -914,6 +1274,7 @@ function successBody(path: string, url: URL, empty: boolean, auditRecorded: bool
   }
   if (path === "/api/v1/actions") return pageBody(empty ? [] : [action(), pendingAction()]);
   if (path === "/api/v1/alerts") return pageBody(empty ? [] : [alert()]);
+  if (path === "/api/v1/alert-maintenance-windows") return { items: [], total: 0 };
   if (path === "/api/v1/audit") {
     return {
       records: empty ? [] : [auditRecord()],
@@ -978,6 +1339,38 @@ function successBody(path: string, url: URL, empty: boolean, auditRecorded: bool
     };
   }
   if (path === "/api/v1/rules:releases") return empty ? [] : [ruleRelease()];
+  if (path === "/api/v1/policies") return pageBody(empty ? [] : [policyRecord()]);
+  if (path === "/api/v1/configs") {
+    return pageBody(empty ? [] : [configVersionFixture()]);
+  }
+  const deviceMergesPathSuccess = path.match(/^\/api\/v1\/devices\/[0-9a-f]{64}\/merges$/);
+  if (deviceMergesPathSuccess) {
+    return { items: empty ? [] : [deviceMergeFixture()] };
+  }
+  if (path === "/api/v1/datasources") {
+    return pageBody(empty ? [] : [datasourceFixture()]);
+  }
+  const datasourceTasksPath = path.match(/^\/api\/v1\/datasources\/([^/]+)\/tasks$/);
+  if (datasourceTasksPath) {
+    const datasourceId = decodeURIComponent(datasourceTasksPath[1]);
+    return pageBody(empty ? [] : [collectionTaskFixture({ datasourceId })]);
+  }
+  const taskRunsPath = path.match(/^\/api\/v1\/tasks\/([^/]+)\/runs$/);
+  if (taskRunsPath) {
+    const taskId = decodeURIComponent(taskRunsPath[1]);
+    return pageBody(empty ? [] : [taskRunFixture({ taskId })]);
+  }
+  if (path === "/api/v1/tenants") {
+    return {
+      items: empty ? [] : [tenantGovernanceFixture()],
+      page: 1,
+      pageSize: 20,
+      total: empty ? 0 : 1,
+    };
+  }
+  if (path.startsWith("/api/v1/regions/") && !path.includes("/autonomy/")) {
+    return regionGovernanceFixture();
+  }
   if (path === "/api/v1/rules:desired-state") {
     return {
       tenantId: TENANT_ID,
@@ -1013,6 +1406,7 @@ function successBody(path: string, url: URL, empty: boolean, auditRecorded: bool
         ];
   }
   if (path === "/api/v1/rules:validate") return { valid: true, errors: [] };
+  if (path === "/api/v1/control/emergency-stop") return emergencyStopStatus(false);
   if (path === "/api/v1/bff/runtime") return runtime(empty);
   if (path.endsWith("/sensitive")) {
     return {
@@ -1100,6 +1494,277 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
     const method = request.method();
     const headers = request.headers();
     options.onRequest?.(path, headers["x-roles"], headers, method);
+
+    if (path === "/api/v1/configs" && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [], page: 1, pageSize: 100, total: 0 }
+          : { items: [configVersionFixture()], page: 1, pageSize: 100, total: 1 },
+      );
+      return;
+    }
+    if (path === "/api/v1/configs" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(
+        route,
+        201,
+        configVersionFixture({
+          configId: "cfg-e2e-new",
+          type: String(body.type ?? "INGESTION").toUpperCase(),
+          scope: String(body.scope ?? `region:${REGION_ID}`),
+          version: 2,
+          contentRef: "config://cfg-e2e-new/v2",
+          content: body.content ?? {},
+          rolloutMode: String(body.rolloutMode ?? "FULL"),
+          canaryPercent: body.canaryPercent ?? null,
+          effectiveFrom: body.effectiveFrom ?? null,
+          effectiveUntil: body.effectiveUntil ?? null,
+          status: "DRAFT",
+        }),
+      );
+      return;
+    }
+    const configPublishPath = path.match(/^\/api\/v1\/configs\/([^/]+):publish$/);
+    if (configPublishPath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      await fulfill(
+        route,
+        200,
+        configVersionFixture({
+          configId: decodeURIComponent(configPublishPath[1]),
+          status: "PUBLISHED",
+          publishedBy: "oidc-admin-001",
+          publishedAt: NOW,
+        }),
+      );
+      return;
+    }
+    if (path === "/api/v1/datasources" && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [], page: 1, pageSize: 50, total: 0 }
+          : { items: [datasourceFixture()], page: 1, pageSize: 50, total: 1 },
+      );
+      return;
+    }
+    if (path === "/api/v1/datasources" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(
+        route,
+        201,
+        datasourceFixture({
+          datasourceId: "ds-e2e-new",
+          name: String(body.name ?? "新数据源"),
+          protocol: String(body.protocol ?? "SYSLOG"),
+          mode: String(body.mode ?? "PUSH"),
+          endpoint: String(body.endpoint ?? ""),
+          sourceId: String(body.sourceId ?? "ds-e2e-new"),
+          description: String(body.description ?? ""),
+          ratePerSecond: Number(body.ratePerSecond ?? 1000),
+          burst: Number(body.burst ?? 1000),
+          maxInFlight: Number(body.maxInFlight ?? 256),
+          config: body.config ?? {},
+        }),
+      );
+      return;
+    }
+    const datasourceTestPath = path.match(/^\/api\/v1\/datasources\/([^/]+)\/test$/);
+    if (datasourceTestPath && method === "POST") {
+      await fulfill(route, 200, {
+        datasourceId: decodeURIComponent(datasourceTestPath[1]),
+        protocol: "HTTP_PULL",
+        mode: "PULL",
+        reachable: true,
+        statusCode: 200,
+        latencyMs: 12,
+        message: "连通性测试通过",
+        testedAt: NOW,
+      });
+      return;
+    }
+    const datasourceTasksPath = path.match(/^\/api\/v1\/datasources\/([^/]+)\/tasks$/);
+    if (datasourceTasksPath && method === "GET") {
+      const datasourceId = decodeURIComponent(datasourceTasksPath[1]);
+      await fulfill(route, 200, {
+        items: mode === "empty" ? [] : [collectionTaskFixture({ datasourceId })],
+        page: 1,
+        pageSize: 50,
+        total: mode === "empty" ? 0 : 1,
+      });
+      return;
+    }
+    if (datasourceTasksPath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const datasourceId = decodeURIComponent(datasourceTasksPath[1]);
+      await fulfill(
+        route,
+        201,
+        collectionTaskFixture({
+          datasourceId,
+          taskId: "task-e2e-new",
+          name: String(body.name ?? "新任务"),
+          cron: String(body.cron ?? "*/5 * * * *"),
+          timezone: String(body.timezone ?? "UTC"),
+          batchParams: body.batchParams ?? {},
+        }),
+      );
+      return;
+    }
+    const taskRunPath = path.match(/^\/api\/v1\/tasks\/([^/]+):run$/);
+    if (taskRunPath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      await fulfill(
+        route,
+        200,
+        taskRunFixture({
+          taskId: decodeURIComponent(taskRunPath[1]),
+          status: "SUCCEEDED",
+          eventsIngested: 5,
+          summary: "拉取成功，解析 5 条记录",
+          errorCode: undefined,
+          errorMessage: undefined,
+        }),
+      );
+      return;
+    }
+    const taskRunsPath = path.match(/^\/api\/v1\/tasks\/([^/]+)\/runs$/);
+    if (taskRunsPath && method === "GET") {
+      const taskId = decodeURIComponent(taskRunsPath[1]);
+      await fulfill(route, 200, {
+        items: mode === "empty" ? [] : [taskRunFixture({ taskId })],
+        page: 1,
+        pageSize: 50,
+        total: mode === "empty" ? 0 : 1,
+      });
+      return;
+    }
+    const taskRetryPath = path.match(/^\/api\/v1\/tasks\/([^/]+)\/runs\/([^/]+):retry$/);
+    if (taskRetryPath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      await fulfill(
+        route,
+        200,
+        taskRunFixture({
+          taskId: decodeURIComponent(taskRetryPath[1]),
+          runId: "run-e2e-retried",
+          trigger: "RETRY",
+          status: "SUCCEEDED",
+          attempt: 2,
+          retryOf: decodeURIComponent(taskRetryPath[2]),
+          eventsIngested: 3,
+          summary: "重试拉取成功，解析 3 条记录",
+          errorCode: undefined,
+          errorMessage: undefined,
+        }),
+      );
+      return;
+    }
+    if (path === "/api/v1/tenants" && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [], page: 1, pageSize: 20, total: 0 }
+          : { items: [tenantGovernanceFixture()], page: 1, pageSize: 20, total: 1 },
+      );
+      return;
+    }
+    if (path === "/api/v1/tenants" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const region = regionGovernanceFixture({
+        name: String(body.regionName ?? body.name ?? "上海园区"),
+        timezone: String(body.timezone ?? "UTC"),
+        dataRetentionDays: Number(body.dataRetentionDays ?? 365),
+        crossBorderPolicy: String(body.crossBorderPolicy ?? "DENY"),
+      });
+      await fulfill(route, 201, tenantGovernanceFixture({ name: String(body.name ?? "租户"), regions: [region] }));
+      return;
+    }
+    if (/^\/api\/v1\/regions\/[^/]+$/.test(path) && method === "PATCH") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const base = regionGovernanceFixture();
+      await fulfill(route, 200, {
+        ...base,
+        name: String(body.name ?? base.name),
+        timezone: String(body.timezone ?? base.timezone),
+        dataRetentionDays: Number(body.dataRetentionDays ?? base.dataRetentionDays),
+        crossBorderPolicy: String(body.crossBorderPolicy ?? base.crossBorderPolicy),
+        status: String(body.status ?? base.status),
+        updatedBy: "oidc-admin-001",
+        version: base.version + 1,
+      });
+      return;
+    }
+    if (/^\/api\/v1\/regions\/[^/]+$/.test(path) && method === "GET") {
+      await fulfill(route, 200, regionGovernanceFixture());
+      return;
+    }
+
+    if (path === "/api/v1/control/emergency-stop") {
+      if (method === "GET") {
+        await fulfill(route, 200, emergencyStopStatus(false));
+        return;
+      }
+      if (method === "POST") {
+        const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+        const enabled = Boolean(body.enabled);
+        const status = emergencyStopStatus(enabled);
+        status.items[0].scope = String(body.scope ?? "REGION");
+        status.items[0].deviceGroup = String(body.deviceGroup ?? "");
+        status.items[0].reason = String(body.reason ?? "");
+        status.items[0].approvalId = String(body.approvalId ?? "");
+        status.items[0].approvedBy = String(body.secondApprover ?? "");
+        status.effective.global = enabled && body.scope === "GLOBAL";
+        status.effective.region = enabled && body.scope === "REGION";
+        status.effective.deviceGroups =
+          enabled && body.scope === "DEVICE_GROUP" && body.deviceGroup
+            ? [String(body.deviceGroup)]
+            : [];
+        await fulfill(route, 200, status);
+        return;
+      }
+    }
 
     if (path.startsWith("/api/v1/auth/")) {
       if (path === "/api/v1/auth/session" && method === "GET") {
@@ -1572,6 +2237,86 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
       return;
     }
 
+    if (path === "/api/v1/policies" && method === "GET") {
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [policyRecord()]));
+      return;
+    }
+    if (path === "/api/v1/policies" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(route, 201, {
+        ...policyRecord(),
+        policyId: "pol-e2e-new",
+        name: body.name ?? "新建策略",
+        description: body.description ?? "",
+        priority: body.priority ?? 100,
+        actionType: body.actionType ?? "INHERIT",
+        actionTarget: body.actionTarget ?? "",
+        requireApproval: body.requireApproval ?? null,
+        matchRuleIds: body.matchRuleIds ?? [],
+        matchRiskLevels: body.matchRiskLevels ?? [],
+        status: body.status ?? "ACTIVE",
+        version: 1,
+      });
+      return;
+    }
+    const policyDetailMatch = path.match(/^\/api\/v1\/policies\/([^/]+)$/);
+    if (policyDetailMatch && method === "PUT") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const base = policyRecord({ policyId: decodeURIComponent(policyDetailMatch[1]) });
+      await fulfill(route, 200, {
+        ...base,
+        name: body.name ?? base.name,
+        description: body.description ?? base.description,
+        priority: body.priority ?? base.priority,
+        actionType: body.actionType ?? base.actionType,
+        actionTarget: body.actionTarget ?? base.actionTarget,
+        requireApproval: body.requireApproval ?? null,
+        matchRuleIds: body.matchRuleIds ?? [],
+        matchRiskLevels: body.matchRiskLevels ?? [],
+        status: body.status ?? base.status,
+        version: base.version + 1,
+        updatedAt: NOW,
+      });
+      return;
+    }
+    const policyBindingMatch = path.match(/^\/api\/v1\/policies\/([^/]+)\/bindings$/);
+    if (policyBindingMatch && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const base = policyRecord({ policyId: decodeURIComponent(policyBindingMatch[1]) });
+      const deviceGroup = String(body.deviceGroup ?? "*");
+      await fulfill(route, 200, {
+        ...base,
+        bindings: [
+          ...(base.bindings as Record<string, unknown>[]).filter(
+            (item) => item.deviceGroup !== deviceGroup,
+          ),
+          {
+            regionId: String(body.regionId ?? REGION_ID),
+            deviceGroup,
+            effectiveFrom: body.effectiveFrom ?? null,
+            effectiveUntil: body.effectiveUntil ?? null,
+          },
+        ],
+        version: base.version + 1,
+        updatedAt: NOW,
+      });
+      return;
+    }
     if (path === "/api/v1/lists" && method === "GET") {
       await fulfill(route, 200, pageBody(mode === "empty" ? [] : [listRecord()]));
       return;
@@ -1745,6 +2490,306 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         confirmedBy: "oidc-admin-001",
         confirmedAt: NOW,
       });
+      return;
+    }
+    if (path === "/api/v1/fingerprints" && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [] }
+          : { items: [fingerprintRuleFixture()] },
+      );
+      return;
+    }
+    if (path === "/api/v1/fingerprints" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(
+        route,
+        200,
+        fingerprintRuleFixture({
+          fingerprintId: String(body.fingerprintId ?? "fp-0123456789abcdef"),
+          name: String(body.name ?? ""),
+          signalType: String(body.signalType ?? "UA"),
+          matchType: String(body.matchType ?? "CONTAINS"),
+          pattern: String(body.pattern ?? ""),
+          deviceType: String(body.deviceType ?? ""),
+          vendor: String(body.vendor ?? ""),
+          confidence: Number(body.confidence ?? 0.8),
+          priority: Number(body.priority ?? 50),
+          enabled: body.enabled === undefined ? true : Boolean(body.enabled),
+          version: body.fingerprintId ? 2 : 1,
+        }),
+      );
+      return;
+    }
+    if (path === "/api/v1/fingerprints/accuracy" && method === "GET") {
+      await fulfill(route, 200, fingerprintAccuracyFixture());
+      return;
+    }
+    if (path === "/api/v1/fingerprint-reviews" && method === "GET") {
+      const status = url.searchParams.get("status");
+      await fulfill(
+        route,
+        200,
+        mode === "empty" || (status && status !== "OPEN")
+          ? { items: [] }
+          : { items: [fingerprintReviewFixture()] },
+      );
+      return;
+    }
+    const fingerprintReviewResolvePath = path.match(
+      /^\/api\/v1\/fingerprint-reviews\/([0-9a-f-]{36})\/resolve$/,
+    );
+    if (fingerprintReviewResolvePath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const decision = String(body.decision ?? "CONFIRMED");
+      await fulfill(
+        route,
+        200,
+        fingerprintReviewFixture({
+          reviewId: fingerprintReviewResolvePath[1],
+          status: decision,
+          reviewedType:
+            decision === "CORRECTED"
+              ? String(body.deviceType ?? "")
+              : decision === "CONFIRMED"
+                ? "WORKSTATION"
+                : "",
+          reviewedBy: "oidc-operator-001",
+          reviewNote: String(body.note ?? ""),
+          reviewedAt: NOW,
+        }),
+      );
+      return;
+    }
+    if (path === "/api/v1/identity-conflicts" && method === "GET") {
+      const status = url.searchParams.get("status");
+      const conflict = identityConflictFixture();
+      await fulfill(
+        route,
+        200,
+        {
+          items: !status || status === conflict.status ? [conflict] : [],
+        },
+      );
+      return;
+    }
+    const identityConflictResolvePath = path.match(
+      /^\/api\/v1\/identity-conflicts\/([0-9a-f-]{36})\/resolve$/,
+    );
+    if (identityConflictResolvePath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const decision = String(body.decision ?? "CONFIRMED");
+      await fulfill(
+        route,
+        200,
+        identityConflictFixture({
+          conflictId: identityConflictResolvePath[1],
+          status: decision,
+          note: String(body.note ?? ""),
+          resolvedBy: "oidc-operator-001",
+          resolvedAt: NOW,
+        }),
+      );
+      return;
+    }
+    const deviceIdentitiesPath = path.match(/^\/api\/v1\/devices\/([0-9a-f]{64})\/identities$/);
+    if (deviceIdentitiesPath && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [] }
+          : {
+              items: [
+                deviceIdentityBindingFixture({
+                  field: "hostname",
+                  valueMasked: "FIN-***-01",
+                  source: "dhcp-snoop",
+                  weight: 0.8,
+                }),
+                deviceIdentityBindingFixture(),
+                deviceIdentityBindingFixture({
+                  field: "mac",
+                  valueMasked: "00:00:5E:**:**:**",
+                  source: "syslog-e2e",
+                  weight: 0.95,
+                }),
+              ],
+            },
+      );
+      return;
+    }
+    if (path === "/api/v1/ip-pools" && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty" ? { items: [] } : { items: [ipPoolFixture()] },
+      );
+      return;
+    }
+    if (path === "/api/v1/ip-pools" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const cidr = String(body.cidr ?? "192.0.2.0/24");
+      const prefix = Number(cidr.split("/")[1] ?? "24");
+      const total = prefix >= 31 ? 2 ** (32 - prefix) : 2 ** (32 - prefix) - 2;
+      await fulfill(
+        route,
+        201,
+        ipPoolFixture({
+          poolId: "pool-fedcba9876543210",
+          name: String(body.name ?? ""),
+          cidr,
+          vlan: String(body.vlan ?? ""),
+          description: String(body.description ?? ""),
+          totalAddresses: total,
+          usedAddresses: 0,
+          utilization: 0,
+        }),
+      );
+      return;
+    }
+    const deviceSnapshotsPath = path.match(
+      /^\/api\/v1\/devices\/([0-9a-f]{64})\/config-snapshots$/,
+    );
+    if (deviceSnapshotsPath && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [] }
+          : { items: [deviceConfigSnapshotFixture({ deviceIdHash: deviceSnapshotsPath[1] })] },
+      );
+      return;
+    }
+    if (deviceSnapshotsPath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(
+        route,
+        201,
+        deviceConfigSnapshotFixture({
+          deviceIdHash: deviceSnapshotsPath[1],
+          label: String(body.label ?? ""),
+          reason: String(body.reason ?? ""),
+        }),
+      );
+      return;
+    }
+    const deviceSnapshotDiffPath = path.match(
+      /^\/api\/v1\/devices\/([0-9a-f]{64})\/config-snapshots\/(snap-[0-9a-f]{16})\/diff$/,
+    );
+    if (deviceSnapshotDiffPath && method === "GET") {
+      await fulfill(route, 200, {
+        snapshotId: deviceSnapshotDiffPath[2],
+        deviceIdHash: deviceSnapshotDiffPath[1],
+        against: url.searchParams.get("against") ?? "current",
+        baseChecksum: "d".repeat(64),
+        targetChecksum: "e".repeat(64),
+        identical: false,
+        added: [{ action: "VLAN", value: "999" }],
+        removed: [{ action: "DENY", value: "192.0.2.0/24" }],
+      });
+      return;
+    }
+    const deviceSnapshotRestorePath = path.match(
+      /^\/api\/v1\/devices\/([0-9a-f]{64})\/config-snapshots\/(snap-[0-9a-f]{16})\/restore$/,
+    );
+    if (deviceSnapshotRestorePath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(route, 200, {
+        snapshotId: deviceSnapshotRestorePath[2],
+        deviceIdHash: deviceSnapshotRestorePath[1],
+        preRestoreSnapshotId: "snap-fedcba9876543210",
+        checksum: "d".repeat(64),
+        entryCount: 1,
+        verified: true,
+        reason: String(body.reason ?? ""),
+        restoredBy: "oidc-operator-001",
+        restoredAt: NOW,
+      });
+      return;
+    }
+    const deviceMergesPath = path.match(/^\/api\/v1\/devices\/([0-9a-f]{64})\/merges$/);
+    if (deviceMergesPath && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [] }
+          : { items: [deviceMergeFixture({ targetDeviceIdHash: deviceMergesPath[1] })] },
+      );
+      return;
+    }
+    const deviceMergePath = path.match(/^\/api\/v1\/devices\/([0-9a-f]{64})\/merge$/);
+    if (deviceMergePath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(
+        route,
+        200,
+        deviceMergeFixture({
+          targetDeviceIdHash: deviceMergePath[1],
+          sourceDeviceIdHash: String(body.sourceDeviceIdHash ?? "c".repeat(64)),
+          reason: String(body.reason ?? ""),
+        }),
+      );
+      return;
+    }
+    const deviceSplitPath = path.match(/^\/api\/v1\/devices\/([0-9a-f]{64})\/split$/);
+    if (deviceSplitPath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      await fulfill(
+        route,
+        200,
+        deviceMergeFixture({
+          targetDeviceIdHash: deviceSplitPath[1],
+          mergeId: String(body.mergeId ?? "44444444-4444-4444-8444-444444444444"),
+          status: "SPLIT",
+          splitBy: "oidc-operator-001",
+          splitReason: String(body.reason ?? ""),
+          splitAt: NOW,
+        }),
+      );
       return;
     }
     if (

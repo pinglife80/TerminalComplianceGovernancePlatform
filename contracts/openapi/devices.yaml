@@ -52,9 +52,283 @@ paths:
         "422": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
         "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/identities:
+    get:
+      operationId: listDeviceIdentities
+      tags: [devices]
+      summary: 查询设备 IP/MAC/主机名绑定历史（FR-IDN-04，仅返回 L3 掩码值）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+      responses:
+        "200":
+          description: 绑定历史（按观测时间倒序，仅掩码值）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceIdentityBindingList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/identity-conflicts:
+    get:
+      operationId: listIdentityConflicts
+      tags: [devices]
+      summary: 查询跨设备身份冲突待确认队列（FR-IDN-02，仅返回 L3 掩码）
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: {type: string, enum: [OPEN, CONFIRMED, DISMISSED]}
+      responses:
+        "200":
+          description: 身份冲突列表（OPEN 优先，按观测时间倒序）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/IdentityConflictList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/identity-conflicts/{conflictId}/resolve:
+    post:
+      operationId: resolveIdentityConflict
+      tags: [devices]
+      summary: 人工确认或忽略身份冲突（FR-IDN-02，需 device:write 并写 identity.conflict.resolve 审计）
+      parameters:
+        - {name: conflictId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/IdentityConflictResolveRequest"}
+      responses:
+        "200":
+          description: 冲突已处理
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/IdentityConflict"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/ip-pools:
+    get:
+      operationId: listIPPools
+      tags: [devices]
+      summary: 查询区域 IP 池与利用率（FR-IDN-04）
+      responses:
+        "200":
+          description: 区域 IP 池列表
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/IPPoolList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createIPPool
+      tags: [devices]
+      summary: 创建区域 IPv4 IP 池（FR-IDN-04，需 device:write 并写 ip_pool.create 审计）
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/IPPoolCreateRequest"}
+      responses:
+        "201":
+          description: IP 池已创建
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/IPPool"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/merges:
+    get:
+      operationId: listDeviceMerges
+      tags: [devices]
+      summary: 查询目标设备的合并/拆分记录（FR-IDN-01）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+      responses:
+        "200":
+          description: 合并/拆分记录列表（含已拆分历史）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceMergeHistoryPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/merge:
+    post:
+      operationId: mergeDevice
+      tags: [devices]
+      summary: 人工合并重复设备（FR-IDN-01，需 device:write 并写 device.merge 审计）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DeviceIdentityMergeRequest"}
+      responses:
+        "200":
+          description: 合并成功（移动身份历史与检测结果、来源软删除并记录别名）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceMergeOperation"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/split:
+    post:
+      operationId: splitDevice
+      tags: [devices]
+      summary: 拆分已合并设备（FR-IDN-01，需 device:write 并写 device.split 审计）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DeviceIdentityMergeRequest"}
+      responses:
+        "200":
+          description: 拆分成功（从快照恢复来源设备并回迁身份历史与检测结果）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceMergeOperation"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/config-snapshots:
+    get:
+      operationId: listDeviceConfigSnapshots
+      tags: [devices]
+      summary: 查询设备配置快照列表（FR-ENF-07，需 enforcement:read）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+      responses:
+        "200":
+          description: 设备配置快照列表（按抓取时间倒序）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceConfigSnapshotList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createDeviceConfigSnapshot
+      tags: [devices]
+      summary: 抓取设备当前配置快照（FR-ENF-07，需 enforcement:execute 并写 device.config_snapshot.create 审计）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DeviceConfigSnapshotCreateRequest"}
+      responses:
+        "201":
+          description: 快照已抓取并保存
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceConfigSnapshot"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/config-snapshots/{snapshotId}/diff:
+    get:
+      operationId: diffDeviceConfigSnapshot
+      tags: [devices]
+      summary: 比对设备配置快照与当前状态或另一快照（FR-ENF-07，需 enforcement:read）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+        - {name: snapshotId, in: path, required: true, schema: {type: string, pattern: "^snap-[0-9a-f]{16}$"}}
+        - {name: against, in: query, required: false, schema: {type: string, pattern: "^(current|snap-[0-9a-f]{16})$", default: current}}
+      responses:
+        "200":
+          description: 快照差异（added 为目标较基线新增，removed 为基线较目标缺失）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceConfigSnapshotDiff"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /api/v1/devices/{deviceIdHash}/config-snapshots/{snapshotId}/restore:
+    post:
+      operationId: restoreDeviceConfigSnapshot
+      tags: [devices]
+      summary: 一键恢复设备配置到指定快照（FR-ENF-07，需 enforcement:execute 并写 device.config_snapshot.restore 审计）
+      parameters:
+        - {name: deviceIdHash, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{64}$"}}
+        - {name: snapshotId, in: path, required: true, schema: {type: string, pattern: "^snap-[0-9a-f]{16}$"}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DeviceConfigSnapshotRestoreRequest"}
+      responses:
+        "200":
+          description: 恢复完成且回读校验通过（恢复前自动保存当前配置快照）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceConfigSnapshotRestoreResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
   responses:
     Error:
       description: 标准错误
@@ -64,7 +338,7 @@ components:
   schemas:
     DeviceStatus:
       type: string
-      enum: [ONLINE, OFFLINE, QUARANTINED, BLOCKED, UNKNOWN]
+      enum: [ONLINE, STALE, OFFLINE, ARCHIVED, QUARANTINED, BLOCKED, UNKNOWN]
     DeviceSummary:
       type: object
       required: [deviceIdHash, hostnameMasked, ipMasked, status, riskLevel, lastSeenAt]
@@ -75,6 +349,17 @@ components:
         status: {$ref: "#/components/schemas/DeviceStatus"}
         riskLevel: {type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL]}
         lastSeenAt: {type: string, format: date-time}
+        deviceType: {type: string, maxLength: 32, description: 设备类型画像}
+        vendor: {type: string, maxLength: 128, description: 厂商画像}
+        model: {type: string, maxLength: 128, description: 型号画像}
+        osType: {type: string, maxLength: 64, description: 操作系统类型画像}
+        osVersion: {type: string, maxLength: 64, description: 操作系统版本画像}
+        openPorts:
+          type: array
+          maxItems: 256
+          uniqueItems: true
+          items: {type: integer, minimum: 0, maximum: 65535}
+          description: 开放端口画像（升序去重，来自标准化事件显式字段）
       additionalProperties: false
     DevicePage:
       type: object
@@ -90,6 +375,265 @@ components:
         total: {type: integer, minimum: 0}
         partial: {type: boolean}
         failedRegions: {type: array, items: {type: string}}
+      additionalProperties: false
+    DeviceIdentityBinding:
+      type: object
+      required: [field, valueMasked, source, weight, observedAt]
+      properties:
+        field: {type: string, enum: [mac, ip, hostname]}
+        valueMasked: {type: string, description: L3 掩码值，不返回明文}
+        source: {type: string, description: 采集来源标识}
+        weight: {type: number, minimum: 0, maximum: 1}
+        observedAt: {type: string, format: date-time}
+      additionalProperties: false
+    DeviceIdentityBindingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DeviceIdentityBinding"}
+      additionalProperties: false
+    IdentityConflict:
+      type: object
+      required:
+        - conflictId
+        - tenantId
+        - regionId
+        - deviceIdHash
+        - conflictingDeviceIdHash
+        - field
+        - valueMasked
+        - source
+        - weight
+        - observedAt
+        - status
+        - note
+        - createdAt
+      properties:
+        conflictId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        deviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$"}
+        conflictingDeviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$"}
+        field: {type: string, enum: [mac, ip, hostname]}
+        valueMasked: {type: string, description: L3 掩码值，不返回明文}
+        source: {type: string}
+        weight: {type: number, minimum: 0, maximum: 1}
+        observedAt: {type: string, format: date-time}
+        status: {type: string, enum: [OPEN, CONFIRMED, DISMISSED]}
+        note: {type: string, maxLength: 512}
+        resolvedBy: {type: string}
+        resolvedAt: {type: string, format: date-time}
+        createdAt: {type: string, format: date-time}
+      additionalProperties: false
+    IdentityConflictList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/IdentityConflict"}
+      additionalProperties: false
+    IdentityConflictResolveRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision: {type: string, enum: [CONFIRMED, DISMISSED]}
+        note: {type: string, maxLength: 512}
+      additionalProperties: false
+    IPPool:
+      type: object
+      required:
+        - poolId
+        - tenantId
+        - regionId
+        - name
+        - cidr
+        - totalAddresses
+        - usedAddresses
+        - utilization
+        - createdBy
+        - createdAt
+        - updatedBy
+        - updatedAt
+      properties:
+        poolId: {type: string, pattern: "^pool-[0-9a-f]{16}$"}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        name: {type: string, maxLength: 128}
+        cidr: {type: string, description: IPv4 CIDR（规范化网络地址/前缀，/8 到 /32）}
+        vlan: {type: string, maxLength: 32}
+        description: {type: string, maxLength: 256}
+        totalAddresses: {type: integer, minimum: 1}
+        usedAddresses: {type: integer, minimum: 0}
+        utilization: {type: number, minimum: 0, maximum: 1}
+        createdBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedBy: {type: string}
+        updatedAt: {type: string, format: date-time}
+      additionalProperties: false
+    IPPoolList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/IPPool"}
+      additionalProperties: false
+    IPPoolCreateRequest:
+      type: object
+      required: [name, cidr]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        cidr: {type: string, description: IPv4 CIDR（/8 到 /32）}
+        vlan: {type: string, pattern: "^[1-9][0-9]{0,3}$", description: VLAN 1-4094（可选）}
+        description: {type: string, maxLength: 256}
+      additionalProperties: false
+    DeviceIdentityMergeRequest:
+      type: object
+      description: 合并需 sourceDeviceIdHash；拆分需 mergeId 或 sourceDeviceIdHash
+      properties:
+        sourceDeviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$", description: 来源设备摘要}
+        mergeId: {type: string, format: uuid, description: 拆分时指定合并记录 ID（可选，优先于来源摘要）}
+        reason: {type: string, maxLength: 512, description: 操作原因，写入审计与合并记录}
+      additionalProperties: false
+    DeviceMergeOperation:
+      type: object
+      required:
+        - mergeId
+        - targetDeviceIdHash
+        - sourceDeviceIdHash
+        - status
+        - movedHistoryCount
+        - movedResultCount
+        - reason
+        - createdBy
+        - createdAt
+      properties:
+        mergeId: {type: string, format: uuid}
+        targetDeviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$", description: 合并后目标设备当前生效摘要}
+        sourceDeviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$"}
+        status: {type: string, enum: [MERGED, SPLIT]}
+        movedHistoryCount: {type: integer, minimum: 0}
+        movedResultCount: {type: integer, minimum: 0}
+        reason: {type: string, maxLength: 512}
+        createdBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        splitBy: {type: string, nullable: true}
+        splitReason: {type: string, maxLength: 512, nullable: true}
+        splitAt: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    DeviceMergeHistoryPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DeviceMergeOperation"}
+      additionalProperties: false
+    ACLConfigEntry:
+      type: object
+      required: [action, value]
+      properties:
+        action: {type: string, description: ACL 动作（DENY/VLAN/SHUTDOWN 等）}
+        value: {type: string, description: ACL 目标值（网段/VLAN/端口）}
+      additionalProperties: false
+    DeviceConfigSnapshot:
+      type: object
+      required:
+        - snapshotId
+        - tenantId
+        - regionId
+        - deviceIdHash
+        - source
+        - entries
+        - entryCount
+        - checksum
+        - capturedBy
+        - capturedAt
+      properties:
+        snapshotId: {type: string, pattern: "^snap-[0-9a-f]{16}$"}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        deviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$"}
+        label: {type: string, maxLength: 128}
+        reason: {type: string, maxLength: 512}
+        source: {type: string, enum: [MANUAL, PRE_COMMAND, PRE_RESTORE]}
+        commandId: {type: string, maxLength: 128}
+        entries:
+          type: array
+          items: {$ref: "#/components/schemas/ACLConfigEntry"}
+        entryCount: {type: integer, minimum: 0}
+        checksum: {type: string, pattern: "^[0-9a-f]{64}$"}
+        capturedBy: {type: string}
+        capturedAt: {type: string, format: date-time}
+      additionalProperties: false
+    DeviceConfigSnapshotList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DeviceConfigSnapshot"}
+      additionalProperties: false
+    DeviceConfigSnapshotCreateRequest:
+      type: object
+      properties:
+        label: {type: string, maxLength: 128}
+        reason: {type: string, maxLength: 512}
+      additionalProperties: false
+    DeviceConfigSnapshotDiff:
+      type: object
+      required:
+        - snapshotId
+        - deviceIdHash
+        - against
+        - baseChecksum
+        - targetChecksum
+        - identical
+        - added
+        - removed
+      properties:
+        snapshotId: {type: string, pattern: "^snap-[0-9a-f]{16}$"}
+        deviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$"}
+        against: {type: string}
+        baseChecksum: {type: string, pattern: "^[0-9a-f]{64}$"}
+        targetChecksum: {type: string, pattern: "^[0-9a-f]{64}$"}
+        identical: {type: boolean}
+        added:
+          type: array
+          items: {$ref: "#/components/schemas/ACLConfigEntry"}
+        removed:
+          type: array
+          items: {$ref: "#/components/schemas/ACLConfigEntry"}
+      additionalProperties: false
+    DeviceConfigSnapshotRestoreRequest:
+      type: object
+      properties:
+        reason: {type: string, maxLength: 512}
+      additionalProperties: false
+    DeviceConfigSnapshotRestoreResult:
+      type: object
+      required:
+        - snapshotId
+        - deviceIdHash
+        - preRestoreSnapshotId
+        - checksum
+        - entryCount
+        - verified
+        - restoredBy
+        - restoredAt
+      properties:
+        snapshotId: {type: string, pattern: "^snap-[0-9a-f]{16}$"}
+        deviceIdHash: {type: string, pattern: "^[0-9a-f]{64}$"}
+        preRestoreSnapshotId: {type: string, pattern: "^snap-[0-9a-f]{16}$"}
+        checksum: {type: string, pattern: "^[0-9a-f]{64}$"}
+        entryCount: {type: integer, minimum: 0}
+        verified: {type: boolean}
+        reason: {type: string, maxLength: 512}
+        restoredBy: {type: string}
+        restoredAt: {type: string, format: date-time}
       additionalProperties: false
     SensitiveReveal:
       type: object

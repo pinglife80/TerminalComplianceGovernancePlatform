@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Descriptions,
+  Input,
   Select,
   Space,
   Statistic,
@@ -14,10 +15,16 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  getEmergencyStopStatus,
   getRuntimeOverview,
   runDemoJourney,
+  switchEmergencyMode,
+  switchEmergencyStop,
   type DemoJourneyReport,
   type DemoJourneyStep,
+  type EmergencyMode,
+  type EmergencyStopScope,
+  type EmergencyStopStatus,
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
@@ -29,6 +36,12 @@ const FAILURE_OPTIONS = [
   { value: "", label: "正常链路（期望成功生效）" },
   { value: "command_rejected", label: "指令被设备拒绝（重试后失败）" },
   { value: "readback_mismatch", label: "回读不一致（触发补偿回滚）" },
+];
+
+const EMERGENCY_SCOPE_OPTIONS: { value: EmergencyStopScope; label: string }[] = [
+  { value: "REGION", label: "当前区域" },
+  { value: "DEVICE_GROUP", label: "当前区域指定设备组" },
+  { value: "GLOBAL", label: "租户全局（仅 ADMIN）" },
 ];
 
 function renderValue(value: unknown): string {
@@ -72,8 +85,16 @@ export default function RuntimePage() {
   const queryClient = useQueryClient();
   const canRead = can("enforcement:read");
   const canExecute = can("enforcement:execute");
+  const canEmergencyStop = can("control:emergency_stop");
   const [failure, setFailure] = useState("");
   const [report, setReport] = useState<DemoJourneyReport | null>(null);
+  const [emergencyScope, setEmergencyScope] = useState<EmergencyStopScope>("REGION");
+  const [emergencyDeviceGroup, setEmergencyDeviceGroup] = useState("");
+  const [emergencyReason, setEmergencyReason] = useState("");
+  const [emergencyApprovalId, setEmergencyApprovalId] = useState("");
+  const [emergencySecondApprover, setEmergencySecondApprover] = useState("");
+  const [emergencyNotice, setEmergencyNotice] = useState("");
+  const [modeNotice, setModeNotice] = useState("");
 
   const context = {
     tenantId: tenant.id,
@@ -106,6 +127,64 @@ export default function RuntimePage() {
     },
     onError: (error) => message.error(error instanceof Error ? error.message : "演示链路执行失败"),
   });
+
+  const emergencyQuery = useQuery({
+    queryKey: ["emergency-stop", tenant.id, region.id, role.id],
+    queryFn: () => getEmergencyStopStatus(context),
+    enabled: canEmergencyStop,
+  });
+
+  const emergencyMutation = useMutation({
+    mutationFn: (enabled: boolean) =>
+      switchEmergencyStop({
+        ...context,
+        scope: emergencyScope,
+        deviceGroup: emergencyScope === "DEVICE_GROUP" ? emergencyDeviceGroup : undefined,
+        enabled,
+        reason: emergencyReason,
+        approvalId: emergencyApprovalId,
+        secondApprover: emergencySecondApprover,
+      }),
+    onSuccess: (outcome, enabled) => {
+      const effective = outcome.data.effective;
+      const summary = effective.stopped
+        ? `自动处置已停止（${effective.global ? "全局" : effective.region ? "区域" : `设备组 ${effective.deviceGroups.join("、")}`}）`
+        : "自动处置运行中";
+      setEmergencyNotice(
+        `急停开关已${enabled ? "启用" : "解除"}：${summary}，生效版本 ${outcome.data.items[0]?.version ?? 1}。`,
+      );
+      message.success(enabled ? "急停开关已启用，数据面将在 10 秒内停止自动处置" : "急停开关已解除");
+      void queryClient.invalidateQueries({ queryKey: ["emergency-stop"] });
+    },
+    onError: (error) =>
+      message.error(error instanceof Error ? error.message : "急停开关操作失败"),
+  });
+
+  const modeMutation = useMutation({
+    mutationFn: (variables: { mode: EmergencyMode; enabled: boolean }) =>
+      switchEmergencyMode({
+        ...context,
+        mode: variables.mode,
+        scope: emergencyScope === "GLOBAL" ? "GLOBAL" : "REGION",
+        enabled: variables.enabled,
+        reason: emergencyReason,
+        approvalId: emergencyApprovalId,
+        secondApprover: emergencySecondApprover,
+      }),
+    onSuccess: (outcome, variables) => {
+      const label = variables.mode === "READ_ONLY" ? "只读模式" : "单区域摘流";
+      setModeNotice(
+        `${label}已${variables.enabled ? "启用" : "解除"}：当前生效状态 ${outcome.data.effective.active ? "生效中" : "未生效"}，版本 ${outcome.data.items[0]?.version ?? 1}，数据面将在 10 秒内同步。`,
+      );
+      message.success(`${label}已${variables.enabled ? "启用" : "解除"}`);
+      void queryClient.invalidateQueries({ queryKey: ["emergency-stop"] });
+    },
+    onError: (error) =>
+      message.error(error instanceof Error ? error.message : "应急模式操作失败"),
+  });
+
+  const emergencyStatus: EmergencyStopStatus | undefined = emergencyQuery.data;
+  const emergencyEffective = emergencyStatus?.effective;
 
   const overview = query.data;
   const dataPlane = overview?.dataPlane ?? {};
@@ -192,6 +271,177 @@ export default function RuntimePage() {
         onRetry={() => void query.refetch()}
       >
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Card
+            size="small"
+            title="急停开关（停止自动处置）"
+            extra={
+              canEmergencyStop ? (
+                <Space size={8}>
+                  <Tag color={emergencyEffective?.stopped ? "red" : "green"}>
+                    {emergencyEffective?.stopped ? "自动处置已停止" : "自动处置运行中"}
+                  </Tag>
+                  <Tag color={emergencyStatus?.readOnly ? "red" : "default"}>
+                    {emergencyStatus?.readOnly ? "只读模式生效" : "非只读模式"}
+                  </Tag>
+                  <Tag color={emergencyStatus?.regionShed ? "red" : "default"}>
+                    {emergencyStatus?.regionShed ? "区域摘流生效" : "未摘流"}
+                  </Tag>
+                  <Button size="small" onClick={() => void emergencyQuery.refetch()}>
+                    刷新急停状态
+                  </Button>
+                </Space>
+              ) : null
+            }
+          >
+            {!canEmergencyStop ? (
+              <Alert
+                type="info"
+                showIcon
+                message="当前角色不可操作急停开关"
+                description="急停开关需 control:emergency_stop 权限（OPERATOR 可操作当前区域/设备组，GLOBAL 仅 ADMIN）。"
+              />
+            ) : (
+              <Space direction="vertical" size="small" style={{ width: "100%" }}>
+                <Alert
+                  type={emergencyEffective?.stopped ? "error" : "warning"}
+                  showIcon
+                  message={
+                    emergencyEffective?.stopped
+                      ? "当前区域存在生效中的急停开关，数据面自动处置已停止"
+                      : "当前区域未启用急停开关"
+                  }
+                  description={`需要审批编号与第二复核人（不得与操作人相同）；启停写审计并持久化，数据面每 2 秒同步，10 秒内生效。${emergencyEffective?.updatedAt ? ` 最近变更：${formatDateTime(emergencyEffective.updatedAt)}` : ""}`}
+                />
+                {emergencyQuery.error ? (
+                  <Alert
+                    type="error"
+                    showIcon
+                    message="急停状态加载失败"
+                    description={
+                      emergencyQuery.error instanceof Error
+                        ? emergencyQuery.error.message
+                        : "请稍后重试"
+                    }
+                  />
+                ) : null}
+                {emergencyStatus?.items.length ? (
+                  <Descriptions
+                    size="small"
+                    column={2}
+                    items={emergencyStatus.items.map((item) => ({
+                      key: item.stopId,
+                      label: `${item.scope}${item.deviceGroup ? ` / ${item.deviceGroup}` : ""}（v${item.version}）`,
+                      children: (
+                        <Space size={6} wrap>
+                          <Tag color={item.enabled ? "red" : "default"}>
+                            {item.enabled ? "已启用" : "已解除"}
+                          </Tag>
+                          <Typography.Text>{item.reason}</Typography.Text>
+                          <Typography.Text type="secondary">
+                            审批 {item.approvalId} / 复核 {item.approvedBy}
+                          </Typography.Text>
+                        </Space>
+                      ),
+                    }))}
+                  />
+                ) : (
+                  <Typography.Text type="secondary">当前区域暂无急停开关记录。</Typography.Text>
+                )}
+                <Space wrap size="small">
+                  <Select
+                    aria-label="急停作用域"
+                    value={emergencyScope}
+                    options={EMERGENCY_SCOPE_OPTIONS}
+                    onChange={(value) => setEmergencyScope(value)}
+                    style={{ width: 200 }}
+                  />
+                  {emergencyScope === "DEVICE_GROUP" ? (
+                    <Input
+                      aria-label="急停设备组"
+                      placeholder="设备组（如 office）"
+                      value={emergencyDeviceGroup}
+                      onChange={(event) => setEmergencyDeviceGroup(event.target.value)}
+                      style={{ width: 160 }}
+                    />
+                  ) : null}
+                  <Input
+                    aria-label="急停原因"
+                    placeholder="原因（必填）"
+                    value={emergencyReason}
+                    onChange={(event) => setEmergencyReason(event.target.value)}
+                    style={{ width: 200 }}
+                  />
+                  <Input
+                    aria-label="急停审批编号"
+                    placeholder="审批编号（必填）"
+                    value={emergencyApprovalId}
+                    onChange={(event) => setEmergencyApprovalId(event.target.value)}
+                    style={{ width: 170 }}
+                  />
+                  <Input
+                    aria-label="急停第二复核人"
+                    placeholder="第二复核人（必填）"
+                    value={emergencySecondApprover}
+                    onChange={(event) => setEmergencySecondApprover(event.target.value)}
+                    style={{ width: 170 }}
+                  />
+                  <Button
+                    danger
+                    loading={emergencyMutation.isPending}
+                    onClick={() => emergencyMutation.mutate(true)}
+                  >
+                    启用急停
+                  </Button>
+                  <Button
+                    loading={emergencyMutation.isPending}
+                    onClick={() => emergencyMutation.mutate(false)}
+                  >
+                    解除急停
+                  </Button>
+                </Space>
+                {emergencyNotice ? (
+                  <Typography.Text type="success">{emergencyNotice}</Typography.Text>
+                ) : null}
+                <Space wrap size="small">
+                  <Typography.Text type="secondary">应急模式（§11.4）：</Typography.Text>
+                  <Button
+                    danger
+                    size="small"
+                    loading={modeMutation.isPending}
+                    onClick={() => modeMutation.mutate({ mode: "READ_ONLY", enabled: true })}
+                  >
+                    启用只读
+                  </Button>
+                  <Button
+                    size="small"
+                    loading={modeMutation.isPending}
+                    onClick={() => modeMutation.mutate({ mode: "READ_ONLY", enabled: false })}
+                  >
+                    解除只读
+                  </Button>
+                  <Button
+                    danger
+                    size="small"
+                    loading={modeMutation.isPending}
+                    onClick={() => modeMutation.mutate({ mode: "REGION_SHED", enabled: true })}
+                  >
+                    启用摘流
+                  </Button>
+                  <Button
+                    size="small"
+                    loading={modeMutation.isPending}
+                    onClick={() => modeMutation.mutate({ mode: "REGION_SHED", enabled: false })}
+                  >
+                    解除摘流
+                  </Button>
+                </Space>
+                {modeNotice ? (
+                  <Typography.Text type="success">{modeNotice}</Typography.Text>
+                ) : null}
+              </Space>
+            )}
+          </Card>
+
           <Card size="small" title="控制面与连通性">
             <Space size={32} wrap>
               <Statistic

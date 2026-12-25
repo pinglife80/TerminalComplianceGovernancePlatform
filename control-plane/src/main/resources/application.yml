@@ -76,6 +76,13 @@ tcgp:
       clock-skew: ${AUTH_OIDC_CLOCK_SKEW:60s}
       http-connect-timeout: ${AUTH_OIDC_HTTP_CONNECT_TIMEOUT:2s}
       http-read-timeout: ${AUTH_OIDC_HTTP_READ_TIMEOUT:5s}
+    # FR-GOV-03 机器身份 API Key：哈希存储、180 天强制轮换、限定租户/区域与角色 scope；
+    # 生产默认要求 mTLS 客户端证书（AUTH_API_KEY_REQUIRE_MTLS=true），仅本地 demo/test profile 关闭。
+    api-key:
+      enabled: ${AUTH_API_KEY_ENABLED:true}
+      store: ${AUTH_API_KEY_STORE:postgres}
+      ttl: ${AUTH_API_KEY_TTL:180d}
+      require-mtls: ${AUTH_API_KEY_REQUIRE_MTLS:true}
     break-glass:
       # M2-02 本地 break-glass 代码路径：默认关闭；启用时要求 OIDC 已启用、测试请求头关闭，
       # 凭证校验器只经外部 Secret/KMS/Vault 挂载文件读取（不写入配置、仓库或日志）。
@@ -86,6 +93,27 @@ tcgp:
       credential-file: ${BREAK_GLASS_CREDENTIAL_FILE:}
       session-ttl: ${BREAK_GLASS_SESSION_TTL:24h}
       approval-ttl: ${BREAK_GLASS_APPROVAL_TTL:1h}
+  policy:
+    # FR-POL-01/02 策略与绑定：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${POLICY_STORE:postgres}
+  emergency-stop:
+    # 系统设计 §5.11/§6.2 急停开关：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${EMERGENCY_STOP_STORE:postgres}
+  emergency-mode:
+    # 系统设计 §11.4 只读模式/单区域摘流：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${EMERGENCY_MODE_STORE:postgres}
+  node:
+    # FR-GOV-04 节点治理：生产默认 PostgreSQL 且要求节点调用 mTLS；bootstrap token 仅本地 demo。
+    store: ${NODE_STORE:postgres}
+    require-mtls: ${TCGP_NODE_REQUIRE_MTLS:true}
+    bootstrap-token: ${TCGP_NODE_BOOTSTRAP_TOKEN:}
+    heartbeat-timeout: ${TCGP_NODE_HEARTBEAT_TIMEOUT:90s}
+  governance:
+    # FR-GOV-01 租户与区域治理：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${GOVERNANCE_STORE:postgres}
+  config-version:
+    # FR-GOV-05 配置版本管理：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${CONFIG_VERSION_STORE:postgres}
   report:
     # M3-08 报表与订阅：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${REPORT_STORE:postgres}
@@ -99,6 +127,17 @@ tcgp:
       retry-base-backoff-ms: ${REPORT_SUBSCRIPTION_RETRY_BACKOFF_MS:30000}
       retry-max-backoff-ms: ${REPORT_SUBSCRIPTION_RETRY_MAX_BACKOFF_MS:300000}
       delivery-timeout-ms: ${REPORT_SUBSCRIPTION_DELIVERY_TIMEOUT_MS:2000}
+      # WEBHOOK/IM 投递 HMAC-SHA256 签名密钥（系统设计 §6.5，Secret 注入；缺失时 WEBHOOK/IM fail-closed）。
+      webhook-secret: ${REPORT_SUBSCRIPTION_WEBHOOK_SECRET:}
+      # EMAIL 通道 SMTP 配置（Secret 注入；未配置 smtp-host 时 EMAIL fail-closed）。
+      email:
+        smtp-host: ${REPORT_SUBSCRIPTION_SMTP_HOST:}
+        smtp-port: ${REPORT_SUBSCRIPTION_SMTP_PORT:587}
+        smtp-username: ${REPORT_SUBSCRIPTION_SMTP_USERNAME:}
+        smtp-password: ${REPORT_SUBSCRIPTION_SMTP_PASSWORD:}
+        from: ${REPORT_SUBSCRIPTION_SMTP_FROM:tcgp@localhost}
+        tls-mode: ${REPORT_SUBSCRIPTION_SMTP_TLS_MODE:STARTTLS}
+        timeout-ms: ${REPORT_SUBSCRIPTION_SMTP_TIMEOUT_MS:3000}
   audit:
     store: ${AUDIT_STORE:postgres}
     export-signing-key: ${TCGP_AUDIT_EXPORT_SIGNING_KEY:}

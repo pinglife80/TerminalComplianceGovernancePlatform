@@ -107,6 +107,36 @@ paths:
         "422": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
         "504": {$ref: "#/components/responses/Error"}
+  /api/v1/lists/{listId}/export:
+    get:
+      operationId: exportListEntries
+      tags: [lists]
+      parameters:
+        - {name: listId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {name: state, in: query, required: false, schema: {$ref: "#/components/schemas/EntryState"}}
+      responses:
+        "200":
+          description: 名单条目脱敏 CSV（仅脱敏占位与 HMAC 索引，不含明文；最多导出 10000 条并返回截断头）
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+            X-TCGP-Export-Rows:
+              schema: {type: integer, minimum: 0}
+            X-TCGP-Export-Total:
+              schema: {type: integer, minimum: 0}
+            X-TCGP-Export-Truncated:
+              schema: {type: boolean}
+            X-TCGP-Export-Limit:
+              schema: {type: integer, minimum: 1}
+          content:
+            text/csv:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
   /api/v1/lists/{listId}/entries:batch:
     post:
       operationId: batchListEntries
@@ -178,6 +208,31 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+  /api/v1/lists/{listId}/entries:revoke:
+    post:
+      operationId: revokeListEntries
+      tags: [lists]
+      description: 应急名单批量撤销（§11.4）：all=true 撤销名单全部 ACTIVE 条目，或按 entryIds 批量撤销；与 all 互斥，reason 必填并写入审计
+      parameters:
+        - {name: listId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RevokeEntriesRequest"}
+      responses:
+        "200":
+          description: 批量撤销结果（条目副本置为 DISABLED，不回显明文）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RevokeEntriesResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
   /api/v1/lists/{listId}/dek:rotate:
     post:
       operationId: rotateListDEK
@@ -472,6 +527,31 @@ components:
         state: {$ref: "#/components/schemas/EntryState"}
         reason: {type: string}
         version: {type: integer, format: int64}
+      additionalProperties: false
+    RevokeEntriesRequest:
+      type: object
+      required: [reason]
+      properties:
+        all: {type: boolean, description: 为 true 时撤销名单全部 ACTIVE 条目；与 entryIds 互斥}
+        entryIds:
+          type: array
+          maxItems: 10000
+          uniqueItems: true
+          items: {type: string, maxLength: 128}
+          description: 待撤销条目 ID 列表；all=true 或 entryIds 至少提供一个
+        reason: {type: string, minLength: 1, maxLength: 500}
+      additionalProperties: false
+    RevokeEntriesResult:
+      type: object
+      required: [listId, mode, requested, revoked, version, reason, revokedAt]
+      properties:
+        listId: {type: string}
+        mode: {type: string, enum: [ALL, IDS]}
+        requested: {type: integer, minimum: 0, description: 请求的条目 ID 数量（ALL 模式为 0）}
+        revoked: {type: integer, minimum: 0, description: 实际从 ACTIVE 迁移为 DISABLED 的目标区域条目副本数}
+        version: {type: integer, format: int64}
+        reason: {type: string}
+        revokedAt: {type: string, format: date-time}
       additionalProperties: false
     RotateDEKResult:
       type: object

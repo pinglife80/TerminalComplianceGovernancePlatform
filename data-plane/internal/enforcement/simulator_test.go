@@ -74,7 +74,7 @@ func TestApplySuccessAndIdempotent(t *testing.T) {
 func TestApplyUnsupportedAction(t *testing.T) {
 	simulator := newSimulator()
 	action := baseAction()
-	action.ActionType = "RATE_LIMIT"
+	action.ActionType = "UNKNOWN_ACTION"
 
 	result, err := simulator.Apply(context.Background(), action)
 	if !errors.Is(err, enforcement.ErrUnsupported) {
@@ -245,8 +245,16 @@ func TestActionSemantics(t *testing.T) {
 		t.Fatalf("port isolate: %v", err)
 	}
 
+	rateLimit := baseAction()
+	rateLimit.ActionType = enforcement.ActionRateLimit
+	rateLimit.Target = "20mbit"
+	if _, err := simulator.Apply(context.Background(), rateLimit); err != nil {
+		t.Fatalf("rate limit: %v", err)
+	}
+
 	state := simulator.State(testDevice)
 	want := []enforcement.ACLEntry{
+		{Action: "RATE_LIMIT", Value: "20mbit"},
 		{Action: "SHUTDOWN", Value: "port"},
 		{Action: "VLAN", Value: "42"},
 		{Action: "VLAN", Value: enforcement.QuarantineVLAN},
@@ -258,6 +266,34 @@ func TestActionSemantics(t *testing.T) {
 		if state[index] != want[index] {
 			t.Fatalf("state[%d] = %+v, want %+v", index, state[index], want[index])
 		}
+	}
+}
+
+func TestRateLimitDefaultAndRollback(t *testing.T) {
+	simulator := newSimulator()
+	action := baseAction()
+	action.ActionType = enforcement.ActionRateLimit
+	action.Target = ""
+
+	result, err := simulator.Apply(context.Background(), action)
+	if err != nil || !result.OK() || !result.Changed {
+		t.Fatalf("apply rate limit = %+v err=%v", result, err)
+	}
+	entries, err := simulator.Readback(context.Background(), testDevice)
+	if err != nil || len(entries) != 1 || entries[0] != (enforcement.ACLEntry{Action: "RATE_LIMIT", Value: "10mbit"}) {
+		t.Fatalf("readback = %+v err=%v", entries, err)
+	}
+	commandID := enforcement.CommandID(action.DeviceIDHash, action.ActionType, action.Target, action.RuleVersion)
+	verified, err := simulator.Verify(context.Background(), commandID, testDevice,
+		[]enforcement.ACLEntry{{Action: "RATE_LIMIT", Value: "10mbit"}})
+	if err != nil || !verified.Matched {
+		t.Fatalf("verify = %+v err=%v", verified, err)
+	}
+	if err := simulator.Rollback(context.Background(), action, nil); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if remaining := simulator.State(testDevice); len(remaining) != 0 {
+		t.Fatalf("state after rollback = %+v", remaining)
 	}
 }
 

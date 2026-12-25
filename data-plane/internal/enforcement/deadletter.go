@@ -86,6 +86,7 @@ type Alert struct {
 	Kind         AlertKind `json:"kind"`
 	CommandID    string    `json:"command_id"`
 	DeviceIDHash string    `json:"device_id_hash"`
+	RuleID       string    `json:"rule_id,omitempty"`
 	Message      string    `json:"message"`
 	At           time.Time `json:"at"`
 }

@@ -418,6 +418,24 @@ public class DataPlaneClient {
                 .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
     }
 
+    public String exportListEntries(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String listId,
+            String state) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/lists/{listId}/export");
+                    queryParam(builder, "state", state);
+                    return builder.build(listId);
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .accept(MediaType.parseMediaType("text/csv"))
+                .retrieve()
+                .body(String.class));
+    }
+
     public Map<String, Object> createList(
             TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
         return postMap("/api/v1/lists", List.of(), context, tenantId, regionId, body);
@@ -461,6 +479,21 @@ public class DataPlaneClient {
             Map<String, Object> body) {
         return postMap(
                 "/api/v1/lists/{listId}/entries:unblock",
+                List.of(listId),
+                context,
+                tenantId,
+                regionId,
+                body);
+    }
+
+    public Map<String, Object> revokeListEntries(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String listId,
+            Map<String, Object> body) {
+        return postMap(
+                "/api/v1/lists/{listId}/entries:revoke",
                 List.of(listId),
                 context,
                 tenantId,
@@ -528,6 +561,25 @@ public class DataPlaneClient {
             Map<String, Object> body) {
         return execute(() -> {
             RestClient.RequestBodySpec request = clientFor(regionId).post()
+                    .uri(builder -> builder.path(pathTemplate).build(pathVariables.toArray()))
+                    .headers(headers -> applyContext(headers, context, tenantId, regionId));
+            if (body != null) {
+                request = request.contentType(MediaType.APPLICATION_JSON).body(body);
+            }
+            return request.retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+        });
+    }
+
+    private Map<String, Object> patchMap(
+            String pathTemplate,
+            List<String> pathVariables,
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Map<String, Object> body) {
+        return execute(() -> {
+            RestClient.RequestBodySpec request = clientFor(regionId).patch()
                     .uri(builder -> builder.path(pathTemplate).build(pathVariables.toArray()))
                     .headers(headers -> applyContext(headers, context, tenantId, regionId));
             if (body != null) {
@@ -650,6 +702,208 @@ public class DataPlaneClient {
                 .body(body)
                 .retrieve()
                 .body(AlertItem.class));
+    }
+
+    public Map<String, Object> listAlertMaintenanceWindows(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/alert-maintenance-windows")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> createAlertMaintenanceWindow(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/alert-maintenance-windows")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> deleteAlertMaintenanceWindow(
+            TenantContext context, UUID tenantId, UUID regionId, String windowId) {
+        return execute(() -> clientFor(regionId).delete()
+                .uri(builder -> builder
+                        .path("/api/v1/alert-maintenance-windows/{windowId}")
+                        .build(windowId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> listDatasources(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String protocol,
+            String mode,
+            Boolean enabled,
+            String name) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/datasources")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "protocol", protocol);
+                    queryParam(builder, "mode", mode);
+                    queryParam(builder, "name", name);
+                    if (enabled != null) {
+                        builder.queryParam("enabled", enabled);
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> createDatasource(
+            TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
+        return postMap("/api/v1/datasources", List.of(), context, tenantId, regionId, body);
+    }
+
+    public Map<String, Object> getDatasource(
+            TenantContext context, UUID tenantId, UUID regionId, String datasourceId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder.path("/api/v1/datasources/{datasourceId}").build(datasourceId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> updateDatasource(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String datasourceId,
+            Map<String, Object> body) {
+        return patchMap(
+                "/api/v1/datasources/{datasourceId}",
+                List.of(datasourceId),
+                context,
+                tenantId,
+                regionId,
+                body);
+    }
+
+    public Map<String, Object> testDatasource(
+            TenantContext context, UUID tenantId, UUID regionId, String datasourceId) {
+        return postMap(
+                "/api/v1/datasources/{datasourceId}/test",
+                List.of(datasourceId),
+                context,
+                tenantId,
+                regionId,
+                null);
+    }
+
+    public Map<String, Object> listDatasourceTasks(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String datasourceId,
+            int page,
+            int pageSize) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/datasources/{datasourceId}/tasks")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    return builder.build(datasourceId);
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> createTask(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String datasourceId,
+            Map<String, Object> body) {
+        return postMap(
+                "/api/v1/datasources/{datasourceId}/tasks",
+                List.of(datasourceId),
+                context,
+                tenantId,
+                regionId,
+                body);
+    }
+
+    public Map<String, Object> getTask(
+            TenantContext context, UUID tenantId, UUID regionId, String taskId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder.path("/api/v1/tasks/{taskId}").build(taskId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> updateTask(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String taskId,
+            Map<String, Object> body) {
+        return patchMap(
+                "/api/v1/tasks/{taskId}", List.of(taskId), context, tenantId, regionId, body);
+    }
+
+    public Map<String, Object> runTask(
+            TenantContext context, UUID tenantId, UUID regionId, String taskId) {
+        return postMap(
+                "/api/v1/tasks/{taskId}:run",
+                List.of(taskId),
+                context,
+                tenantId,
+                regionId,
+                null);
+    }
+
+    public Map<String, Object> listTaskRuns(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String taskId,
+            int page,
+            int pageSize,
+            String status) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/tasks/{taskId}/runs")
+                            .queryParam("page", normalizePage(page))
+                            .queryParam("pageSize", normalizePageSize(pageSize));
+                    queryParam(builder, "status", status);
+                    return builder.build(taskId);
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> retryTaskRun(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String taskId,
+            String runId) {
+        return postMap(
+                "/api/v1/tasks/{taskId}/runs/{runId}:retry",
+                List.of(taskId, runId),
+                context,
+                tenantId,
+                regionId,
+                null);
     }
 
     public DataPlanePage<RegionAuditRecord> listAuditRecords(
@@ -835,6 +1089,263 @@ public class DataPlaneClient {
                 .body(SensitiveValue.class));
     }
 
+    /** 查询目标设备的 IP/MAC/主机名绑定历史（FR-IDN-04，仅返回 L3 掩码值）。 */
+    public Map<String, Object> listDeviceIdentities(
+            TenantContext context, UUID tenantId, UUID regionId, String deviceIdHash) {
+        Map<String, Object> body = execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/identities")
+                        .build(deviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+        return body == null ? Map.of("items", List.of()) : body;
+    }
+
+    /** 查询目标设备的合并且拆分记录（FR-IDN-01）。 */
+    public Map<String, Object> listDeviceMerges(
+            TenantContext context, UUID tenantId, UUID regionId, String targetDeviceIdHash) {
+        Map<String, Object> body = execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/merges")
+                        .build(targetDeviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+        return body == null ? Map.of("items", List.of()) : body;
+    }
+
+    /** 人工合并设备（路径为目标设备摘要，正文含来源设备摘要与原因）。 */
+    public Map<String, Object> mergeDevice(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String targetDeviceIdHash,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/merge")
+                        .build(targetDeviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 拆分已合并设备（路径为目标设备摘要，正文含合并记录 ID 或来源设备摘要与原因）。 */
+    public Map<String, Object> splitDevice(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String targetDeviceIdHash,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/split")
+                        .build(targetDeviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 设备配置快照列表（FR-ENF-07）。 */
+    public Map<String, Object> listDeviceConfigSnapshots(
+            TenantContext context, UUID tenantId, UUID regionId, String deviceIdHash) {
+        Map<String, Object> body = execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/config-snapshots")
+                        .build(deviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+        return body == null ? Map.of("items", List.of()) : body;
+    }
+
+    /** 抓取设备当前配置快照（FR-ENF-07）。 */
+    public Map<String, Object> createDeviceConfigSnapshot(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String deviceIdHash,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/config-snapshots")
+                        .build(deviceIdHash))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 比对设备配置快照与当前状态或另一快照（FR-ENF-07）。 */
+    public Map<String, Object> diffDeviceConfigSnapshot(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String deviceIdHash,
+            String snapshotId,
+            String against) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/devices/{deviceIdHash}/config-snapshots/{snapshotId}/diff")
+                            .queryParam("against", StringUtils.hasText(against) ? against.trim() : "current");
+                    return builder.build(deviceIdHash, snapshotId);
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 一键恢复设备配置到指定快照（FR-ENF-07）。 */
+    public Map<String, Object> restoreDeviceConfigSnapshot(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String deviceIdHash,
+            String snapshotId,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri(builder -> builder
+                        .path("/api/v1/devices/{deviceIdHash}/config-snapshots/{snapshotId}/restore")
+                        .build(deviceIdHash, snapshotId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 指纹规则列表（FR-IDN-05）。 */
+    public Map<String, Object> listFingerprints(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        Map<String, Object> body = execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/fingerprints")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+        return body == null ? Map.of("items", List.of()) : body;
+    }
+
+    /** 新增或更新指纹规则（FR-IDN-05）。 */
+    public Map<String, Object> upsertFingerprint(
+            TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/fingerprints")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 指纹库与复核准确率统计（FR-IDN-05）。 */
+    public Map<String, Object> getFingerprintAccuracy(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/fingerprints/accuracy")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 指纹低置信度/误识别复核列表（FR-IDN-05）。 */
+    public Map<String, Object> listFingerprintReviews(
+            TenantContext context, UUID tenantId, UUID regionId, String status) {
+        Map<String, Object> body = execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/fingerprint-reviews");
+                    if (StringUtils.hasText(status)) {
+                        builder.queryParam("status", status.trim());
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+        return body == null ? Map.of("items", List.of()) : body;
+    }
+
+    /** 人工处理指纹复核记录（FR-IDN-05）。 */
+    public Map<String, Object> resolveFingerprintReview(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String reviewId,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri(builder -> builder
+                        .path("/api/v1/fingerprint-reviews/{reviewId}/resolve")
+                        .build(reviewId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 跨设备身份冲突待确认队列（FR-IDN-02）。 */
+    public Map<String, Object> listIdentityConflicts(
+            TenantContext context, UUID tenantId, UUID regionId, String status) {
+        Map<String, Object> body = execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/identity-conflicts");
+                    if (StringUtils.hasText(status)) {
+                        builder.queryParam("status", status.trim());
+                    }
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+        return body == null ? Map.of("items", List.of()) : body;
+    }
+
+    /** 人工确认或忽略身份冲突（FR-IDN-02）。 */
+    public Map<String, Object> resolveIdentityConflict(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            String conflictId,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri(builder -> builder
+                        .path("/api/v1/identity-conflicts/{conflictId}/resolve")
+                        .build(conflictId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** 区域 IP 池列表与利用率（FR-IDN-04）。 */
+    public Map<String, Object> listIPPools(
+            TenantContext context, UUID tenantId, UUID regionId) {
+        Map<String, Object> body = execute(() -> clientFor(regionId).get()
+                .uri("/api/v1/ip-pools")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+        return body == null ? Map.of("items", List.of()) : body;
+    }
+
+    /** 创建区域 IP 池（FR-IDN-04）。 */
+    public Map<String, Object> createIPPool(
+            TenantContext context, UUID tenantId, UUID regionId, Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/ip-pools")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
     public Map<String, Object> getHealth(TenantContext context, UUID tenantId, UUID regionId) {
         return getMap("/api/v1/health", context, tenantId, regionId);
     }
@@ -977,13 +1488,32 @@ public class DataPlaneClient {
     /** 数据面统一分页响应。 */
     public record DataPlanePage<T>(List<T> items, int page, int pageSize, long total) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DeviceSummary(
             String deviceIdHash,
             String hostnameMasked,
             String ipMasked,
             String status,
             String riskLevel,
-            Instant lastSeenAt) {}
+            Instant lastSeenAt,
+            String deviceType,
+            String vendor,
+            String model,
+            String osType,
+            String osVersion,
+            List<Integer> openPorts) {
+
+        public DeviceSummary(
+                String deviceIdHash,
+                String hostnameMasked,
+                String ipMasked,
+                String status,
+                String riskLevel,
+                Instant lastSeenAt) {
+            this(deviceIdHash, hostnameMasked, ipMasked, status, riskLevel, lastSeenAt,
+                    null, null, null, null, null, null);
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ComplianceResult(
@@ -993,6 +1523,7 @@ public class DataPlaneClient {
             String deviceIdHash,
             String verdict,
             String riskLevel,
+            Double riskScore,
             String ruleId,
             String ruleVersion,
             List<String> matchedEvidence,
@@ -1015,7 +1546,7 @@ public class DataPlaneClient {
                 String ruleVersion,
                 List<String> matchedEvidence,
                 Instant evaluatedAt) {
-            this(resultId, tenantId, regionId, deviceIdHash, verdict, riskLevel, ruleId,
+            this(resultId, tenantId, regionId, deviceIdHash, verdict, riskLevel, null, ruleId,
                     ruleVersion, matchedEvidence, evaluatedAt, Boolean.FALSE, null, null, null, null, null);
         }
     }

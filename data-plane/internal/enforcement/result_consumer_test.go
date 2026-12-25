@@ -175,6 +175,41 @@ func TestResultProcessorProductionOutcomes(t *testing.T) {
 		}
 	})
 
+	t.Run("rate limit executes without default approval and can be rolled back", func(t *testing.T) {
+		simulator := NewSimulator()
+		processor, adapter, audit, _ := newProcessor(simulator)
+		event := resultConsumerEvent(scope, "0a")
+		event.Data.RiskLevel = detection.RiskLow
+		event.Data.RequireApproval = false
+		event.Data.ActionType = "RATE_LIMIT"
+		event.Data.ActionTarget = "5mbit"
+		command, handled, err := processor.Process(t.Context(), event)
+		if err != nil || !handled || command.State != StateSucceeded ||
+			command.Approval.State != ApprovalNotRequired ||
+			command.Action.ActionType != ActionRateLimit || command.Action.Target != "5mbit" {
+			t.Fatalf("rate limit result: command=%+v handled=%t err=%v", command, handled, err)
+		}
+		if adapter.applies != 1 || audit.records[command.Action.CommandID].State != StateSucceeded {
+			t.Fatal("rate limit execution was not audited")
+		}
+		entries := simulator.State(command.Action.DeviceIDHash)
+		if len(entries) != 1 || entries[0] != (ACLEntry{Action: "RATE_LIMIT", Value: "5mbit"}) {
+			t.Fatalf("device state = %+v, want RATE_LIMIT 5mbit", entries)
+		}
+
+		mismatchProcessor, _, mismatchAudit, _ := newProcessor(NewSimulator(WithReadbackMismatch(true)))
+		mismatchEvent := resultConsumerEvent(scope, "0b")
+		mismatchEvent.Data.RiskLevel = detection.RiskLow
+		mismatchEvent.Data.RequireApproval = false
+		mismatchEvent.Data.ActionType = "RATE_LIMIT"
+		mismatchEvent.Data.ActionTarget = "5mbit"
+		rolledBack, handled, err := mismatchProcessor.Process(t.Context(), mismatchEvent)
+		if err != nil || !handled || rolledBack.State != StateRolledBack ||
+			mismatchAudit.records[rolledBack.Action.CommandID].State != StateRolledBack {
+			t.Fatalf("rate limit rollback: command=%+v handled=%t err=%v", rolledBack, handled, err)
+		}
+	})
+
 	t.Run("rule action type and target are propagated, unsupported actions are ignored", func(t *testing.T) {
 		processor, adapter, _, _ := newProcessor(NewSimulator())
 		event := resultConsumerEvent(scope, "04")
@@ -197,6 +232,65 @@ func TestResultProcessorProductionOutcomes(t *testing.T) {
 		}
 	})
 }
+
+// STD-RULE 4.4/5：同一设备同一规则在 cooldown 内只产生一次动作，窗口外恢复。
+func TestResultProcessorEnforcesRuleCooldown(t *testing.T) {
+	scope := CommandScope{TenantID: "11111111-1111-4111-8111-111111111111", RegionID: "22222222-2222-4222-8222-222222222222"}
+	store := NewMemoryCommandStore()
+	orchestrator := NewOrchestrator(NewSimulator(), WithCommandStore(store),
+		WithBaseBackoff(time.Millisecond), WithOrchestratorClock(func() time.Time { return fixedCooldownTime }))
+	processor := NewResultProcessor(orchestrator, scope, ResultProcessorOptions{})
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	newEvent := func(suffix, target string, at time.Time) detection.CloudEvent {
+		event := resultConsumerEvent(scope, suffix)
+		event.Data.DeviceIDHash = strings.Repeat("c0", 32)
+		event.Data.RiskLevel = detection.RiskLow
+		event.Data.RequireApproval = false
+		event.Data.ActionType = "RATE_LIMIT"
+		event.Data.ActionTarget = target
+		event.Data.RuleID = "R-COOL-001"
+		event.Data.CooldownMs = 600000
+		event.Data.EvaluatedAt = at
+		return event
+	}
+	first := newEvent("c1", "5mbit", base)
+	command, handled, err := processor.Process(t.Context(), first)
+	if err != nil || !handled || command.State != StateSucceeded {
+		t.Fatalf("first event: command=%+v handled=%t err=%v", command, handled, err)
+	}
+	second := newEvent("c2", "8mbit", base.Add(time.Minute))
+	if command, handled, err := processor.Process(t.Context(), second); err != nil || handled || command.Action.CommandID != "" {
+		t.Fatalf("within cooldown must skip action: command=%+v handled=%t err=%v", command, handled, err)
+	}
+	if commands := store.List(); len(commands) != 1 {
+		t.Fatalf("commands within cooldown=%d, want 1", len(commands))
+	}
+	third := newEvent("c3", "9mbit", base.Add(11*time.Minute))
+	after, handled, err := processor.Process(t.Context(), third)
+	if err != nil || !handled || after.State != StateSucceeded ||
+		after.Action.CommandID == command.Action.CommandID {
+		t.Fatalf("after cooldown: command=%+v handled=%t err=%v", after, handled, err)
+	}
+	if commands := store.List(); len(commands) != 2 {
+		t.Fatalf("commands after cooldown=%d, want 2", len(commands))
+	}
+	// 同一结果事件重放仍走既有幂等链路，不被冷却误判为冲突。
+	replay, handled, err := processor.Process(t.Context(), first)
+	if err != nil || !handled || replay.Action.CommandID != command.Action.CommandID {
+		t.Fatalf("replay first: command=%+v handled=%t err=%v", replay, handled, err)
+	}
+	if commands := store.List(); len(commands) != 2 {
+		t.Fatalf("commands after replay=%d, want 2", len(commands))
+	}
+	// 不同规则不受本规则冷却影响。
+	otherRule := newEvent("c4", "10mbit", base.Add(2*time.Minute))
+	otherRule.Data.RuleID = "R-OTHER-001"
+	if command, handled, err := processor.Process(t.Context(), otherRule); err != nil || !handled {
+		t.Fatalf("other rule within cooldown: command=%+v handled=%t err=%v", command, handled, err)
+	}
+}
+
+var fixedCooldownTime = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 
 type countingResultAdapter struct {
 	*Simulator

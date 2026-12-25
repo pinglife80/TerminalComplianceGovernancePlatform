@@ -268,11 +268,18 @@ export default function ComplianceResultsPage() {
     {
       key: "riskLevel",
       title: "风险级别",
-      width: 110,
+      width: 140,
       render: (record) => (
-        <Tag color={RISK_LEVEL_COLORS[record.riskLevel]}>
-          {RISK_LEVEL_LABELS[record.riskLevel]}
-        </Tag>
+        <Space direction="vertical" size={0}>
+          <Tag color={RISK_LEVEL_COLORS[record.riskLevel]}>
+            {RISK_LEVEL_LABELS[record.riskLevel]}
+          </Tag>
+          {record.riskScore != null ? (
+            <Typography.Text type="secondary">
+              风险分 {record.riskScore.toFixed(2)}
+            </Typography.Text>
+          ) : null}
+        </Space>
       ),
     },
     {
@@ -297,9 +304,16 @@ export default function ComplianceResultsPage() {
     },
     {
       key: "evaluatedAt",
-      title: "评估时间",
-      width: 210,
-      render: (record) => formatDateTime(record.evaluatedAt),
+      title: "评估时间 / 耗时",
+      width: 230,
+      render: (record) => (
+        <Space direction="vertical" size={0}>
+          <span>{formatDateTime(record.evaluatedAt)}</span>
+          <Typography.Text type="secondary">
+            {record.costMs != null ? `规则耗时 ${record.costMs.toFixed(2)} ms` : "规则耗时 —"}
+          </Typography.Text>
+        </Space>
+      ),
     },
     {
       key: "falsePositive",

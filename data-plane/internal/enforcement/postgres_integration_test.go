@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/enforcement"
 )
 
@@ -113,12 +114,60 @@ func TestPostgresRetryExhaustionPersistsDeadLetterAndAlert(t *testing.T) {
 		t.Fatalf("dead letters=%+v err=%v", deadLetters, err)
 	}
 	alerts, err := store.ListAlerts(context.Background(), scope, 10)
-	if err != nil || len(alerts) != 1 || alerts[0].Kind != enforcement.AlertExecutionFailed {
+	if err != nil || len(alerts) != 1 || alerts[0].Kind != enforcement.AlertExecutionFailed ||
+		alerts[0].RuleID != "R-USB-001" {
 		t.Fatalf("alerts=%+v err=%v", alerts, err)
 	}
 	attempts, err := store.ListAttempts(context.Background(), scope, action.CommandID)
 	if err != nil || len(attempts) != 1 || attempts[0].Result != "FAILED" {
 		t.Fatalf("attempts=%+v err=%v", attempts, err)
+	}
+}
+
+// STD-RULE 4.4/5：持久路径按同设备同规则冷却窗口拦截重复动作生成。
+func TestPostgresResultProcessorCooldown(t *testing.T) {
+	pool := enforcementIntegrationPool(t)
+	scope := randomCommandScope(t)
+	store := enforcement.NewPostgresCommandStore(pool)
+	orchestrator := enforcement.NewOrchestrator(enforcement.NewSimulator(),
+		enforcement.WithPersistentCommandStore(store),
+		enforcement.WithBaseBackoff(time.Millisecond))
+	processor := enforcement.NewResultProcessor(orchestrator, scope, enforcement.ResultProcessorOptions{})
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	deviceHash := "abababababababababababababababababababababababababababababababab"
+	newEvent := func(suffix, target string, at time.Time) detection.CloudEvent {
+		return detection.CloudEvent{
+			SpecVersion: "1.0", ID: "res-cool-" + suffix, Type: detection.EventType,
+			Data: detection.CloudEventData{
+				TenantID: scope.TenantID, RegionID: scope.RegionID,
+				DeviceIDHash: deviceHash, Verdict: detection.VerdictFail,
+				RiskLevel: detection.RiskLow, RequireApproval: false,
+				ActionType: "RATE_LIMIT", ActionTarget: target,
+				RuleID: "R-COOL-001", RuleVersion: "1", CooldownMs: 600000,
+				EvaluatedAt: at,
+			},
+		}
+	}
+	first, handled, err := processor.Process(context.Background(), newEvent("1", "5mbit", base))
+	if err != nil || !handled || first.State != enforcement.StateSucceeded {
+		t.Fatalf("first event: command=%+v handled=%t err=%v", first, handled, err)
+	}
+	if command, handled, err := processor.Process(context.Background(),
+		newEvent("2", "8mbit", base.Add(time.Minute))); err != nil || handled || command.Action.CommandID != "" {
+		t.Fatalf("within cooldown must skip: command=%+v handled=%t err=%v", command, handled, err)
+	}
+	if conflict, err := store.HasRecentAction(context.Background(), scope,
+		deviceHash, "R-COOL-001", "other-command", base.Add(-9*time.Minute), base.Add(time.Minute)); err != nil || !conflict {
+		t.Fatalf("HasRecentAction conflict=%t err=%v", conflict, err)
+	}
+	if conflict, err := store.HasRecentAction(context.Background(), scope,
+		deviceHash, "R-COOL-001", first.Action.CommandID, base.Add(-9*time.Minute), base.Add(time.Minute)); err != nil || conflict {
+		t.Fatalf("excluding same command conflict=%t err=%v", conflict, err)
+	}
+	after, handled, err := processor.Process(context.Background(), newEvent("3", "9mbit", base.Add(11*time.Minute)))
+	if err != nil || !handled || after.State != enforcement.StateSucceeded ||
+		after.Action.CommandID == first.Action.CommandID {
+		t.Fatalf("after cooldown: command=%+v handled=%t err=%v", after, handled, err)
 	}
 }
 
@@ -404,6 +453,7 @@ func persistentAction(scope enforcement.CommandScope) enforcement.Action {
 		TenantID: scope.TenantID, RegionID: scope.RegionID,
 		DeviceIDHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		ActionType:   enforcement.ActionBlock, Target: "192.0.2.0/24", RuleVersion: "v1",
+		RuleID:      "R-USB-001",
 		RequestedAt: time.Now().UTC(), IdempotencyKey: "integration-" + scope.TenantID,
 	}
 	action.CommandID = enforcement.CommandID(action.DeviceIDHash, action.ActionType, action.Target, action.RuleVersion)

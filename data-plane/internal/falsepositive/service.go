@@ -17,16 +17,18 @@ type Options struct {
 	IDGenerator func(prefix string) string
 	Audit       AuditSink
 	Unblocker   ListUnblocker
+	AlertCloser AlertCloser
 }
 
 // Service 实现误报标记、名单误命中动态解封联动、样例反馈与改进项生成。
 type Service struct {
-	store     Store
-	audit     AuditSink
-	unblocker ListUnblocker
-	now       func() time.Time
-	idGen     func(prefix string) string
-	mu        sync.Mutex
+	store       Store
+	audit       AuditSink
+	unblocker   ListUnblocker
+	alertCloser AlertCloser
+	now         func() time.Time
+	idGen       func(prefix string) string
+	mu          sync.Mutex
 }
 
 // NewService 创建误报复核服务；store 必填。
@@ -44,11 +46,12 @@ func NewService(store Store, options Options) (*Service, error) {
 		options.Audit = NewMemoryAuditSink()
 	}
 	return &Service{
-		store:     store,
-		audit:     options.Audit,
-		unblocker: options.Unblocker,
-		now:       options.Now,
-		idGen:     options.IDGenerator,
+		store:       store,
+		audit:       options.Audit,
+		unblocker:   options.Unblocker,
+		alertCloser: options.AlertCloser,
+		now:         options.Now,
+		idGen:       options.IDGenerator,
 	}, nil
 }
 
@@ -122,6 +125,7 @@ func (s *Service) Mark(ctx context.Context, scope Scope, actor string, req MarkR
 	improvementID := s.idGen("imp")
 	listUnblocked := false
 	listUnblockCount := 0
+	alertsClosed := 0
 	if unblockRequested {
 		if s.unblocker == nil {
 			return MarkResult{}, fmt.Errorf("%w: 名单误命中解封能力未启用", ErrUnblock)
@@ -133,6 +137,16 @@ func (s *Service) Mark(ctx context.Context, scope Scope, actor string, req MarkR
 		}
 		listUnblocked = true
 		listUnblockCount = updated
+		if s.alertCloser != nil && snapshot.DeviceIDHash != "" && snapshot.RuleID != "" {
+			alertNote := truncateRunes("动态解封自动关闭关联告警 "+reviewID+"："+reason, MaxReasonLength)
+			closed, err := s.alertCloser.CloseRelatedByDeviceRule(
+				ctx, scope.TenantID, scope.RegionID,
+				snapshot.DeviceIDHash, snapshot.RuleID, actor, alertNote)
+			if err != nil {
+				return MarkResult{}, fmt.Errorf("%w: %v", ErrAlertClose, err)
+			}
+			alertsClosed = closed
+		}
 	}
 
 	review := Review{
@@ -202,6 +216,7 @@ func (s *Service) Mark(ctx context.Context, scope Scope, actor string, req MarkR
 			"entryId":              result.Review.EntryID,
 			"listUnblocked":        result.Review.ListUnblocked,
 			"listUnblockCount":     result.Review.ListUnblockCount,
+			"alertsClosed":         alertsClosed,
 			"sampleId":             result.Review.SampleID,
 			"improvementId":        result.Review.ImprovementID,
 			"alreadyMarked":        result.AlreadyMarked,

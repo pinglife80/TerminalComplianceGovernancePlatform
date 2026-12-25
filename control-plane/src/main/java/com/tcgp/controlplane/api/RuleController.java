@@ -1,6 +1,9 @@
 package com.tcgp.controlplane.api;
 
 import com.tcgp.controlplane.rule.RuleDslValidator;
+import com.tcgp.controlplane.rule.RuleImpactService;
+import com.tcgp.controlplane.rule.RuleImpactService.ImpactReport;
+import com.tcgp.controlplane.rule.RuleImpactService.ImpactRequest;
 import com.tcgp.controlplane.rule.RuleRegressionService;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionReport;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionRequest;
@@ -26,14 +29,17 @@ public class RuleController {
     private final AuthorizationService authorizationService;
     private final RuleDslValidator validator;
     private final RuleRegressionService regressionService;
+    private final RuleImpactService impactService;
 
     public RuleController(
             AuthorizationService authorizationService,
             RuleDslValidator validator,
-            RuleRegressionService regressionService) {
+            RuleRegressionService regressionService,
+            RuleImpactService impactService) {
         this.authorizationService = authorizationService;
         this.validator = validator;
         this.regressionService = regressionService;
+        this.impactService = impactService;
     }
 
     @PostMapping("/api/v1/rules:validate")
@@ -58,6 +64,21 @@ public class RuleController {
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         try {
             RegressionReport report = regressionService.run(context, request);
+            return ResponseEntity.ok(report);
+        } catch (RuleValidationException ex) {
+            return ResponseEntity.status(422)
+                    .body(RuleValidationResponse.invalid(ex.errors(), context.requestId()));
+        }
+    }
+
+    @PostMapping("/api/v1/rules:impact")
+    public ResponseEntity<?> impact(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestBody ImpactRequest request) {
+        authorizationService.require(
+                context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
+        try {
+            ImpactReport report = impactService.evaluate(context, request);
             return ResponseEntity.ok(report);
         } catch (RuleValidationException ex) {
             return ResponseEntity.status(422)

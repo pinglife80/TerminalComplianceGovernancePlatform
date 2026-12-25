@@ -18,6 +18,7 @@ type Throughput struct {
 	RateLimited   uint64 `json:"rate_limited"`
 	Backpressured uint64 `json:"backpressured"`
 	SinkErrors    uint64 `json:"sink_errors"`
+	Shed          uint64 `json:"shed"`
 }
 
 // DetectionLatency 是检测评估的延迟分位，未启用检测时省略。
@@ -73,6 +74,7 @@ func snapshot(
 			RateLimited:   stats.RateLimited,
 			Backpressured: stats.Backpressured,
 			SinkErrors:    stats.SinkErrors,
+			Shed:          stats.Shed,
 		}
 	}
 	if detectionStats != nil {

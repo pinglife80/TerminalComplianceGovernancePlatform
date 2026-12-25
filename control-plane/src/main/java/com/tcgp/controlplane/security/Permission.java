@@ -26,7 +26,21 @@ public enum Permission {
     REPORT_READ("report", "read"),
     REPORT_WRITE("report", "write"),
     REPORT_EXPORT("report", "export"),
+    NODE_READ("node", "read"),
+    NODE_WRITE("node", "write"),
+    TENANT_READ("tenant", "read"),
+    TENANT_WRITE("tenant", "write"),
+    REGION_READ("region", "read"),
+    REGION_WRITE("region", "write"),
+    CONFIG_READ("config", "read"),
+    CONFIG_WRITE("config", "write"),
+    DATASOURCE_READ("datasource", "read"),
+    DATASOURCE_WRITE("datasource", "write"),
+    TASK_READ("task", "read"),
+    TASK_WRITE("task", "write"),
+    CONTROL_EMERGENCY_STOP("control", "emergency_stop"),
     AUTH_BREAKGLASS("auth", "breakglass"),
+    AUTH_API_KEY("auth", "api_key:manage"),
     ACCESS_READ("access", "read");
 
     private final String resource;

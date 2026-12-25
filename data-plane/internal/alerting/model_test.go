@@ -98,6 +98,48 @@ func TestAlertInputAndPolicyValidation(t *testing.T) {
 	if escalation.Thresholds[LevelHigh] != 15*time.Minute || escalation.Thresholds[LevelCritical] != 5*time.Minute {
 		t.Fatalf("default escalation thresholds=%v", escalation.Thresholds)
 	}
+	if escalation.SecondThresholds[LevelHigh] != 30*time.Minute ||
+		escalation.SecondThresholds[LevelCritical] != 15*time.Minute {
+		t.Fatalf("default second thresholds=%v", escalation.SecondThresholds)
+	}
+	if escalation.Targets[LevelHigh] != "region-owner" ||
+		escalation.SecondTargets[LevelHigh] != "center-duty" {
+		t.Fatalf("default targets=%v/%v", escalation.Targets, escalation.SecondTargets)
+	}
+	custom := EscalationPolicy{
+		Thresholds:       map[Level]time.Duration{LevelHigh: 10 * time.Minute},
+		SecondThresholds: map[Level]time.Duration{LevelHigh: 25 * time.Minute},
+		Targets:          map[Level]string{LevelHigh: "区域值班主管"},
+		SecondTargets:    map[Level]string{LevelHigh: "中心值班主管"},
+	}.Normalize()
+	if custom.Thresholds[LevelHigh] != 10*time.Minute ||
+		custom.SecondThresholds[LevelHigh] != 25*time.Minute ||
+		custom.Targets[LevelHigh] != "区域值班主管" ||
+		custom.SecondTargets[LevelHigh] != "中心值班主管" {
+		t.Fatalf("custom escalation policy=%+v", custom)
+	}
+	derived := EscalationPolicy{Thresholds: map[Level]time.Duration{LevelHigh: 8 * time.Minute}}.Normalize()
+	if derived.SecondThresholds[LevelHigh] != 16*time.Minute {
+		t.Fatalf("derived second threshold=%v", derived.SecondThresholds)
+	}
+	firstTargets, secondTargets, err := ParseEscalationTargets("HIGH=region-duty,center-duty;CRITICAL=region-crit,center-crit")
+	if err != nil || firstTargets[LevelHigh] != "region-duty" ||
+		secondTargets[LevelHigh] != "center-duty" ||
+		firstTargets[LevelCritical] != "region-crit" ||
+		secondTargets[LevelCritical] != "center-crit" {
+		t.Fatalf("parse escalation targets=%v/%v err=%v", firstTargets, secondTargets, err)
+	}
+	for _, invalidTargets := range []string{
+		"HIGH=only-one",
+		"FATAL=a,b",
+		"HIGH=a,b;HIGH=c,d",
+		"HIGH=,b",
+		"badentry",
+	} {
+		if _, _, err := ParseEscalationTargets(invalidTargets); err == nil {
+			t.Fatalf("invalid escalation targets accepted: %q", invalidTargets)
+		}
+	}
 	policy := NotificationPolicy{}.Normalize()
 	if policy.MaxAttempts != 3 || policy.Backoff(1) != time.Second || policy.Backoff(2) != 2*time.Second {
 		t.Fatalf("notification policy=%+v backoff2=%v", policy, policy.Backoff(2))

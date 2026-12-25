@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -112,6 +113,40 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 	return created, true, nil
 }
 
+// HasRecentAction 查询同租户/区域、同设备与规则在冷却窗口内是否存在其他动作。
+func (s *PostgresCommandStore) HasRecentAction(
+	ctx context.Context,
+	scope CommandScope,
+	deviceIDHash, ruleID, excludeCommandID string,
+	from, to time.Time,
+) (bool, error) {
+	deviceHash, err := hex.DecodeString(deviceIDHash)
+	if err != nil || len(deviceHash) != 32 {
+		return false, fmt.Errorf("%w: device_id_hash must be a SHA-256 hex string", ErrInvalidAction)
+	}
+	tx, err := s.scopedTx(ctx, scope, pgx.ReadOnly)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var exists bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM action
+			WHERE tenant_id = $1 AND region_id = $2
+			  AND device_id_hash = $3 AND rule_id = $4
+			  AND requested_at >= $5 AND requested_at <= $6
+			  AND command_id <> $7
+		)`, scope.TenantID, scope.RegionID, deviceHash, ruleID,
+		from.UTC(), to.UTC(), excludeCommandID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("enforcement: check recent action: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("enforcement: commit recent action check: %w", err)
+	}
+	return exists, nil
+}
+
 func (s *PostgresCommandStore) Get(ctx context.Context, scope CommandScope, commandID string) (Command, bool, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -142,6 +177,47 @@ func (s *PostgresCommandStore) ClaimPending(ctx context.Context, scope CommandSc
 	return s.claim(ctx, scope, "", owner, lease)
 }
 
+const claimableCommandSQL = `
+	(
+		(approval_state = 'NOT_REQUIRED'
+		  AND state IN ('CREATED', 'DISPATCHING', 'VERIFYING', 'RETRYING', 'COMPENSATING'))
+		OR (approval_state = 'APPROVED'
+		  AND state IN ('DISPATCHING', 'VERIFYING', 'RETRYING', 'COMPENSATING'))
+		OR (approval_state = 'APPROVED'
+		  AND state = 'APPROVED'
+		  AND (effective_from IS NULL OR effective_from <= now())
+		  AND (effective_until IS NULL OR effective_until > now()))
+	)
+	AND (lease_until IS NULL OR lease_until <= now())
+	AND (next_attempt_at IS NULL OR next_attempt_at <= now())`
+
+// noActiveDeviceLeaseSQL 保证同设备任一时刻只有一个有效租约（系统设计 §5.7）。
+const noActiveDeviceLeaseSQL = `
+	NOT EXISTS (
+		SELECT 1 FROM action busy
+		WHERE busy.tenant_id = action.tenant_id
+		  AND busy.region_id = action.region_id
+		  AND busy.device_id_hash = action.device_id_hash
+		  AND busy.id <> action.id
+		  AND busy.lease_owner IS NOT NULL
+		  AND busy.lease_until > now()
+	)`
+
+// lockDeviceTx 使用事务级咨询锁串行化同设备领取，不同设备互不阻塞；
+// 锁在事务提交后自动释放，设备执行期间由 action.lease_until 租约控制超时。
+func lockDeviceTx(ctx context.Context, tx pgx.Tx, scope CommandScope, deviceHex string) error {
+	digest := fnv.New64a()
+	_, _ = digest.Write([]byte(scope.TenantID))
+	_, _ = digest.Write([]byte{0})
+	_, _ = digest.Write([]byte(scope.RegionID))
+	_, _ = digest.Write([]byte{0})
+	_, _ = digest.Write([]byte(deviceHex))
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(digest.Sum64())); err != nil {
+		return fmt.Errorf("enforcement: lock device execution: %w", err)
+	}
+	return nil
+}
+
 func (s *PostgresCommandStore) claim(ctx context.Context, scope CommandScope, commandID, owner string, lease time.Duration) (Command, bool, error) {
 	if owner == "" || lease <= 0 {
 		return Command{}, false, errors.New("enforcement: claim requires an owner and positive lease")
@@ -154,29 +230,43 @@ func (s *PostgresCommandStore) claim(ctx context.Context, scope CommandScope, co
 	if err := setCommandScope(ctx, tx, scope); err != nil {
 		return Command{}, false, err
 	}
-	filter := ""
-	args := []any{scope.TenantID, scope.RegionID, owner, lease.Seconds()}
+	var deviceHex string
+	if commandID != "" {
+		err = tx.QueryRow(ctx, `
+			SELECT encode(device_id_hash, 'hex') FROM action
+			WHERE tenant_id = $1 AND region_id = $2 AND command_id = $3`,
+			scope.TenantID, scope.RegionID, commandID).Scan(&deviceHex)
+	} else {
+		err = tx.QueryRow(ctx, `
+			SELECT encode(device_id_hash, 'hex') FROM action
+			WHERE tenant_id = $1 AND region_id = $2
+			  AND `+claimableCommandSQL+`
+			  AND `+noActiveDeviceLeaseSQL+`
+			ORDER BY updated_at, id
+			LIMIT 1`, scope.TenantID, scope.RegionID).Scan(&deviceHex)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Command{}, false, nil
+	}
+	if err != nil {
+		return Command{}, false, fmt.Errorf("enforcement: select claim candidate: %w", err)
+	}
+	if err := lockDeviceTx(ctx, tx, scope, deviceHex); err != nil {
+		return Command{}, false, err
+	}
+	filter := "AND device_id_hash = decode($5, 'hex')"
+	candidate := deviceHex
 	if commandID != "" {
 		filter = "AND command_id = $5"
-		args = append(args, commandID)
+		candidate = commandID
 	}
 	row := tx.QueryRow(ctx, `
 		WITH candidate AS (
 			SELECT id FROM action
 			WHERE tenant_id = $1 AND region_id = $2
-			  AND (
-				(approval_state = 'NOT_REQUIRED'
-				  AND state IN ('CREATED', 'DISPATCHING', 'VERIFYING', 'RETRYING', 'COMPENSATING'))
-				OR (approval_state = 'APPROVED'
-				  AND state IN ('DISPATCHING', 'VERIFYING', 'RETRYING', 'COMPENSATING'))
-				OR (approval_state = 'APPROVED'
-				  AND state = 'APPROVED'
-				  AND (effective_from IS NULL OR effective_from <= now())
-				  AND (effective_until IS NULL OR effective_until > now()))
-			  )
-			  AND (lease_until IS NULL OR lease_until <= now())
-			  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
 			  `+filter+`
+			  AND `+claimableCommandSQL+`
+			  AND `+noActiveDeviceLeaseSQL+`
 			ORDER BY updated_at, id
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1
@@ -188,7 +278,8 @@ func (s *PostgresCommandStore) claim(ctx context.Context, scope CommandScope, co
 		    updated_at = now()
 		FROM candidate
 		WHERE target.id = candidate.id
-		RETURNING `+qualifiedCommandColumns("target"), args...)
+		RETURNING `+qualifiedCommandColumns("target"),
+		scope.TenantID, scope.RegionID, owner, lease.Seconds(), candidate)
 	command, err := scanCommand(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Command{}, false, nil
@@ -337,8 +428,11 @@ func (s *PostgresCommandStore) ListAlerts(ctx context.Context, scope CommandScop
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx, `
-		SELECT kind, command_id, encode(device_id_hash, 'hex'), message, alerted_at
-		FROM action_alert ORDER BY alerted_at DESC, id DESC LIMIT $1`, limit)
+		SELECT aa.kind, aa.command_id, encode(aa.device_id_hash, 'hex'),
+		       COALESCE(a.rule_id, ''), aa.message, aa.alerted_at
+		FROM action_alert aa
+		LEFT JOIN action a ON a.id = aa.action_id
+		ORDER BY aa.alerted_at DESC, aa.id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("enforcement: list action alerts: %w", err)
 	}
@@ -346,7 +440,7 @@ func (s *PostgresCommandStore) ListAlerts(ctx context.Context, scope CommandScop
 	items := []Alert{}
 	for rows.Next() {
 		var item Alert
-		if err := rows.Scan(&item.Kind, &item.CommandID, &item.DeviceIDHash, &item.Message, &item.At); err != nil {
+		if err := rows.Scan(&item.Kind, &item.CommandID, &item.DeviceIDHash, &item.RuleID, &item.Message, &item.At); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

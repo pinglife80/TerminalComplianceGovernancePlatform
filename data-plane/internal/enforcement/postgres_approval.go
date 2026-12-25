@@ -385,13 +385,34 @@ func (s *PostgresCommandStore) ClaimExpiredEffective(
 	if err := setCommandScope(ctx, tx, scope); err != nil {
 		return Command{}, false, err
 	}
+	var deviceHex string
+	err = tx.QueryRow(ctx, `
+		SELECT encode(device_id_hash, 'hex') FROM action
+		WHERE tenant_id = $1 AND region_id = $2
+		  AND state = 'EFFECTIVE' AND approval_state = 'APPROVED'
+		  AND effective_until IS NOT NULL AND effective_until <= now()
+		  AND (lease_until IS NULL OR lease_until <= now())
+		  AND `+noActiveDeviceLeaseSQL+`
+		ORDER BY effective_until, id
+		LIMIT 1`, scope.TenantID, scope.RegionID).Scan(&deviceHex)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Command{}, false, nil
+	}
+	if err != nil {
+		return Command{}, false, fmt.Errorf("enforcement: select expired effective candidate: %w", err)
+	}
+	if err := lockDeviceTx(ctx, tx, scope, deviceHex); err != nil {
+		return Command{}, false, err
+	}
 	row := tx.QueryRow(ctx, `
 		WITH candidate AS (
 			SELECT id FROM action
 			WHERE tenant_id = $1 AND region_id = $2
+			  AND device_id_hash = decode($5, 'hex')
 			  AND state = 'EFFECTIVE' AND approval_state = 'APPROVED'
 			  AND effective_until IS NOT NULL AND effective_until <= now()
 			  AND (lease_until IS NULL OR lease_until <= now())
+			  AND `+noActiveDeviceLeaseSQL+`
 			ORDER BY effective_until, id
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		)
@@ -401,7 +422,8 @@ func (s *PostgresCommandStore) ClaimExpiredEffective(
 			last_error = 'effective window expired',
 			updated_at = now(), version = target.version + 1
 		FROM candidate WHERE target.id = candidate.id
-		RETURNING `+qualifiedCommandColumns("target"), scope.TenantID, scope.RegionID, owner, lease.Seconds())
+		RETURNING `+qualifiedCommandColumns("target"),
+		scope.TenantID, scope.RegionID, owner, lease.Seconds(), deviceHex)
 	command, err := scanCommand(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Command{}, false, nil

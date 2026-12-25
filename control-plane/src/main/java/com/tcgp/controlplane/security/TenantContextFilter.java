@@ -7,12 +7,16 @@ import com.tcgp.controlplane.security.oidc.OidcAuthProperties;
 import com.tcgp.controlplane.security.oidc.OidcSession;
 import com.tcgp.controlplane.security.oidc.OidcSessionService;
 import com.tcgp.controlplane.security.oidc.OidcTokens;
+import com.tcgp.controlplane.security.apikey.ApiKeyProperties;
+import com.tcgp.controlplane.security.apikey.ApiKeyRecord;
+import com.tcgp.controlplane.security.apikey.ApiKeyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Arrays;
+import java.security.cert.X509Certificate;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +47,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     public static final String HEADER_REGION = "X-Region-Id";
     public static final String HEADER_USER = "X-User-Id";
     public static final String HEADER_ROLES = "X-Roles";
+    public static final String HEADER_API_KEY = "X-Api-Key";
     public static final String HEADER_REQUEST_ID = "X-Request-Id";
     public static final String HEADER_TRACE_PARENT = "traceparent";
     public static final String HEADER_TRACE_ID = "X-Trace-Id";
@@ -64,6 +69,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
     private final OidcSessionService oidcSessionService;
     private final AuthAuditLogger authAuditLogger;
     private final BreakGlassService breakGlassService;
+    private final ApiKeyProperties apiKeyProperties;
+    private final ApiKeyService apiKeyService;
 
     public TenantContextFilter(
             ObjectMapper objectMapper,
@@ -71,19 +78,26 @@ public class TenantContextFilter extends OncePerRequestFilter {
             OidcAuthProperties oidcProperties,
             OidcSessionService oidcSessionService,
             AuthAuditLogger authAuditLogger,
-            BreakGlassService breakGlassService) {
+            BreakGlassService breakGlassService,
+            ApiKeyProperties apiKeyProperties,
+            ApiKeyService apiKeyService) {
         this.objectMapper = objectMapper;
         this.trustedHeadersEnabled = trustedHeadersEnabled;
         this.oidcProperties = oidcProperties;
         this.oidcSessionService = oidcSessionService;
         this.authAuditLogger = authAuditLogger;
         this.breakGlassService = breakGlassService;
+        this.apiKeyProperties = apiKeyProperties;
+        this.apiKeyService = apiKeyService;
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         if (path.equals("/api/v1/health")
+                || path.equals("/api/v1/nodes/register")
+                || path.equals("/api/v1/nodes:health")
+                || path.equals("/api/v1/nodes:heartbeat")
                 || path.equals("/actuator")
                 || path.startsWith("/actuator/")
                 || path.startsWith("/error")) {
@@ -100,6 +114,12 @@ public class TenantContextFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String requestId = resolveRequestId(request);
         response.setHeader(HEADER_TRACE_ID, requestId);
+
+        String apiKeyRaw = firstNonBlank(request.getHeader(HEADER_API_KEY));
+        if (apiKeyRaw != null) {
+            doFilterApiKey(request, response, filterChain, requestId, apiKeyRaw);
+            return;
+        }
 
         if (oidcProperties.isEnabled()) {
             doFilterOidc(request, response, filterChain, requestId);
@@ -173,6 +193,128 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 requestId,
                 firstNonBlank(request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT)));
         proceed(filterChain, request, response, context, requestId);
+    }
+
+    /**
+     * 机器身份认证（FR-GOV-03、§6.1/§8.2）：X-Api-Key 哈希查找，强制租户/区域绑定与角色 scope，
+     * 忽略客户端伪造的 X-Tenant-Id/X-Region-Id/X-Roles/X-User-Id；默认要求 mTLS 客户端证书。
+     */
+    private void doFilterApiKey(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain,
+            String requestId,
+            String rawKey)
+            throws ServletException, IOException {
+        if (!apiKeyProperties.isEnabled()) {
+            rejectAuthentication(response, requestId, "API Key 认证未启用");
+            return;
+        }
+        if (apiKeyProperties.isRequireMtls() && !hasClientCertificate(request)) {
+            rejectAuthentication(response, requestId, "API Key 机器调用要求 mTLS 客户端证书");
+            return;
+        }
+        Optional<ApiKeyRecord> maybeRecord = apiKeyService.lookup(rawKey);
+        if (maybeRecord.isEmpty()) {
+            rejectAuthentication(response, requestId, "API Key 无效");
+            return;
+        }
+        ApiKeyRecord record = maybeRecord.get();
+        Instant now = Instant.now();
+        String userAgent = firstNonBlank(request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT));
+        String actor = "apikey:" + record.apiKeyId();
+        if (!apiKeyService.activeAt(record, now)) {
+            authAuditLogger.denied(
+                    record.tenantId(),
+                    record.regionId(),
+                    actor,
+                    record.roles(),
+                    "auth.api_key",
+                    record.revoked() ? "api_key_revoked" : "api_key_expired",
+                    requestId,
+                    userAgent);
+            rejectAuthentication(response, requestId, "API Key 已吊销或已过期");
+            return;
+        }
+
+        String tenantRaw = firstNonBlank(request.getHeader(HEADER_TENANT));
+        if (tenantRaw != null) {
+            UUID requestedTenant = parseUuid(tenantRaw);
+            if (requestedTenant == null) {
+                reject(
+                        response,
+                        requestId,
+                        CODE_CONTEXT_INVALID,
+                        "租户上下文格式非法",
+                        List.of(HEADER_TENANT + " 必须为 UUID"));
+                return;
+            }
+            if (!requestedTenant.equals(record.tenantId())) {
+                authAuditLogger.denied(
+                        record.tenantId(),
+                        record.regionId(),
+                        actor,
+                        record.roles(),
+                        "auth.context",
+                        "api_key_tenant_not_allowed",
+                        requestId,
+                        userAgent);
+                rejectForbidden(
+                        response,
+                        requestId,
+                        "API Key 无权访问该租户",
+                        HEADER_TENANT,
+                        "API Key 仅绑定签发时的租户");
+                return;
+            }
+        }
+
+        UUID regionId = record.regionId();
+        String regionRaw = firstNonBlank(request.getHeader(HEADER_REGION));
+        if (regionRaw != null) {
+            UUID requestedRegion = parseUuid(regionRaw);
+            if (requestedRegion == null) {
+                reject(
+                        response,
+                        requestId,
+                        CODE_CONTEXT_INVALID,
+                        "区域上下文格式非法",
+                        List.of(HEADER_REGION + " 必须为 UUID"));
+                return;
+            }
+            if (!requestedRegion.equals(record.regionId())) {
+                authAuditLogger.denied(
+                        record.tenantId(),
+                        requestedRegion,
+                        actor,
+                        record.roles(),
+                        "auth.context",
+                        "api_key_region_not_allowed",
+                        requestId,
+                        userAgent);
+                rejectForbidden(
+                        response,
+                        requestId,
+                        "API Key 无权访问该区域",
+                        HEADER_REGION,
+                        "API Key 仅绑定签发时的区域");
+                return;
+            }
+            regionId = requestedRegion;
+        }
+
+        apiKeyService.touchLastUsed(record, now);
+        TenantContext context = new TenantContext(
+                record.tenantId(), regionId, actor, record.roles(), requestId, userAgent);
+        proceed(filterChain, request, response, context, requestId);
+    }
+
+    private static boolean hasClientCertificate(HttpServletRequest request) {
+        Object certs = request.getAttribute("jakarta.servlet.request.X509Certificate");
+        if (certs == null) {
+            certs = request.getAttribute("javax.servlet.request.X509Certificate");
+        }
+        return certs instanceof X509Certificate[] chain && chain.length > 0;
     }
 
     private void doFilterOidc(

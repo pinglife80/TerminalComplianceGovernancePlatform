@@ -1,0 +1,279 @@
+openapi: 3.0.3
+info:
+  title: TCGP Emergency Control API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    应急控制接口（系统设计 §5.11/§6.2/§8.2/§11.4）：全局、区域、设备组级“停止自动处置”
+    急停开关。读与写需 control:emergency_stop；GLOBAL 仅 ADMIN，REGION/DEVICE_GROUP 限定当前区域；
+    启停需审批编号与第二复核人（不得与操作人相同），变更写审计并供数据面 10 秒内同步生效。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: control
+    description: 急停开关与应急控制
+paths:
+  /api/v1/control/read-only:
+    get:
+      operationId: getReadOnlyModeStatus
+      summary: 查询当前租户/区域只读模式开关与生效摘要
+      tags: [control]
+      responses:
+        "200":
+          description: 只读模式状态（items 仅返回当前租户可见作用域）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmergencyModeStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: switchReadOnlyMode
+      summary: 启用或解除只读模式（GLOBAL 仅 ADMIN；REGION 限当前区域）
+      tags: [control]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EmergencyModeRequest"}
+      responses:
+        "200":
+          description: 只读模式已更新（写审计并递增版本）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmergencyModeStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/control/region-shed:
+    get:
+      operationId: getRegionShedStatus
+      summary: 查询当前区域单区域摘流开关与生效摘要
+      tags: [control]
+      responses:
+        "200":
+          description: 单区域摘流状态
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmergencyModeStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: switchRegionShed
+      summary: 启用或解除单区域摘流（仅 REGION 作用域，当前区域）
+      tags: [control]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EmergencyModeRequest"}
+      responses:
+        "200":
+          description: 单区域摘流已更新（写审计并递增版本）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmergencyModeStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/control/emergency-stop:
+    get:
+      operationId: getEmergencyStopStatus
+      summary: 查询当前租户/区域急停开关与生效摘要
+      tags: [control]
+      responses:
+        "200":
+          description: 当前租户/区域可见的急停开关列表与生效摘要
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmergencyStopStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: switchEmergencyStop
+      summary: 启用或解除急停开关
+      tags: [control]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EmergencyStopRequest"}
+      responses:
+        "200":
+          description: 急停开关已更新（写审计并递增版本）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmergencyStopStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    EmergencyStopScope:
+      type: string
+      enum: [GLOBAL, REGION, DEVICE_GROUP]
+    EmergencyMode:
+      type: string
+      enum: [READ_ONLY, REGION_SHED]
+    EmergencyModeScope:
+      type: string
+      enum: [GLOBAL, REGION]
+    EmergencyModeRequest:
+      type: object
+      required: [enabled, reason, approvalId, secondApprover]
+      properties:
+        scope:
+          type: string
+          enum: [GLOBAL, REGION]
+          description: 省略时默认为 REGION；单区域摘流仅允许 REGION，GLOBAL 仅只读模式且需 ADMIN
+        regionId:
+          type: string
+          format: uuid
+          description: 省略或等于当前会话区域；GLOBAL 不得指定；跨区域返回 403
+        enabled:
+          type: boolean
+          description: true 启用；false 解除
+        reason: {type: string, minLength: 1, maxLength: 500}
+        approvalId: {type: string, minLength: 1, maxLength: 128}
+        secondApprover:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 第二复核人，不得与操作人相同（双人复核）
+      additionalProperties: false
+    EmergencyModeView:
+      type: object
+      required: [modeId, mode, scope, regionId, enabled, reason, approvalId, approvedBy, actor, createdAt, updatedAt, version]
+      properties:
+        modeId: {type: string, format: uuid}
+        mode: {$ref: "#/components/schemas/EmergencyMode"}
+        scope: {$ref: "#/components/schemas/EmergencyModeScope"}
+        regionId: {type: string, format: uuid}
+        enabled: {type: boolean}
+        reason: {type: string}
+        approvalId: {type: string}
+        approvedBy: {type: string}
+        actor: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+      additionalProperties: false
+    EffectiveEmergencyMode:
+      type: object
+      required: [active, global, region, updatedAt]
+      properties:
+        active: {type: boolean}
+        global: {type: boolean}
+        region: {type: boolean}
+        updatedAt: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    EmergencyModeStatus:
+      type: object
+      required: [tenantId, regionId, mode, items, effective]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        mode: {$ref: "#/components/schemas/EmergencyMode"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/EmergencyModeView"}
+        effective: {$ref: "#/components/schemas/EffectiveEmergencyMode"}
+      additionalProperties: false
+    EmergencyStopRequest:
+      type: object
+      required: [scope, enabled, reason, approvalId, secondApprover]
+      properties:
+        scope: {$ref: "#/components/schemas/EmergencyStopScope"}
+        regionId:
+          type: string
+          format: uuid
+          description: 省略或等于当前会话区域；REGION/DEVICE_GROUP 使用，GLOBAL 不得指定；跨区域返回 403
+        deviceGroup:
+          type: string
+          maxLength: 64
+          description: DEVICE_GROUP 必填，仅允许字母、数字、下划线、连字符（1-64 字符）
+        enabled:
+          type: boolean
+          description: true 启用停止自动处置；false 解除
+        reason: {type: string, minLength: 1, maxLength: 500}
+        approvalId: {type: string, minLength: 1, maxLength: 128}
+        secondApprover:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 第二复核人，不得与操作人相同（双人复核）
+      additionalProperties: false
+    EmergencyStopView:
+      type: object
+      required: [stopId, scope, regionId, deviceGroup, enabled, reason, approvalId, approvedBy, actor, createdAt, updatedAt, version]
+      properties:
+        stopId: {type: string, format: uuid}
+        scope: {$ref: "#/components/schemas/EmergencyStopScope"}
+        regionId: {type: string, format: uuid}
+        deviceGroup: {type: string}
+        enabled: {type: boolean}
+        reason: {type: string}
+        approvalId: {type: string}
+        approvedBy: {type: string}
+        actor: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+      additionalProperties: false
+    EffectiveEmergencyStop:
+      type: object
+      required: [tenantId, regionId, stopped, global, region, deviceGroups, updatedAt]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        stopped: {type: boolean}
+        global: {type: boolean}
+        region: {type: boolean}
+        deviceGroups:
+          type: array
+          items: {type: string}
+        updatedAt: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    EmergencyStopStatus:
+      type: object
+      required: [tenantId, regionId, items, effective, readOnly, regionShed]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/EmergencyStopView"}
+        effective: {$ref: "#/components/schemas/EffectiveEmergencyStop"}
+        readOnly:
+          type: boolean
+          description: 当前租户/区域只读模式是否生效（数据面 10 秒内同步冻结写接口）
+        regionShed:
+          type: boolean
+          description: 当前区域单区域摘流是否生效（数据面同步丢弃新采集事件并计 ingest.shed）
+      additionalProperties: false

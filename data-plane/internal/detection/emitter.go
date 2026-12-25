@@ -32,13 +32,17 @@ type CloudEventData struct {
 	TraceID              string    `json:"trace_id,omitempty"`
 	Verdict              Verdict   `json:"verdict"`
 	RiskLevel            RiskLevel `json:"risk_level"`
+	RiskScore            float64   `json:"risk_score,omitempty"`
+	DeviceGroup          string    `json:"device_group,omitempty"`
 	ActionType           string    `json:"action_type,omitempty"`
 	ActionTarget         string    `json:"action_target,omitempty"`
 	RequireApproval      bool      `json:"require_approval,omitempty"`
+	CooldownMs           int64     `json:"cooldown_ms,omitempty"`
 	RuleID               string    `json:"rule_id"`
 	RuleVersion          string    `json:"rule_version"`
 	MatchedEvidence      []string  `json:"matched_evidence,omitempty"`
 	EvaluatedAt          time.Time `json:"evaluated_at"`
+	CostMs               float64   `json:"cost_ms,omitempty"`
 }
 
 // Emitter 投递 compliance.result.v1；后续由 Kafka/Outbox 实现替换。
@@ -93,13 +97,17 @@ func NewCloudEvent(result Result) CloudEvent {
 			TraceID:              result.TraceID,
 			Verdict:              result.Verdict,
 			RiskLevel:            result.RiskLevel,
+			RiskScore:            result.RiskScore,
+			DeviceGroup:          result.DeviceGroup,
 			ActionType:           result.ActionType,
 			ActionTarget:         result.ActionTarget,
 			RequireApproval:      result.RequireApproval,
+			CooldownMs:           result.CooldownMs,
 			RuleID:               result.RuleID,
 			RuleVersion:          result.RuleVersion,
 			MatchedEvidence:      result.MatchedEvidence,
 			EvaluatedAt:          result.EvaluatedAt,
+			CostMs:               result.CostMs,
 		},
 	}
 }

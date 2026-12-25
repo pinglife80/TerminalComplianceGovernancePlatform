@@ -12,6 +12,7 @@
 package falsepositive
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -57,7 +58,17 @@ var (
 	ErrValidation = errors.New("falsepositive: validation failed")
 	// ErrUnblock 表示名单误命中动态解封失败。
 	ErrUnblock = errors.New("falsepositive: list unblock failed")
+	// ErrAlertClose 表示动态解封后关闭关联告警失败。
+	ErrAlertClose = errors.New("falsepositive: related alert close failed")
 )
+
+// AlertCloser 是动态解封后关闭关联告警的能力，生产由 alerting.Service 适配实现。
+type AlertCloser interface {
+	CloseRelatedByDeviceRule(
+		ctx context.Context,
+		tenantID, regionID, deviceIDHash, ruleID, actor, note string,
+	) (int, error)
+}
 
 // Scope 是请求的租户与区域数据域。
 type Scope struct {

@@ -381,7 +381,7 @@ components:
         schedule: {type: string, enum: [HOURLY, DAILY, WEEKLY]}
         timezone: {type: string, maxLength: 64, nullable: true}
         ruleId: {type: string, maxLength: 128, nullable: true}
-        channel: {type: string, enum: [LOG, WEBHOOK]}
+        channel: {type: string, enum: [LOG, WEBHOOK, EMAIL, IM]}
         target: {type: string, maxLength: 512, nullable: true}
         enabled: {type: boolean, nullable: true}
       additionalProperties: false
@@ -414,7 +414,7 @@ components:
         schedule: {type: string, enum: [HOURLY, DAILY, WEEKLY]}
         timezone: {type: string}
         ruleId: {type: string, nullable: true}
-        channel: {type: string, enum: [LOG, WEBHOOK]}
+        channel: {type: string, enum: [LOG, WEBHOOK, EMAIL, IM]}
         target: {type: string, nullable: true}
         enabled: {type: boolean}
         createdBy: {type: string}

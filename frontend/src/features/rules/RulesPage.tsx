@@ -7,12 +7,15 @@ import {
   approveRule,
   getRuleDesiredState,
   getRuleDiff,
+  impactRule,
   isRuleValidationResponse,
   listRuleReleases,
   releaseRule,
   rollbackRule,
   validateRule,
   type RolloutMode,
+  type RuleImpactReport,
+  type RuleImpactSample,
   type RuleRelease,
   type RuleReleaseDiff,
   type RuleReleaseStatus,
@@ -55,6 +58,21 @@ const SAMPLE_RULE = `{
     }
   }
 }`;
+
+const SAMPLE_IMPACT_SAMPLES = `[
+  {
+    "deviceId": "sample-dev-1",
+    "event": { "device": { "type": "storage", "authorized": false }, "event": { "type": "usb.insert" } }
+  },
+  {
+    "deviceId": "sample-dev-2",
+    "event": { "device": { "type": "storage", "authorized": true }, "event": { "type": "usb.insert" } }
+  },
+  {
+    "deviceId": "sample-dev-3",
+    "event": { "device": { "type": "printer", "authorized": true }, "event": { "type": "usb.insert" } }
+  }
+]`;
 
 const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
   VALIDATED: "blue",
@@ -137,6 +155,9 @@ export default function RulesPage() {
   const [editorValue, setEditorValue] = useState(SAMPLE_RULE);
   const [validation, setValidation] = useState<RuleValidationResponse | null>(null);
   const [lastMessage, setLastMessage] = useState<string | null>(null);
+  const [impactSamplesValue, setImpactSamplesValue] = useState(SAMPLE_IMPACT_SAMPLES);
+  const [impactTotalDevices, setImpactTotalDevices] = useState("");
+  const [impactReport, setImpactReport] = useState<RuleImpactReport | null>(null);
   const [rolloutMode, setRolloutMode] = useState<RolloutMode>("FULL");
   const [canaryPercent, setCanaryPercent] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState("");
@@ -190,6 +211,28 @@ export default function RulesPage() {
       }
     },
     onError: (error) => message.error(errorText(error, "规则校验失败")),
+  });
+
+  const impactMutation = useMutation({
+    mutationFn: (params: {
+      rule: unknown;
+      samples: RuleImpactSample[];
+      totalDevices?: number;
+    }) => impactRule({ ...context, ...params }),
+    onSuccess: (result) => {
+      if (isRuleValidationResponse(result)) {
+        setImpactReport(null);
+        setValidation(result);
+        message.error("影响面评估校验未通过");
+        return;
+      }
+      setValidation(null);
+      setImpactReport(result);
+      setLastMessage(
+        `影响面评估：样本 ${result.sampleSize} 条 / ${result.sampledDevices} 台设备，命中 ${result.matchedSamples} 条 / ${result.matchedDevices} 台，命中率 ${(result.hitRate * 100).toFixed(2)}%，预计命中设备数 ${result.estimatedDeviceCount}。`,
+      );
+    },
+    onError: (error) => message.error(errorText(error, "影响面评估失败")),
   });
 
   const releaseMutation = useMutation({
@@ -276,6 +319,49 @@ export default function RulesPage() {
     if (rule) {
       validateMutation.mutate(rule);
     }
+  };
+
+  const handleImpact = () => {
+    const rule = parseEditor();
+    if (!rule) {
+      return;
+    }
+    let parsedSamples: unknown;
+    try {
+      parsedSamples = JSON.parse(impactSamplesValue) as unknown;
+    } catch (error) {
+      message.error(`样本 JSON 解析失败：${errorText(error, "格式无效")}`);
+      return;
+    }
+    if (!Array.isArray(parsedSamples) || parsedSamples.length === 0) {
+      message.error("影响面样本必须为非空 JSON 数组");
+      return;
+    }
+    const samples = parsedSamples as RuleImpactSample[];
+    if (
+      samples.some(
+        (item) =>
+          typeof item !== "object" ||
+          item === null ||
+          typeof item.deviceId !== "string" ||
+          !item.deviceId.trim() ||
+          typeof item.event !== "object" ||
+          item.event === null,
+      )
+    ) {
+      message.error("每条影响面样本必须包含非空 deviceId 与 event 对象");
+      return;
+    }
+    let totalDevices: number | undefined;
+    if (impactTotalDevices.trim()) {
+      const parsed = Number(impactTotalDevices);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        message.error("影响面设备总数必须为非负整数");
+        return;
+      }
+      totalDevices = parsed;
+    }
+    impactMutation.mutate({ rule, samples, totalDevices });
   };
 
   const handleRelease = () => {
@@ -669,6 +755,13 @@ export default function RulesPage() {
                 校验 DSL
               </Button>
               <Button
+                onClick={handleImpact}
+                disabled={!canWrite}
+                loading={impactMutation.isPending}
+              >
+                影响面评估
+              </Button>
+              <Button
                 type="primary"
                 onClick={handleRelease}
                 disabled={!canWrite}
@@ -735,6 +828,36 @@ export default function RulesPage() {
               autoSize={{ minRows: 12, maxRows: 24 }}
               spellCheck={false}
             />
+            <Typography.Text type="secondary">
+              影响面评估样本（脱敏 JSON 数组，每条包含 deviceId 与 device/event 事件对象；可选填写目标设备总数按样本命中率外推）。
+            </Typography.Text>
+            <Space wrap size={12} align="end">
+              <Space direction="vertical" size={2}>
+                <span>影响面设备总数（可选）</span>
+                <Input
+                  aria-label="影响面设备总数（可选）"
+                  value={impactTotalDevices}
+                  onChange={(event) => setImpactTotalDevices(event.target.value)}
+                  placeholder="例如 300"
+                  style={{ width: 160 }}
+                />
+              </Space>
+            </Space>
+            <Input.TextArea
+              aria-label="影响面样本 JSON"
+              value={impactSamplesValue}
+              onChange={(event) => setImpactSamplesValue(event.target.value)}
+              autoSize={{ minRows: 6, maxRows: 16 }}
+              spellCheck={false}
+            />
+            {impactReport ? (
+              <Alert
+                type="info"
+                showIcon
+                message={`影响面评估结果：预计命中设备数 ${impactReport.estimatedDeviceCount}`}
+                description={`样本 ${impactReport.sampleSize} 条 / ${impactReport.sampledDevices} 台设备；命中 ${impactReport.matchedSamples} 条 / ${impactReport.matchedDevices} 台；命中率 ${(impactReport.hitRate * 100).toFixed(2)}%${impactReport.totalDevices == null ? "；未提供目标设备总数，按样本命中设备数展示" : `；目标设备总数 ${impactReport.totalDevices}`}。`}
+              />
+            ) : null}
             {validation ? (
               validation.valid ? (
                 <Alert type="success" showIcon message="DSL 校验通过" />

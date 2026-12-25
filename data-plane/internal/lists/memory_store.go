@@ -268,6 +268,37 @@ func (s *MemoryStore) ListEntries(_ context.Context, query EntryQuery) (Page[Ent
 	return Page[Entry]{Items: items, Page: page, PageSize: pageSize, Total: total}, nil
 }
 
+// RevokeEntries 将区域内 ACTIVE 条目批量置为 DISABLED。
+func (s *MemoryStore) RevokeEntries(_ context.Context, query RevokeQuery) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	requested := make(map[string]struct{}, len(query.EntryIDs))
+	for _, entryID := range query.EntryIDs {
+		requested[entryID] = struct{}{}
+	}
+	revoked := 0
+	for key, entry := range s.entries {
+		if entry.TenantID != query.TenantID || entry.ListID != query.ListID || entry.RegionID != query.RegionID {
+			continue
+		}
+		if entry.State != EntryActive {
+			continue
+		}
+		if !query.All {
+			if _, ok := requested[entry.ID]; !ok {
+				continue
+			}
+		}
+		entry.State = EntryDisabled
+		entry.Reason = query.Reason
+		entry.UpdatedBy = query.Actor
+		entry.UpdatedAt = query.Now
+		s.entries[key] = cloneEntry(entry)
+		revoked++
+	}
+	return revoked, nil
+}
+
 // ExpireEntries 将区域内已到期或超出生效窗口的 ACTIVE 条目置为 EXPIRED 并返回变更条目。
 func (s *MemoryStore) ExpireEntries(_ context.Context, tenantID, listID, regionID string, now time.Time) ([]Entry, error) {
 	s.mu.Lock()

@@ -16,10 +16,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   createList,
+  exportListEntries,
   importListEntries,
   listListEntries,
   listLists,
   reclaimLists,
+  revokeListEntries,
   rotateListDek,
   unblockListEntry,
   type ListEntry,
@@ -100,6 +102,26 @@ const MODE_OPTIONS: { value: ListImportMode; label: string }[] = [
   { value: "UPDATE", label: "更新（UPDATE）" },
   { value: "SKIP", label: "跳过已存在（SKIP）" },
 ];
+
+function downloadCsv(filename: string, content: string) {
+  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") {
+    return;
+  }
+  try {
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  } catch {
+    // 测试/受限运行环境不支持 Blob 下载时忽略下载触发，导出提示仍保留。
+  }
+}
 
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof PortalConflictError) {
@@ -194,6 +216,12 @@ export default function ListsPage() {
   const [unblockValue, setUnblockValue] = useState("");
   const [unblockReason, setUnblockReason] = useState("");
   const [unblockError, setUnblockError] = useState<string | null>(null);
+
+  const [revokeOpen, setRevokeOpen] = useState(false);
+  const [revokeAll, setRevokeAll] = useState(false);
+  const [revokeEntryIds, setRevokeEntryIds] = useState("");
+  const [revokeReason, setRevokeReason] = useState("");
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const context = { tenantId: tenant.id, regionId: region.id, role: role.id };
 
@@ -313,6 +341,36 @@ export default function ListsPage() {
     },
   });
 
+  const revokeMutation = useMutation({
+    mutationFn: (listId: string) =>
+      revokeListEntries({
+        ...context,
+        listId,
+        all: revokeAll,
+        entryIds: revokeAll
+          ? undefined
+          : revokeEntryIds
+              .split(/[\n,，]+/)
+              .map((item) => item.trim())
+              .filter(Boolean),
+        reason: revokeReason,
+      }),
+    onSuccess: (outcome, listId) => {
+      setRevokeOpen(false);
+      setRevokeError(null);
+      setNotice(
+        `名单 ${listId} 批量撤销完成：模式 ${outcome.data.mode}，请求 ${outcome.data.requested} 条，撤销副本 ${outcome.data.revoked} 个，名单版本 v${outcome.data.version}。`,
+      );
+      message.success("批量撤销已生效");
+      invalidateAll();
+    },
+    onError: (error) => {
+      const text = errorText(error, "批量撤销失败");
+      setRevokeError(text);
+      message.error(text);
+    },
+  });
+
   const rotateMutation = useMutation({
     mutationFn: (listId: string) => rotateListDek({ ...context, listId }),
     onSuccess: (outcome) => {
@@ -323,6 +381,17 @@ export default function ListsPage() {
       invalidateAll();
     },
     onError: (error) => message.error(errorText(error, "DEK 轮换失败")),
+  });
+
+  const exportMutation = useMutation({
+    mutationFn: (listId: string) => exportListEntries({ ...context, listId }),
+    onSuccess: (csv, listId) => {
+      downloadCsv(`list-${listId}-masked.csv`, csv);
+      const rows = Math.max(0, csv.trim().split(/\r?\n/).length - 1);
+      setNotice(`名单 ${listId} 已导出脱敏 CSV：${rows} 行（仅脱敏占位与 HMAC，导出行为已写审计）。`);
+      message.success("名单 CSV 已导出（脱敏）");
+    },
+    onError: (error) => message.error(errorText(error, "名单导出失败")),
   });
 
   const reclaimMutation = useMutation({
@@ -403,6 +472,38 @@ export default function ListsPage() {
     }
     setUnblockError(null);
     unblockMutation.mutate(selectedList.listId);
+  };
+
+  const submitRevoke = () => {
+    if (!selectedList) {
+      return;
+    }
+    const entryIds = revokeEntryIds
+      .split(/[\n,，]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (!revokeAll && entryIds.length === 0) {
+      setRevokeError("请选择撤销全部 ACTIVE 条目，或填写至少一个条目 ID。");
+      return;
+    }
+    if (!revokeReason.trim()) {
+      setRevokeError("请填写撤销原因（1-500 字符），原因会写入审计。");
+      return;
+    }
+    if (revokeReason.trim().length > 500) {
+      setRevokeError("撤销原因不能超过 500 字符。");
+      return;
+    }
+    setRevokeError(null);
+    revokeMutation.mutate(selectedList.listId);
+  };
+
+  const openRevoke = () => {
+    setRevokeAll(false);
+    setRevokeEntryIds("");
+    setRevokeReason("");
+    setRevokeError(null);
+    setRevokeOpen(true);
   };
 
   const openImport = () => {
@@ -599,8 +700,8 @@ export default function ListsPage() {
   const error = listsQuery.error;
   const empty = !loading && !error && total === 0;
   const canaryHint = canWrite
-    ? "名单变更（创建、导入、解封、DEK 轮换、到期回收）会写入控制面审计 list.* 与区域审计哈希链；导入内容仅用于加密入库，不回显明文。"
-    : "当前角色只读：查看名单需要 list:read，创建、导入、解封、DEK 轮换与到期回收需要 list:write（OPERATOR/ADMIN）。";
+    ? "名单变更（创建、导入、解封、DEK 轮换、到期回收）会写入控制面审计 list.* 与区域审计哈希链；导出仅含脱敏占位与 HMAC（list:read，写 list.export 审计），导入内容仅用于加密入库，不回显明文。"
+    : "当前角色只读：查看名单与导出脱敏 CSV 需要 list:read，创建、导入、解封、DEK 轮换与到期回收需要 list:write（OPERATOR/ADMIN）。";
 
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
@@ -742,8 +843,19 @@ export default function ListsPage() {
               <Button size="small" disabled={!canWrite} onClick={openImport}>
                 批量导入
               </Button>
+              <Button
+                size="small"
+                disabled={!canRead}
+                loading={exportMutation.isPending}
+                onClick={() => exportMutation.mutate(selectedList.listId)}
+              >
+                导出 CSV（脱敏）
+              </Button>
               <Button size="small" disabled={!canWrite} onClick={() => openUnblock()}>
                 按条目/值解封
+              </Button>
+              <Button size="small" danger disabled={!canWrite} onClick={openRevoke}>
+                批量撤销
               </Button>
               <Button
                 size="small"
@@ -1018,6 +1130,52 @@ export default function ListsPage() {
               ) : null}
             </Space>
           ) : null}
+        </Space>
+      </Modal>
+
+      <Modal
+        title={`批量撤销名单条目${selectedList ? `：${selectedList.name}` : ""}`}
+        open={revokeOpen}
+        onCancel={() => setRevokeOpen(false)}
+        onOk={submitRevoke}
+        okText="确认撤销"
+        okButtonProps={{ danger: true }}
+        cancelText="取消"
+        confirmLoading={revokeMutation.isPending}
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          {revokeError ? <Alert type="error" showIcon message={revokeError} /> : null}
+          <Typography.Text type="secondary">
+            应急批量撤销将把目标区域 ACTIVE 条目副本置为 DISABLED，推进名单版本使缓存失效并写入审计；不回显或记录条目明文。
+          </Typography.Text>
+          <Checkbox
+            checked={revokeAll}
+            onChange={(event) => setRevokeAll(event.target.checked)}
+          >
+            撤销该名单全部 ACTIVE 条目（ALL）
+          </Checkbox>
+          {!revokeAll ? (
+            <Space direction="vertical" size={2} style={{ width: "100%" }}>
+              <span>条目 ID 列表（entryIds，每行或逗号分隔，最多 10000 条）</span>
+              <Input.TextArea
+                aria-label="批量撤销条目 ID"
+                rows={4}
+                value={revokeEntryIds}
+                onChange={(event) => setRevokeEntryIds(event.target.value)}
+                placeholder={"ent-xxxx\nent-yyyy"}
+              />
+            </Space>
+          ) : null}
+          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+            <span>撤销原因</span>
+            <Input
+              aria-label="批量撤销原因"
+              value={revokeReason}
+              onChange={(event) => setRevokeReason(event.target.value)}
+              placeholder="例如：应急事件批量撤销阻断名单"
+              maxLength={500}
+            />
+          </Space>
         </Space>
       </Modal>
 

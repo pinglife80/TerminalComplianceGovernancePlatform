@@ -9,7 +9,7 @@
 | 运行参数 | `M3_DEVICES=10000`（Syslog 5,000 + HTTP Pull 5,000）；稳态 600,000 ms 内每终端 1 条未授权 USB 事件（16.667 EPS，共 10,000 条）；随后 60,000 ms 3 倍突发（50 EPS，共 3,000 条，突发事件均匀复用 3,000 个终端并覆盖双入口，验证检测与处置幂等）；`M3_SOAK_CYCLES=1`；`M3_ENFORCE=1`；预期事件 13,000、预期唯一动作 10,000 |
 | 可重复命令 | `M3_PERF_ARTIFACT_DIR="$PWD/.artifacts/perf-m3" bash scripts/release/perf-m3-baseline.sh`（设备数/阶段窗口/端口/产物目录通过 `M3_*` 环境变量覆盖） |
 | 原始产物 | `.artifacts/perf-m3/`：`perf-events.csv`（13,000 行逐事件明细）、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`m3-schedule.csv`、`m3-phases.json`、`syslog-send-times.csv`、`data-plane-metrics.json`、`ingest-stats.json`、`detection-stats.json`、`enforcement-stats.json`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`git-info.txt`、`environment.txt`、`run-params.json`、`compose-<run>.log`、`approver.log` |
-| 结论 | 当前已合入的 `main@5705f9a` 本地真实主链 10,000 终端稳态 + 3 倍突发短时基线 PASS；不代表 24 小时稳定性、目标环境硬件/网络、真实主备切换、真实对象存储/WORM 或 50,000 EPS 已验收，上述归 M3-10/M4-08 专项窗口（执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)） |
+| 结论 | 当前已合入的 `main@5705f9a` 本地真实主链 10,000 终端稳态 + 3 倍突发短时基线 PASS；不代表 24 小时稳定性、目标环境硬件/网络、真实主备切换、真实对象存储/WORM 或 50,000 EPS 已验收，上述纳入项目收尾阶段统一规划（执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)） |
 
 ## 1. 实测结果（基线 `main@5705f9a`，run `20261224143211-1745389`）
 
@@ -61,7 +61,7 @@ PASS 生成 M3 HTTP Pull 负载 6500 条，总计划 13000 条，稳态 16.667 E
 PASS 发送 M3 Syslog 负载 6500 条，端口 11544
 PASS 负载与处置完成: events=13000 results=13000 effective=10000 audit=30000 outbox_pending=0 elapsed_ms=671245
 # M3-09 合成负载性能基线摘要（10000 终端/稳态+3倍突发）
-- 基线 SHA：5705f9a07e8c7504614f34f332c3e1f213134e23；环境边界：dev-compose 单机本地合成负载（10k 终端口径；24h 稳态与目标环境上限在 M3-10 收尾专项）；代码工作区快照 worktree_dirty=0 worktree_hash=e3b0c44298fc1c14（不含 docs/README）
+- 基线 SHA：5705f9a07e8c7504614f34f332c3e1f213134e23；环境边界：dev-compose 单机本地合成负载（10k 终端口径；24h 稳态与目标环境上限在项目收尾阶段统一规划）；代码工作区快照 worktree_dirty=0 worktree_hash=e3b0c44298fc1c14（不含 docs/README）
 - 结论：PASS
 PASS M3 合成负载性能基线完成（基线 5705f9a07e8c7504614f34f332c3e1f213134e23，devices=10000，事件=13000）
 ```
@@ -72,4 +72,4 @@ PASS M3 合成负载性能基线完成（基线 5705f9a07e8c7504614f34f332c3e1f2
 
 - 本基线验证 10,000 合成终端、稳态 16.667 EPS 与 3 倍突发 50 EPS 的本地单机 Compose 短时行为；3 倍突发检测 P95 为 8293.738 ms，虽满足 P95 ≤ 10s，但余量约 1.7s，目标环境须结合真实硬件/网络与 24 小时稳态复验并保留余量。
 - 资源峰值主要来自 Kafka（约 2.34 核/625.8 MiB）与 PostgreSQL（约 1.70 核/207.8 MiB），控制面约 0.75 核/343.7 MiB；8 vCPU 单机下短时峰值未打满，但不外推为多区域/目标环境容量或 24 小时持续负载结论。
-- 开发态使用模拟厂商适配器、单机 Compose 与合成终端；24 小时稳定性、真实主备数据库自动切换、K8s 网络隔离、真实对象存储/WORM、现网准入与 50,000 EPS（NFR-PERF-03，属 R3/M4）不在本基线结论内，统一由 M3-10 收尾专项与 M4-08 目标环境验收承接，不静默降低门槛；目标环境执行步骤见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)。
+- 开发态使用模拟厂商适配器、单机 Compose 与合成终端；24 小时稳定性、真实主备数据库自动切换、K8s 网络隔离、真实对象存储/WORM、现网准入与 50,000 EPS（NFR-PERF-03，属 R3/M4）不在本基线结论内，统一由项目收尾阶段统一规划承接，不静默降低门槛；目标环境执行步骤见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)。

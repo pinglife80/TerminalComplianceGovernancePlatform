@@ -1,0 +1,896 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Descriptions,
+  Input,
+  Modal,
+  Space,
+  Tag,
+  Typography,
+  message,
+} from "antd";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  addPolicyBinding,
+  createPolicy,
+  listPolicies,
+  updatePolicy,
+  type PolicyActionType,
+  type PolicyRecord,
+  type RiskLevel,
+} from "../../shared/api/bffClient";
+import {
+  PortalConflictError,
+  PortalForbiddenError,
+  PortalTimeoutError,
+  PortalUnavailableError,
+  PortalValidationError,
+  errorMessage,
+} from "../../shared/api/errors";
+import { AsyncPage } from "../../shared/components/AsyncStates";
+import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { FilterSelect } from "../../shared/components/FilterSelect";
+import { PageHeader } from "../../shared/components/PageHeader";
+import { formatDateTime } from "../../shared/format";
+import { usePortal } from "../../shared/portal/PortalContext";
+
+const PAGE_SIZE = 20;
+
+const ACTION_TYPE_LABELS: Record<PolicyActionType, string> = {
+  INHERIT: "继承规则动作",
+  ALLOW: "不处置（放行）",
+  BLOCK: "阻断（BLOCK）",
+  QUARANTINE: "隔离（QUARANTINE）",
+  RATE_LIMIT: "限速（RATE_LIMIT）",
+  PORT_ISOLATE: "端口隔离（PORT_ISOLATE）",
+  VLAN_MOVE: "VLAN 迁移（VLAN_MOVE）",
+};
+
+const ACTION_TYPE_OPTIONS = (Object.keys(ACTION_TYPE_LABELS) as PolicyActionType[]).map((value) => ({
+  value,
+  label: `${ACTION_TYPE_LABELS[value]}（${value}）`,
+}));
+
+const RISK_OPTIONS: { value: RiskLevel; label: string }[] = [
+  { value: "LOW", label: "低风险（LOW）" },
+  { value: "MEDIUM", label: "中风险（MEDIUM）" },
+  { value: "HIGH", label: "高风险（HIGH）" },
+  { value: "CRITICAL", label: "严重（CRITICAL）" },
+];
+
+const STATUS_OPTIONS = [
+  { value: "ACTIVE", label: "生效中（ACTIVE）" },
+  { value: "DISABLED", label: "已禁用（DISABLED）" },
+];
+
+type ApprovalMode = "INHERIT" | "REQUIRE" | "SKIP";
+
+interface PolicyFormState {
+  name: string;
+  description: string;
+  priority: string;
+  actionType: PolicyActionType;
+  actionTarget: string;
+  approvalMode: ApprovalMode;
+  ruleIds: string;
+  riskLevels: RiskLevel[];
+  status: "ACTIVE" | "DISABLED";
+}
+
+interface BindingFormState {
+  deviceGroup: string;
+  effectiveFrom: string;
+  effectiveUntil: string;
+}
+
+function initialForm(): PolicyFormState {
+  return {
+    name: "",
+    description: "",
+    priority: "100",
+    actionType: "INHERIT",
+    actionTarget: "",
+    approvalMode: "INHERIT",
+    ruleIds: "",
+    riskLevels: [],
+    status: "ACTIVE",
+  };
+}
+
+function formFromPolicy(policy: PolicyRecord): PolicyFormState {
+  return {
+    name: policy.name,
+    description: policy.description,
+    priority: String(policy.priority),
+    actionType: policy.actionType,
+    actionTarget: policy.actionTarget,
+    approvalMode:
+      policy.requireApproval === null
+        ? "INHERIT"
+        : policy.requireApproval
+          ? "REQUIRE"
+          : "SKIP",
+    ruleIds: policy.matchRuleIds.join(", "),
+    riskLevels: [...policy.matchRiskLevels],
+    status: policy.status,
+  };
+}
+
+function approvalValue(mode: ApprovalMode): boolean | null {
+  if (mode === "REQUIRE") {
+    return true;
+  }
+  if (mode === "SKIP") {
+    return false;
+  }
+  return null;
+}
+
+function parseRuleIds(raw: string): string[] {
+  return raw
+    .split(/[,，\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function errorText(error: unknown, fallback: string): string {
+  if (error instanceof PortalConflictError) {
+    return `状态冲突（409）：${error.message}`;
+  }
+  if (error instanceof PortalForbiddenError) {
+    return `无权限或超出区域作用域（403）：${error.message}`;
+  }
+  if (error instanceof PortalValidationError) {
+    return `参数校验失败（422）：${error.message}`;
+  }
+  if (error instanceof PortalUnavailableError) {
+    return `策略服务暂不可用（503）：${error.message}`;
+  }
+  if (error instanceof PortalTimeoutError) {
+    return "策略请求超时（504），请稍后重试。";
+  }
+  return errorMessage(error, fallback);
+}
+
+function actionSummary(policy: PolicyRecord): string {
+  if (policy.actionType === "INHERIT") {
+    return "继承规则动作";
+  }
+  if (policy.actionType === "ALLOW") {
+    return "不处置（ALLOW）";
+  }
+  return policy.actionTarget
+    ? `${policy.actionType} → ${policy.actionTarget}`
+    : policy.actionType;
+}
+
+export default function PoliciesPage() {
+  const { tenant, region, regions, role, can } = usePortal();
+  const queryClient = useQueryClient();
+  const canRead = can("policy:read");
+  const canWrite = can("policy:write");
+
+  const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "DISABLED" | undefined>();
+  const [selectedPolicy, setSelectedPolicy] = useState<PolicyRecord | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<PolicyRecord | null>(null);
+  const [form, setForm] = useState<PolicyFormState>(() => initialForm());
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [bindingOpen, setBindingOpen] = useState(false);
+  const [bindingForm, setBindingForm] = useState<BindingFormState>({
+    deviceGroup: "*",
+    effectiveFrom: "",
+    effectiveUntil: "",
+  });
+  const [bindingError, setBindingError] = useState<string | null>(null);
+
+  const context = { tenantId: tenant.id, regionId: region.id, role: role.id };
+
+  const policiesQuery = useQuery({
+    queryKey: ["policies", tenant.id, region.id, role.id, page, statusFilter],
+    queryFn: () =>
+      listPolicies({
+        ...context,
+        page,
+        pageSize: PAGE_SIZE,
+        status: statusFilter,
+      }),
+    enabled: canRead,
+  });
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["policies"] });
+    void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+  };
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      createPolicy({
+        ...context,
+        name: form.name.trim(),
+        description: form.description.trim(),
+        priority: Number(form.priority),
+        actionType: form.actionType,
+        actionTarget: form.actionTarget.trim(),
+        requireApproval: approvalValue(form.approvalMode),
+        matchRuleIds: parseRuleIds(form.ruleIds),
+        matchRiskLevels: form.riskLevels,
+        status: form.status,
+      }),
+    onSuccess: (outcome) => {
+      setFormOpen(false);
+      setFormError(null);
+      setSelectedPolicy(outcome.data);
+      setNotice(
+        `策略 ${outcome.data.name}（${outcome.data.priority}）已创建，版本 v${outcome.data.version}，绑定区域 ${outcome.data.bindings.length} 个；变更已写入审计并可随期望状态下发数据面。`,
+      );
+      message.success("策略已创建");
+      invalidateAll();
+    },
+    onError: (error) => {
+      const text = errorText(error, "策略创建失败");
+      setFormError(text);
+      message.error(text);
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      updatePolicy({
+        ...context,
+        policyId: editing?.policyId ?? "",
+        name: form.name.trim(),
+        description: form.description.trim(),
+        priority: Number(form.priority),
+        actionType: form.actionType,
+        actionTarget: form.actionTarget.trim(),
+        requireApproval: approvalValue(form.approvalMode),
+        matchRuleIds: parseRuleIds(form.ruleIds),
+        matchRiskLevels: form.riskLevels,
+        status: form.status,
+      }),
+    onSuccess: (outcome) => {
+      setFormOpen(false);
+      setEditing(null);
+      setFormError(null);
+      setSelectedPolicy(outcome.data);
+      setNotice(
+        `策略 ${outcome.data.name} 已更新到 v${outcome.data.version}，状态 ${outcome.data.status}。`,
+      );
+      message.success("策略已更新");
+      invalidateAll();
+    },
+    onError: (error) => {
+      const text = errorText(error, "策略更新失败");
+      setFormError(text);
+      message.error(text);
+    },
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: (target: PolicyRecord) =>
+      updatePolicy({
+        ...context,
+        policyId: target.policyId,
+        name: target.name,
+        description: target.description,
+        priority: target.priority,
+        actionType: target.actionType,
+        actionTarget: target.actionTarget,
+        requireApproval: target.requireApproval,
+        matchRuleIds: target.matchRuleIds,
+        matchRiskLevels: target.matchRiskLevels,
+        status: target.status === "ACTIVE" ? "DISABLED" : "ACTIVE",
+      }),
+    onSuccess: (outcome) => {
+      setSelectedPolicy(outcome.data);
+      setNotice(
+        `策略 ${outcome.data.name} 已${outcome.data.status === "ACTIVE" ? "启用" : "禁用"}（v${outcome.data.version}）。`,
+      );
+      message.success(outcome.data.status === "ACTIVE" ? "策略已启用" : "策略已禁用");
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, "策略状态更新失败")),
+  });
+
+  const bindingMutation = useMutation({
+    mutationFn: () =>
+      addPolicyBinding({
+        ...context,
+        policyId: selectedPolicy?.policyId ?? "",
+        deviceGroup: bindingForm.deviceGroup.trim() || "*",
+        effectiveFrom: bindingForm.effectiveFrom.trim(),
+        effectiveUntil: bindingForm.effectiveUntil.trim(),
+      }),
+    onSuccess: (outcome) => {
+      setBindingOpen(false);
+      setBindingError(null);
+      setSelectedPolicy(outcome.data);
+      setNotice(
+        `策略 ${outcome.data.name} 已绑定设备组 ${bindingForm.deviceGroup.trim() || "*"}（当前区域 ${region.name}），版本 v${outcome.data.version}。`,
+      );
+      message.success("策略绑定已保存");
+      invalidateAll();
+    },
+    onError: (error) => {
+      const text = errorText(error, "策略绑定失败");
+      setBindingError(text);
+      message.error(text);
+    },
+  });
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(initialForm());
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (policy: PolicyRecord) => {
+    setEditing(policy);
+    setForm(formFromPolicy(policy));
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const submitForm = () => {
+    if (!form.name.trim()) {
+      setFormError("请填写策略名称（1-128 字符）。");
+      return;
+    }
+    const priority = Number(form.priority);
+    if (!Number.isInteger(priority) || priority < 1 || priority > 1000) {
+      setFormError("优先级必须为 1-1000 的整数（数值小者优先）。");
+      return;
+    }
+    if (form.actionType === "VLAN_MOVE" && !form.actionTarget.trim()) {
+      setFormError("VLAN_MOVE 策略必须填写目标 VLAN。");
+      return;
+    }
+    if (form.actionType === "ALLOW" && form.approvalMode === "REQUIRE") {
+      setFormError("ALLOW 策略不得要求审批。");
+      return;
+    }
+    for (const [field, label] of [
+      [bindingForm.effectiveFrom, "生效开始时间"],
+      [bindingForm.effectiveUntil, "生效结束时间"],
+    ] as const) {
+      if (field.trim() && Number.isNaN(Date.parse(field.trim()))) {
+        setFormError(`${label} 必须为合法 RFC3339 时间。`);
+        return;
+      }
+    }
+    setFormError(null);
+    if (editing) {
+      updateMutation.mutate();
+    } else {
+      createMutation.mutate();
+    }
+  };
+
+  const submitBinding = () => {
+    if (
+      bindingForm.effectiveFrom.trim() &&
+      bindingForm.effectiveUntil.trim() &&
+      Date.parse(bindingForm.effectiveFrom.trim()) >= Date.parse(bindingForm.effectiveUntil.trim())
+    ) {
+      setBindingError("生效结束时间必须晚于开始时间。");
+      return;
+    }
+    setBindingError(null);
+    bindingMutation.mutate();
+  };
+
+  const regionName = (regionId: string) =>
+    regions.find((item) => item.id === regionId)?.name ?? regionId;
+
+  const columns: DataTableColumn<PolicyRecord>[] = [
+    {
+      key: "name",
+      title: "策略名称",
+      width: 220,
+      render: (record) => (
+        <Space direction="vertical" size={2}>
+          <Typography.Text strong>{record.name}</Typography.Text>
+          <Typography.Text type="secondary">{record.description || "—"}</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "priority",
+      title: "优先级",
+      width: 90,
+      render: (record) => <Tag color="blue">{record.priority}</Tag>,
+    },
+    {
+      key: "action",
+      title: "动作与审批",
+      width: 200,
+      render: (record) => (
+        <Space direction="vertical" size={2}>
+          <span>{actionSummary(record)}</span>
+          <Typography.Text type="secondary">
+            {record.requireApproval === null
+              ? "审批：继承规则"
+              : record.requireApproval
+                ? "审批：要求"
+                : "审批：不要求"}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "match",
+      title: "匹配规则 / 风险",
+      render: (record) => (
+        <Space wrap size={[4, 4]}>
+          {record.matchRuleIds.length === 0 ? <Tag>全部规则</Tag> : null}
+          {record.matchRuleIds.map((ruleId) => (
+            <Tag key={ruleId}>{ruleId}</Tag>
+          ))}
+          {record.matchRiskLevels.length === 0 ? <Tag>全部风险</Tag> : null}
+          {record.matchRiskLevels.map((level) => (
+            <Tag key={level} color={level === "CRITICAL" || level === "HIGH" ? "red" : "orange"}>
+              {level}
+            </Tag>
+          ))}
+        </Space>
+      ),
+    },
+    {
+      key: "status",
+      title: "状态",
+      width: 100,
+      render: (record) => (
+        <Tag color={record.status === "ACTIVE" ? "green" : "default"}>
+          {record.status === "ACTIVE" ? "生效中" : "已禁用"}
+        </Tag>
+      ),
+    },
+    {
+      key: "bindings",
+      title: "绑定",
+      width: 80,
+      render: (record) => record.bindings.length,
+    },
+    {
+      key: "updated",
+      title: "版本 / 更新时间",
+      width: 190,
+      render: (record) => (
+        <Space direction="vertical" size={2}>
+          <span>v{record.version}</span>
+          <Typography.Text type="secondary">{formatDateTime(record.updatedAt)}</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "actions",
+      title: "操作",
+      width: 110,
+      render: (record) => (
+        <Button
+          size="small"
+          disabled={!canRead}
+          onClick={() => {
+            setSelectedPolicy(record);
+            setNotice(null);
+          }}
+        >
+          查看/编辑
+        </Button>
+      ),
+    },
+  ];
+
+  const bindingColumns: DataTableColumn<PolicyRecord["bindings"][number]>[] = [
+    {
+      key: "region",
+      title: "区域",
+      render: (record) => `${regionName(record.regionId)}（${record.regionId}）`,
+    },
+    {
+      key: "deviceGroup",
+      title: "设备组",
+      width: 140,
+      render: (record) => (
+        <Tag color={record.deviceGroup === "*" ? "default" : "purple"}>
+          {record.deviceGroup === "*" ? "全部设备（*）" : record.deviceGroup}
+        </Tag>
+      ),
+    },
+    {
+      key: "effectiveFrom",
+      title: "生效开始",
+      render: (record) => (record.effectiveFrom ? formatDateTime(record.effectiveFrom) : "—"),
+    },
+    {
+      key: "effectiveUntil",
+      title: "生效结束",
+      render: (record) => (record.effectiveUntil ? formatDateTime(record.effectiveUntil) : "—"),
+    },
+  ];
+
+  const policies = policiesQuery.data?.items ?? [];
+  const total = policiesQuery.data?.total ?? 0;
+  const loading = policiesQuery.isLoading;
+  const error = policiesQuery.error;
+  const empty = !loading && !error && total === 0;
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <PageHeader
+        title="策略管理"
+        description={`策略定义对谁、在哪个区域、命中哪些规则/风险后执行什么动作与审批约束；按优先级数值小者优先、冲突时拒绝优先于放行。当前区域：${region.name}。`}
+        extra={
+          <Space wrap>
+            <Button
+              disabled={!canRead}
+              onClick={() => void policiesQuery.refetch()}
+            >
+              刷新
+            </Button>
+            <Button type="primary" disabled={!canWrite} onClick={openCreate}>
+              新建策略
+            </Button>
+          </Space>
+        }
+      />
+
+      <Alert
+        type="info"
+        showIcon
+        message="策略边界与冲突语义"
+        description={
+          <Space direction="vertical" size={2}>
+            <span>
+              策略增删改与绑定写入控制面审计（policy.create / policy.update / policy.binding.add），
+              并以期望状态下发至区域数据面热生效；数据面只消费当前租户/区域的 ACTIVE 策略，按设备组与生效窗口匹配。
+            </span>
+            <span>
+              冲突裁决：优先级数值小者优先；同优先级拒绝（非 ALLOW）优先于放行（ALLOW）；再按最后修改时间新者优先。
+              INHERIT 继承规则动作，ALLOW 不生成处置动作，其余动作覆盖规则动作与审批要求。
+            </span>
+            <Link to="/audit?action=policy.create">在审计查询中查看 policy.* 记录</Link>
+          </Space>
+        }
+      />
+
+      {!canWrite && canRead ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="当前角色只读"
+          description="创建、更新、启停策略与添加绑定需要 policy:write（仅中心管理员 ADMIN）。"
+        />
+      ) : null}
+
+      {notice ? (
+        <Alert
+          type="success"
+          showIcon
+          closable
+          message="最近一次策略操作"
+          description={notice}
+          onClose={() => setNotice(null)}
+        />
+      ) : null}
+
+      <Card size="small" title="策略列表与筛选">
+        <Space wrap size={12} style={{ marginBottom: 12 }}>
+          <Space direction="vertical" size={2}>
+            <span>状态筛选</span>
+            <FilterSelect
+              ariaLabel="策略状态筛选"
+              placeholder="全部状态"
+              value={statusFilter}
+              options={STATUS_OPTIONS}
+              onChange={(value) => {
+                setStatusFilter(value as "ACTIVE" | "DISABLED" | undefined);
+                setPage(1);
+              }}
+              width={180}
+            />
+          </Space>
+        </Space>
+        <AsyncPage
+          loading={loading}
+          error={error}
+          forbidden={!canRead}
+          forbiddenTitle="无权限访问策略管理"
+          loadingLabel="正在加载策略列表…"
+          empty={empty}
+          emptyTitle="当前区域暂无策略"
+          emptyDescription={`${tenant.name} / ${region.name} 尚未创建策略；可点击“新建策略”创建并绑定设备组。`}
+          partial={false}
+          failedRegions={[]}
+          onRetry={() => void policiesQuery.refetch()}
+        >
+          <DataTable<PolicyRecord>
+            caption="策略列表"
+            columns={columns}
+            rows={policies}
+            rowKey={(record) => record.policyId}
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={total}
+            onPageChange={setPage}
+          />
+        </AsyncPage>
+      </Card>
+
+      {selectedPolicy ? (
+        <Card
+          size="small"
+          title={`策略详情：${selectedPolicy.name}`}
+          extra={
+            <Space wrap>
+              <Button size="small" disabled={!canWrite} onClick={() => openEdit(selectedPolicy)}>
+                编辑策略
+              </Button>
+              <Button
+                size="small"
+                disabled={!canWrite}
+                loading={toggleMutation.isPending}
+                onClick={() => toggleMutation.mutate(selectedPolicy)}
+              >
+                {selectedPolicy.status === "ACTIVE" ? "禁用策略" : "启用策略"}
+              </Button>
+              <Button
+                size="small"
+                disabled={!canWrite}
+                onClick={() => {
+                  setBindingForm({ deviceGroup: "*", effectiveFrom: "", effectiveUntil: "" });
+                  setBindingError(null);
+                  setBindingOpen(true);
+                }}
+              >
+                添加绑定
+              </Button>
+            </Space>
+          }
+        >
+          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
+              <Descriptions.Item label="策略 ID">
+                <Typography.Text code>{selectedPolicy.policyId}</Typography.Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="优先级">{selectedPolicy.priority}</Descriptions.Item>
+              <Descriptions.Item label="状态">
+                <Tag color={selectedPolicy.status === "ACTIVE" ? "green" : "default"}>
+                  {selectedPolicy.status}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="动作">
+                {actionSummary(selectedPolicy)}
+              </Descriptions.Item>
+              <Descriptions.Item label="审批要求">
+                {selectedPolicy.requireApproval === null
+                  ? "继承规则"
+                  : selectedPolicy.requireApproval
+                    ? "要求审批"
+                    : "不要求审批"}
+              </Descriptions.Item>
+              <Descriptions.Item label="版本">
+                v{selectedPolicy.version}
+              </Descriptions.Item>
+              <Descriptions.Item label="匹配规则" span={2}>
+                {selectedPolicy.matchRuleIds.length
+                  ? selectedPolicy.matchRuleIds.join("、")
+                  : "全部规则"}
+              </Descriptions.Item>
+              <Descriptions.Item label="匹配风险">
+                {selectedPolicy.matchRiskLevels.length
+                  ? selectedPolicy.matchRiskLevels.join("、")
+                  : "全部风险"}
+              </Descriptions.Item>
+              <Descriptions.Item label="描述" span={3}>
+                {selectedPolicy.description || "—"}
+              </Descriptions.Item>
+            </Descriptions>
+            <DataTable
+              caption="策略区域与设备组绑定"
+              columns={bindingColumns}
+              rows={selectedPolicy.bindings}
+              rowKey={(record) => `${record.regionId}:${record.deviceGroup}`}
+              page={1}
+              pageSize={Math.max(selectedPolicy.bindings.length, 1)}
+              total={selectedPolicy.bindings.length}
+              onPageChange={() => undefined}
+            />
+          </Space>
+        </Card>
+      ) : null}
+
+      <Modal
+        title={editing ? `编辑策略：${editing.name}` : "新建策略"}
+        open={formOpen}
+        onCancel={() => setFormOpen(false)}
+        onOk={submitForm}
+        okText={editing ? "保存策略" : "创建策略"}
+        cancelText="取消"
+        confirmLoading={createMutation.isPending || updateMutation.isPending}
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          {formError ? <Alert type="error" showIcon message={formError} /> : null}
+          <label>
+            <span>策略名称</span>
+            <Input
+              aria-label="策略名称"
+              value={form.name}
+              maxLength={128}
+              onChange={(event) => setForm({ ...form, name: event.target.value })}
+              placeholder="例如：办公区 USB 隔离策略"
+            />
+          </label>
+          <label>
+            <span>描述</span>
+            <Input
+              aria-label="策略描述"
+              value={form.description}
+              maxLength={512}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>优先级（1-1000，数值小者优先）</span>
+            <Input
+              aria-label="优先级"
+              type="number"
+              min={1}
+              max={1000}
+              value={form.priority}
+              onChange={(event) => setForm({ ...form, priority: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>动作类型</span>
+            <select
+              aria-label="动作类型"
+              value={form.actionType}
+              onChange={(event) =>
+                setForm({ ...form, actionType: event.target.value as PolicyActionType })
+              }
+              style={{ width: "100%", height: 32 }}
+            >
+              {ACTION_TYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>动作目标（INHERIT/ALLOW 留空；VLAN_MOVE 填 VLAN 等）</span>
+            <Input
+              aria-label="动作目标"
+              value={form.actionTarget}
+              maxLength={128}
+              disabled={form.actionType === "INHERIT" || form.actionType === "ALLOW"}
+              onChange={(event) => setForm({ ...form, actionTarget: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>审批要求</span>
+            <select
+              aria-label="审批要求"
+              value={form.approvalMode}
+              onChange={(event) =>
+                setForm({ ...form, approvalMode: event.target.value as ApprovalMode })
+              }
+              style={{ width: "100%", height: 32 }}
+            >
+              <option value="INHERIT">继承规则审批要求</option>
+              <option value="REQUIRE">强制要求审批</option>
+              <option value="SKIP">不要求审批</option>
+            </select>
+          </label>
+          <label>
+            <span>匹配规则 ID（逗号分隔，留空表示全部规则）</span>
+            <Input
+              aria-label="匹配规则 ID"
+              value={form.ruleIds}
+              placeholder="R-DEMO-001, R-USB-001"
+              onChange={(event) => setForm({ ...form, ruleIds: event.target.value })}
+            />
+          </label>
+          <div>
+            <span>匹配风险级别（不选表示全部风险）</span>
+            <div>
+              {RISK_OPTIONS.map((option) => (
+                <Checkbox
+                  key={option.value}
+                  checked={form.riskLevels.includes(option.value)}
+                  onChange={(event) => {
+                    const next = event.target.checked
+                      ? [...form.riskLevels, option.value]
+                      : form.riskLevels.filter((item) => item !== option.value);
+                    setForm({ ...form, riskLevels: next });
+                  }}
+                >
+                  {option.label}
+                </Checkbox>
+              ))}
+            </div>
+          </div>
+          {editing ? (
+            <label>
+              <span>状态</span>
+              <select
+                aria-label="策略状态"
+                value={form.status}
+                onChange={(event) =>
+                  setForm({ ...form, status: event.target.value as "ACTIVE" | "DISABLED" })
+                }
+                style={{ width: "100%", height: 32 }}
+              >
+                <option value="ACTIVE">生效中（ACTIVE）</option>
+                <option value="DISABLED">已禁用（DISABLED）</option>
+              </select>
+            </label>
+          ) : (
+            <Alert
+              type="info"
+              showIcon
+              message="创建后默认绑定当前区域全部设备组（*），可在详情中追加设备组与生效窗口。"
+            />
+          )}
+        </Space>
+      </Modal>
+
+      <Modal
+        title={`添加策略绑定${selectedPolicy ? `：${selectedPolicy.name}` : ""}`}
+        open={bindingOpen}
+        onCancel={() => setBindingOpen(false)}
+        onOk={submitBinding}
+        okText="保存绑定"
+        cancelText="取消"
+        confirmLoading={bindingMutation.isPending}
+      >
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          {bindingError ? <Alert type="error" showIcon message={bindingError} /> : null}
+          <Alert type="info" showIcon message={`绑定区域固定为当前区域：${regionName(region.id)}`} />
+          <label>
+            <span>设备组（* 表示全部设备）</span>
+            <Input
+              aria-label="设备组"
+              value={bindingForm.deviceGroup}
+              maxLength={64}
+              onChange={(event) => setBindingForm({ ...bindingForm, deviceGroup: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>生效开始时间（可选，RFC3339）</span>
+            <Input
+              aria-label="生效开始时间"
+              value={bindingForm.effectiveFrom}
+              placeholder="2026-12-24T00:00:00Z"
+              onChange={(event) =>
+                setBindingForm({ ...bindingForm, effectiveFrom: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            <span>生效结束时间（可选，RFC3339）</span>
+            <Input
+              aria-label="生效结束时间"
+              value={bindingForm.effectiveUntil}
+              placeholder="2027-12-24T00:00:00Z"
+              onChange={(event) =>
+                setBindingForm({ ...bindingForm, effectiveUntil: event.target.value })
+              }
+            />
+          </label>
+        </Space>
+      </Modal>
+    </Space>
+  );
+}

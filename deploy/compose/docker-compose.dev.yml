@@ -83,6 +83,10 @@ services:
       TCGP_AUDIT_EXPORT_SIGNING_KEY: local-demo-audit-export-signing-key-0123456789abcdef
       # M3-08 报表导出签名密钥（仅本地开发演示使用，禁止用于任何共享或生产环境）。
       TCGP_REPORT_EXPORT_SIGNING_KEY: local-demo-report-export-signing-key-0123456789abcdef
+      # M3-08 报表订阅 WEBHOOK HMAC 签名密钥（系统设计 §6.5；仅本地开发演示使用）。
+      REPORT_SUBSCRIPTION_WEBHOOK_SECRET: local-demo-report-webhook-signing-key-0123456789abcdef
+      # FR-GOV-04 节点注册 bootstrap 令牌（仅本地 demo；生产使用 ADMIN 签发的一次性注册令牌 + mTLS）。
+      TCGP_NODE_BOOTSTRAP_TOKEN: local-demo-node-registration-token-0123456789abcdef
     ports:
       - "127.0.0.1:18080:8080"
 
@@ -95,6 +99,7 @@ services:
       DEMO_CONTROL_PLANE_URL: http://control-plane:8080
       DETECTION_TENANT_ID: 11111111-1111-4111-8111-111111111111
       DETECTION_RULES_PATH: /rules
+      DETECTION_RISK_WINDOW: 5m
       # 仅本地演示使用的独立固定密钥，禁止用于任何共享或生产环境。
       DETECTION_IDENTITY_PEPPER: local-demo-pepper-0123456789abcdef
       DETECTION_HMAC_KEY: local-demo-hmac-key-0123456789abcdef
@@ -103,12 +108,32 @@ services:
       POSTGRES_DSN: postgres://tcgp_app:tcgp_app_dev_only@postgres:5432/tcgp?sslmode=disable
       KAFKA_BROKERS: kafka:9092
       DETECTION_OUTBOX_TOPIC: detected.results
-      # M3-04 名单高级能力（开发态进程内 Store + 本地单 KEK 演示）。
+      # M3-04 名单高级能力（开发态进程内 Store + 本地单 KEK 演示；本地 LRU + Redis Hash 版本/失效事件）。
       LISTS_ENABLED: "true"
       LISTS_REGION_KEY_ID: region-local-l3
+      LISTS_CACHE_SIZE: "128"
+      LISTS_REDIS_ADDR: redis:6379
+      # FR-ING-04/06/07 数据源与采集任务管理（PostgreSQL V20 持久化，Cron 调度扫描与受控 HTTP 拉取）。
+      DATASOURCE_ENABLED: "true"
+      DATASOURCE_SCHEDULER_INTERVAL: 15s
+      DATASOURCE_HTTP_TIMEOUT: 5s
       # M3-02 区域自治对账内部端点（复用 DEMO_CONTROL_PLANE_URL 拉取期望状态）。
       AUTONOMY_ENABLED: "true"
       AUTONOMY_SNAPSHOT_DIR: /tmp/autonomy
+      # M3-03 规则下发执行链路（拉取 desired-state、校验/编译/灰度窗口、热替换、ACK 与 actual 快照）。
+      RULE_SYNC_ENABLED: "true"
+      RULE_SYNC_INTERVAL: 5s
+      # 系统设计 §5.11/§6.2 急停开关：2 秒轮询控制面，满足 10 秒内停止自动处置。
+      EMERGENCY_STOP_SYNC_ENABLED: "true"
+      EMERGENCY_STOP_SYNC_INTERVAL: 2s
+      # FR-GOV-04 节点注册/心跳（本地 demo 使用 bootstrap 注册令牌；节点密钥持久化文件）。
+      NODE_REGISTRY_ENABLED: "true"
+      NODE_ID: data-plane-sh-1
+      NODE_NAME: data-plane-sh
+      NODE_ROLE: DATA_PLANE
+      NODE_REGISTRATION_TOKEN: local-demo-node-registration-token-0123456789abcdef
+      NODE_TOKEN_PATH: /tmp/node/node-token
+      NODE_HEARTBEAT_INTERVAL: 5s
       # M3-06 准入联动（本地协议替身：802.1X/MAB/Portal、RADIUS CoA、DHCP 强制；仅开发态）。
       ADMISSION_ENABLED: "true"
       ADMISSION_MODE: simulator
@@ -122,6 +147,66 @@ services:
       AUDIT_ARCHIVE_WORM_DIR: /tmp/audit-worm
       AUDIT_ARCHIVE_STATE_DIR: /tmp/audit-archive
       AUDIT_ARCHIVE_INTERVAL: 5m
+      # FR-IDN-04 终端在线状态机扫描（5m/24h/90d 阈值；本地演示缩短扫描间隔）。
+      DEVICE_LIFECYCLE_ENABLED: "true"
+      DEVICE_LIFECYCLE_INTERVAL: 5s
+      # FR-ENF-01/03 设备动作模型（含 RATE_LIMIT 限速）与按设备维度熔断（连续 5 次失败熔断 30 秒，半开探测 1 次）。
+      ENFORCEMENT_CIRCUIT_FAILURE_THRESHOLD: "5"
+      ENFORCEMENT_CIRCUIT_OPEN_TIMEOUT: 30s
+      # FR-ALT-04 平台运维告警：磁盘使用率、节点离线与接入/检测/处置错误率（本地演示采集 /tmp 数据目录）。
+      ALERT_PLATFORM_OPS_INTERVAL: 30s
+      ALERT_DISK_PATHS: /tmp
+      ALERT_DISK_WARNING_RATIO: "0.80"
+      ALERT_DISK_CRITICAL_RATIO: "0.90"
+      ALERT_ERROR_RATE_THRESHOLD: "0.02"
+      ALERT_ERROR_RATE_MIN_SAMPLES: "20"
+      # 系统设计 §11.4 每日自动巡检报告（证书/磁盘/积压/对账/备份；未配置备份目录时该项 SKIPPED）。
+      INSPECTION_ENABLED: "true"
+      INSPECTION_INTERVAL: 1h
+      INSPECTION_REPORT_DIR: /tmp/inspection
+      # 系统设计 §5.2 事件 ID 去重（TTL=24h 重放窗口；Compose 使用 Redis + 本机内存回落）。
+      INGEST_DEDUP_TTL: 24h
+      INGEST_DEDUP_REDIS_ADDR: redis:6379
+      INGEST_DEDUP_MAX_ENTRIES: "100000"
+      # FR-ING-02 内置 syslog 插件（容器内 UDP 5514，由插件管理器启停与热更新）。
+      INGEST_SYSLOG_UDP_ADDR: ":5514"
+      INGEST_SYSLOG_SOURCE_ID: syslog-compose
+      # FR-ING-01 内置 DHCPv4 UDP 原生接入插件（容器内 UDP 6767，由插件管理器启停与热更新）。
+      INGEST_DHCP_UDP_ADDR: ":6767"
+      INGEST_DHCP_SOURCE_ID: dhcp-compose
+      # FR-ING-01 内置 DNS 原生 UDP/TCP 接入插件（容器内 UDP/TCP 5353，由插件管理器启停与热更新）。
+      INGEST_DNS_UDP_ADDR: ":5353"
+      INGEST_DNS_TCP_ADDR: ":5353"
+      INGEST_DNS_SOURCE_ID: dns-compose
+      # FR-ING-01 内置 RADIUS 计费原生接入插件（容器内 UDP 1813）；共享密钥仅本地开发演示使用，禁止用于任何共享或生产环境。
+      INGEST_RADIUS_UDP_ADDR: ":1813"
+      INGEST_RADIUS_SECRET: local-demo-radius-accounting-secret-0123456789
+      INGEST_RADIUS_SOURCE_ID: radius-compose
+      # FR-ING-01 内置 SNMP Trap 原生接入插件（容器内 UDP 1162 本地开发端口；团体字仅本地开发演示使用，禁止用于任何共享或生产环境）。
+      INGEST_SNMP_UDP_ADDR: ":1162"
+      INGEST_SNMP_COMMUNITY: local-demo-snmp-community
+      INGEST_SNMP_SOURCE_ID: snmp-compose
+      # FR-ING-01 内置 NetFlow v5/v9 与 IPFIX 原生 UDP 接入插件（容器内 UDP 2055，由插件管理器启停与热更新）。
+      INGEST_FLOW_UDP_ADDR: ":2055"
+      INGEST_FLOW_SOURCE_ID: flow-compose
+      # FR-ING-01 内置 TACACS+ 计费请求原生 TCP 接入插件（容器内 TCP 1049）；共享密钥仅本地开发演示使用，禁止用于任何共享或生产环境。
+      INGEST_TACACS_TCP_ADDR: ":1049"
+      INGEST_TACACS_SECRET: local-demo-tacacs-accounting-secret-0123456789
+      INGEST_TACACS_SOURCE_ID: tacacs-compose
+      # FR-ING-03 内置 Prometheus Remote Write v1 接收插件（容器内 HTTP 19091，不对外发布）；令牌仅本地开发演示使用，禁止用于任何共享或生产环境。
+      INGEST_PROMETHEUS_WRITE_ADDR: ":19091"
+      INGEST_PROMETHEUS_WRITE_TOKEN: local-demo-prometheus-remote-write-token-0123456789
+      INGEST_PROMETHEUS_WRITE_SOURCE_ID: prometheus-compose
+      INGEST_OTEL_ADDR: ":4318"
+      INGEST_OTEL_TOKEN: local-demo-otel-http-token-0123456789
+      INGEST_OTEL_SOURCE_ID: otel-compose
+      INGEST_INFLUX_ADDR: ":19093"
+      INGEST_INFLUX_TOKEN: local-demo-influx-write-token-0123456789
+      INGEST_INFLUX_SOURCE_ID: influx-compose
+      INGEST_FLUENT_TCP_ADDR: ":24224"
+      INGEST_FLUENT_SOURCE_ID: fluent-compose
+      INGEST_BEATS_TCP_ADDR: ":5044"
+      INGEST_BEATS_SOURCE_ID: beats-compose
     ports:
       - "127.0.0.1:18081:8081"
     volumes:
@@ -132,6 +217,8 @@ services:
       migrate:
         condition: service_completed_successfully
       kafka:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   frontend:

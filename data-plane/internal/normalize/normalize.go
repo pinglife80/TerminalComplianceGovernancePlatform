@@ -26,6 +26,8 @@ type Normalizer struct {
 	Now              func() time.Time
 	TimelinessWindow time.Duration
 	SourceTrust      map[string]float64
+	// Mappings 保存按源类型版本化的映射配置（支持热更新与回滚）；为空时使用内置默认映射。
+	Mappings *Registry
 }
 
 func New() *Normalizer {
@@ -33,21 +35,35 @@ func New() *Normalizer {
 		Now:              time.Now,
 		TimelinessWindow: defaultTimelinessWindow,
 		SourceTrust: map[string]float64{
-			ingest.SourceTypeSyslog:   0.9,
-			ingest.SourceTypeHTTPPull: 0.8,
+			ingest.SourceTypeSyslog:     0.9,
+			ingest.SourceTypeHTTPPull:   0.8,
+			ingest.SourceTypeHTTPPush:   0.8,
+			ingest.SourceTypeDHCP:       0.9,
+			ingest.SourceTypeDNS:        0.8,
+			ingest.SourceTypeRADIUS:     0.8,
+			ingest.SourceTypeSNMP:       0.85,
+			ingest.SourceTypeFlow:       0.7,
+			ingest.SourceTypeTACACS:     0.85,
+			ingest.SourceTypePrometheus: 0.8,
+			ingest.SourceTypeOTel:       0.8,
+			ingest.SourceTypeInflux:     0.8,
+			ingest.SourceTypeFluent:     0.8,
+			ingest.SourceTypeBeats:      0.8,
 		},
+		Mappings: NewRegistry(),
 	}
 }
 
-// Normalize 按来源类型分派到 Syslog 或 JSON 标准化路径。
+// Normalize 按来源类型分派到 Syslog 或 JSON 标准化路径，并应用当前生效的源类型映射版本。
 func (n *Normalizer) Normalize(raw ingest.RawEvent) (ingest.NormalizedEvent, error) {
+	mapping, hasMapping := n.mappingFor(raw.SourceType)
 	if raw.SourceType == ingest.SourceTypeSyslog {
-		return n.normalizeSyslog(raw)
+		return n.normalizeSyslog(raw, mapping, hasMapping)
 	}
-	return n.normalizeJSON(raw)
+	return n.normalizeJSON(raw, mapping, hasMapping)
 }
 
-func (n *Normalizer) normalizeSyslog(raw ingest.RawEvent) (ingest.NormalizedEvent, error) {
+func (n *Normalizer) normalizeSyslog(raw ingest.RawEvent, mapping Mapping, hasMapping bool) (ingest.NormalizedEvent, error) {
 	msg, err := syslog.ParseRFC5424(raw.Payload)
 	if err != nil {
 		return ingest.NormalizedEvent{}, err
@@ -89,21 +105,47 @@ func (n *Normalizer) normalizeSyslog(raw ingest.RawEvent) (ingest.NormalizedEven
 			}
 		}
 	}
+	if hasMapping {
+		applyFieldMapping(fields, mapping.FieldMap)
+		applyFieldNormalizations(fields, mapping)
+	}
 	completeness := completenessScore(hasTime, hasSource, hasStableKey(keys))
 	return n.build(raw, occurred, source, keys, fields, completeness), nil
 }
 
-func (n *Normalizer) normalizeJSON(raw ingest.RawEvent) (ingest.NormalizedEvent, error) {
+func (n *Normalizer) normalizeJSON(raw ingest.RawEvent, mapping Mapping, hasMapping bool) (ingest.NormalizedEvent, error) {
 	record := map[string]any{}
-	decoder := json.NewDecoder(bytes.NewReader(raw.Payload))
-	decoder.UseNumber()
-	if err := decoder.Decode(&record); err != nil {
-		return ingest.NormalizedEvent{}, fmt.Errorf("normalize: invalid json: %w", err)
+	cefLEEF := false
+	if IsCEFLEEF(raw.Payload) {
+		parsed, err := ParseCEFLEEF(raw.Payload)
+		if err != nil {
+			return ingest.NormalizedEvent{}, err
+		}
+		record = parsed
+		cefLEEF = true
+	} else {
+		decoder := json.NewDecoder(bytes.NewReader(raw.Payload))
+		decoder.UseNumber()
+		if err := decoder.Decode(&record); err != nil {
+			return ingest.NormalizedEvent{}, fmt.Errorf("normalize: invalid json: %w", err)
+		}
 	}
 	mergeNestedFields(record)
-	occurred, hasTime, err := parseEventTime(record)
+	if hasMapping {
+		applyFieldMapping(record, mapping.FieldMap)
+	}
+	var location *time.Location
+	if hasMapping {
+		location = mapping.location
+	}
+	occurred, hasTime, err := parseEventTime(record, location)
 	if err != nil {
-		return ingest.NormalizedEvent{}, err
+		if cefLEEF && strings.Contains(err.Error(), "missing event time") {
+			occurred, hasTime, err = raw.ReceivedAt, false, nil
+		}
+		if err != nil {
+			return ingest.NormalizedEvent{}, err
+		}
 	}
 	source, hasSource := parseSource(record)
 	keys := buildDeviceKeys(map[string]string{
@@ -120,6 +162,9 @@ func (n *Normalizer) normalizeJSON(raw ingest.RawEvent) (ingest.NormalizedEvent,
 			continue
 		}
 		fields[key] = value
+	}
+	if hasMapping {
+		applyFieldNormalizations(fields, mapping)
 	}
 	completeness := completenessScore(hasTime, hasSource, hasStableKey(keys))
 	return n.build(raw, occurred, source, keys, fields, completeness), nil
@@ -224,7 +269,7 @@ func mergeNestedFields(record map[string]any) {
 	}
 }
 
-func parseEventTime(record map[string]any) (time.Time, bool, error) {
+func parseEventTime(record map[string]any, location *time.Location) (time.Time, bool, error) {
 	for _, key := range []string{"time", "timestamp", "ts", "event_time"} {
 		value, ok := record[key]
 		if !ok {
@@ -242,10 +287,20 @@ func parseEventTime(record map[string]any) (time.Time, bool, error) {
 			continue
 		}
 		parsed, err := time.Parse(time.RFC3339Nano, text)
-		if err != nil {
-			return time.Time{}, false, fmt.Errorf("normalize: invalid %s: %w", key, err)
+		if err == nil {
+			return parsed.UTC(), true, nil
 		}
-		return parsed.UTC(), true, nil
+		if location != nil {
+			for _, layout := range []string{
+				"2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05",
+				"2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05",
+			} {
+				if local, localErr := time.ParseInLocation(layout, text, location); localErr == nil {
+					return local.UTC(), true, nil
+				}
+			}
+		}
+		return time.Time{}, false, fmt.Errorf("normalize: invalid %s: %w", key, err)
 	}
 	return time.Time{}, false, fmt.Errorf("normalize: missing event time")
 }

@@ -4,11 +4,17 @@ import type { components as AuditComponents } from "../../api/generated/audit";
 import type { components as AuthComponents } from "../../api/generated/auth";
 import type { components as AutonomyComponents } from "../../api/generated/autonomy";
 import type { components as ComplianceComponents } from "../../api/generated/compliance-results";
+import type { components as ConfigComponents } from "../../api/generated/configs";
+import type { components as ControlComponents } from "../../api/generated/control";
 import type { components as DeviceComponents } from "../../api/generated/devices";
 import type { components as FalsePositiveComponents } from "../../api/generated/false-positives";
 import type { components as FederationComponents } from "../../api/generated/federation";
+import type { components as FingerprintComponents } from "../../api/generated/fingerprints";
+import type { components as GovernanceComponents } from "../../api/generated/governance";
+import type { components as IngestComponents } from "../../api/generated/ingest";
 import type { components as ListComponents } from "../../api/generated/lists";
 import type { components as OperationComponents } from "../../api/generated/operations";
+import type { components as PoliciesComponents } from "../../api/generated/policies";
 import type { components as ReportComponents } from "../../api/generated/reports";
 import type { components as RuleComponents } from "../../api/generated/rules";
 import type { RoleId } from "../portal/catalog";
@@ -35,6 +41,8 @@ export type AlertLevel = AlertComponents["schemas"]["AlertLevel"];
 export type AlertSource = AlertComponents["schemas"]["AlertSource"];
 export type AlertState = AlertComponents["schemas"]["AlertState"];
 export type AlertListResult = AlertComponents["schemas"]["AlertPage"];
+export type AlertMaintenanceWindow = AlertComponents["schemas"]["MaintenanceWindow"];
+export type AlertMaintenanceWindowPage = AlertComponents["schemas"]["MaintenanceWindowPage"];
 export type PortalSession = AuthComponents["schemas"]["SessionResponse"];
 export type AccessOverview = AuthComponents["schemas"]["AccessOverviewResponse"];
 export type PortalLogoutResponse = AuthComponents["schemas"]["LogoutResponse"];
@@ -51,12 +59,38 @@ export type FalsePositiveMarkResponse = FalsePositiveComponents["schemas"]["Fals
 export type DeviceStatus = DeviceComponents["schemas"]["DeviceStatus"];
 export type DeviceSummary = DeviceComponents["schemas"]["DeviceSummary"];
 export type DeviceListResult = DeviceComponents["schemas"]["DevicePage"];
+export type DeviceIdentityBinding = DeviceComponents["schemas"]["DeviceIdentityBinding"];
+export type DeviceIdentityBindingList =
+  DeviceComponents["schemas"]["DeviceIdentityBindingList"];
+export type IdentityConflict = DeviceComponents["schemas"]["IdentityConflict"];
+export type IdentityConflictList = DeviceComponents["schemas"]["IdentityConflictList"];
+export type IdentityConflictStatus = IdentityConflict["status"];
+export type IPPool = DeviceComponents["schemas"]["IPPool"];
+export type IPPoolList = DeviceComponents["schemas"]["IPPoolList"];
+export type IPPoolCreateInput = DeviceComponents["schemas"]["IPPoolCreateRequest"];
+export type DeviceMergeOperation = DeviceComponents["schemas"]["DeviceMergeOperation"];
+export type DeviceMergeHistoryPage = DeviceComponents["schemas"]["DeviceMergeHistoryPage"];
+export type ACLConfigEntry = DeviceComponents["schemas"]["ACLConfigEntry"];
+export type DeviceConfigSnapshot = DeviceComponents["schemas"]["DeviceConfigSnapshot"];
+export type DeviceConfigSnapshotList = DeviceComponents["schemas"]["DeviceConfigSnapshotList"];
+export type DeviceConfigSnapshotDiff = DeviceComponents["schemas"]["DeviceConfigSnapshotDiff"];
+export type DeviceConfigSnapshotRestoreResult =
+  DeviceComponents["schemas"]["DeviceConfigSnapshotRestoreResult"];
+export type FingerprintSignalType = FingerprintComponents["schemas"]["FingerprintSignalType"];
+export type FingerprintMatchType = FingerprintComponents["schemas"]["FingerprintMatchType"];
+export type FingerprintRule = FingerprintComponents["schemas"]["FingerprintRule"];
+export type FingerprintRuleList = FingerprintComponents["schemas"]["FingerprintRuleList"];
+export type FingerprintReviewStatus = FingerprintComponents["schemas"]["FingerprintReviewStatus"];
+export type FingerprintReview = FingerprintComponents["schemas"]["FingerprintReview"];
+export type FingerprintReviewList = FingerprintComponents["schemas"]["FingerprintReviewList"];
+export type FingerprintAccuracy = FingerprintComponents["schemas"]["FingerprintAccuracy"];
 
 export type ListRecord = ListComponents["schemas"]["ListResponse"];
 export type ListEntry = ListComponents["schemas"]["EntryResponse"];
 export type ListImportReport = ListComponents["schemas"]["ImportReport"];
 export type ListRowError = ListComponents["schemas"]["RowError"];
 export type ListUnblockResult = ListComponents["schemas"]["UnblockResult"];
+export type ListRevokeResult = ListComponents["schemas"]["RevokeEntriesResult"];
 export type ListRotateDekResult = ListComponents["schemas"]["RotateDEKResult"];
 export type ListReclaimResult = ListComponents["schemas"]["ReclaimResult"];
 export type ListFormat = ListComponents["schemas"]["ImportFormat"];
@@ -64,6 +98,10 @@ export type ListImportMode = ListComponents["schemas"]["ImportMode"];
 export type ListMatchType = ListComponents["schemas"]["MatchType"];
 export type ListState = ListComponents["schemas"]["ListState"];
 export type ListEntryState = ListComponents["schemas"]["EntryState"];
+export type PolicyActionType = PoliciesComponents["schemas"]["PolicyActionType"];
+export type PolicyBinding = PoliciesComponents["schemas"]["PolicyBinding"];
+export type PolicyRecord = PoliciesComponents["schemas"]["Policy"];
+export type PolicyPage = PoliciesComponents["schemas"]["PolicyPage"];
 export type FederationAggregate = FederationComponents["schemas"]["FederationAggregate"];
 export type AutonomyStatus = AutonomyComponents["schemas"]["AutonomyStatus"];
 export type AutonomyReport = AutonomyComponents["schemas"]["AutonomyReport"];
@@ -79,6 +117,29 @@ export type ReportSubscription = ReportComponents["schemas"]["ReportSubscription
 export type ReportSubscriptionListResult = ReportComponents["schemas"]["ReportSubscriptionPage"];
 export type ReportSubscriptionRun = ReportComponents["schemas"]["ReportSubscriptionRun"];
 export type ReportSubscriptionRunListResult = ReportComponents["schemas"]["ReportSubscriptionRunPage"];
+export type EmergencyStopScope = ControlComponents["schemas"]["EmergencyStopScope"];
+export type EmergencyStopView = ControlComponents["schemas"]["EmergencyStopView"];
+export type EmergencyStopStatus = ControlComponents["schemas"]["EmergencyStopStatus"];
+export type EmergencyMode = ControlComponents["schemas"]["EmergencyMode"];
+export type EmergencyModeStatus = ControlComponents["schemas"]["EmergencyModeStatus"];
+export type GovernanceStatus = GovernanceComponents["schemas"]["GovernanceStatus"];
+export type CrossBorderPolicy = GovernanceComponents["schemas"]["CrossBorderPolicy"];
+export type RegionView = GovernanceComponents["schemas"]["RegionView"];
+export type TenantView = GovernanceComponents["schemas"]["TenantView"];
+export type TenantPage = GovernanceComponents["schemas"]["TenantPage"];
+export type ConfigVersion = ConfigComponents["schemas"]["ConfigVersion"];
+export type ConfigVersionPage = ConfigComponents["schemas"]["ConfigVersionPage"];
+export type ConfigRolloutMode = ConfigComponents["schemas"]["ConfigRolloutMode"];
+export type ConfigVersionStatus = ConfigComponents["schemas"]["ConfigVersionStatus"];
+export type DatasourceModel = IngestComponents["schemas"]["Datasource"];
+export type DatasourceProtocol = IngestComponents["schemas"]["DatasourceProtocol"];
+export type DatasourceMode = IngestComponents["schemas"]["DatasourceMode"];
+export type DatasourcePage = IngestComponents["schemas"]["DatasourcePage"];
+export type DatasourceTestResult = IngestComponents["schemas"]["DatasourceTestResult"];
+export type CollectionTask = IngestComponents["schemas"]["CollectionTask"];
+export type TaskPage = IngestComponents["schemas"]["TaskPage"];
+export type TaskRun = IngestComponents["schemas"]["TaskRun"];
+export type TaskRunPage = IngestComponents["schemas"]["TaskRunPage"];
 
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -496,6 +557,332 @@ export async function listDevices(params: ListDevicesParams): Promise<DeviceList
   });
 }
 
+export async function listDeviceIdentities(
+  params: PortalRequestContext & { deviceIdHash: string },
+): Promise<DeviceIdentityBindingList> {
+  const { tenantId, regionId, role, deviceIdHash } = params;
+  return requestJson<DeviceIdentityBindingList>(
+    `/api/v1/devices/${encodeURIComponent(deviceIdHash)}/identities`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface ListIdentityConflictsParams extends PortalRequestContext {
+  status?: IdentityConflictStatus;
+}
+
+export async function listIdentityConflicts(
+  params: ListIdentityConflictsParams,
+): Promise<IdentityConflictList> {
+  const { tenantId, regionId, role, status } = params;
+  const query = status ? new URLSearchParams({ status }) : undefined;
+  return requestJson<IdentityConflictList>("/api/v1/identity-conflicts", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface ResolveIdentityConflictParams extends PortalRequestContext {
+  conflictId: string;
+  decision: "CONFIRMED" | "DISMISSED";
+  note?: string;
+  idempotencyKey?: string;
+}
+
+export async function resolveIdentityConflict(
+  params: ResolveIdentityConflictParams,
+): Promise<MutationOutcome<IdentityConflict>> {
+  const { tenantId, regionId, role, conflictId, decision, note, idempotencyKey } = params;
+  const body: Record<string, unknown> = { decision };
+  if (note?.trim()) body.note = note.trim();
+  return requestJsonDetailed<IdentityConflict>(
+    `/api/v1/identity-conflicts/${encodeURIComponent(conflictId)}/resolve`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export async function listIPPools(context: PortalRequestContext): Promise<IPPoolList> {
+  const { tenantId, regionId, role } = context;
+  return requestJson<IPPoolList>("/api/v1/ip-pools", undefined, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface CreateIPPoolParams extends PortalRequestContext {
+  pool: IPPoolCreateInput;
+  idempotencyKey?: string;
+}
+
+export async function createIPPool(
+  params: CreateIPPoolParams,
+): Promise<MutationOutcome<IPPool>> {
+  const { tenantId, regionId, role, pool, idempotencyKey } = params;
+  const body: Record<string, unknown> = {
+    name: pool.name.trim(),
+    cidr: pool.cidr.trim(),
+  };
+  if (pool.vlan?.trim()) body.vlan = pool.vlan.trim();
+  if (pool.description?.trim()) body.description = pool.description.trim();
+  return requestJsonDetailed<IPPool>(
+    "/api/v1/ip-pools",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export async function listDeviceMerges(
+  params: PortalRequestContext & { targetDeviceIdHash: string },
+): Promise<DeviceMergeHistoryPage> {
+  const { tenantId, regionId, role, targetDeviceIdHash } = params;
+  return requestJson<DeviceMergeHistoryPage>(
+    `/api/v1/devices/${encodeURIComponent(targetDeviceIdHash)}/merges`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface MergeDeviceParams extends PortalRequestContext {
+  targetDeviceIdHash: string;
+  sourceDeviceIdHash: string;
+  reason?: string;
+  idempotencyKey?: string;
+}
+
+export async function mergeDevice(
+  params: MergeDeviceParams,
+): Promise<MutationOutcome<DeviceMergeOperation>> {
+  const { tenantId, regionId, role, targetDeviceIdHash, sourceDeviceIdHash, reason, idempotencyKey } =
+    params;
+  const body: Record<string, unknown> = { sourceDeviceIdHash: sourceDeviceIdHash.trim() };
+  if (reason?.trim()) body.reason = reason.trim();
+  return requestJsonDetailed<DeviceMergeOperation>(
+    `/api/v1/devices/${encodeURIComponent(targetDeviceIdHash)}/merge`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface SplitDeviceParams extends PortalRequestContext {
+  targetDeviceIdHash: string;
+  mergeId?: string;
+  sourceDeviceIdHash?: string;
+  reason?: string;
+  idempotencyKey?: string;
+}
+
+export async function splitDevice(
+  params: SplitDeviceParams,
+): Promise<MutationOutcome<DeviceMergeOperation>> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    targetDeviceIdHash,
+    mergeId,
+    sourceDeviceIdHash,
+    reason,
+    idempotencyKey,
+  } = params;
+  const body: Record<string, unknown> = {};
+  if (mergeId?.trim()) body.mergeId = mergeId.trim();
+  if (sourceDeviceIdHash?.trim()) body.sourceDeviceIdHash = sourceDeviceIdHash.trim();
+  if (reason?.trim()) body.reason = reason.trim();
+  return requestJsonDetailed<DeviceMergeOperation>(
+    `/api/v1/devices/${encodeURIComponent(targetDeviceIdHash)}/split`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export async function listDeviceConfigSnapshots(
+  params: PortalRequestContext & { deviceIdHash: string },
+): Promise<DeviceConfigSnapshotList> {
+  const { tenantId, regionId, role, deviceIdHash } = params;
+  return requestJson<DeviceConfigSnapshotList>(
+    `/api/v1/devices/${encodeURIComponent(deviceIdHash)}/config-snapshots`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface CaptureDeviceConfigSnapshotParams extends PortalRequestContext {
+  deviceIdHash: string;
+  label?: string;
+  reason?: string;
+  idempotencyKey?: string;
+}
+
+export async function captureDeviceConfigSnapshot(
+  params: CaptureDeviceConfigSnapshotParams,
+): Promise<MutationOutcome<DeviceConfigSnapshot>> {
+  const { tenantId, regionId, role, deviceIdHash, label, reason, idempotencyKey } = params;
+  const body: Record<string, unknown> = {};
+  if (label?.trim()) body.label = label.trim();
+  if (reason?.trim()) body.reason = reason.trim();
+  return requestJsonDetailed<DeviceConfigSnapshot>(
+    `/api/v1/devices/${encodeURIComponent(deviceIdHash)}/config-snapshots`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface DiffDeviceConfigSnapshotParams extends PortalRequestContext {
+  deviceIdHash: string;
+  snapshotId: string;
+  against?: string;
+}
+
+export async function diffDeviceConfigSnapshot(
+  params: DiffDeviceConfigSnapshotParams,
+): Promise<DeviceConfigSnapshotDiff> {
+  const { tenantId, regionId, role, deviceIdHash, snapshotId, against } = params;
+  const query = against?.trim() ? new URLSearchParams({ against: against.trim() }) : undefined;
+  return requestJson<DeviceConfigSnapshotDiff>(
+    `/api/v1/devices/${encodeURIComponent(deviceIdHash)}/config-snapshots/${encodeURIComponent(snapshotId)}/diff`,
+    query,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface RestoreDeviceConfigSnapshotParams extends PortalRequestContext {
+  deviceIdHash: string;
+  snapshotId: string;
+  reason?: string;
+  idempotencyKey?: string;
+}
+
+export async function restoreDeviceConfigSnapshot(
+  params: RestoreDeviceConfigSnapshotParams,
+): Promise<MutationOutcome<DeviceConfigSnapshotRestoreResult>> {
+  const { tenantId, regionId, role, deviceIdHash, snapshotId, reason, idempotencyKey } = params;
+  const body: Record<string, unknown> = {};
+  if (reason?.trim()) body.reason = reason.trim();
+  return requestJsonDetailed<DeviceConfigSnapshotRestoreResult>(
+    `/api/v1/devices/${encodeURIComponent(deviceIdHash)}/config-snapshots/${encodeURIComponent(snapshotId)}/restore`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export async function listFingerprints(
+  context: PortalRequestContext,
+): Promise<FingerprintRuleList> {
+  const { tenantId, regionId, role } = context;
+  return requestJson<FingerprintRuleList>("/api/v1/fingerprints", undefined, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface FingerprintRuleInput {
+  fingerprintId?: string;
+  name: string;
+  signalType: FingerprintSignalType;
+  matchType: FingerprintMatchType;
+  pattern: string;
+  deviceType: string;
+  vendor?: string;
+  model?: string;
+  osType?: string;
+  confidence: number;
+  priority?: number;
+  enabled?: boolean;
+}
+
+export interface UpsertFingerprintParams extends PortalRequestContext {
+  rule: FingerprintRuleInput;
+  idempotencyKey?: string;
+}
+
+export async function upsertFingerprint(
+  params: UpsertFingerprintParams,
+): Promise<MutationOutcome<FingerprintRule>> {
+  const { tenantId, regionId, role, rule, idempotencyKey } = params;
+  const body: Record<string, unknown> = {
+    name: rule.name.trim(),
+    signalType: rule.signalType,
+    matchType: rule.matchType,
+    pattern: rule.pattern.trim(),
+    deviceType: rule.deviceType.trim(),
+    confidence: rule.confidence,
+  };
+  if (rule.fingerprintId?.trim()) body.fingerprintId = rule.fingerprintId.trim();
+  if (rule.vendor?.trim()) body.vendor = rule.vendor.trim();
+  if (rule.model?.trim()) body.model = rule.model.trim();
+  if (rule.osType?.trim()) body.osType = rule.osType.trim();
+  if (rule.priority !== undefined) body.priority = rule.priority;
+  if (rule.enabled !== undefined) body.enabled = rule.enabled;
+  return requestJsonDetailed<FingerprintRule>(
+    "/api/v1/fingerprints",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export async function getFingerprintAccuracy(
+  context: PortalRequestContext,
+): Promise<FingerprintAccuracy> {
+  const { tenantId, regionId, role } = context;
+  return requestJson<FingerprintAccuracy>("/api/v1/fingerprints/accuracy", undefined, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface ListFingerprintReviewsParams extends PortalRequestContext {
+  status?: FingerprintReviewStatus;
+}
+
+export async function listFingerprintReviews(
+  params: ListFingerprintReviewsParams,
+): Promise<FingerprintReviewList> {
+  const { tenantId, regionId, role, status } = params;
+  const query = status ? new URLSearchParams({ status }) : undefined;
+  return requestJson<FingerprintReviewList>("/api/v1/fingerprint-reviews", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export interface ResolveFingerprintReviewParams extends PortalRequestContext {
+  reviewId: string;
+  decision: "CONFIRMED" | "CORRECTED" | "DISMISSED";
+  deviceType?: string;
+  note?: string;
+  idempotencyKey?: string;
+}
+
+export async function resolveFingerprintReview(
+  params: ResolveFingerprintReviewParams,
+): Promise<MutationOutcome<FingerprintReview>> {
+  const { tenantId, regionId, role, reviewId, decision, deviceType, note, idempotencyKey } =
+    params;
+  const body: Record<string, unknown> = { decision };
+  if (deviceType?.trim()) body.deviceType = deviceType.trim();
+  if (note?.trim()) body.note = note.trim();
+  return requestJsonDetailed<FingerprintReview>(
+    `/api/v1/fingerprint-reviews/${encodeURIComponent(reviewId)}/resolve`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
 export interface ListComplianceResultsParams {
   tenantId: string;
   regionId: string;
@@ -762,6 +1149,64 @@ export async function transitionAlert(
     undefined,
     context,
     { method: "POST", body: { note }, idempotencyKey },
+  );
+}
+
+export async function listAlertMaintenanceWindows(
+  context: PortalRequestContext,
+): Promise<AlertMaintenanceWindowPage> {
+  return requestJson<AlertMaintenanceWindowPage>(
+    "/api/v1/alert-maintenance-windows",
+    undefined,
+    context,
+  );
+}
+
+export interface CreateAlertMaintenanceWindowParams extends PortalRequestContext {
+  name: string;
+  startsAt: string;
+  endsAt: string;
+  sources?: string[];
+  levels?: string[];
+  kinds?: string[];
+  note?: string;
+  idempotencyKey?: string;
+}
+
+export async function createAlertMaintenanceWindow(
+  params: CreateAlertMaintenanceWindowParams,
+): Promise<MutationOutcome<AlertMaintenanceWindow>> {
+  const { tenantId, regionId, role, idempotencyKey, ...fields } = params;
+  const body: Record<string, unknown> = {
+    name: fields.name.trim(),
+    startsAt: fields.startsAt.trim(),
+    endsAt: fields.endsAt.trim(),
+  };
+  if (fields.sources?.length) body.sources = fields.sources;
+  if (fields.levels?.length) body.levels = fields.levels;
+  if (fields.kinds?.length) body.kinds = fields.kinds;
+  if (fields.note?.trim()) body.note = fields.note.trim();
+  return requestJsonDetailed<AlertMaintenanceWindow>(
+    "/api/v1/alert-maintenance-windows",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface DeleteAlertMaintenanceWindowParams extends PortalRequestContext {
+  windowId: string;
+}
+
+export async function deleteAlertMaintenanceWindow(
+  params: DeleteAlertMaintenanceWindowParams,
+): Promise<MutationOutcome<{ deleted: boolean; windowId: string }>> {
+  const { tenantId, regionId, role, windowId } = params;
+  return requestJsonDetailed<{ deleted: boolean; windowId: string }>(
+    `/api/v1/alert-maintenance-windows/${encodeURIComponent(windowId)}`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "DELETE" },
   );
 }
 
@@ -1212,6 +1657,12 @@ export type RuleRelease = RuleComponents["schemas"]["RuleRelease"];
 export type DesiredRuleRelease = RuleComponents["schemas"]["DesiredRuleRelease"];
 export type RuleDesiredState = RuleComponents["schemas"]["RuleDesiredState"];
 export type RuleReleaseDiff = RuleComponents["schemas"]["RuleReleaseDiff"];
+export type RuleImpactReport = RuleComponents["schemas"]["ImpactReport"];
+export interface RuleImpactSample {
+  deviceId: string;
+  event: unknown;
+  history?: unknown[];
+}
 
 export type RuleValidationResult = RuleValidationResponse;
 
@@ -1252,6 +1703,26 @@ export async function validateRule(
     body: rule,
     acceptStatuses: [422],
   });
+}
+
+export async function impactRule(
+  params: RuleContext & {
+    rule: unknown;
+    samples: RuleImpactSample[];
+    totalDevices?: number;
+  },
+): Promise<RuleImpactReport | RuleValidationResponse> {
+  const { rule, samples, totalDevices, ...context } = params;
+  const body: Record<string, unknown> = { rule, samples };
+  if (typeof totalDevices === "number" && Number.isFinite(totalDevices)) {
+    body.totalDevices = totalDevices;
+  }
+  return requestJson<RuleImpactReport | RuleValidationResponse>(
+    "/api/v1/rules:impact",
+    undefined,
+    context,
+    { method: "POST", body, acceptStatuses: [422] },
+  );
 }
 
 export async function releaseRule(
@@ -1494,9 +1965,53 @@ export async function unblockListEntry(
   );
 }
 
+export interface RevokeListEntriesParams extends PortalRequestContext {
+  listId: string;
+  all?: boolean;
+  entryIds?: string[];
+  reason: string;
+  idempotencyKey?: string;
+}
+
+export async function revokeListEntries(
+  params: RevokeListEntriesParams,
+): Promise<MutationOutcome<ListRevokeResult>> {
+  const { tenantId, regionId, role, listId, all, entryIds, reason, idempotencyKey } = params;
+  const body: Record<string, unknown> = { reason: reason.trim() };
+  if (all) {
+    body.all = true;
+  } else if (entryIds?.length) {
+    body.entryIds = entryIds;
+  }
+  return requestJsonDetailed<ListRevokeResult>(
+    `/api/v1/lists/${encodeURIComponent(listId)}/entries:revoke`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
 export interface RotateListDekParams extends PortalRequestContext {
   listId: string;
   idempotencyKey?: string;
+}
+
+export interface ExportListEntriesParams extends PortalRequestContext {
+  listId: string;
+  state?: ListEntryState;
+}
+
+export async function exportListEntries(params: ExportListEntriesParams): Promise<string> {
+  const { tenantId, regionId, role, listId, state } = params;
+  const query = new URLSearchParams();
+  if (state) {
+    query.set("state", state);
+  }
+  return requestText(
+    `/api/v1/lists/${encodeURIComponent(listId)}/export`,
+    query.toString() ? query : undefined,
+    { tenantId, regionId, role },
+  );
 }
 
 export async function rotateListDek(
@@ -1631,6 +2146,123 @@ export async function exportAutonomyDiff(params: RegionAutonomyParams): Promise<
 
 
 // ---------------------------------------------------------------------------
+// 策略治理（FR-POL-01/02、系统设计 §5.6/§6.2）
+// ---------------------------------------------------------------------------
+
+export interface ListPoliciesParams extends PortalRequestContext {
+  page?: number;
+  pageSize?: number;
+  status?: "ACTIVE" | "DISABLED";
+}
+
+export async function listPolicies(params: ListPoliciesParams): Promise<PolicyPage> {
+  const { tenantId, regionId, role, page = 1, pageSize = 20, status } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (status) {
+    query.set("status", status);
+  }
+  return fetchPage<PolicyRecord>("/api/v1/policies", query, { tenantId, regionId, role });
+}
+
+export interface PolicyFieldsInput {
+  name: string;
+  description?: string;
+  priority: number;
+  actionType: PolicyActionType;
+  actionTarget?: string;
+  requireApproval?: boolean | null;
+  matchRuleIds?: string[];
+  matchRiskLevels?: RiskLevel[];
+  status?: "ACTIVE" | "DISABLED";
+}
+
+export interface CreatePolicyParams extends PortalRequestContext, PolicyFieldsInput {
+  bindings?: Array<{
+    deviceGroup?: string;
+    effectiveFrom?: string;
+    effectiveUntil?: string;
+  }>;
+  idempotencyKey?: string;
+}
+
+export async function createPolicy(
+  params: CreatePolicyParams,
+): Promise<MutationOutcome<PolicyRecord>> {
+  const { tenantId, regionId, role, idempotencyKey, bindings, ...fields } = params;
+  const body: Record<string, unknown> = {
+    name: fields.name.trim(),
+    priority: fields.priority,
+    actionType: fields.actionType,
+    status: fields.status ?? "ACTIVE",
+  };
+  if (fields.description?.trim()) body.description = fields.description.trim();
+  if (fields.actionTarget?.trim()) body.actionTarget = fields.actionTarget.trim();
+  if (fields.requireApproval !== undefined) body.requireApproval = fields.requireApproval;
+  if (fields.matchRuleIds?.length) body.matchRuleIds = fields.matchRuleIds;
+  if (fields.matchRiskLevels?.length) body.matchRiskLevels = fields.matchRiskLevels;
+  if (bindings?.length) body.bindings = bindings;
+  return requestJsonDetailed<PolicyRecord>(
+    "/api/v1/policies",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface UpdatePolicyParams extends PortalRequestContext, PolicyFieldsInput {
+  policyId: string;
+  idempotencyKey?: string;
+}
+
+export async function updatePolicy(
+  params: UpdatePolicyParams,
+): Promise<MutationOutcome<PolicyRecord>> {
+  const { tenantId, regionId, role, policyId, idempotencyKey, ...fields } = params;
+  const body: Record<string, unknown> = {
+    name: fields.name.trim(),
+    priority: fields.priority,
+    actionType: fields.actionType,
+    status: fields.status ?? "ACTIVE",
+  };
+  if (fields.description !== undefined) body.description = fields.description.trim();
+  if (fields.actionTarget !== undefined) body.actionTarget = fields.actionTarget.trim();
+  if (fields.requireApproval !== undefined) body.requireApproval = fields.requireApproval;
+  body.matchRuleIds = fields.matchRuleIds ?? [];
+  body.matchRiskLevels = fields.matchRiskLevels ?? [];
+  return requestJsonDetailed<PolicyRecord>(
+    `/api/v1/policies/${encodeURIComponent(policyId)}`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "PUT", body, idempotencyKey },
+  );
+}
+
+export interface AddPolicyBindingParams extends PortalRequestContext {
+  policyId: string;
+  deviceGroup?: string;
+  effectiveFrom?: string;
+  effectiveUntil?: string;
+  idempotencyKey?: string;
+}
+
+export async function addPolicyBinding(
+  params: AddPolicyBindingParams,
+): Promise<MutationOutcome<PolicyRecord>> {
+  const { tenantId, regionId, role, policyId, deviceGroup, effectiveFrom, effectiveUntil, idempotencyKey } =
+    params;
+  const body: Record<string, unknown> = { regionId };
+  if (deviceGroup?.trim()) body.deviceGroup = deviceGroup.trim();
+  if (effectiveFrom?.trim()) body.effectiveFrom = effectiveFrom.trim();
+  if (effectiveUntil?.trim()) body.effectiveUntil = effectiveUntil.trim();
+  return requestJsonDetailed<PolicyRecord>(
+    `/api/v1/policies/${encodeURIComponent(policyId)}/bindings`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+// ---------------------------------------------------------------------------
 // M3-08 报表与订阅（仅聚合指标，不含设备明细）
 // ---------------------------------------------------------------------------
 
@@ -1761,7 +2393,7 @@ export interface ReportSubscriptionInput {
   schedule: "HOURLY" | "DAILY" | "WEEKLY";
   timezone?: string;
   ruleId?: string;
-  channel: "LOG" | "WEBHOOK";
+  channel: "LOG" | "WEBHOOK" | "EMAIL" | "IM";
   target?: string;
   enabled?: boolean;
 }
@@ -1851,7 +2483,7 @@ function subscriptionBody(subscription: ReportSubscriptionInput): Record<string,
   if (subscription.ruleId?.trim()) {
     body.ruleId = subscription.ruleId.trim();
   }
-  if (subscription.channel === "WEBHOOK" && subscription.target?.trim()) {
+  if (subscription.channel !== "LOG" && subscription.target?.trim()) {
     body.target = subscription.target.trim();
   }
   if (subscription.enabled !== undefined) {
@@ -1883,4 +2515,517 @@ export async function runDemoJourney(
   return requestJson<DemoJourneyReport>("/api/v1/demo/journey", query, context, {
     method: "POST",
   });
+}
+
+// ---------------------------------------------------------------------------
+// 急停开关（系统设计 §5.11/§6.2/§8.2/§11.4）
+// ---------------------------------------------------------------------------
+
+export async function getEmergencyStopStatus(
+  context: RuleContext,
+): Promise<EmergencyStopStatus> {
+  return requestJson<EmergencyStopStatus>(
+    "/api/v1/control/emergency-stop",
+    undefined,
+    context,
+  );
+}
+
+export interface SwitchEmergencyStopParams extends RuleContext {
+  scope: EmergencyStopScope;
+  deviceGroup?: string;
+  enabled: boolean;
+  reason: string;
+  approvalId: string;
+  secondApprover: string;
+}
+
+export async function switchEmergencyStop(
+  params: SwitchEmergencyStopParams,
+): Promise<MutationOutcome<EmergencyStopStatus>> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    scope,
+    deviceGroup,
+    enabled,
+    reason,
+    approvalId,
+    secondApprover,
+  } = params;
+  const body: Record<string, unknown> = {
+    scope,
+    enabled,
+    reason: reason.trim(),
+    approvalId: approvalId.trim(),
+    secondApprover: secondApprover.trim(),
+  };
+  if (scope === "DEVICE_GROUP" && deviceGroup?.trim()) {
+    body.deviceGroup = deviceGroup.trim();
+  }
+  return requestJsonDetailed<EmergencyStopStatus>(
+    "/api/v1/control/emergency-stop",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body },
+  );
+}
+
+export interface SwitchEmergencyModeParams extends RuleContext {
+  mode: EmergencyMode;
+  scope: "GLOBAL" | "REGION";
+  enabled: boolean;
+  reason: string;
+  approvalId: string;
+  secondApprover: string;
+}
+
+export async function switchEmergencyMode(
+  params: SwitchEmergencyModeParams,
+): Promise<MutationOutcome<EmergencyModeStatus>> {
+  const { tenantId, regionId, role, mode, scope, enabled, reason, approvalId, secondApprover } =
+    params;
+  const path = mode === "READ_ONLY" ? "/api/v1/control/read-only" : "/api/v1/control/region-shed";
+  return requestJsonDetailed<EmergencyModeStatus>(
+    path,
+    undefined,
+    { tenantId, regionId, role },
+    {
+      method: "POST",
+      body: {
+        scope,
+        enabled,
+        reason: reason.trim(),
+        approvalId: approvalId.trim(),
+        secondApprover: secondApprover.trim(),
+      },
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 租户与区域治理（FR-GOV-01、系统设计 §5.11/§6.2）
+// ---------------------------------------------------------------------------
+
+export interface CreatorContext extends PortalRequestContext {
+  idempotencyKey?: string;
+}
+
+export async function getTenantGovernance(params: PortalRequestContext): Promise<TenantPage> {
+  const query = new URLSearchParams({ page: "1", pageSize: "20" });
+  return requestJson<TenantPage>("/api/v1/tenants", query, params);
+}
+
+export interface CreateTenantGovernanceParams extends CreatorContext {
+  name: string;
+  regionName?: string;
+  timezone?: string;
+  dataRetentionDays?: number;
+  crossBorderPolicy?: CrossBorderPolicy;
+}
+
+export async function createTenantGovernance(
+  params: CreateTenantGovernanceParams,
+): Promise<MutationOutcome<TenantView>> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    idempotencyKey,
+    name,
+    regionName,
+    timezone,
+    dataRetentionDays,
+    crossBorderPolicy,
+  } = params;
+  const body: Record<string, unknown> = { name: name.trim() };
+  if (regionName?.trim()) body.regionName = regionName.trim();
+  if (timezone?.trim()) body.timezone = timezone.trim();
+  if (dataRetentionDays !== undefined) body.dataRetentionDays = dataRetentionDays;
+  if (crossBorderPolicy) body.crossBorderPolicy = crossBorderPolicy;
+  return requestJsonDetailed<TenantView>(
+    "/api/v1/tenants",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export async function getRegionGovernance(
+  params: PortalRequestContext & { targetRegionId?: string },
+): Promise<RegionView> {
+  const { tenantId, regionId, role, targetRegionId } = params;
+  return requestJson<RegionView>(
+    `/api/v1/regions/${encodeURIComponent(targetRegionId ?? regionId)}`,
+    undefined,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface UpdateRegionGovernanceParams extends CreatorContext {
+  targetRegionId?: string;
+  name?: string;
+  timezone?: string;
+  dataRetentionDays?: number;
+  crossBorderPolicy?: CrossBorderPolicy;
+  status?: GovernanceStatus;
+}
+
+export async function updateRegionGovernance(
+  params: UpdateRegionGovernanceParams,
+): Promise<MutationOutcome<RegionView>> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    targetRegionId,
+    idempotencyKey,
+    name,
+    timezone,
+    dataRetentionDays,
+    crossBorderPolicy,
+    status,
+  } = params;
+  const body: Record<string, unknown> = {};
+  if (name !== undefined) body.name = name.trim();
+  if (timezone !== undefined) body.timezone = timezone.trim();
+  if (dataRetentionDays !== undefined) body.dataRetentionDays = dataRetentionDays;
+  if (crossBorderPolicy !== undefined) body.crossBorderPolicy = crossBorderPolicy;
+  if (status !== undefined) body.status = status;
+  return requestJsonDetailed<RegionView>(
+    `/api/v1/regions/${encodeURIComponent(targetRegionId ?? regionId)}`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "PATCH", body, idempotencyKey },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 配置版本管理（FR-GOV-05、系统设计 §5.11/§6.2）
+// ---------------------------------------------------------------------------
+
+export interface ListConfigsParams extends PortalRequestContext {
+  page?: number;
+  pageSize?: number;
+  type?: string;
+  scope?: string;
+  status?: ConfigVersionStatus;
+}
+
+export async function listConfigs(params: ListConfigsParams): Promise<ConfigVersionPage> {
+  const { tenantId, regionId, role, page = 1, pageSize = 20, type, scope, status } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (type?.trim()) query.set("type", type.trim());
+  if (scope?.trim()) query.set("scope", scope.trim());
+  if (status) query.set("status", status);
+  return requestJson<ConfigVersionPage>("/api/v1/configs", query, { tenantId, regionId, role });
+}
+
+export interface CreateConfigParams extends CreatorContext {
+  type: string;
+  scope?: string;
+  content: Record<string, unknown>;
+  rolloutMode?: ConfigRolloutMode;
+  canaryPercent?: number;
+  effectiveFrom?: string;
+  effectiveUntil?: string;
+}
+
+export async function createConfig(
+  params: CreateConfigParams,
+): Promise<MutationOutcome<ConfigVersion>> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    idempotencyKey,
+    type,
+    scope,
+    content,
+    rolloutMode,
+    canaryPercent,
+    effectiveFrom,
+    effectiveUntil,
+  } = params;
+  const body: Record<string, unknown> = { type: type.trim(), content };
+  if (scope?.trim()) body.scope = scope.trim();
+  if (rolloutMode) body.rolloutMode = rolloutMode;
+  if (canaryPercent !== undefined) body.canaryPercent = canaryPercent;
+  if (effectiveFrom) body.effectiveFrom = effectiveFrom;
+  if (effectiveUntil) body.effectiveUntil = effectiveUntil;
+  return requestJsonDetailed<ConfigVersion>(
+    "/api/v1/configs",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface PublishConfigParams extends CreatorContext {
+  configId: string;
+}
+
+export async function publishConfig(
+  params: PublishConfigParams,
+): Promise<MutationOutcome<ConfigVersion>> {
+  const { tenantId, regionId, role, configId, idempotencyKey } = params;
+  return requestJsonDetailed<ConfigVersion>(
+    `/api/v1/configs/${encodeURIComponent(configId)}:publish`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export interface RollbackConfigParams extends CreatorContext {
+  configId: string;
+}
+
+export async function rollbackConfig(
+  params: RollbackConfigParams,
+): Promise<MutationOutcome<ConfigVersion>> {
+  const { tenantId, regionId, role, configId, idempotencyKey } = params;
+  return requestJsonDetailed<ConfigVersion>(
+    `/api/v1/configs/${encodeURIComponent(configId)}:rollback`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 数据源与采集任务管理（FR-ING-04/06/07、系统设计 §5.1/§6.2）
+// ---------------------------------------------------------------------------
+
+export interface ListDatasourcesParams extends PortalRequestContext {
+  page?: number;
+  pageSize?: number;
+  protocol?: DatasourceProtocol;
+  mode?: DatasourceMode;
+  enabled?: boolean;
+  name?: string;
+}
+
+export async function listDatasources(params: ListDatasourcesParams): Promise<DatasourcePage> {
+  const { tenantId, regionId, role, page = 1, pageSize = 20, protocol, mode, enabled, name } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (protocol) query.set("protocol", protocol);
+  if (mode) query.set("mode", mode);
+  if (enabled !== undefined) query.set("enabled", String(enabled));
+  if (name?.trim()) query.set("name", name.trim());
+  return requestJson<DatasourcePage>("/api/v1/datasources", query, { tenantId, regionId, role });
+}
+
+export interface DatasourceInput {
+  name: string;
+  protocol: DatasourceProtocol;
+  mode: DatasourceMode;
+  endpoint?: string;
+  sourceId?: string;
+  description?: string;
+  ratePerSecond?: number;
+  burst?: number;
+  maxInFlight?: number;
+  config?: Record<string, unknown>;
+  enabled?: boolean;
+}
+
+export interface CreateDatasourceParams extends PortalRequestContext {
+  datasource: DatasourceInput;
+  idempotencyKey?: string;
+}
+
+export async function createDatasource(
+  params: CreateDatasourceParams,
+): Promise<MutationOutcome<DatasourceModel>> {
+  const { tenantId, regionId, role, datasource, idempotencyKey } = params;
+  const body: Record<string, unknown> = {
+    name: datasource.name.trim(),
+    protocol: datasource.protocol,
+    mode: datasource.mode,
+  };
+  if (datasource.endpoint?.trim()) body.endpoint = datasource.endpoint.trim();
+  if (datasource.sourceId?.trim()) body.sourceId = datasource.sourceId.trim();
+  if (datasource.description?.trim()) body.description = datasource.description.trim();
+  if (datasource.ratePerSecond !== undefined) body.ratePerSecond = datasource.ratePerSecond;
+  if (datasource.burst !== undefined) body.burst = datasource.burst;
+  if (datasource.maxInFlight !== undefined) body.maxInFlight = datasource.maxInFlight;
+  if (datasource.config !== undefined) body.config = datasource.config;
+  if (datasource.enabled !== undefined) body.enabled = datasource.enabled;
+  return requestJsonDetailed<DatasourceModel>(
+    "/api/v1/datasources",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface UpdateDatasourceParams extends PortalRequestContext {
+  datasourceId: string;
+  fields: Partial<Omit<DatasourceInput, "name"> & { name: string }>;
+  idempotencyKey?: string;
+}
+
+export async function updateDatasource(
+  params: UpdateDatasourceParams,
+): Promise<MutationOutcome<DatasourceModel>> {
+  const { tenantId, regionId, role, datasourceId, fields, idempotencyKey } = params;
+  const body: Record<string, unknown> = {};
+  if (fields.name !== undefined) body.name = fields.name.trim();
+  if (fields.protocol !== undefined) body.protocol = fields.protocol;
+  if (fields.mode !== undefined) body.mode = fields.mode;
+  if (fields.endpoint !== undefined) body.endpoint = fields.endpoint.trim();
+  if (fields.sourceId !== undefined) body.sourceId = fields.sourceId.trim();
+  if (fields.description !== undefined) body.description = fields.description.trim();
+  if (fields.ratePerSecond !== undefined) body.ratePerSecond = fields.ratePerSecond;
+  if (fields.burst !== undefined) body.burst = fields.burst;
+  if (fields.maxInFlight !== undefined) body.maxInFlight = fields.maxInFlight;
+  if (fields.config !== undefined) body.config = fields.config;
+  if (fields.enabled !== undefined) body.enabled = fields.enabled;
+  return requestJsonDetailed<DatasourceModel>(
+    `/api/v1/datasources/${encodeURIComponent(datasourceId)}`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "PATCH", body, idempotencyKey },
+  );
+}
+
+export interface TestDatasourceParams extends PortalRequestContext {
+  datasourceId: string;
+  idempotencyKey?: string;
+}
+
+export async function testDatasource(
+  params: TestDatasourceParams,
+): Promise<MutationOutcome<DatasourceTestResult>> {
+  const { tenantId, regionId, role, datasourceId, idempotencyKey } = params;
+  return requestJsonDetailed<DatasourceTestResult>(
+    `/api/v1/datasources/${encodeURIComponent(datasourceId)}/test`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export interface ListDatasourceTasksParams extends PortalRequestContext {
+  datasourceId: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function listDatasourceTasks(
+  params: ListDatasourceTasksParams,
+): Promise<TaskPage> {
+  const { tenantId, regionId, role, datasourceId, page = 1, pageSize = 20 } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  return requestJson<TaskPage>(
+    `/api/v1/datasources/${encodeURIComponent(datasourceId)}/tasks`,
+    query,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface TaskInput {
+  name: string;
+  enabled?: boolean;
+  cron: string;
+  timezone?: string;
+  batchParams?: Record<string, string>;
+}
+
+export interface CreateTaskParams extends PortalRequestContext {
+  datasourceId: string;
+  task: TaskInput;
+  idempotencyKey?: string;
+}
+
+export async function createTask(params: CreateTaskParams): Promise<MutationOutcome<CollectionTask>> {
+  const { tenantId, regionId, role, datasourceId, task, idempotencyKey } = params;
+  const body: Record<string, unknown> = {
+    name: task.name.trim(),
+    cron: task.cron.trim(),
+  };
+  if (task.enabled !== undefined) body.enabled = task.enabled;
+  if (task.timezone?.trim()) body.timezone = task.timezone.trim();
+  if (task.batchParams && Object.keys(task.batchParams).length > 0) {
+    body.batchParams = task.batchParams;
+  }
+  return requestJsonDetailed<CollectionTask>(
+    `/api/v1/datasources/${encodeURIComponent(datasourceId)}/tasks`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+}
+
+export interface UpdateTaskParams extends PortalRequestContext {
+  taskId: string;
+  fields: Partial<TaskInput>;
+  idempotencyKey?: string;
+}
+
+export async function updateTask(params: UpdateTaskParams): Promise<MutationOutcome<CollectionTask>> {
+  const { tenantId, regionId, role, taskId, fields, idempotencyKey } = params;
+  const body: Record<string, unknown> = {};
+  if (fields.name !== undefined) body.name = fields.name.trim();
+  if (fields.enabled !== undefined) body.enabled = fields.enabled;
+  if (fields.cron !== undefined) body.cron = fields.cron.trim();
+  if (fields.timezone !== undefined) body.timezone = fields.timezone.trim();
+  if (fields.batchParams !== undefined) body.batchParams = fields.batchParams;
+  return requestJsonDetailed<CollectionTask>(
+    `/api/v1/tasks/${encodeURIComponent(taskId)}`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "PATCH", body, idempotencyKey },
+  );
+}
+
+export interface RunTaskParams extends PortalRequestContext {
+  taskId: string;
+  idempotencyKey?: string;
+}
+
+export async function runTask(params: RunTaskParams): Promise<MutationOutcome<TaskRun>> {
+  const { tenantId, regionId, role, taskId, idempotencyKey } = params;
+  return requestJsonDetailed<TaskRun>(
+    `/api/v1/tasks/${encodeURIComponent(taskId)}:run`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export interface ListTaskRunsParams extends PortalRequestContext {
+  taskId: string;
+  page?: number;
+  pageSize?: number;
+  status?: "SUCCEEDED" | "FAILED";
+}
+
+export async function listTaskRuns(params: ListTaskRunsParams): Promise<TaskRunPage> {
+  const { tenantId, regionId, role, taskId, page = 1, pageSize = 20, status } = params;
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (status) query.set("status", status);
+  return requestJson<TaskRunPage>(
+    `/api/v1/tasks/${encodeURIComponent(taskId)}/runs`,
+    query,
+    { tenantId, regionId, role },
+  );
+}
+
+export interface RetryTaskRunParams extends PortalRequestContext {
+  taskId: string;
+  runId: string;
+  idempotencyKey?: string;
+}
+
+export async function retryTaskRun(params: RetryTaskRunParams): Promise<MutationOutcome<TaskRun>> {
+  const { tenantId, regionId, role, taskId, runId, idempotencyKey } = params;
+  return requestJsonDetailed<TaskRun>(
+    `/api/v1/tasks/${encodeURIComponent(taskId)}/runs/${encodeURIComponent(runId)}:retry`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
 }

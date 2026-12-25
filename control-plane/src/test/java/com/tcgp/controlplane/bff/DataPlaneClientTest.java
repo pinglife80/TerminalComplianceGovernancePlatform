@@ -102,7 +102,9 @@ class DataPlaneClientTest {
                         """
                         {"items":[{"deviceIdHash":"device-hash","hostnameMasked":"host-*",
                         "ipMasked":"192.0.2.*","status":"ONLINE","riskLevel":"LOW",
-                        "lastSeenAt":"2026-12-21T01:02:03Z"}],
+                        "lastSeenAt":"2026-12-21T01:02:03Z","deviceType":"WORKSTATION",
+                        "vendor":"Acme","model":"Model-X","osType":"linux","osVersion":"6.1",
+                        "openPorts":[22,443]}],
                         "page":1,"pageSize":200,"total":1}
                         """,
                         MediaType.APPLICATION_JSON));
@@ -115,6 +117,12 @@ class DataPlaneClientTest {
             assertThat(device.deviceIdHash()).isEqualTo("device-hash");
             assertThat(device.hostnameMasked()).isEqualTo("host-*");
             assertThat(device.lastSeenAt()).isEqualTo(Instant.parse("2026-12-21T01:02:03Z"));
+            assertThat(device.deviceType()).isEqualTo("WORKSTATION");
+            assertThat(device.vendor()).isEqualTo("Acme");
+            assertThat(device.model()).isEqualTo("Model-X");
+            assertThat(device.osType()).isEqualTo("linux");
+            assertThat(device.osVersion()).isEqualTo("6.1");
+            assertThat(device.openPorts()).containsExactly(22, 443);
         });
     }
 
@@ -147,7 +155,7 @@ class DataPlaneClientTest {
         server.expect(requestTo("http://data-plane/api/v1/compliance-results/result-1"))
                 .andExpect(header("X-Request-Id", "req-1"))
                 .andRespond(withSuccess(
-                        "{\"resultId\":\"result-1\",\"verdict\":\"PASS\",\"matchedEvidence\":[]}",
+                        "{\"resultId\":\"result-1\",\"verdict\":\"PASS\",\"riskScore\":0.0,\"matchedEvidence\":[]}",
                         MediaType.APPLICATION_JSON));
 
         DataPlaneClient.DataPlanePage<DataPlaneClient.ComplianceResult> page =
@@ -170,6 +178,7 @@ class DataPlaneClientTest {
         assertThat(page.page()).isEqualTo(3);
         assertThat(detail.resultId()).isEqualTo("result-1");
         assertThat(detail.verdict()).isEqualTo("PASS");
+        assertThat(detail.riskScore()).isEqualTo(0.0);
     }
 
     @Test
@@ -906,6 +915,10 @@ class DataPlaneClientTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().string(containsString("\"format\":\"CSV\"")))
                 .andRespond(withSuccess("{\"reportId\":\"imp-1\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/lists/lst-1/entries:revoke"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"reason\":\"应急批量撤销\"")))
+                .andRespond(withSuccess("{\"mode\":\"IDS\",\"revoked\":2}", MediaType.APPLICATION_JSON));
         server.expect(requestTo("http://data-plane/api/v1/lists:reclaim"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess("{\"expiredEntries\":1}", MediaType.APPLICATION_JSON));
@@ -929,6 +942,9 @@ class DataPlaneClientTest {
         assertThat(client.importListEntries(
                         context(), TENANT_ID, REGION_ID, "lst-1", Map.of("format", "CSV")).get("reportId"))
                 .isEqualTo("imp-1");
+        assertThat(client.revokeListEntries(
+                        context(), TENANT_ID, REGION_ID, "lst-1", Map.of("reason", "应急批量撤销")).get("revoked"))
+                .isEqualTo(2);
         assertThat(client.reclaimLists(context(), TENANT_ID, REGION_ID).get("expiredEntries"))
                 .isEqualTo(1);
         assertThat(client.getAutonomyStatus(context(), TENANT_ID, REGION_ID).get("state"))
@@ -939,6 +955,130 @@ class DataPlaneClientTest {
                 .isEqualTo("CONFIRMED");
         assertThat(client.exportAutonomyDiff(context(), TENANT_ID, REGION_ID))
                 .contains("tenantId,regionId,state");
+        server.verify();
+    }
+
+    @Test
+    void forwardsDeviceConfigSnapshotRequestsWithDiffQueryAndRestoreBody() {
+        String hash = "a".repeat(64);
+        String snapshotId = "snap-0123456789abcdef";
+        server.expect(requestTo("http://data-plane/api/v1/devices/" + hash + "/config-snapshots"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/devices/" + hash + "/config-snapshots"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"label\":\"基线\"")))
+                .andRespond(withSuccess("{\"snapshotId\":\"" + snapshotId + "\"}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/devices/" + hash
+                        + "/config-snapshots/" + snapshotId + "/diff?against=current"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"identical\":true}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/devices/" + hash
+                        + "/config-snapshots/" + snapshotId + "/restore"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"reason\":\"回退误配置\"")))
+                .andRespond(withSuccess("{\"verified\":true}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.listDeviceConfigSnapshots(context(), TENANT_ID, REGION_ID, hash).get("items"))
+                .isEqualTo(java.util.List.of());
+        assertThat(client.createDeviceConfigSnapshot(
+                        context(), TENANT_ID, REGION_ID, hash, Map.of("label", "基线"))
+                .get("snapshotId")).isEqualTo(snapshotId);
+        assertThat(client.diffDeviceConfigSnapshot(
+                        context(), TENANT_ID, REGION_ID, hash, snapshotId, null)
+                .get("identical")).isEqualTo(true);
+        assertThat(client.restoreDeviceConfigSnapshot(
+                        context(), TENANT_ID, REGION_ID, hash, snapshotId, Map.of("reason", "回退误配置"))
+                .get("verified")).isEqualTo(true);
+        server.verify();
+    }
+
+    @Test
+    void forwardsFingerprintLibraryRequestsWithQueryAndResolveBody() {
+        String reviewId = "44444444-4444-4444-8444-444444444444";
+        server.expect(requestTo("http://data-plane/api/v1/fingerprints"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/fingerprints"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"signalType\":\"UA\"")))
+                .andRespond(withSuccess("{\"fingerprintId\":\"fp-0123456789abcdef\"}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/fingerprints/accuracy"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"ruleCount\":1}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/fingerprint-reviews?status=OPEN"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/fingerprint-reviews/" + reviewId + "/resolve"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"decision\":\"CONFIRMED\"")))
+                .andRespond(withSuccess("{\"status\":\"CONFIRMED\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.listFingerprints(context(), TENANT_ID, REGION_ID).get("items"))
+                .isEqualTo(java.util.List.of());
+        assertThat(client.upsertFingerprint(
+                        context(), TENANT_ID, REGION_ID, Map.of("signalType", "UA"))
+                .get("fingerprintId")).isEqualTo("fp-0123456789abcdef");
+        assertThat(client.getFingerprintAccuracy(context(), TENANT_ID, REGION_ID).get("ruleCount"))
+                .isEqualTo(1);
+        assertThat(client.listFingerprintReviews(context(), TENANT_ID, REGION_ID, " OPEN ").get("items"))
+                .isEqualTo(java.util.List.of());
+        assertThat(client.resolveFingerprintReview(
+                        context(), TENANT_ID, REGION_ID, reviewId, Map.of("decision", "CONFIRMED"))
+                .get("status")).isEqualTo("CONFIRMED");
+        server.verify();
+    }
+
+    @Test
+    void forwardsDeviceIdentityHistoryAndIPPoolRequests() {
+        String hash = "a".repeat(64);
+        server.expect(requestTo("http://data-plane/api/v1/devices/" + hash + "/identities"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/ip-pools"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://data-plane/api/v1/ip-pools"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"cidr\":\"192.0.2.0/24\"")))
+                .andRespond(withSuccess("{\"poolId\":\"pool-0123456789abcdef\"}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.listDeviceIdentities(context(), TENANT_ID, REGION_ID, hash).get("items"))
+                .isEqualTo(java.util.List.of());
+        assertThat(client.listIPPools(context(), TENANT_ID, REGION_ID).get("items"))
+                .isEqualTo(java.util.List.of());
+        assertThat(client.createIPPool(
+                        context(), TENANT_ID, REGION_ID, Map.of("cidr", "192.0.2.0/24"))
+                .get("poolId")).isEqualTo("pool-0123456789abcdef");
+        server.verify();
+    }
+
+    @Test
+    void forwardsIdentityConflictListAndResolveRequests() {
+        String conflictId = "77777777-7777-4777-8777-777777777777";
+        server.expect(requestTo("http://data-plane/api/v1/identity-conflicts?status=OPEN"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Tenant-Id", TENANT_ID.toString()))
+                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/identity-conflicts/" + conflictId + "/resolve"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"decision\":\"CONFIRMED\"")))
+                .andRespond(withSuccess("{\"status\":\"CONFIRMED\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.listIdentityConflicts(context(), TENANT_ID, REGION_ID, " OPEN ").get("items"))
+                .isEqualTo(java.util.List.of());
+        assertThat(client.resolveIdentityConflict(
+                        context(), TENANT_ID, REGION_ID, conflictId,
+                        Map.of("decision", "CONFIRMED"))
+                .get("status")).isEqualTo("CONFIRMED");
         server.verify();
     }
 

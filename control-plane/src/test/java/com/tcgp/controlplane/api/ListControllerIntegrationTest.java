@@ -84,6 +84,15 @@ class ListControllerIntegrationTest {
                         "state", "DISABLED",
                         "reason", "误报解封",
                         "version", 3));
+        when(dataPlaneClient.revokeListEntries(any(), any(), any(), eq("lst-1"), any()))
+                .thenReturn(Map.of(
+                        "listId", "lst-1",
+                        "mode", "IDS",
+                        "requested", 2,
+                        "revoked", 2,
+                        "version", 4,
+                        "reason", "应急批量撤销",
+                        "revokedAt", "2026-12-24T00:00:00Z"));
         when(dataPlaneClient.rotateListDek(any(), any(), any(), eq("lst-1")))
                 .thenReturn(Map.of(
                         "listId", "lst-1",
@@ -97,6 +106,34 @@ class ListControllerIntegrationTest {
                         "expiredLists", 1,
                         "listIds", List.of("lst-expired"),
                         "executedAt", "2026-12-24T00:00:00Z"));
+        when(dataPlaneClient.exportListEntries(any(), any(), any(), eq("lst-1"), eq("ACTIVE")))
+                .thenReturn("entryId,listId,valueMasked,valueHmac\nent-1,lst-1,***,"
+                        + "a".repeat(64) + "\n");
+    }
+
+    @Test
+    void listExportReturnsMaskedCsvAndWritesAudit() {
+        ResponseEntity<String> exported = restTemplate.exchange(
+                "/api/v1/lists/lst-1/export?state=active",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("VIEWER")),
+                String.class);
+        assertThat(exported.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(exported.getHeaders().getContentType().toString()).startsWith("text/csv");
+        assertThat(exported.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
+                .contains("attachment");
+        assertThat(exported.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(exported.getBody())
+                .contains("entryId,listId,valueMasked,valueHmac")
+                .contains("ent-1,lst-1,***,");
+        verify(dataPlaneClient).exportListEntries(
+                any(), eq(TENANT_ID), eq(REGION_ID), eq("lst-1"), eq("ACTIVE"));
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("list.export");
+            assertThat(event.decision()).isEqualTo("ALLOW");
+            assertThat(event.resource()).isEqualTo("list:lst-1");
+            assertThat(event.afterState()).contains("state=ACTIVE").contains("bytes=");
+        });
     }
 
     @Test
@@ -140,6 +177,18 @@ class ListControllerIntegrationTest {
         assertThat(unblocked.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(unblocked.getBody()).contains("\"state\":\"DISABLED\"");
 
+        ResponseEntity<String> revoked = postJson(
+                "/api/v1/lists/lst-1/entries:revoke",
+                "{\"entryIds\":[\"ent-1\",\"ent-2\"],\"reason\":\"应急批量撤销\"}",
+                "OPERATOR");
+        assertThat(revoked.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(revoked.getBody())
+                .contains("\"mode\":\"IDS\"")
+                .contains("\"requested\":2")
+                .contains("\"revoked\":2");
+        verify(dataPlaneClient).revokeListEntries(
+                any(), eq(TENANT_ID), eq(REGION_ID), eq("lst-1"), any());
+
         HttpHeaders rotateHeaders = headers("ADMIN");
         ResponseEntity<String> rotated = restTemplate.exchange(
                 "/api/v1/lists/lst-1/dek:rotate",
@@ -162,12 +211,21 @@ class ListControllerIntegrationTest {
                 "list.create",
                 "list.entries.import",
                 "list.entry.unblock",
+                "list.entries.revoke",
                 "list.dek.rotate",
                 "lists.reclaim");
         assertThat(auditSink.events()).allSatisfy(event -> {
             assertThat(event.decision()).isEqualTo("ALLOW");
             // 审计不得记录导入明文或条目明文。
             assertThat(event.afterState()).doesNotContain("203.0.113.9").doesNotContain("误报解封");
+        });
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("list.entries.revoke");
+            assertThat(event.resource()).isEqualTo("list:lst-1");
+            assertThat(event.afterState())
+                    .contains("mode=IDS")
+                    .contains("requested=2")
+                    .contains("revoked=2");
         });
     }
 

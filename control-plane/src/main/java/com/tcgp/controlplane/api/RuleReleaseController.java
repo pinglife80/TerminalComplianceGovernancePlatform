@@ -1,5 +1,9 @@
 package com.tcgp.controlplane.api;
 
+import com.tcgp.controlplane.configversion.ConfigVersion;
+import com.tcgp.controlplane.configversion.ConfigVersionService;
+import com.tcgp.controlplane.policy.DesiredPolicy;
+import com.tcgp.controlplane.policy.PolicyService;
 import com.tcgp.controlplane.rule.RuleReleaseService;
 import com.tcgp.controlplane.rule.RuleReleaseService.AckRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.ApproveRequest;
@@ -13,6 +17,7 @@ import com.tcgp.controlplane.security.AuthorizationService;
 import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,12 +34,27 @@ public class RuleReleaseController {
 
     private final AuthorizationService authorizationService;
     private final RuleReleaseService releaseService;
+    private final PolicyService policyService;
+    private final ConfigVersionService configVersionService;
 
     public RuleReleaseController(
-            AuthorizationService authorizationService, RuleReleaseService releaseService) {
+            AuthorizationService authorizationService,
+            RuleReleaseService releaseService,
+            PolicyService policyService,
+            ConfigVersionService configVersionService) {
         this.authorizationService = authorizationService;
         this.releaseService = releaseService;
+        this.policyService = policyService;
+        this.configVersionService = configVersionService;
     }
+
+    /** 区域期望状态：规则发布 + 当前区域生效策略 + 已发布配置版本（供数据面规则/策略/配置同步与对账）。 */
+    public record DesiredStateResponse(
+            UUID tenantId,
+            UUID regionId,
+            List<RuleReleaseService.DesiredRelease> releases,
+            List<DesiredPolicy> policies,
+            List<ConfigVersion> configs) {}
 
     @PostMapping("/api/v1/rules:release")
     public ResponseEntity<?> release(
@@ -101,11 +121,17 @@ public class RuleReleaseController {
     }
 
     @GetMapping("/api/v1/rules:desired-state")
-    public DesiredState desiredState(
+    public DesiredStateResponse desiredState(
             @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context) {
         authorizationService.require(
                 context, Permission.RULE_READ, context.tenantId(), context.regionId());
-        return releaseService.desiredState(context);
+        DesiredState state = releaseService.desiredState(context);
+        return new DesiredStateResponse(
+                state.tenantId(),
+                state.regionId(),
+                state.releases(),
+                policyService.desiredPolicies(context.tenantId(), context.regionId()),
+                configVersionService.latestPublished(context.tenantId(), context.regionId()));
     }
 
     @GetMapping("/api/v1/rules:diff")

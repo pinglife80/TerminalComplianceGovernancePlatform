@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ const (
 )
 
 // Options 是准入联动服务配置。
+// Mode=simulator 使用本地协议替身；Mode=live 对接外部 RADIUS CoA 目标（CoATarget）与
+// 外部 DHCP 强制网关（DHCPGatewayURL + GatewaySecret），用于现网 NAC/DHCP 联调。
 type Options struct {
 	Scope          Scope
 	Mode           string
@@ -34,6 +37,9 @@ type Options struct {
 	QuarantineVLAN string
 	NASID          string
 	RadiusSecret   []byte
+	CoATarget      string
+	DHCPGatewayURL string
+	GatewaySecret  []byte
 	Timeout        time.Duration
 	Attempts       int
 	Audit          AuditAppender
@@ -63,6 +69,7 @@ type Service struct {
 	nasID          string
 	nac            *NACSimulator
 	dhcp           *DHCPServer
+	dhcpGateway    *GatewayDHCPEnforcer
 	coaServer      *CoAServer
 	coaClient      *CoAClient
 	audit          AuditAppender
@@ -78,7 +85,8 @@ type Service struct {
 	commandDevice map[string]string
 }
 
-// NewService 校验配置并创建准入联动服务；开发态仅支持 simulator 协议替身模式。
+// NewService 校验配置并创建准入联动服务；支持 simulator（本地协议替身）与
+// live（外部 RADIUS CoA 目标 + 外部 DHCP 强制网关）两种模式。
 func NewService(options Options) (*Service, error) {
 	if strings.TrimSpace(options.Scope.TenantID) == "" || strings.TrimSpace(options.Scope.RegionID) == "" {
 		return nil, fmt.Errorf("%w: tenant and region scope required", ErrInvalid)
@@ -87,8 +95,8 @@ func NewService(options Options) (*Service, error) {
 	if mode == "" {
 		mode = "simulator"
 	}
-	if mode != "simulator" {
-		return nil, fmt.Errorf("%w: unsupported admission mode %q (M3-06 development supports simulator)", ErrInvalid, options.Mode)
+	if mode != "simulator" && mode != "live" {
+		return nil, fmt.Errorf("%w: unsupported admission mode %q (supported: simulator, live)", ErrInvalid, options.Mode)
 	}
 	authorized := strings.TrimSpace(options.AuthorizedVLAN)
 	if authorized == "" {
@@ -128,53 +136,94 @@ func NewService(options Options) (*Service, error) {
 		now = time.Now
 	}
 	nac := NewNACSimulator(authorized, quarantine, now)
-	dhcp, err := NewDHCPServer(options.Scope, now)
-	if err != nil {
-		return nil, err
-	}
 	service := &Service{
 		scope: options.Scope, mode: mode, authorizedVLAN: authorized, quarantineVLAN: quarantine,
-		nasID: nasID, nac: nac, dhcp: dhcp, audit: options.Audit, alerts: options.Alerts, now: now,
+		nasID: nasID, nac: nac, audit: options.Audit, alerts: options.Alerts, now: now,
 		stateStore: options.StateStore,
 		events:     make(map[string]EventResult), preSnapshots: make(map[string]simSnapshot),
 		meta: make(map[string]deviceMeta), applied: make(map[string]enforcement.ExecutionResult),
 		commandDevice: make(map[string]string),
 	}
-	coaServer, err := NewCoAServer("", options.RadiusSecret, service.handleCoARequest)
-	if err != nil {
-		_ = dhcp.Close()
-		return nil, err
-	}
-	client, err := NewCoAClient(coaServer.Addr(), options.RadiusSecret, timeout, attempts)
-	if err != nil {
-		_ = coaServer.Close()
-		_ = dhcp.Close()
-		return nil, err
-	}
-	service.coaServer = coaServer
-	service.coaClient = client
-	if options.StateStore != nil {
-		raw, found, err := options.StateStore.Load(context.Background(), options.Scope)
+	var coaServer *CoAServer
+	var dhcp *DHCPServer
+	var err error
+	switch mode {
+	case "simulator":
+		dhcp, err = NewDHCPServer(options.Scope, now)
+		if err != nil {
+			return nil, err
+		}
+		service.dhcp = dhcp
+		coaServer, err = NewCoAServer("", options.RadiusSecret, service.handleCoARequest)
+		if err != nil {
+			_ = dhcp.Close()
+			return nil, err
+		}
+		service.coaServer = coaServer
+		service.coaClient, err = NewCoAClient(coaServer.Addr(), options.RadiusSecret, timeout, attempts)
 		if err != nil {
 			_ = coaServer.Close()
 			_ = dhcp.Close()
+			return nil, err
+		}
+		dhcp.onChange = func() { service.persist(context.Background()) }
+	case "live":
+		coaTarget := strings.TrimSpace(options.CoATarget)
+		if err := validateCoATarget(coaTarget); err != nil {
+			return nil, err
+		}
+		gateway, err := NewGatewayDHCPEnforcer(GatewayDHCPConfig{
+			BaseURL: options.DHCPGatewayURL, Secret: options.GatewaySecret,
+			Timeout: timeout, Now: now,
+		})
+		if err != nil {
+			return nil, err
+		}
+		client, err := NewCoAClient(coaTarget, options.RadiusSecret, timeout, attempts)
+		if err != nil {
+			_ = gateway.Close()
+			return nil, err
+		}
+		service.dhcpGateway = gateway
+		service.coaClient = client
+	}
+	if options.StateStore != nil {
+		raw, found, err := options.StateStore.Load(context.Background(), options.Scope)
+		if err != nil {
+			_ = service.Close()
 			return nil, fmt.Errorf("admission: load state: %w", err)
 		}
 		if found {
 			if err := service.restoreState(raw); err != nil {
-				_ = coaServer.Close()
-				_ = dhcp.Close()
+				_ = service.Close()
 				return nil, fmt.Errorf("admission: restore state: %w", err)
 			}
 		}
 	}
-	dhcp.onChange = func() { service.persist(context.Background()) }
 	return service, nil
 }
 
-// Run 运行本地 RADIUS CoA 与 DHCP 协议替身直到上下文取消。
+func validateCoATarget(target string) error {
+	if target == "" {
+		return fmt.Errorf("%w: live admission requires ADMISSION_COA_TARGET host:port", ErrInvalid)
+	}
+	host, port, err := net.SplitHostPort(target)
+	if err != nil || strings.TrimSpace(host) == "" || strings.TrimSpace(port) == "" {
+		return fmt.Errorf("%w: ADMISSION_COA_TARGET must be host:port", ErrInvalid)
+	}
+	return nil
+}
+
+// Run 运行本地协议替身（simulator）或阻塞等待取消（live 外部目标模式）。
 func (s *Service) Run(ctx context.Context) error {
-	if s == nil || s.coaServer == nil || s.dhcp == nil {
+	if s == nil {
+		return errors.New("admission: service not initialized")
+	}
+	if s.mode == "live" {
+		<-ctx.Done()
+		return nil
+	}
+	if s.coaServer == nil || s.dhcp == nil {
 		return errors.New("admission: service not initialized")
 	}
 	errorsCh := make(chan error, 2)
@@ -188,7 +237,7 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
-// Close 关闭监听套接字。
+// Close 关闭监听套接字与外部网关客户端。
 func (s *Service) Close() error {
 	if s == nil {
 		return nil
@@ -200,7 +249,42 @@ func (s *Service) Close() error {
 	if s.dhcp != nil {
 		errs = append(errs, s.dhcp.Close())
 	}
+	if s.dhcpGateway != nil {
+		errs = append(errs, s.dhcpGateway.Close())
+	}
 	return errors.Join(errs...)
+}
+
+func (s *Service) enforceDHCP(
+	ctx context.Context, scope Scope, deviceHash string, blocked bool,
+) error {
+	if s.dhcpGateway != nil {
+		return s.dhcpGateway.Enforce(ctx, scope, deviceHash, blocked)
+	}
+	if s.dhcp == nil {
+		return fmt.Errorf("%w: dhcp enforcer not configured", ErrInvalid)
+	}
+	return s.dhcp.Enforce(ctx, scope, deviceHash, blocked)
+}
+
+func (s *Service) readbackDHCP(scope Scope, deviceHash string) (DHCPLeaseView, error) {
+	if s.dhcpGateway != nil {
+		return s.dhcpGateway.Readback(scope, deviceHash)
+	}
+	if s.dhcp == nil {
+		return DHCPLeaseView{State: "NONE"}, nil
+	}
+	return s.dhcp.Readback(scope, deviceHash)
+}
+
+func (s *Service) statusDHCP() DHCPStatus {
+	if s.dhcpGateway != nil {
+		return s.dhcpGateway.Status()
+	}
+	if s.dhcp == nil {
+		return DHCPStatus{}
+	}
+	return s.dhcp.Status()
 }
 
 func (s *Service) handleCoARequest(ctx context.Context, request CoARequest) error {
@@ -269,7 +353,7 @@ func (s *Service) IngestEvent(ctx context.Context, scope Scope, request EventReq
 
 	session, authErr := s.nac.Authenticate(ctx, scope, request.Method, request.DeviceIDHash, request.NASID)
 	if authErr != nil {
-		dhcpErr := s.dhcp.Enforce(ctx, scope, request.DeviceIDHash, true)
+		dhcpErr := s.enforceDHCP(ctx, scope, request.DeviceIDHash, true)
 		view, viewErr := s.sessionView(scope, request.DeviceIDHash, false)
 		reason := sanitizeError(authErr)
 		s.appendAudit(ctx, actorNAC, "admission.event", resourcePrefix+request.DeviceIDHash, map[string]any{
@@ -298,7 +382,7 @@ func (s *Service) IngestEvent(ctx context.Context, scope Scope, request EventReq
 		s.persist(ctx)
 		return result, nil
 	}
-	if err := s.dhcp.Enforce(ctx, scope, request.DeviceIDHash, false); err != nil {
+	if err := s.enforceDHCP(ctx, scope, request.DeviceIDHash, false); err != nil {
 		s.persist(ctx)
 		reason := sanitizeError(err)
 		s.appendAudit(ctx, actorNAC, "admission.event", resourcePrefix+request.DeviceIDHash, map[string]any{
@@ -411,7 +495,7 @@ func (s *Service) Status() Status {
 		AuthorizedVLAN: s.authorizedVLAN, QuarantineVLAN: s.quarantineVLAN,
 		ActiveSessions: s.nac.ActiveCount(s.scope),
 		RadiusCoA:      s.coaClient.Snapshot(),
-		DHCP:           s.dhcp.Status(),
+		DHCP:           s.statusDHCP(),
 	}
 }
 
@@ -430,7 +514,7 @@ func (s *Service) sessionView(scope Scope, deviceHash string, readback bool) (Se
 	if !ok {
 		return SessionView{}, fmt.Errorf("%w: session %s", ErrNotFound, deviceHash)
 	}
-	lease, err := s.dhcp.Readback(scope, deviceHash)
+	lease, err := s.readbackDHCP(scope, deviceHash)
 	if err != nil {
 		return SessionView{}, err
 	}
@@ -455,7 +539,7 @@ func (s *Service) captureSnapshot(ctx context.Context, scope Scope, deviceHash s
 	if !ok {
 		return simSnapshot{}, fmt.Errorf("%w: session %s", ErrNotFound, deviceHash)
 	}
-	lease, err := s.dhcp.Readback(scope, deviceHash)
+	lease, err := s.readbackDHCP(scope, deviceHash)
 	if err != nil {
 		return simSnapshot{}, err
 	}
@@ -475,7 +559,7 @@ func (s *Service) restoreSnapshot(
 	if !ok {
 		return false, fmt.Errorf("%w: session %s", ErrNotFound, deviceHash)
 	}
-	currentDHCP, err := s.dhcp.Readback(scope, deviceHash)
+	currentDHCP, err := s.readbackDHCP(scope, deviceHash)
 	if err != nil {
 		return false, err
 	}
@@ -498,7 +582,7 @@ func (s *Service) restoreSnapshot(
 		}
 	}
 	if currentDHCP.Blocked != snapshot.dhcpBlocked {
-		if err := s.dhcp.Enforce(ctx, scope, deviceHash, snapshot.dhcpBlocked); err != nil {
+		if err := s.enforceDHCP(ctx, scope, deviceHash, snapshot.dhcpBlocked); err != nil {
 			return false, err
 		}
 	}
@@ -509,7 +593,7 @@ func (s *Service) restoreSnapshot(
 	if !found {
 		return false, fmt.Errorf("%w: restore readback missing session", enforcement.ErrCommandRejected)
 	}
-	lease, err := s.dhcp.Readback(scope, deviceHash)
+	lease, err := s.readbackDHCP(scope, deviceHash)
 	if err != nil {
 		return false, err
 	}
@@ -600,11 +684,11 @@ func (s *Service) Apply(ctx context.Context, action enforcement.Action) (enforce
 		}
 		applyErr = s.coaMoveVLAN(ctx, scope, action.DeviceIDHash, targetVLAN)
 		if applyErr == nil {
-			applyErr = s.dhcp.Enforce(ctx, scope, action.DeviceIDHash, false)
+			applyErr = s.enforceDHCP(ctx, scope, action.DeviceIDHash, false)
 		}
 		if applyErr == nil {
 			actual, found, getErr := s.nac.GetActual(scope, action.DeviceIDHash)
-			lease, leaseErr := s.dhcp.Readback(scope, action.DeviceIDHash)
+			lease, leaseErr := s.readbackDHCP(scope, action.DeviceIDHash)
 			expectedState := StateAuthorized
 			if targetVLAN != s.authorizedVLAN {
 				expectedState = StateQuarantined
@@ -617,11 +701,11 @@ func (s *Service) Apply(ctx context.Context, action enforcement.Action) (enforce
 	case enforcement.ActionBlock, enforcement.ActionPortIsolate:
 		applyErr = s.coaDisconnect(ctx, scope, action.DeviceIDHash)
 		if applyErr == nil {
-			applyErr = s.dhcp.Enforce(ctx, scope, action.DeviceIDHash, true)
+			applyErr = s.enforceDHCP(ctx, scope, action.DeviceIDHash, true)
 		}
 		if applyErr == nil {
 			actual, found, getErr := s.nac.GetActual(scope, action.DeviceIDHash)
-			lease, leaseErr := s.dhcp.Readback(scope, action.DeviceIDHash)
+			lease, leaseErr := s.readbackDHCP(scope, action.DeviceIDHash)
 			if getErr != nil || leaseErr != nil || !found ||
 				(actual.State != StateDisconnected && actual.State != StateRejected) || !lease.Blocked {
 				applyErr = fmt.Errorf("%w: admission block readback mismatch", enforcement.ErrCommandRejected)
@@ -665,7 +749,7 @@ func (s *Service) Apply(ctx context.Context, action enforcement.Action) (enforce
 		return result, applyErr
 	}
 	actual, _, _ := s.nac.GetActual(scope, action.DeviceIDHash)
-	lease, _ := s.dhcp.Readback(scope, action.DeviceIDHash)
+	lease, _ := s.readbackDHCP(scope, action.DeviceIDHash)
 	changed := pre.session.State != actual.State || pre.session.VLAN != actual.VLAN ||
 		pre.dhcpBlocked != lease.Blocked
 	result.Status = enforcement.StatusSuccess
@@ -699,7 +783,7 @@ func (s *Service) Readback(ctx context.Context, deviceHash string) ([]enforcemen
 	if err != nil {
 		return nil, err
 	}
-	lease, err := s.dhcp.Readback(scope, deviceHash)
+	lease, err := s.readbackDHCP(scope, deviceHash)
 	if err != nil {
 		return nil, err
 	}
@@ -839,6 +923,12 @@ func (s *Service) coaMoveVLAN(ctx context.Context, scope Scope, deviceHash, vlan
 	}); err != nil {
 		return mapCoAError(err)
 	}
+	if s.mode == "live" {
+		// 外部 NAS 已 ACK；同步本地会话登记状态用于后续回读/补偿（真实设备状态由 NAS 侧维护）。
+		if _, err := s.nac.MoveVLAN(ctx, scope, deviceHash, vlan); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -855,6 +945,11 @@ func (s *Service) coaDisconnect(ctx context.Context, scope Scope, deviceHash str
 		EventAt: s.now().UTC(),
 	}); err != nil {
 		return mapCoAError(err)
+	}
+	if s.mode == "live" {
+		if _, err := s.nac.Disconnect(ctx, scope, deviceHash); err != nil {
+			return err
+		}
 	}
 	return nil
 }

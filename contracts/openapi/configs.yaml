@@ -1,0 +1,185 @@
+openapi: 3.0.3
+info:
+  title: TCGP Config Version API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    配置版本管理接口（FR-GOV-05、系统设计 §5.11/§6.2）：配置按类型+范围版本化并保持版本号单调递增，
+    保存规范化 checksum、内容引用、下发模式（全量/增量/灰度/定时）与发布轨迹；读需 config:read，
+    创建、发布与回滚需 config:write（仅 ADMIN），写操作写 config.create / config.publish / config.rollback 审计，
+    按当前租户/区域隔离；回滚基于历史已发布内容创建新的 PUBLISHED 版本用于标准化映射等配置的热回退。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: configs
+    description: 配置版本管理与发布
+paths:
+  /api/v1/configs:
+    get:
+      operationId: listConfigs
+      summary: 查询当前租户/区域的配置版本（按类型/范围/状态过滤）
+      tags: [configs]
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: type, in: query, required: false, schema: {type: string, maxLength: 64}}
+        - {name: scope, in: query, required: false, schema: {type: string, maxLength: 128}}
+        - name: status
+          in: query
+          required: false
+          schema: {$ref: "#/components/schemas/ConfigVersionStatus"}
+      responses:
+        "200":
+          description: 配置版本分页结果（同类型+范围内按版本倒序）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigVersionPage"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createConfig
+      summary: 创建配置草稿版本（版本号单调递增，仅 ADMIN）
+      tags: [configs]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConfigVersionCreateRequest"}
+      responses:
+        "201":
+          description: 配置草稿已创建并写 config.create 审计
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigVersion"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/configs/{configId}:publish:
+    post:
+      operationId: publishConfig
+      summary: 发布 DRAFT 配置版本并写 config.publish 审计（仅 ADMIN）
+      tags: [configs]
+      parameters:
+        - {name: configId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 配置版本已发布（状态 DRAFT→PUBLISHED，记录发布人与时间）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigVersion"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/v1/configs/{configId}:rollback:
+    post:
+      operationId: rollbackConfig
+      summary: 回滚到指定已发布/归档配置版本并写 config.rollback 审计（仅 ADMIN）
+      description: 以目标历史版本内容创建新的 PUBLISHED 版本（版本号单调递增、立即全量生效），用于映射配置热回退。
+      tags: [configs]
+      parameters:
+        - {name: configId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 已生成回滚后的新 PUBLISHED 版本
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigVersion"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口必填，24 小时内同键返回首次结果
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    ConfigRolloutMode:
+      type: string
+      enum: [FULL, INCREMENTAL, CANARY, SCHEDULED]
+    ConfigVersionStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED, ARCHIVED]
+    ConfigVersionCreateRequest:
+      type: object
+      required: [type, content]
+      properties:
+        type: {type: string, pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$", description: 配置类型（入参按大写归一）}
+        scope: {type: string, maxLength: 128, pattern: "^[A-Za-z][A-Za-z0-9_.:-]{0,127}$", description: 缺省为 region:<当前区域 ID>}
+        content: {type: object, description: 配置正文 JSON 对象，不超过 64 KiB 且禁止内嵌明文凭据字段}
+        rolloutMode: {$ref: "#/components/schemas/ConfigRolloutMode"}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, description: 仅 CANARY 模式必填}
+        effectiveFrom: {type: string, format: date-time}
+        effectiveUntil: {type: string, format: date-time, description: SCHEDULED 模式必须提供 effectiveFrom}
+      additionalProperties: false
+    ConfigVersion:
+      type: object
+      required:
+        - configId
+        - tenantId
+        - regionId
+        - type
+        - scope
+        - version
+        - checksum
+        - contentRef
+        - content
+        - rolloutMode
+        - status
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        configId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        type: {type: string, maxLength: 64}
+        scope: {type: string, maxLength: 128}
+        version: {type: integer, minimum: 1}
+        checksum: {type: string, pattern: "^[0-9a-f]{64}$"}
+        contentRef: {type: string, maxLength: 256}
+        content: {type: object}
+        rolloutMode: {$ref: "#/components/schemas/ConfigRolloutMode"}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
+        status: {$ref: "#/components/schemas/ConfigVersionStatus"}
+        createdBy: {type: string}
+        publishedBy: {type: string, nullable: true}
+        publishedAt: {type: string, format: date-time, nullable: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+      additionalProperties: false
+    ConfigVersionPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/ConfigVersion"}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 200}
+        total: {type: integer, minimum: 0}
+      additionalProperties: false

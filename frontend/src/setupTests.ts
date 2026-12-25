@@ -1,9 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { configure } from "@testing-library/dom";
 import { cleanup } from "@testing-library/react";
+import { act } from "react";
+import { message } from "antd";
 import { afterEach, vi } from "vitest";
 import type { Alert } from "./shared/api/bffClient";
-import { REGIONS } from "./shared/portal/catalog";
+import { REGIONS, TENANTS } from "./shared/portal/catalog";
 
 document.documentElement.lang = "zh-CN";
 document.title = "终端合规治理平台";
@@ -11,18 +13,52 @@ document.title = "终端合规治理平台";
 // 认证会话检查与懒加载模块在并行测试负载下需要更宽的等待窗口。
 configure({ asyncUtilTimeout: 4000 });
 
-// 组件卸载后等待 React 调度器/React Query 的尾随回调在 jsdom 仍有效时执行完毕，避免环境销毁后抛 window is not defined。
-// 1) cleanup 卸载组件；2) dynamicImportSettled 等待懒加载路由模块落地（Suspense 重试可能延后到并发负载下的 teardown 之后）；
-// 3) 多轮宏任务让 React 19 通过 Scheduler（setImmediate/MessageChannel）延后的被动效果与过渡提交在环境卸载前排空。
+// 单元测试用同步 DOM 节点替代 AntD 静态 message：后者会在组件树外创建独立 React 根并挂自动关闭定时器，
+// 在并行测试负载下 jsdom 环境销毁后仍可能触发 Scheduler 回调访问 window（ReferenceError: window is not defined）。
+// 同步节点既满足测试对提示文本的查询，又不会留下跨 teardown 的异步任务。
+const messageNodes = new Set<HTMLElement>();
+
+function showTestMessage(content: unknown) {
+  const node = document.createElement("div");
+  node.className = "ant-message-notice";
+  node.setAttribute("role", "status");
+  node.textContent = typeof content === "string" || typeof content === "number" ? String(content) : "";
+  document.body.appendChild(node);
+  messageNodes.add(node);
+}
+
+function destroyTestMessages() {
+  for (const node of messageNodes) {
+    node.remove();
+  }
+  messageNodes.clear();
+}
+
+const testMessage = message as unknown as Record<string, (...args: unknown[]) => void>;
+for (const method of ["open", "success", "error", "warning", "info", "loading"]) {
+  testMessage[method] = (content: unknown) => {
+    showTestMessage(content);
+  };
+}
+testMessage.destroy = destroyTestMessages;
+
+// 清理同步提示节点并卸载组件，等待懒加载路由模块落地，避免测试间相互污染。
+let emergencyStopStatus: Record<string, unknown> | null = null;
+let alertMaintenanceWindows: Record<string, unknown>[] | null = null;
+let ipPools: Record<string, unknown>[] | null = null;
+
 afterEach(async () => {
+  emergencyStopStatus = null;
+  alertMaintenanceWindows = null;
+  ipPools = null;
+  destroyTestMessages();
   cleanup();
   await vi.dynamicImportSettled();
-  for (let round = 0; round < 4; round += 1) {
+  await act(async () => {
     await new Promise((resolve) => {
-      setTimeout(resolve, 10);
+      setTimeout(resolve, 15);
     });
-  }
-  await vi.dynamicImportSettled();
+  });
 });
 
 // Ant Design 组件依赖 matchMedia，jsdom 未实现，需要注入最小桩实现。
@@ -288,6 +324,37 @@ function ruleRelease(regionId: string) {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     dsl: { id: "R-DEMO-001" },
+  };
+}
+
+function policyRecord(regionId: string, overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    policyId: "pol-demo-001",
+    tenantId: tenantOf(regionId),
+    name: "办公区 USB 隔离策略",
+    description: "办公区 USB 违规接入统一隔离",
+    priority: 10,
+    actionType: "QUARANTINE",
+    actionTarget: "vlan-999",
+    requireApproval: false,
+    matchRuleIds: ["R-DEMO-001"],
+    matchRiskLevels: ["HIGH"],
+    status: "ACTIVE",
+    bindings: [
+      {
+        regionId,
+        deviceGroup: "*",
+        effectiveFrom: null,
+        effectiveUntil: null,
+      },
+    ],
+    createdBy: "portal-demo",
+    updatedBy: "portal-demo",
+    createdAt: now,
+    updatedAt: now,
+    version: 2,
+    ...overrides,
   };
 }
 
@@ -593,6 +660,267 @@ function alertsFixture(regionId: string): Alert[] {
   ];
 }
 
+function demoDeviceMerge(overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    mergeId: "44444444-4444-4444-8444-444444444444",
+    targetDeviceIdHash: "a".repeat(64),
+    sourceDeviceIdHash: "b".repeat(64),
+    status: "MERGED",
+    movedHistoryCount: 2,
+    movedResultCount: 3,
+    reason: "重复资产合并",
+    createdBy: "portal-demo",
+    createdAt: now,
+    ...overrides,
+  };
+}
+
+function demoIdentityBinding(overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    field: "ip",
+    valueMasked: "192.0.**.*",
+    source: "syslog-e2e",
+    weight: 0.9,
+    observedAt: now,
+    ...overrides,
+  };
+}
+
+function demoIPPool(overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    poolId: "pool-0123456789abcdef",
+    tenantId: tenantOf("22222222-2222-4222-8222-222222222222"),
+    regionId: "22222222-2222-4222-8222-222222222222",
+    name: "办公网段",
+    cidr: "192.0.2.0/24",
+    vlan: "20",
+    description: "办公终端地址池",
+    totalAddresses: 254,
+    usedAddresses: 2,
+    utilization: 0.0079,
+    createdBy: "portal-demo",
+    createdAt: now,
+    updatedBy: "portal-demo",
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function demoIdentityConflict(overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    conflictId: "77777777-7777-4777-8777-777777777777",
+    tenantId: tenantOf("22222222-2222-4222-8222-222222222222"),
+    regionId: "22222222-2222-4222-8222-222222222222",
+    deviceIdHash: "a".repeat(64),
+    conflictingDeviceIdHash: "b".repeat(64),
+    field: "hostname",
+    valueMasked: "sha***ost",
+    source: "controller-1",
+    weight: 1,
+    observedAt: now,
+    status: "OPEN",
+    note: "",
+    createdAt: now,
+    ...overrides,
+  };
+}
+
+function demoConfigSnapshot(overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    snapshotId: "snap-0123456789abcdef",
+    tenantId: tenantOf("22222222-2222-4222-8222-222222222222"),
+    regionId: "22222222-2222-4222-8222-222222222222",
+    deviceIdHash: "a".repeat(64),
+    label: "基线",
+    reason: "人工留档",
+    source: "MANUAL",
+    entries: [{ action: "DENY", value: "192.0.2.0/24" }],
+    entryCount: 1,
+    checksum: hex64("snapshot-demo-checksum"),
+    capturedBy: "portal-demo",
+    capturedAt: now,
+    ...overrides,
+  };
+}
+
+function demoFingerprintRule(overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    fingerprintId: "fp-0123456789abcdef",
+    tenantId: tenantOf("22222222-2222-4222-8222-222222222222"),
+    regionId: "22222222-2222-4222-8222-222222222222",
+    name: "Windows 10 工作站",
+    signalType: "UA",
+    matchType: "CONTAINS",
+    pattern: "Windows NT 10.0",
+    deviceType: "WORKSTATION",
+    vendor: "Microsoft",
+    model: "",
+    osType: "Windows",
+    confidence: 0.55,
+    priority: 90,
+    enabled: true,
+    version: 1,
+    createdBy: "portal-demo",
+    createdAt: now,
+    updatedBy: "portal-demo",
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function demoFingerprintReview(overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    reviewId: "66666666-6666-4666-8666-666666666666",
+    tenantId: tenantOf("22222222-2222-4222-8222-222222222222"),
+    regionId: "22222222-2222-4222-8222-222222222222",
+    deviceId: "55555555-5555-4555-8555-555555555555",
+    deviceIdHash: "a".repeat(64),
+    eventId: "evt-fp-demo-1",
+    fingerprintId: "fp-0123456789abcdef",
+    observedType: "WORKSTATION",
+    observedConfidence: 0.55,
+    signalType: "UA",
+    signalValue: "Mozilla/5.0 (Windows NT 10.0)",
+    status: "OPEN",
+    reviewedType: "",
+    reviewedBy: "",
+    reviewNote: "",
+    createdAt: now,
+    ...overrides,
+  };
+}
+
+function demoFingerprintAccuracy(overrides: Record<string, unknown> = {}) {
+  return {
+    ruleCount: 1,
+    enabledRuleCount: 1,
+    reviewedCount: 1,
+    confirmedCount: 1,
+    correctedCount: 0,
+    dismissedCount: 0,
+    openReviewCount: 0,
+    accuracy: 1,
+    byDeviceType: [
+      {
+        deviceType: "WORKSTATION",
+        total: 1,
+        confirmed: 1,
+        corrected: 0,
+        dismissed: 0,
+        open: 0,
+        accuracy: 1,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function demoConfig(regionId: string, overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  const configId = "cfg-demo-001";
+  return {
+    configId,
+    tenantId: tenantOf(regionId),
+    regionId,
+    type: "INGESTION",
+    scope: `region:${regionId}`,
+    version: 1,
+    checksum: hex64("config-demo-checksum"),
+    contentRef: `config://${configId}/v1`,
+    content: { batchSize: 100, format: "json" },
+    rolloutMode: "FULL",
+    canaryPercent: null,
+    effectiveFrom: null,
+    effectiveUntil: null,
+    status: "DRAFT",
+    createdBy: "portal-demo",
+    publishedBy: null,
+    publishedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function demoDatasource(regionId: string, overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    datasourceId: "ds-demo-001",
+    tenantId: tenantOf(regionId),
+    regionId,
+    name: "边界 HTTP 拉取",
+    protocol: "HTTP_PULL",
+    mode: "PULL",
+    endpoint: "https://ingest.example.test/events",
+    sourceId: "src-http-1",
+    description: "演示数据源",
+    ratePerSecond: 100,
+    burst: 200,
+    maxInFlight: 16,
+    config: { format: "json" },
+    enabled: true,
+    createdBy: "portal-demo",
+    updatedBy: "portal-demo",
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function demoTask(regionId: string, datasourceId: string, overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  const next = new Date(Date.now() + 5 * 60_000).toISOString();
+  return {
+    taskId: "task-demo-001",
+    datasourceId,
+    tenantId: tenantOf(regionId),
+    regionId,
+    name: "每五分钟拉取",
+    enabled: true,
+    cron: "*/5 * * * *",
+    timezone: "Asia/Shanghai",
+    batchParams: { limit: "100" },
+    nextRunAt: next,
+    lastRunAt: null,
+    lastStatus: "",
+    createdBy: "portal-demo",
+    updatedBy: "portal-demo",
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function demoRun(regionId: string, taskId: string, overrides: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    runId: "run-demo-001",
+    taskId,
+    datasourceId: "ds-demo-001",
+    tenantId: tenantOf(regionId),
+    regionId,
+    trigger: "MANUAL",
+    status: "SUCCEEDED",
+    attempt: 1,
+    startedAt: now,
+    finishedAt: now,
+    durationMs: 12,
+    eventsIngested: 5,
+    summary: "拉取成功，解析 5 条记录",
+    actor: "portal-demo",
+    ...overrides,
+  };
+}
+
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), "http://localhost");
   const regionId = regionOf(init, url);
@@ -643,6 +971,11 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       "device:read",
       "rule:read",
       "policy:read",
+      "node:read",
+      "tenant:read",
+      "region:read",
+      "datasource:read",
+      "task:read",
       "list:read",
       "enforcement:read",
       "alert:read",
@@ -659,6 +992,9 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       "alert:write",
       "false_positive:write",
       "report:write",
+      "datasource:write",
+      "task:write",
+      "control:emergency_stop",
     ];
     const auditorPermissions = [
       ...viewerPermissions,
@@ -671,6 +1007,9 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
         ...auditorPermissions,
         "rule:write",
         "policy:write",
+        "node:write",
+        "tenant:write",
+        "region:write",
         "audit:archive",
         "audit:archive:delete",
         "auth:breakglass",
@@ -705,6 +1044,449 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       boundary:
         "用户身份与组成员由企业 IdP 管理，平台按 OIDC 组映射授权；本接口仅返回当前租户/区域范围内的角色矩阵与组映射，不返回口令、令牌、跨租户用户或 L3 明文。",
     });
+  }
+
+  if (url.pathname === "/api/v1/tenants" && method === "GET") {
+    const tenantId = tenantOf(regionId);
+    const tenantName = TENANTS.find((item) => item.id === tenantId)?.name ?? tenantId;
+    const regionName = REGIONS.find((item) => item.id === regionId)?.name ?? regionId;
+    const now = new Date().toISOString();
+    return json({
+      items: [
+        {
+          tenantId,
+          name: tenantName,
+          status: "ACTIVE",
+          regions: [
+            {
+              tenantId,
+              regionId,
+              name: regionName,
+              timezone: "Asia/Shanghai",
+              dataRetentionDays: 365,
+              crossBorderPolicy: "DENY",
+              status: "ACTIVE",
+              createdBy: "portal-demo",
+              updatedBy: "portal-demo",
+              createdAt: now,
+              updatedAt: now,
+              version: 1,
+            },
+          ],
+          createdBy: "portal-demo",
+          updatedBy: "portal-demo",
+          createdAt: now,
+          updatedAt: now,
+          version: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    });
+  }
+
+  if (/^\/api\/v1\/regions\/[^/]+$/.test(url.pathname) && method === "GET") {
+    const targetRegionId = url.pathname.split("/").pop() ?? regionId;
+    const tenantId = tenantOf(regionId);
+    const regionName = REGIONS.find((item) => item.id === targetRegionId)?.name ?? targetRegionId;
+    const now = new Date().toISOString();
+    return json({
+      tenantId,
+      regionId: targetRegionId,
+      name: regionName,
+      timezone: "Asia/Shanghai",
+      dataRetentionDays: 365,
+      crossBorderPolicy: "DENY",
+      status: "ACTIVE",
+      createdBy: "portal-demo",
+      updatedBy: "portal-demo",
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    });
+  }
+
+  if (url.pathname === "/api/v1/configs" && method === "GET") {
+    const type = url.searchParams.get("type")?.toUpperCase();
+    const scope = url.searchParams.get("scope");
+    const status = url.searchParams.get("status");
+    const items = [demoConfig(regionId)].filter(
+      (item) =>
+        (!type || item.type === type) &&
+        (!scope || item.scope === scope) &&
+        (!status || item.status === status),
+    );
+    return json({ items: slicePage(items, page, pageSize), page, pageSize, total: items.length });
+  }
+  if (url.pathname === "/api/v1/configs" && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const content = (body.content ?? {}) as Record<string, unknown>;
+    const rolloutMode = String(body.rolloutMode ?? "FULL");
+    const configId = "cfg-created-001";
+    const version = 2;
+    return json(
+      demoConfig(regionId, {
+        configId,
+        type: String(body.type ?? "INGESTION").toUpperCase(),
+        scope: String(body.scope ?? `region:${regionId}`),
+        version,
+        checksum: hex64(JSON.stringify(content)),
+        contentRef: `config://${configId}/v${version}`,
+        content,
+        rolloutMode,
+        canaryPercent: rolloutMode === "CANARY" ? Number(body.canaryPercent ?? 10) : null,
+        effectiveFrom: body.effectiveFrom ?? null,
+        effectiveUntil: body.effectiveUntil ?? null,
+        status: "DRAFT",
+      }),
+      201,
+    );
+  }
+  const configPublishMatch = url.pathname.match(/^\/api\/v1\/configs\/([^/]+):publish$/);
+  if (configPublishMatch && method === "POST") {
+    return json(
+      demoConfig(regionId, {
+        configId: decodeURIComponent(configPublishMatch[1]),
+        status: "PUBLISHED",
+        publishedBy: "portal-demo",
+        publishedAt: new Date().toISOString(),
+      }),
+    );
+  }
+
+  if (url.pathname === "/api/v1/datasources" && method === "GET") {
+    const items = [demoDatasource(regionId)];
+    return json({ items: slicePage(items, page, pageSize), page, pageSize, total: items.length });
+  }
+  if (url.pathname === "/api/v1/datasources" && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      demoDatasource(regionId, {
+        datasourceId: "ds-created-001",
+        name: String(body.name ?? "新数据源"),
+        protocol: String(body.protocol ?? "SYSLOG"),
+        mode: String(body.mode ?? "PUSH"),
+        endpoint: String(body.endpoint ?? ""),
+        sourceId: String(body.sourceId ?? "ds-created-001"),
+        description: String(body.description ?? ""),
+        ratePerSecond: Number(body.ratePerSecond ?? 1000),
+        burst: Number(body.burst ?? 1000),
+        maxInFlight: Number(body.maxInFlight ?? 256),
+        config: body.config ?? {},
+        enabled: Boolean(body.enabled ?? true),
+      }),
+      201,
+    );
+  }
+  const datasourceMatch = url.pathname.match(/^\/api\/v1\/datasources\/([^/]+)$/);
+  if (datasourceMatch && method === "GET") {
+    return json(
+      demoDatasource(regionId, {
+        datasourceId: decodeURIComponent(datasourceMatch[1]),
+      }),
+    );
+  }
+  if (datasourceMatch && method === "PATCH") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      demoDatasource(regionId, {
+        datasourceId: decodeURIComponent(datasourceMatch[1]),
+        ...body,
+        version: 2,
+      }),
+    );
+  }
+  const datasourceTestMatch = url.pathname.match(
+    /^\/api\/v1\/datasources\/([^/]+)\/test$/,
+  );
+  if (datasourceTestMatch && method === "POST") {
+    const datasourceId = decodeURIComponent(datasourceTestMatch[1]);
+    return json({
+      datasourceId,
+      protocol: "HTTP_PULL",
+      mode: "PULL",
+      reachable: true,
+      statusCode: 200,
+      latencyMs: 12,
+      message: "连通性测试通过",
+      testedAt: new Date().toISOString(),
+    });
+  }
+  const datasourceTasksMatch = url.pathname.match(
+    /^\/api\/v1\/datasources\/([^/]+)\/tasks$/,
+  );
+  if (datasourceTasksMatch && method === "GET") {
+    const datasourceId = decodeURIComponent(datasourceTasksMatch[1]);
+    const items = [demoTask(regionId, datasourceId)];
+    return json({ items: slicePage(items, page, pageSize), page, pageSize, total: items.length });
+  }
+  if (datasourceTasksMatch && method === "POST") {
+    const datasourceId = decodeURIComponent(datasourceTasksMatch[1]);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      demoTask(regionId, datasourceId, {
+        taskId: "task-created-001",
+        name: String(body.name ?? "新任务"),
+        cron: String(body.cron ?? "*/5 * * * *"),
+        timezone: String(body.timezone ?? "UTC"),
+        batchParams: body.batchParams ?? {},
+      }),
+      201,
+    );
+  }
+  const taskMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/:]+)$/);
+  if (taskMatch && method === "GET") {
+    return json(demoTask(regionId, "ds-demo-001", { taskId: decodeURIComponent(taskMatch[1]) }));
+  }
+  if (taskMatch && method === "PATCH") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      demoTask(regionId, "ds-demo-001", {
+        taskId: decodeURIComponent(taskMatch[1]),
+        ...body,
+        version: 2,
+      }),
+    );
+  }
+  const taskRunMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+):run$/);
+  if (taskRunMatch && method === "POST") {
+    return json(demoRun(regionId, decodeURIComponent(taskRunMatch[1])));
+  }
+  const taskRunsMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/runs$/);
+  if (taskRunsMatch && method === "GET") {
+    const taskId = decodeURIComponent(taskRunsMatch[1]);
+    const items = [demoRun(regionId, taskId)];
+    return json({ items: slicePage(items, page, pageSize), page, pageSize, total: items.length });
+  }
+  const taskRetryMatch = url.pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/runs\/([^/]+):retry$/);
+  if (taskRetryMatch && method === "POST") {
+    return json(
+      demoRun(regionId, decodeURIComponent(taskRetryMatch[1]), {
+        runId: "run-retry-001",
+        trigger: "RETRY",
+        attempt: 2,
+        retryOf: decodeURIComponent(taskRetryMatch[2]),
+      }),
+    );
+  }
+
+  if (url.pathname === "/api/v1/fingerprints") {
+    if (method === "GET") {
+      return json({ items: [demoFingerprintRule()] });
+    }
+    if (method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return json(
+        demoFingerprintRule({
+          fingerprintId: String(body.fingerprintId ?? "fp-0123456789abcdef"),
+          name: String(body.name ?? ""),
+          signalType: String(body.signalType ?? "UA"),
+          matchType: String(body.matchType ?? "CONTAINS"),
+          pattern: String(body.pattern ?? ""),
+          deviceType: String(body.deviceType ?? ""),
+          vendor: String(body.vendor ?? ""),
+          confidence: Number(body.confidence ?? 0.8),
+          priority: Number(body.priority ?? 50),
+          enabled: body.enabled === undefined ? true : Boolean(body.enabled),
+          version: body.fingerprintId ? 2 : 1,
+        }),
+      );
+    }
+  }
+  if (url.pathname === "/api/v1/fingerprints/accuracy" && method === "GET") {
+    return json(demoFingerprintAccuracy());
+  }
+  if (url.pathname === "/api/v1/fingerprint-reviews" && method === "GET") {
+    const status = url.searchParams.get("status");
+    const review = demoFingerprintReview();
+    return json({
+      items: !status || status === review.status ? [review] : [],
+    });
+  }
+  const fingerprintReviewResolveMatch = url.pathname.match(
+    /^\/api\/v1\/fingerprint-reviews\/([0-9a-f-]{36})\/resolve$/,
+  );
+  if (fingerprintReviewResolveMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const decision = String(body.decision ?? "CONFIRMED");
+    return json(
+      demoFingerprintReview({
+        reviewId: fingerprintReviewResolveMatch[1],
+        status: decision,
+        reviewedType:
+          decision === "CORRECTED"
+            ? String(body.deviceType ?? "")
+            : decision === "CONFIRMED"
+              ? "WORKSTATION"
+              : "",
+        reviewedBy: "portal-demo",
+        reviewNote: String(body.note ?? ""),
+        reviewedAt: new Date().toISOString(),
+      }),
+    );
+  }
+
+  const deviceSnapshotsMatch = url.pathname.match(
+    /^\/api\/v1\/devices\/([0-9a-f]{64})\/config-snapshots$/,
+  );
+  if (deviceSnapshotsMatch && method === "GET") {
+    return json({ items: [demoConfigSnapshot({ deviceIdHash: deviceSnapshotsMatch[1] })] });
+  }
+  if (deviceSnapshotsMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      demoConfigSnapshot({
+        deviceIdHash: deviceSnapshotsMatch[1],
+        label: String(body.label ?? ""),
+        reason: String(body.reason ?? ""),
+      }),
+      201,
+    );
+  }
+  const deviceSnapshotDiffMatch = url.pathname.match(
+    /^\/api\/v1\/devices\/([0-9a-f]{64})\/config-snapshots\/(snap-[0-9a-f]{16})\/diff$/,
+  );
+  if (deviceSnapshotDiffMatch && method === "GET") {
+    const base = demoConfigSnapshot({
+      snapshotId: deviceSnapshotDiffMatch[2],
+      deviceIdHash: deviceSnapshotDiffMatch[1],
+    });
+    return json({
+      snapshotId: deviceSnapshotDiffMatch[2],
+      deviceIdHash: deviceSnapshotDiffMatch[1],
+      against: url.searchParams.get("against") ?? "current",
+      baseChecksum: base.checksum,
+      targetChecksum: hex64("snapshot-current-checksum"),
+      identical: false,
+      added: [{ action: "VLAN", value: "999" }],
+      removed: [{ action: "DENY", value: "192.0.2.0/24" }],
+    });
+  }
+  const deviceSnapshotRestoreMatch = url.pathname.match(
+    /^\/api\/v1\/devices\/([0-9a-f]{64})\/config-snapshots\/(snap-[0-9a-f]{16})\/restore$/,
+  );
+  if (deviceSnapshotRestoreMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json({
+      snapshotId: deviceSnapshotRestoreMatch[2],
+      deviceIdHash: deviceSnapshotRestoreMatch[1],
+      preRestoreSnapshotId: "snap-fedcba9876543210",
+      checksum: hex64("snapshot-demo-checksum"),
+      entryCount: 1,
+      verified: true,
+      reason: String(body.reason ?? ""),
+      restoredBy: "portal-demo",
+      restoredAt: new Date().toISOString(),
+    });
+  }
+
+  if (url.pathname === "/api/v1/identity-conflicts" && method === "GET") {
+    const status = url.searchParams.get("status");
+    const conflict = demoIdentityConflict();
+    return json({ items: !status || status === conflict.status ? [conflict] : [] });
+  }
+  const identityConflictResolveMatch = url.pathname.match(
+    /^\/api\/v1\/identity-conflicts\/([0-9a-f-]{36})\/resolve$/,
+  );
+  if (identityConflictResolveMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const decision = String(body.decision ?? "CONFIRMED");
+    return json(
+      demoIdentityConflict({
+        conflictId: identityConflictResolveMatch[1],
+        status: decision,
+        note: String(body.note ?? ""),
+        resolvedBy: "portal-demo",
+        resolvedAt: new Date().toISOString(),
+      }),
+    );
+  }
+
+  const deviceIdentitiesMatch = url.pathname.match(
+    /^\/api\/v1\/devices\/([0-9a-f]{64})\/identities$/,
+  );
+  if (deviceIdentitiesMatch && method === "GET") {
+    return json({
+      items: [
+        demoIdentityBinding({
+          field: "hostname",
+          valueMasked: "FIN-***-01",
+          source: "dhcp-snoop",
+          weight: 0.8,
+        }),
+        demoIdentityBinding(),
+        demoIdentityBinding({
+          field: "mac",
+          valueMasked: "00:00:5E:**:**:**",
+          source: "syslog-e2e",
+          weight: 0.95,
+        }),
+      ],
+    });
+  }
+
+  if (url.pathname === "/api/v1/ip-pools") {
+    if (ipPools === null) {
+      ipPools = [demoIPPool()];
+    }
+    if (method === "GET") {
+      return json({ items: ipPools });
+    }
+    if (method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const cidr = String(body.cidr ?? "192.0.2.0/24");
+      const prefix = Number(cidr.split("/")[1] ?? "24");
+      const total = prefix >= 31 ? 2 ** (32 - prefix) : 2 ** (32 - prefix) - 2;
+      const pool = demoIPPool({
+        poolId: "pool-fedcba9876543210",
+        name: String(body.name ?? ""),
+        cidr,
+        vlan: String(body.vlan ?? ""),
+        description: String(body.description ?? ""),
+        totalAddresses: total,
+        usedAddresses: 0,
+        utilization: 0,
+      });
+      ipPools = [...ipPools, pool];
+      return json(pool, 201);
+    }
+  }
+
+  const deviceMergesMatch = url.pathname.match(/^\/api\/v1\/devices\/([0-9a-f]{64})\/merges$/);
+  if (deviceMergesMatch && method === "GET") {
+    return json({
+      items: [
+        demoDeviceMerge({
+          targetDeviceIdHash: deviceMergesMatch[1],
+        }),
+      ],
+    });
+  }
+  const deviceMergeMatch = url.pathname.match(/^\/api\/v1\/devices\/([0-9a-f]{64})\/merge$/);
+  if (deviceMergeMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      demoDeviceMerge({
+        targetDeviceIdHash: deviceMergeMatch[1],
+        sourceDeviceIdHash: String(body.sourceDeviceIdHash ?? "b".repeat(64)),
+        reason: String(body.reason ?? ""),
+      }),
+    );
+  }
+  const deviceSplitMatch = url.pathname.match(/^\/api\/v1\/devices\/([0-9a-f]{64})\/split$/);
+  if (deviceSplitMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      demoDeviceMerge({
+        targetDeviceIdHash: deviceSplitMatch[1],
+        sourceDeviceIdHash: String(body.sourceDeviceIdHash ?? "b".repeat(64)),
+        status: "SPLIT",
+        splitBy: "portal-demo",
+        splitReason: String(body.reason ?? ""),
+        splitAt: new Date().toISOString(),
+      }),
+    );
   }
 
   if (url.pathname === "/api/v1/devices") {
@@ -744,6 +1526,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
         deviceIdHash: hex64(`${regionId}:0`),
         verdict: "FAIL",
         riskLevel: "HIGH",
+        riskScore: 6.5,
         ruleId: "RULE-DISK-ENCRYPT-001",
         ruleVersion: "v3",
         matchedEvidence: ["磁盘加密未启用（证据已脱敏）"],
@@ -1038,6 +1821,54 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     });
   }
 
+  if (url.pathname === "/api/v1/alert-maintenance-windows") {
+    if (alertMaintenanceWindows === null) {
+      alertMaintenanceWindows = [];
+    }
+    if (method === "GET") {
+      return json({ items: alertMaintenanceWindows, total: alertMaintenanceWindows.length });
+    }
+    if (method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const normalizeList = (value: unknown) =>
+        Array.isArray(value)
+          ? value
+              .map((item) => String(item).trim().toUpperCase())
+              .filter((item) => item.length > 0)
+          : [];
+      const window = {
+        windowId: `mw-mock-${alertMaintenanceWindows.length + 1}`,
+        name: String(body.name ?? ""),
+        startsAt: String(body.startsAt ?? ""),
+        endsAt: String(body.endsAt ?? ""),
+        sources: normalizeList(body.sources),
+        levels: normalizeList(body.levels),
+        kinds: normalizeList(body.kinds),
+        note: String(body.note ?? ""),
+        createdBy: "portal-demo",
+      };
+      alertMaintenanceWindows.push(window);
+      return json(window, 201);
+    }
+  }
+  const alertWindowDeleteMatch = url.pathname.match(
+    /^\/api\/v1\/alert-maintenance-windows\/([^/]+)$/,
+  );
+  if (alertWindowDeleteMatch && method === "DELETE") {
+    const windowId = decodeURIComponent(alertWindowDeleteMatch[1]);
+    const items = alertMaintenanceWindows ?? [];
+    const index = items.findIndex((item) => item.windowId === windowId);
+    if (index < 0) {
+      return json(
+        { code: "RES_404", message: "维护窗口不存在", details: [], traceId: "mock", retryable: false },
+        404,
+      );
+    }
+    items.splice(index, 1);
+    alertMaintenanceWindows = items;
+    return json({ deleted: true, windowId });
+  }
+
   if (url.pathname === "/api/v1/alerts") {
     const stateFilter = url.searchParams.get("state");
     const levelFilter = url.searchParams.get("level");
@@ -1282,6 +2113,83 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     });
   }
 
+  if (url.pathname === "/api/v1/policies" && method === "GET") {
+    const statusFilter = url.searchParams.get("status");
+    const items = [policyRecord(regionId)].filter((item) =>
+      statusFilter ? item.status === statusFilter : true,
+    );
+    return json({
+      items: slicePage(items, page, pageSize),
+      page,
+      pageSize,
+      total: items.length,
+    });
+  }
+  if (url.pathname === "/api/v1/policies" && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return json(
+      policyRecord(regionId, {
+        policyId: "pol-new-001",
+        name: body.name ?? "新建策略",
+        description: body.description ?? "",
+        priority: body.priority ?? 100,
+        actionType: body.actionType ?? "INHERIT",
+        actionTarget: body.actionTarget ?? "",
+        requireApproval: body.requireApproval ?? null,
+        matchRuleIds: body.matchRuleIds ?? [],
+        matchRiskLevels: body.matchRiskLevels ?? [],
+        status: body.status ?? "ACTIVE",
+        version: 1,
+      }),
+      201,
+    );
+  }
+  const policyDetailMatch = url.pathname.match(/^\/api\/v1\/policies\/([^/]+)$/);
+  if (policyDetailMatch && method === "GET") {
+    return json(policyRecord(regionId, { policyId: decodeURIComponent(policyDetailMatch[1]) }));
+  }
+  if (policyDetailMatch && method === "PUT") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const base = policyRecord(regionId, { policyId: decodeURIComponent(policyDetailMatch[1]) });
+    return json({
+      ...base,
+      name: body.name ?? base.name,
+      description: body.description ?? base.description,
+      priority: body.priority ?? base.priority,
+      actionType: body.actionType ?? base.actionType,
+      actionTarget: body.actionTarget ?? base.actionTarget,
+      requireApproval: body.requireApproval ?? null,
+      matchRuleIds: body.matchRuleIds ?? [],
+      matchRiskLevels: body.matchRiskLevels ?? [],
+      status: body.status ?? base.status,
+      version: base.version + 1,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  const policyBindingMatch = url.pathname.match(/^\/api\/v1\/policies\/([^/]+)\/bindings$/);
+  if (policyBindingMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const base = policyRecord(regionId, { policyId: decodeURIComponent(policyBindingMatch[1]) });
+    const deviceGroup = String(body.deviceGroup ?? "*");
+    const bindings = [
+      ...(base.bindings as Record<string, unknown>[]).filter(
+        (item) => item.deviceGroup !== deviceGroup,
+      ),
+      {
+        regionId: String(body.regionId ?? regionId),
+        deviceGroup,
+        effectiveFrom: body.effectiveFrom ?? null,
+        effectiveUntil: body.effectiveUntil ?? null,
+      },
+    ];
+    return json({
+      ...base,
+      bindings,
+      version: base.version + 1,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
   if (url.pathname === "/api/v1/lists" && method === "GET") {
     const stateFilter = url.searchParams.get("state");
     const nameFilter = url.searchParams.get("name")?.toLowerCase();
@@ -1320,6 +2228,16 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       expiredLists: 1,
       listIds: ["lst-expired"],
       executedAt: new Date().toISOString(),
+    });
+  }
+  const listExportMatch = url.pathname.match(/^\/api\/v1\/lists\/([^/]+)\/export$/);
+  if (listExportMatch && method === "GET") {
+    const header =
+      "entryId,listId,tenantId,regionId,matchType,valueMasked,valueHmac,source,state,reason,effectiveFrom,effectiveUntil,expireAt,listVersion,dekVersion,createdAt,updatedAt,expiredAt";
+    const row = `ent-demo-001,${decodeURIComponent(listExportMatch[1])},${tenantOf(regionId)},${regionId},EXACT,***,${hex64(`entry-${regionId}`)},IMPORT,ACTIVE,演示导入,,,,\n`;
+    return new Response(`${header}\n${row}`, {
+      status: 200,
+      headers: { "Content-Type": "text/csv; charset=utf-8" },
     });
   }
   const listEntriesMatch = url.pathname.match(/^\/api\/v1\/lists\/([^/]+)\/entries$/);
@@ -1369,6 +2287,23 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       state: "DISABLED",
       reason: body.reason ?? "误报解封",
       version: 4,
+    });
+  }
+  const listRevokeMatch = url.pathname.match(/^\/api\/v1\/lists\/([^/]+)\/entries:revoke$/);
+  if (listRevokeMatch && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      all?: boolean;
+      entryIds?: string[];
+      reason?: string;
+    };
+    return json({
+      listId: decodeURIComponent(listRevokeMatch[1]),
+      mode: body.all ? "ALL" : "IDS",
+      requested: body.all ? 0 : (body.entryIds?.length ?? 0),
+      revoked: body.all ? 3 : (body.entryIds?.length ?? 0),
+      version: 5,
+      reason: body.reason ?? "应急批量撤销",
+      revokedAt: new Date().toISOString(),
     });
   }
   const listRotateMatch = url.pathname.match(/^\/api\/v1\/lists\/([^/]+)\/dek:rotate$/);
@@ -1676,6 +2611,151 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
         metrics: { service: "data-plane", region: regionId },
       },
       collectedAt: new Date().toISOString(),
+    });
+  }
+
+  if (url.pathname === "/api/v1/control/emergency-stop") {
+    const regionId = headerValue(init, "X-Region-Id") ?? REGIONS[0].id;
+    const tenantId = headerValue(init, "X-Tenant-Id") ?? REGIONS[0].tenantId;
+    if (!emergencyStopStatus) {
+      emergencyStopStatus = {
+        tenantId,
+        regionId,
+        items: [],
+        effective: {
+          tenantId,
+          regionId,
+          stopped: false,
+          global: false,
+          region: false,
+          deviceGroups: [],
+          updatedAt: null,
+        },
+        readOnly: false,
+        regionShed: false,
+      };
+    }
+    if (method === "GET") {
+      return json(emergencyStopStatus);
+    }
+    if (method === "POST") {
+      const raw = typeof init?.body === "string" ? init.body : "{}";
+      const payload = JSON.parse(raw) as Record<string, unknown>;
+      const scope = String(payload.scope ?? "REGION");
+      const enabled = Boolean(payload.enabled);
+      const deviceGroup = scope === "DEVICE_GROUP" ? String(payload.deviceGroup ?? "") : "";
+      const status = emergencyStopStatus as {
+        items: Record<string, unknown>[];
+        effective: Record<string, unknown>;
+      };
+      const existing = status.items.find(
+        (item) =>
+          item.scope === scope &&
+          (scope !== "DEVICE_GROUP" || item.deviceGroup === deviceGroup),
+      );
+      const now = new Date().toISOString();
+      if (existing) {
+        existing.enabled = enabled;
+        existing.reason = payload.reason;
+        existing.approvalId = payload.approvalId;
+        existing.approvedBy = payload.secondApprover;
+        existing.updatedAt = now;
+        existing.version = Number(existing.version ?? 0) + 1;
+      } else {
+        status.items.push({
+          stopId: `stop-${status.items.length + 1}`,
+          scope,
+          regionId: scope === "GLOBAL" ? "00000000-0000-0000-0000-000000000000" : regionId,
+          deviceGroup,
+          enabled,
+          reason: payload.reason,
+          approvalId: payload.approvalId,
+          approvedBy: payload.secondApprover,
+          actor: "portal-demo",
+          createdAt: now,
+          updatedAt: now,
+          version: 1,
+        });
+      }
+      const active = status.items.filter((item) => item.enabled);
+      status.effective = {
+        tenantId,
+        regionId,
+        stopped: active.length > 0,
+        global: active.some((item) => item.scope === "GLOBAL"),
+        region: active.some((item) => item.scope === "REGION"),
+        deviceGroups: active
+          .filter((item) => item.scope === "DEVICE_GROUP")
+          .map((item) => String(item.deviceGroup)),
+        updatedAt: now,
+      };
+      return json(status);
+    }
+  }
+
+  if (
+    method === "POST" &&
+    (url.pathname === "/api/v1/control/read-only" || url.pathname === "/api/v1/control/region-shed")
+  ) {
+    const regionId = headerValue(init, "X-Region-Id") ?? REGIONS[0].id;
+    const tenantId = headerValue(init, "X-Tenant-Id") ?? REGIONS[0].tenantId;
+    const payload = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+      string,
+      unknown
+    >;
+    const scope = String(payload.scope ?? "REGION");
+    const enabled = Boolean(payload.enabled);
+    const mode = url.pathname.endsWith("read-only") ? "READ_ONLY" : "REGION_SHED";
+    const now = new Date().toISOString();
+    const status = (emergencyStopStatus ??= {
+      tenantId,
+      regionId,
+      items: [],
+      effective: {
+        tenantId,
+        regionId,
+        stopped: false,
+        global: false,
+        region: false,
+        deviceGroups: [],
+        updatedAt: null,
+      },
+      readOnly: false,
+      regionShed: false,
+    }) as {
+      readOnly?: boolean;
+      regionShed?: boolean;
+    };
+    if (mode === "READ_ONLY") {
+      status.readOnly = enabled;
+    } else {
+      status.regionShed = enabled;
+    }
+    const item = {
+      modeId: `mode-${mode.toLowerCase()}`,
+      mode,
+      scope,
+      regionId: scope === "GLOBAL" ? "00000000-0000-0000-0000-000000000000" : regionId,
+      enabled,
+      reason: payload.reason,
+      approvalId: payload.approvalId,
+      approvedBy: payload.secondApprover,
+      actor: "portal-demo",
+      createdAt: now,
+      updatedAt: now,
+      version: enabled ? 1 : 2,
+    };
+    return json({
+      tenantId,
+      regionId,
+      mode,
+      items: [item],
+      effective: {
+        active: enabled,
+        global: scope === "GLOBAL" && enabled,
+        region: scope === "REGION" && enabled,
+        updatedAt: now,
+      },
     });
   }
 

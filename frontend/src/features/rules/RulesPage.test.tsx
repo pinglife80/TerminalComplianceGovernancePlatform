@@ -31,11 +31,59 @@ describe("规则治理页", () => {
     expect(await screen.findByText("DSL 校验通过")).toBeInTheDocument();
   });
 
+  it("管理员可基于样本事件评估规则影响面", async () => {
+    const captured: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === "/api/v1/rules:impact" && method === "POST") {
+        captured.push({
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        });
+        return json({
+          ruleId: "R-DEMO-001",
+          ruleVersion: 1,
+          engineVersion: "1.0.0",
+          sampleSize: 3,
+          sampledDevices: 3,
+          matchedSamples: 1,
+          matchedDevices: 1,
+          hitRate: 0.3333,
+          estimatedDeviceCount: 100,
+          totalDevices: 300,
+          evaluatedAt: "2026-12-24T13:00:00Z",
+        });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/rules"], "admin");
+    await screen.findByText("发布记录（含待审批）");
+
+    fireEvent.change(screen.getByLabelText("影响面设备总数（可选）"), {
+      target: { value: "300" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "影响面评估" }));
+
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].headers["X-Roles"]).toBe("ADMIN");
+    expect(captured[0].headers["Idempotency-Key"]).toBeTruthy();
+    expect(captured[0].body).toMatchObject({ totalDevices: 300 });
+    expect((captured[0].body.rule as { id: string }).id).toBe("R-DEMO-001");
+    expect(captured[0].body.samples).toHaveLength(3);
+    expect(
+      await screen.findByText("影响面评估结果：预计命中设备数 100"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/目标设备总数 300/)).toBeInTheDocument();
+  });
+
   it("只读角色禁用发布与审批操作", async () => {
     renderPortal(["/rules"], "auditor");
 
     expect(await screen.findByText("当前角色只读")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "校验 DSL" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "影响面评估" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "发布规则" })).toBeDisabled();
   });
 

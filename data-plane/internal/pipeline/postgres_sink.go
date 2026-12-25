@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,32 +11,57 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tcgp/data-plane/internal/fingerprint"
 	"github.com/tcgp/data-plane/internal/identity"
 	"github.com/tcgp/data-plane/internal/ingest"
 	"github.com/tcgp/data-plane/internal/l3"
 )
 
+// FingerprintClassifier 为事件入库前提供被动指纹分类与低置信度复核记录（FR-IDN-03/05）。
+type FingerprintClassifier interface {
+	Classify(context.Context, fingerprint.Scope, map[string]any) (fingerprint.Classification, bool, error)
+	RecordReviewTx(context.Context, pgx.Tx, fingerprint.Scope, fingerprint.ReviewInput) (fingerprint.Review, error)
+}
+
 // PostgresEventSink 在检测前持久化事件与加密设备身份，再调用原下游。
 type PostgresEventSink struct {
-	pool     *pgxpool.Pool
-	deriver  *identity.Deriver
-	cipher   *l3.EnvelopeService
-	tenantID string
-	regionID string
-	next     ingest.Sink
+	pool         *pgxpool.Pool
+	deriver      *identity.Deriver
+	cipher       *l3.EnvelopeService
+	tenantID     string
+	regionID     string
+	next         ingest.Sink
+	fingerprints FingerprintClassifier
+}
+
+// PostgresSinkOption 覆盖 PostgresEventSink 的可选能力。
+type PostgresSinkOption func(*PostgresEventSink)
+
+// WithFingerprintClassifier 启用被动指纹分类与低置信度人工复核记录。
+func WithFingerprintClassifier(classifier FingerprintClassifier) PostgresSinkOption {
+	return func(s *PostgresEventSink) {
+		if classifier != nil {
+			s.fingerprints = classifier
+		}
+	}
 }
 
 func NewPostgresEventSink(pool *pgxpool.Pool, deriver *identity.Deriver, cipher *l3.EnvelopeService,
-	tenantID, regionID string, next ingest.Sink) (*PostgresEventSink, error) {
+	tenantID, regionID string, next ingest.Sink, options ...PostgresSinkOption) (*PostgresEventSink, error) {
 	if pool == nil || deriver == nil || cipher == nil {
 		return nil, errors.New("pipeline: postgres event sink requires pool, identity deriver and L3 cipher")
 	}
 	if tenantID == "" || regionID == "" {
 		return nil, errors.New("pipeline: postgres event sink requires tenant and region")
 	}
-	return &PostgresEventSink{pool: pool, deriver: deriver, cipher: cipher,
-		tenantID: tenantID, regionID: regionID, next: next}, nil
+	sink := &PostgresEventSink{pool: pool, deriver: deriver, cipher: cipher,
+		tenantID: tenantID, regionID: regionID, next: next}
+	for _, option := range options {
+		option(sink)
+	}
+	return sink, nil
 }
 
 func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEvent) error {
@@ -61,6 +87,16 @@ func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEve
 		seen = time.Now().UTC()
 	}
 	previousHash := derived.PreviousKeyHash
+	scope := fingerprint.Scope{TenantID: s.tenantID, RegionID: s.regionID}
+	var classification fingerprint.Classification
+	classified := false
+	if s.fingerprints != nil {
+		result, matched, classErr := s.fingerprints.Classify(ctx, scope, event.Fields)
+		if classErr == nil && matched {
+			classification = result
+			classified = true
+		}
+	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -71,8 +107,35 @@ func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEve
 		set_config('tcgp.region_id', $2, true)`, s.tenantID, s.regionID); err != nil {
 		return fmt.Errorf("pipeline: set event persistence scope: %w", err)
 	}
-	if err := s.upsertDevice(ctx, tx, event, derived.KeyHash, previousHash, seen); err != nil {
+	var classificationPtr *fingerprint.Classification
+	if classified {
+		classificationPtr = &classification
+	}
+	observation := observationForEvent(event, seen)
+	deviceID, bindings, err := s.upsertDevice(
+		ctx, tx, event, derived.KeyHash, previousHash, seen, observation, classificationPtr)
+	if err != nil {
 		return err
+	}
+	if err := s.recordIdentityHistory(ctx, tx, deviceID, bindings, observation); err != nil {
+		return err
+	}
+	if err := s.recordIdentityConflicts(ctx, tx, deviceID, bindings, observation); err != nil {
+		return err
+	}
+	if classified && classification.ReviewRequired && s.fingerprints != nil {
+		if _, err := s.fingerprints.RecordReviewTx(ctx, tx, scope, fingerprint.ReviewInput{
+			DeviceID:           deviceID,
+			DeviceIDHash:       hex.EncodeToString(derived.KeyHash),
+			EventID:            event.EventID,
+			FingerprintID:      classification.FingerprintID,
+			ObservedType:       classification.DeviceType,
+			ObservedConfidence: classification.Confidence,
+			SignalType:         classification.SignalType,
+			SignalValue:        classification.SignalValue,
+		}); err != nil {
+			return fmt.Errorf("pipeline: record fingerprint review: %w", err)
+		}
 	}
 	eventType := stringifyField(event.Fields["event.type"])
 	if eventType == "" {
@@ -111,8 +174,48 @@ func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEve
 	return s.emitNext(ctx, event)
 }
 
+type identityObservation struct {
+	source       string
+	sourceWeight float64
+	quality      float64
+	baseScore    float64
+	observedAt   time.Time
+	reference    time.Time
+}
+
+func observationForEvent(event ingest.NormalizedEvent, seen time.Time) identityObservation {
+	observedAt := event.Time.UTC()
+	if observedAt.IsZero() {
+		observedAt = seen.UTC()
+	}
+	reference := seen.UTC()
+	if reference.IsZero() || observedAt.After(reference) {
+		reference = observedAt
+	}
+	source := strings.TrimSpace(event.SourceID)
+	if source == "" {
+		source = strings.TrimSpace(event.SourceType)
+	}
+	if source == "" {
+		source = "unknown"
+	}
+	source = truncateText(source, 64)
+	weight := identity.SourceWeight(
+		event.SourceType, event.SourceID, event.Source, event.Quality.SourceTrust)
+	quality := identity.QualityFactor(event.Quality.Score, event.Quality.SourceTrust)
+	return identityObservation{
+		source:       source,
+		sourceWeight: weight,
+		quality:      quality,
+		baseScore:    identity.BaseScore(weight, quality),
+		observedAt:   observedAt,
+		reference:    reference,
+	}
+}
+
 func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
-	event ingest.NormalizedEvent, deviceHash, previousHash []byte, seen time.Time) error {
+	event ingest.NormalizedEvent, deviceHash, previousHash []byte, seen time.Time,
+	observation identityObservation, classification *fingerprint.Classification) (string, []identityBinding, error) {
 	var mac, ip, hostname string
 	for _, key := range event.DeviceKeys {
 		switch key.Type {
@@ -131,106 +234,358 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 	}
 	macCipher, err := s.encrypt(ctx, mac)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	ipCipher, err := s.encrypt(ctx, ip)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	hostnameCipher, err := s.encrypt(ctx, hostname)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	macIndex, err := s.indexPair(ctx, mac, "mac")
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	ipIndex, err := s.indexPair(ctx, ip, "ip")
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	hostnameIndex, err := s.indexPair(ctx, hostname, "hostname")
 	if err != nil {
-		return err
+		return "", nil, err
+	}
+	bindings := make([]identityBinding, 0, 3)
+	if len(macIndex.Active) > 0 {
+		bindings = append(bindings, identityBinding{
+			field: "mac", cipher: macCipher, hmac: macIndex.Active, previous: macIndex.Previous,
+		})
+	}
+	if len(ipIndex.Active) > 0 {
+		bindings = append(bindings, identityBinding{
+			field: "ip", cipher: ipCipher, hmac: ipIndex.Active, previous: ipIndex.Previous,
+		})
+	}
+	if len(hostnameIndex.Active) > 0 {
+		bindings = append(bindings, identityBinding{
+			field: "hostname", cipher: hostnameCipher, hmac: hostnameIndex.Active,
+			previous: hostnameIndex.Previous,
+		})
 	}
 	deviceType := truncateText(stringifyField(event.Fields["device.type"]), 32)
+	confidence := event.Quality.Score
+	if classification != nil {
+		if classification.DeviceType != "" {
+			deviceType = truncateText(classification.DeviceType, 32)
+		}
+		confidence = classification.Confidence
+	}
+	profile := extractDeviceProfile(event, classification)
 	macHashes := collectHashes(macIndex.Active, macIndex.Previous)
 	deviceHashes := collectHashes(deviceHash, previousHash)
-	existingID, found, err := s.findDevice(ctx, tx, macHashes, deviceHashes)
+	existingID, found, viaAlias, err := s.findDevice(ctx, tx, macHashes, deviceHashes)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	if found {
+	if found && viaAlias {
+		// 通过人工合并别名命中目标设备时仅刷新观测，不改写目标已有身份字段（FR-IDN-01）。
 		if _, err := tx.Exec(ctx, `
 			UPDATE device SET
-				mac_cipher = COALESCE($3, mac_cipher),
-				mac_hmac = COALESCE($4, mac_hmac),
-				mac_hmac_previous = COALESCE($5, mac_hmac_previous),
-				ip_cipher = COALESCE($6, ip_cipher),
-				ip_hmac = COALESCE($7, ip_hmac),
-				ip_hmac_previous = COALESCE($8, ip_hmac_previous),
-				hostname_cipher = COALESCE($9, hostname_cipher),
-				hostname_hmac = COALESCE($10, hostname_hmac),
-				hostname_hmac_previous = COALESCE($11, hostname_hmac_previous),
-				device_type = COALESCE(NULLIF($12, ''), device_type),
-				confidence = $13, status = 'ACTIVE', last_seen = $14,
-				updated_at = now(), updated_by = 'ingest-pipeline', version = device.version + 1
-			WHERE tenant_id = $1 AND region_id = $2 AND id = $15`,
-			s.tenantID, s.regionID, macCipher, macIndex.Active, nullableBytes(macIndex.Previous),
-			ipCipher, ipIndex.Active, nullableBytes(ipIndex.Previous),
-			hostnameCipher, hostnameIndex.Active, nullableBytes(hostnameIndex.Previous),
-			deviceType, event.Quality.Score, seen, existingID); err != nil {
-			return fmt.Errorf("pipeline: update existing device: %w", err)
+				device_type = COALESCE(NULLIF($3, ''), device_type),
+				confidence = $4,
+				vendor = COALESCE(NULLIF($7, ''), vendor),
+				model = COALESCE(NULLIF($8, ''), model),
+				os_type = COALESCE(NULLIF($9, ''), os_type),
+				os_version = COALESCE(NULLIF($10, ''), os_version),
+				open_ports = COALESCE(NULLIF($11, '')::jsonb, open_ports),
+				status = 'ACTIVE', last_seen = $5,
+				updated_at = now(), updated_by = 'ingest-pipeline', version = version + 1
+			WHERE tenant_id = $1 AND region_id = $2 AND id = $6`,
+			s.tenantID, s.regionID, deviceType, confidence, seen, existingID,
+			profile.Vendor, profile.Model, profile.OSType, profile.OSVersion, profile.OpenPorts); err != nil {
+			return "", nil, fmt.Errorf("pipeline: refresh merged alias device: %w", err)
 		}
-		return nil
+		return existingID, bindings, nil
+	}
+	if found {
+		if err := s.updateFusedDevice(
+			ctx, tx, existingID, bindings, observation, deviceType, confidence, profile, seen); err != nil {
+			return "", nil, err
+		}
+		return existingID, bindings, nil
+	}
+	_, hasMac := bindingForField(bindings, "mac")
+	_, hasIP := bindingForField(bindings, "ip")
+	_, hasHostname := bindingForField(bindings, "hostname")
+	macScore, macObserved := float64(0), any(nil)
+	if hasMac {
+		macScore, macObserved = observation.baseScore, observation.observedAt
+	}
+	ipScore, ipObserved := float64(0), any(nil)
+	if hasIP {
+		ipScore, ipObserved = observation.baseScore, observation.observedAt
+	}
+	hostnameScore, hostnameObserved := float64(0), any(nil)
+	if hasHostname {
+		hostnameScore, hostnameObserved = observation.baseScore, observation.observedAt
 	}
 	var deviceID string
 	err = tx.QueryRow(ctx, `
 		INSERT INTO device (
-			tenant_id, region_id, mac_cipher, mac_hmac, mac_hmac_previous,
-			ip_cipher, ip_hmac, ip_hmac_previous,
-			hostname_cipher, hostname_hmac, hostname_hmac_previous,
-			device_type, confidence, status, first_seen, last_seen, created_by, updated_by
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13,
-			'ACTIVE', $14, $14, 'ingest-pipeline', 'ingest-pipeline')
+			tenant_id, region_id,
+			mac_cipher, mac_hmac, mac_hmac_previous, mac_score, mac_observed_at,
+			ip_cipher, ip_hmac, ip_hmac_previous, ip_score, ip_observed_at,
+			hostname_cipher, hostname_hmac, hostname_hmac_previous, hostname_score, hostname_observed_at,
+			device_type, confidence, vendor, model, os_type, os_version, open_ports,
+			status, first_seen, last_seen, created_by, updated_by
+		) VALUES ($1, $2,
+			$3, $4, $5, $6, $7::timestamptz,
+			$8, $9, $10, $11, $12::timestamptz,
+			$13, $14, $15, $16, $17::timestamptz,
+			NULLIF($18, ''), $19, NULLIF($20, ''), NULLIF($21, ''), NULLIF($22, ''),
+			NULLIF($23, ''), NULLIF($24, '')::jsonb,
+			'ACTIVE', $25, $25, 'ingest-pipeline', 'ingest-pipeline')
 		ON CONFLICT (tenant_id, region_id, mac_hmac)
 			WHERE mac_hmac IS NOT NULL AND deleted_at IS NULL
-		DO UPDATE SET
-			mac_cipher = COALESCE(EXCLUDED.mac_cipher, device.mac_cipher),
-			mac_hmac_previous = COALESCE(EXCLUDED.mac_hmac_previous, device.mac_hmac_previous),
-			ip_cipher = COALESCE(EXCLUDED.ip_cipher, device.ip_cipher),
-			ip_hmac = COALESCE(EXCLUDED.ip_hmac, device.ip_hmac),
-			ip_hmac_previous = COALESCE(EXCLUDED.ip_hmac_previous, device.ip_hmac_previous),
-			hostname_cipher = COALESCE(EXCLUDED.hostname_cipher, device.hostname_cipher),
-			hostname_hmac = COALESCE(EXCLUDED.hostname_hmac, device.hostname_hmac),
-			hostname_hmac_previous = COALESCE(EXCLUDED.hostname_hmac_previous, device.hostname_hmac_previous),
-			device_type = COALESCE(EXCLUDED.device_type, device.device_type),
-			confidence = EXCLUDED.confidence, status = 'ACTIVE', last_seen = EXCLUDED.last_seen,
-			updated_at = now(), updated_by = 'ingest-pipeline', version = device.version + 1
+		DO NOTHING
 		RETURNING id`, s.tenantID, s.regionID,
-		macCipher, macIndex.Active, nullableBytes(macIndex.Previous),
-		ipCipher, ipIndex.Active, nullableBytes(ipIndex.Previous),
+		macCipher, macIndex.Active, nullableBytes(macIndex.Previous), macScore, macObserved,
+		ipCipher, ipIndex.Active, nullableBytes(ipIndex.Previous), ipScore, ipObserved,
 		hostnameCipher, hostnameIndex.Active, nullableBytes(hostnameIndex.Previous),
-		deviceType, event.Quality.Score, seen).Scan(&deviceID)
+		hostnameScore, hostnameObserved,
+		deviceType, confidence, profile.Vendor, profile.Model, profile.OSType,
+		profile.OSVersion, profile.OpenPorts, seen).Scan(&deviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_, found, findErr := s.findDevice(ctx, tx, macHashes, deviceHashes)
+		existingID, found, _, findErr := s.findDevice(ctx, tx, macHashes, deviceHashes)
 		if findErr == nil && found {
-			return nil
+			if updateErr := s.updateFusedDevice(
+				ctx, tx, existingID, bindings, observation, deviceType, confidence, profile, seen); updateErr != nil {
+				return "", nil, updateErr
+			}
+			return existingID, bindings, nil
 		}
 		if findErr != nil {
-			return findErr
+			return "", nil, findErr
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("pipeline: upsert event device: %w", err)
+		return "", nil, fmt.Errorf("pipeline: upsert event device: %w", err)
+	}
+	return deviceID, bindings, nil
+}
+
+type currentBinding struct {
+	cipher     []byte
+	hmac       []byte
+	score      float64
+	observedAt pgtype.Timestamptz
+}
+
+func (s *PostgresEventSink) updateFusedDevice(
+	ctx context.Context,
+	tx pgx.Tx,
+	deviceID string,
+	bindings []identityBinding,
+	observation identityObservation,
+	deviceType string,
+	confidence float64,
+	profile deviceProfile,
+	seen time.Time,
+) error {
+	var current [3]currentBinding
+	if err := tx.QueryRow(ctx, `
+		SELECT mac_cipher, mac_hmac, COALESCE(mac_score, 0)::float8, mac_observed_at,
+		       ip_cipher, ip_hmac, COALESCE(ip_score, 0)::float8, ip_observed_at,
+		       hostname_cipher, hostname_hmac, COALESCE(hostname_score, 0)::float8, hostname_observed_at
+		FROM device
+		WHERE tenant_id = $1 AND region_id = $2 AND id = $3::uuid AND deleted_at IS NULL
+		FOR UPDATE`, s.tenantID, s.regionID, deviceID).Scan(
+		&current[0].cipher, &current[0].hmac, &current[0].score, &current[0].observedAt,
+		&current[1].cipher, &current[1].hmac, &current[1].score, &current[1].observedAt,
+		&current[2].cipher, &current[2].hmac, &current[2].score, &current[2].observedAt,
+	); err != nil {
+		return fmt.Errorf("pipeline: load existing device bindings: %w", err)
+	}
+	fieldIndex := map[string]int{"mac": 0, "ip": 1, "hostname": 2}
+	var args [15]any
+	for _, binding := range bindings {
+		index, ok := fieldIndex[binding.field]
+		if !ok || len(binding.hmac) == 0 {
+			continue
+		}
+		var currentObserved *time.Time
+		if current[index].observedAt.Valid {
+			value := current[index].observedAt.Time.UTC()
+			currentObserved = &value
+		}
+		if !identity.ShouldReplace(
+			current[index].score, currentObserved, observation.baseScore,
+			observation.observedAt, observation.reference) {
+			continue
+		}
+		base := index * 5
+		args[base] = binding.cipher
+		args[base+1] = binding.hmac
+		args[base+2] = nullableBytes(binding.previous)
+		args[base+3] = observation.baseScore
+		args[base+4] = observation.observedAt
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE device SET
+			mac_cipher = COALESCE($4, mac_cipher),
+			mac_hmac = COALESCE($5, mac_hmac),
+			mac_hmac_previous = COALESCE($6, mac_hmac_previous),
+			mac_score = COALESCE($7::numeric, mac_score),
+			mac_observed_at = COALESCE($8::timestamptz, mac_observed_at),
+			ip_cipher = COALESCE($9, ip_cipher),
+			ip_hmac = COALESCE($10, ip_hmac),
+			ip_hmac_previous = COALESCE($11, ip_hmac_previous),
+			ip_score = COALESCE($12::numeric, ip_score),
+			ip_observed_at = COALESCE($13::timestamptz, ip_observed_at),
+			hostname_cipher = COALESCE($14, hostname_cipher),
+			hostname_hmac = COALESCE($15, hostname_hmac),
+			hostname_hmac_previous = COALESCE($16, hostname_hmac_previous),
+			hostname_score = COALESCE($17::numeric, hostname_score),
+			hostname_observed_at = COALESCE($18::timestamptz, hostname_observed_at),
+			device_type = COALESCE(NULLIF($19, ''), device_type),
+			confidence = $20,
+			vendor = COALESCE(NULLIF($22, ''), vendor),
+			model = COALESCE(NULLIF($23, ''), model),
+			os_type = COALESCE(NULLIF($24, ''), os_type),
+			os_version = COALESCE(NULLIF($25, ''), os_version),
+			open_ports = COALESCE(NULLIF($26, '')::jsonb, open_ports),
+			status = 'ACTIVE', last_seen = $21,
+			updated_at = now(), updated_by = 'ingest-pipeline', version = device.version + 1
+		WHERE tenant_id = $1 AND region_id = $2 AND id = $3::uuid`,
+		s.tenantID, s.regionID, deviceID,
+		args[0], args[1], args[2], args[3], args[4],
+		args[5], args[6], args[7], args[8], args[9],
+		args[10], args[11], args[12], args[13], args[14],
+		deviceType, confidence, seen,
+		profile.Vendor, profile.Model, profile.OSType, profile.OSVersion, profile.OpenPorts); err != nil {
+		return fmt.Errorf("pipeline: update fused existing device: %w", err)
 	}
 	return nil
 }
 
+func bindingForField(bindings []identityBinding, field string) (identityBinding, bool) {
+	for _, binding := range bindings {
+		if binding.field == field {
+			return binding, true
+		}
+	}
+	return identityBinding{}, false
+}
+
+type identityBinding struct {
+	field    string
+	cipher   []byte
+	hmac     []byte
+	previous []byte
+}
+
+// recordIdentityHistory 将本次观测到的 MAC/IP/主机名绑定写入身份历史（FR-IDN-04/02），
+// L3 字段仍仅落密文与 HMAC 索引，按唯一索引幂等；weight 记录解析后的来源可信度权重。
+func (s *PostgresEventSink) recordIdentityHistory(
+	ctx context.Context,
+	tx pgx.Tx,
+	deviceID string,
+	bindings []identityBinding,
+	observation identityObservation,
+) error {
+	if len(bindings) == 0 {
+		return nil
+	}
+	for _, binding := range bindings {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO device_identity_history (
+				tenant_id, region_id, device_id, field, value_cipher, value_hmac,
+				value_hmac_previous, source, weight, observed_at, created_by
+			) VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'ingest-pipeline')
+			ON CONFLICT (tenant_id, region_id, device_id, field, value_hmac, observed_at) DO NOTHING`,
+			s.tenantID, s.regionID, deviceID, binding.field, binding.cipher, binding.hmac,
+			nullableBytes(binding.previous), observation.source, observation.sourceWeight,
+			observation.observedAt); err != nil {
+			return fmt.Errorf("pipeline: record identity history %s: %w", binding.field, err)
+		}
+	}
+	return nil
+}
+
+// recordIdentityConflicts 检测同一字段值是否已绑定到其他设备，若是则写入待确认队列（FR-IDN-02）。
+func (s *PostgresEventSink) recordIdentityConflicts(
+	ctx context.Context,
+	tx pgx.Tx,
+	deviceID string,
+	bindings []identityBinding,
+	observation identityObservation,
+) error {
+	for _, binding := range bindings {
+		if len(binding.hmac) == 0 || len(binding.cipher) == 0 {
+			continue
+		}
+		column, previousColumn, ok := conflictFieldColumns(binding.field)
+		if !ok {
+			continue
+		}
+		rows, err := tx.Query(ctx, `SELECT id::text FROM device
+			WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
+			  AND id <> $3::uuid AND (`+column+` = $4 OR `+previousColumn+` = $4)
+			ORDER BY last_seen DESC NULLS LAST, id LIMIT 20`,
+			s.tenantID, s.regionID, deviceID, binding.hmac)
+		if err != nil {
+			return fmt.Errorf("pipeline: query conflicting devices %s: %w", binding.field, err)
+		}
+		conflictingIDs := make([]string, 0, 4)
+		for rows.Next() {
+			var otherID string
+			if scanErr := rows.Scan(&otherID); scanErr != nil {
+				rows.Close()
+				return fmt.Errorf("pipeline: scan conflicting device: %w", scanErr)
+			}
+			conflictingIDs = append(conflictingIDs, otherID)
+		}
+		if rowsErr := rows.Err(); rowsErr != nil {
+			rows.Close()
+			return fmt.Errorf("pipeline: iterate conflicting devices: %w", rowsErr)
+		}
+		rows.Close()
+		for _, otherID := range conflictingIDs {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO device_identity_conflict (
+					tenant_id, region_id, device_id, conflicting_device_id, field,
+					value_cipher, value_hmac, source, weight, observed_at, created_by
+				) VALUES ($1, $2, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, 'ingest-pipeline')
+				ON CONFLICT (tenant_id, region_id, device_id, conflicting_device_id, field, value_hmac)
+					WHERE status = 'OPEN' DO NOTHING`,
+				s.tenantID, s.regionID, deviceID, otherID, binding.field, binding.cipher,
+				binding.hmac, observation.source, observation.sourceWeight,
+				observation.observedAt); err != nil {
+				return fmt.Errorf("pipeline: record identity conflict %s: %w", binding.field, err)
+			}
+		}
+	}
+	return nil
+}
+
+func conflictFieldColumns(field string) (string, string, bool) {
+	switch field {
+	case "mac":
+		return "mac_hmac", "mac_hmac_previous", true
+	case "ip":
+		return "ip_hmac", "ip_hmac_previous", true
+	case "hostname":
+		return "hostname_hmac", "hostname_hmac_previous", true
+	default:
+		return "", "", false
+	}
+}
+
 func (s *PostgresEventSink) findDevice(ctx context.Context, tx pgx.Tx,
-	macHashes, deviceHashes [][]byte) (string, bool, error) {
+	macHashes, deviceHashes [][]byte) (string, bool, bool, error) {
 	if len(macHashes) == 0 && len(deviceHashes) == 0 {
-		return "", false, nil
+		return "", false, false, nil
 	}
 	args := []any{s.tenantID, s.regionID}
 	placeholderList := func(hashes [][]byte) string {
@@ -251,19 +606,29 @@ func (s *PostgresEventSink) findDevice(ctx context.Context, tx pgx.Tx,
 			"COALESCE(mac_hmac, hostname_hmac, ip_hmac) IN ("+list+")",
 			"COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) IN ("+list+")")
 	}
-	query := `SELECT id FROM device
+	allHashes := make([][]byte, 0, len(macHashes)+len(deviceHashes))
+	allHashes = append(allHashes, macHashes...)
+	allHashes = append(allHashes, deviceHashes...)
+	aliasExpr := "false"
+	if list := placeholderList(allHashes); list != "" {
+		aliasExpr = `EXISTS (SELECT 1 FROM device_merge_history m
+			WHERE m.tenant_id = $1 AND m.region_id = $2 AND m.target_device_id = device.id
+			  AND m.status = 'MERGED' AND m.source_hash IN (` + list + `))`
+	}
+	query := `SELECT id, (` + aliasExpr + `) AS via_alias FROM device
 		WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
-		  AND (` + strings.Join(conditions, " OR ") + `)
-		ORDER BY last_seen DESC NULLS LAST, id LIMIT 1`
+		  AND ((` + strings.Join(conditions, " OR ") + `) OR ` + aliasExpr + `)
+		ORDER BY via_alias ASC, last_seen DESC NULLS LAST, id LIMIT 1`
 	var id string
-	err := tx.QueryRow(ctx, query, args...).Scan(&id)
+	var viaAlias bool
+	err := tx.QueryRow(ctx, query, args...).Scan(&id, &viaAlias)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
+		return "", false, false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("pipeline: find existing device: %w", err)
+		return "", false, false, fmt.Errorf("pipeline: find existing device: %w", err)
 	}
-	return id, true, nil
+	return id, true, viaAlias, nil
 }
 
 func (s *PostgresEventSink) encrypt(ctx context.Context, value string) ([]byte, error) {

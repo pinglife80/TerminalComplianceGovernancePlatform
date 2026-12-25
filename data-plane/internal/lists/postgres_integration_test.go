@@ -174,6 +174,28 @@ func TestPostgresStoreLifecycleAndRLSIsolation(t *testing.T) {
 		t.Fatalf("disabled entry must not match in region B")
 	}
 
+	// 应急名单批量撤销：按 entryId 在 PostgreSQL 单事务内更新所有目标区域副本并写入审计。
+	activeBefore, err := store.ListEntries(ctx, EntryQuery{
+		TenantID: testTenantA, ListID: list.ID, RegionID: testRegionA, State: EntryActive,
+	})
+	if err != nil || activeBefore.Total == 0 {
+		t.Fatalf("active entries before bulk revoke = %+v err=%v", activeBefore, err)
+	}
+	revokeID := activeBefore.Items[0].ID
+	bulkRevoked, err := env.service.RevokeEntries(ctx, scopeA(), "emergency-operator", RevokeRequest{
+		ListID: list.ID, EntryIDs: []string{revokeID}, Reason: "应急批量撤销",
+	})
+	if err != nil || bulkRevoked.Revoked != 2 || bulkRevoked.Requested != 1 || bulkRevoked.Mode != RevokeModeIDs {
+		t.Fatalf("bulk revoke = %+v err=%v", bulkRevoked, err)
+	}
+	for _, region := range []string{testRegionA, testRegionB} {
+		revokedEntry, err := store.GetEntryByID(ctx, testTenantA, list.ID, region, revokeID)
+		if err != nil || revokedEntry.State != EntryDisabled ||
+			revokedEntry.Reason != "应急批量撤销" || revokedEntry.UpdatedBy != "emergency-operator" {
+			t.Fatalf("region %s revoked entry = %+v err=%v", region, revokedEntry, err)
+		}
+	}
+
 	// 到期回收：条目到期先回收，名单窗口结束后回收剩余条目并标记名单 EXPIRED。
 	expiring := mustCreateList(t, env, scopeA(), "admin", CreateListInput{
 		Name: "pg-expiring", MatchType: MatchExact,

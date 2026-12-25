@@ -149,6 +149,35 @@ describe("告警中心页", () => {
     expect(screen.getByRole("button", { name: "解决（RESOLVE）" })).toBeDisabled();
   });
 
+  it("运营角色可创建并删除告警静默维护窗口", async () => {
+    renderPortal(["/alerts"], "operator");
+    expect(await screen.findByText("告警静默/维护窗口")).toBeInTheDocument();
+    expect(await screen.findByText("暂无维护窗口。")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "新增维护窗口" }));
+    fireEvent.change(await screen.findByLabelText("维护窗口名称"), {
+      target: { value: "CHG-2026-030 静默演练" },
+    });
+    fireEvent.change(screen.getByLabelText("维护窗口开始时间"), {
+      target: { value: "2026-12-24T09:00:00Z" },
+    });
+    fireEvent.change(screen.getByLabelText("维护窗口结束时间"), {
+      target: { value: "2026-12-24T11:00:00Z" },
+    });
+    fireEvent.change(screen.getByLabelText("维护窗口级别过滤"), {
+      target: { value: "HIGH" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建维护窗口" }));
+
+    expect(await screen.findByText("CHG-2026-030 静默演练")).toBeInTheDocument();
+    expect(screen.getByText(/级别：HIGH/)).toBeInTheDocument();
+    const deleteButton = screen.getByRole("button", {
+      name: "删除维护窗口 CHG-2026-030 静默演练",
+    });
+    fireEvent.click(deleteButton);
+    expect(await screen.findByText("暂无维护窗口。")).toBeInTheDocument();
+  });
+
   it("告警页面通过 axe 可访问性扫描", async () => {
     const { container } = renderPortal(["/alerts"]);
     expect(
