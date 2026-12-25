@@ -24,6 +24,8 @@ tcgp:
     store: memory
   config-version:
     store: memory
+  compliance:
+    store: memory
   audit:
     store: memory
     export-signing-key: local-test-audit-export-signing-key-0123456789abcdef

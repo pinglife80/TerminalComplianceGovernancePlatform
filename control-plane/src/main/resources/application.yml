@@ -114,6 +114,9 @@ tcgp:
   config-version:
     # FR-GOV-05 配置版本管理：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${CONFIG_VERSION_STORE:postgres}
+  compliance:
+    # M4-03 合规标准库：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${COMPLIANCE_STORE:postgres}
   report:
     # M3-08 报表与订阅：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${REPORT_STORE:postgres}
