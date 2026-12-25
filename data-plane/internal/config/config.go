@@ -28,6 +28,17 @@ type Config struct {
 	Admission       Admission
 	DeviceLifecycle DeviceLifecycle
 	Inspection      Inspection
+	Behavior        Behavior
+}
+
+// Behavior 配置行为基线脱敏监控（FR-AI-03/04）：URL 为空时关闭；异常默认只告警不阻断。
+type Behavior struct {
+	URL           string
+	ModelName     string
+	Timeout       time.Duration
+	BatchSize     int
+	FlushInterval time.Duration
+	MaxBuffered   int
 }
 
 // Inspection 配置每日自动巡检报告（证书、磁盘、积压、对账、备份，系统设计 §11.4）。
@@ -765,6 +776,14 @@ func Load() Config {
 			GatewaySecretFile: os.Getenv("ADMISSION_GATEWAY_SECRET_FILE"),
 			Timeout:           durationEnv("ADMISSION_TIMEOUT", 2*time.Second),
 			Attempts:          intEnv("ADMISSION_ATTEMPTS", 3),
+		},
+		Behavior: Behavior{
+			URL:           env("BEHAVIOR_BASELINE_URL", ""),
+			ModelName:     env("BEHAVIOR_MODEL_NAME", "behavior-baseline"),
+			Timeout:       durationEnv("BEHAVIOR_TIMEOUT", 100*time.Millisecond),
+			BatchSize:     intEnv("BEHAVIOR_BATCH_SIZE", 20),
+			FlushInterval: durationEnv("BEHAVIOR_FLUSH_INTERVAL", 30*time.Second),
+			MaxBuffered:   intEnv("BEHAVIOR_MAX_BUFFERED_EVENTS", 500),
 		},
 	}
 }

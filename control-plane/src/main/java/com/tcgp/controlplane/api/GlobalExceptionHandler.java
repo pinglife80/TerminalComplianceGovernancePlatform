@@ -307,6 +307,36 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("VAL_422", ex.getMessage(), ex.details(), requestId, false));
     }
 
+    @ExceptionHandler(com.tcgp.controlplane.model.ModelGovernanceExceptions.NotFound.class)
+    public ResponseEntity<ApiError> handleModelNotFound(
+            com.tcgp.controlplane.model.ModelGovernanceExceptions.NotFound ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.model.ModelGovernanceExceptions.Conflict.class)
+    public ResponseEntity<ApiError> handleModelConflict(
+            com.tcgp.controlplane.model.ModelGovernanceExceptions.Conflict ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.model.ModelGovernanceExceptions.Validation.class)
+    public ResponseEntity<ApiError> handleModelValidation(
+            com.tcgp.controlplane.model.ModelGovernanceExceptions.Validation ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(422)
+                .body(new ApiError("VAL_422", ex.getMessage(), ex.details(), requestId, false));
+    }
+
     private static String headerOrNull(HttpServletRequest request, String name) {
         String value = request.getHeader(name);
         if (value == null || value.isBlank()) {

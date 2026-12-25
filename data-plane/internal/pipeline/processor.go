@@ -29,7 +29,14 @@ type Options struct {
 	Dedup                 ingest.Deduplicator
 	// Shedding 返回 true 时进入单区域摘流：新事件丢弃并计 ingest.shed，不进入标准化与输出。
 	Shedding func() bool
+	// Observer 可选观察者（如行为基线监控），在事件成功输出后调用。
+	Observer EventObserver
 	Now      func() time.Time
+}
+
+// EventObserver 接收已成功输出的标准化事件（例如行为基线脱敏监控），不得阻塞或影响主链路。
+type EventObserver interface {
+	Observe(event ingest.NormalizedEvent)
 }
 
 // Processor 对每条原始事件依次执行单源限流、标准化、输出与死信处理。
@@ -45,6 +52,7 @@ type Processor struct {
 	errorPolicies         ingest.ErrorPolicyResolver
 	dedup                 ingest.Deduplicator
 	shedding              func() bool
+	observer              EventObserver
 	now                   func() time.Time
 }
 
@@ -70,8 +78,19 @@ func New(options Options) *Processor {
 		errorPolicies:         options.ErrorPolicies,
 		dedup:                 options.Dedup,
 		shedding:              options.Shedding,
+		observer:              options.Observer,
 		now:                   options.Now,
 	}
+}
+
+func (p *Processor) observe(event ingest.NormalizedEvent) {
+	if p.observer == nil {
+		return
+	}
+	defer func() {
+		_ = recover()
+	}()
+	p.observer.Observe(event)
 }
 
 func (p *Processor) Stats() *ingest.Stats {
@@ -142,6 +161,7 @@ func (p *Processor) Handle(ctx context.Context, raw ingest.RawEvent) (ingest.Out
 					return ingest.OutcomeDeadLettered, sinkErr
 				}
 				p.stats.MarkEmitted()
+				p.observe(degraded)
 				keepDedup()
 				return ingest.OutcomeEmitted, nil
 			}
@@ -167,6 +187,7 @@ func (p *Processor) Handle(ctx context.Context, raw ingest.RawEvent) (ingest.Out
 		return ingest.OutcomeDeadLettered, err
 	}
 	p.stats.MarkEmitted()
+	p.observe(event)
 	keepDedup()
 	return ingest.OutcomeEmitted, nil
 }
