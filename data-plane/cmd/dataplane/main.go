@@ -1483,8 +1483,19 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 		const unauditedSweepInterval = 10 * time.Second
 		var lastUnauditedSweep time.Time
 		sweep := func() {
-			if _, err := orchestrator.RecoverPendingInScope(ctx, scope); err != nil && ctx.Err() == nil {
+			processed, err := orchestrator.RecoverPendingInScope(ctx, scope)
+			if err != nil && ctx.Err() == nil {
 				log.Printf("enforcement worker recover pending failed: %v", err)
+			}
+			// 工作循环领取并执行到终态的命令立即写终态审计，避免依赖低频未审计核对产生审计滞后。
+			for _, command := range processed {
+				if !command.State.Terminal() {
+					continue
+				}
+				if auditErr := auditWriter.RecordCommand(ctx, command); auditErr != nil && ctx.Err() == nil {
+					log.Printf("enforcement worker audit terminal failed command=%s error=%v",
+						command.Action.CommandID, auditErr)
+				}
 			}
 			if _, err := approvals.Expire(ctx, scope); err != nil && ctx.Err() == nil {
 				log.Printf("enforcement worker expire approvals failed: %v", err)
