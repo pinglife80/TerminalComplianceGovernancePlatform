@@ -113,10 +113,11 @@ func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEve
 	}
 	observation := observationForEvent(event, seen)
 	deviceID, bindings, err := s.upsertDevice(
-		ctx, tx, event, derived.KeyHash, previousHash, seen, observation, classificationPtr)
+		ctx, tx, event, derived, seen, observation, classificationPtr)
 	if err != nil {
 		return err
 	}
+
 	if err := s.recordIdentityHistory(ctx, tx, deviceID, bindings, observation); err != nil {
 		return err
 	}
@@ -154,18 +155,12 @@ func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEve
 		"normalized://"+event.EventID, payloadHash[:], event.TraceID, nullableBytes(previousHash)); err != nil {
 		return fmt.Errorf("pipeline: insert event record: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE compliance_result SET device_id = (
-		SELECT id FROM device WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
-		  AND (COALESCE(mac_hmac, hostname_hmac, ip_hmac) = $3
-		       OR ($4::bytea IS NOT NULL AND COALESCE(mac_hmac, hostname_hmac, ip_hmac) = $4)
-		       OR COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) = $3
-		       OR ($4::bytea IS NOT NULL AND COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) = $4))
-		ORDER BY last_seen DESC NULLS LAST, id LIMIT 1)
+	if _, err := tx.Exec(ctx, `UPDATE compliance_result SET device_id = $5::uuid
 		WHERE tenant_id = $1 AND region_id = $2 AND device_id IS NULL
 		  AND (device_id_hash = $3 OR ($4::bytea IS NOT NULL AND device_id_hash = $4)
 		       OR device_id_hash_previous = $3
 		       OR ($4::bytea IS NOT NULL AND device_id_hash_previous = $4))`,
-		s.tenantID, s.regionID, derived.KeyHash, nullableBytes(previousHash)); err != nil {
+		s.tenantID, s.regionID, derived.KeyHash, nullableBytes(previousHash), deviceID); err != nil {
 		return fmt.Errorf("pipeline: link existing results to device: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -214,7 +209,7 @@ func observationForEvent(event ingest.NormalizedEvent, seen time.Time) identityO
 }
 
 func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
-	event ingest.NormalizedEvent, deviceHash, previousHash []byte, seen time.Time,
+	event ingest.NormalizedEvent, derived identity.Result, seen time.Time,
 	observation identityObservation, classification *fingerprint.Classification) (string, []identityBinding, error) {
 	var mac, ip, hostname string
 	for _, key := range event.DeviceKeys {
@@ -283,8 +278,9 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 	}
 	profile := extractDeviceProfile(event, classification)
 	macHashes := collectHashes(macIndex.Active, macIndex.Previous)
-	deviceHashes := collectHashes(deviceHash, previousHash)
-	existingID, found, viaAlias, err := s.findDevice(ctx, tx, macHashes, deviceHashes)
+	deviceHashes := collectHashes(derived.KeyHash, derived.PreviousKeyHash)
+	existingID, found, viaAlias, err := s.findDevice(ctx, tx, macHashes, deviceHashes,
+		derived.KeyType, ipIndex, hostnameIndex)
 	if err != nil {
 		return "", nil, err
 	}
@@ -357,7 +353,8 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 		deviceType, confidence, profile.Vendor, profile.Model, profile.OSType,
 		profile.OSVersion, profile.OpenPorts, seen).Scan(&deviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		existingID, found, _, findErr := s.findDevice(ctx, tx, macHashes, deviceHashes)
+		existingID, found, _, findErr := s.findDevice(ctx, tx, macHashes, deviceHashes,
+			derived.KeyType, ipIndex, hostnameIndex)
 		if findErr == nil && found {
 			if updateErr := s.updateFusedDevice(
 				ctx, tx, existingID, bindings, observation, deviceType, confidence, profile, seen); updateErr != nil {
@@ -583,7 +580,7 @@ func conflictFieldColumns(field string) (string, string, bool) {
 }
 
 func (s *PostgresEventSink) findDevice(ctx context.Context, tx pgx.Tx,
-	macHashes, deviceHashes [][]byte) (string, bool, bool, error) {
+	macHashes, deviceHashes [][]byte, keyType string, ipIndex, hostnameIndex identity.IndexPair) (string, bool, bool, error) {
 	if len(macHashes) == 0 && len(deviceHashes) == 0 {
 		return "", false, false, nil
 	}
@@ -597,14 +594,35 @@ func (s *PostgresEventSink) findDevice(ctx context.Context, tx pgx.Tx,
 		return strings.Join(placeholders, ",")
 	}
 	conditions := make([]string, 0, 4)
-	if list := placeholderList(macHashes); list != "" {
-		conditions = append(conditions,
-			"mac_hmac IN ("+list+")", "mac_hmac_previous IN ("+list+")")
+	ipHostnameKey := keyType == identity.KeyTypeIPHostname && len(ipIndex.Active) > 0 && len(hostnameIndex.Active) > 0
+	if !ipHostnameKey {
+		if list := placeholderList(macHashes); list != "" {
+			conditions = append(conditions,
+				"mac_hmac IN ("+list+")", "mac_hmac_previous IN ("+list+")")
+		}
 	}
-	if list := placeholderList(deviceHashes); list != "" {
-		conditions = append(conditions,
-			"COALESCE(mac_hmac, hostname_hmac, ip_hmac) IN ("+list+")",
-			"COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) IN ("+list+")")
+	// ip:hostname 主键的 device_id_hash 由组合键派生，不等于 COALESCE(mac,hostname,ip) 任一单列 HMAC，
+	// 需按 (ip_hmac, hostname_hmac) 成对匹配，否则同一设备每条事件都会被重复建档并触发身份冲突。
+	if ipHostnameKey {
+		args = append(args, ipIndex.Active, hostnameIndex.Active)
+		conditions = append(conditions, fmt.Sprintf("(ip_hmac = $%d AND hostname_hmac = $%d)",
+			len(args)-1, len(args)))
+		if len(ipIndex.Previous) > 0 && len(hostnameIndex.Previous) > 0 {
+			args = append(args, ipIndex.Previous, hostnameIndex.Previous)
+			conditions = append(conditions, fmt.Sprintf("(ip_hmac_previous = $%d AND hostname_hmac_previous = $%d)",
+				len(args)-1, len(args)))
+		}
+	}
+	// MAC 主键的 device_id_hash 与 mac_hmac 相等，无需再叠加 COALESCE 单列条件，避免干扰索引选择。
+	if !ipHostnameKey && keyType != identity.KeyTypeMAC {
+		if list := placeholderList(deviceHashes); list != "" {
+			conditions = append(conditions,
+				"COALESCE(mac_hmac, hostname_hmac, ip_hmac) IN ("+list+")",
+				"COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) IN ("+list+")")
+		}
+	}
+	if len(conditions) == 0 {
+		return "", false, false, nil
 	}
 	allHashes := make([][]byte, 0, len(macHashes)+len(deviceHashes))
 	allHashes = append(allHashes, macHashes...)

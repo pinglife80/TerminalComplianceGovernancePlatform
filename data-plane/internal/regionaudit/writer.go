@@ -64,14 +64,12 @@ func (w *Writer) Append(ctx context.Context, entry Entry) error {
 		return fmt.Errorf("regionaudit: begin audit: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// 设置作用域与链内追加锁合并为一次往返；锁覆盖空链并发首写，去重与尾读取均在锁内。
 	if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
-		set_config('tcgp.region_id', $2, true)`, entry.Scope.TenantID, entry.Scope.RegionID); err != nil {
-		return fmt.Errorf("regionaudit: set tenant and region scope: %w", err)
-	}
-	// 链内追加与重复检查必须在同一数据库锁内，覆盖空链的并发首写。
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		entry.Scope.TenantID+":"+chainScope); err != nil {
-		return fmt.Errorf("regionaudit: lock audit chain: %w", err)
+		set_config('tcgp.region_id', $2, true),
+		pg_advisory_xact_lock(hashtextextended($3, 0))`,
+		entry.Scope.TenantID, entry.Scope.RegionID, entry.Scope.TenantID+":"+chainScope); err != nil {
+		return fmt.Errorf("regionaudit: set scope and lock audit chain: %w", err)
 	}
 	if entry.Dedupe != nil {
 		exists, err := entry.Dedupe(ctx, tx)
