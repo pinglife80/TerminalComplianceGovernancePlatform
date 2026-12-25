@@ -227,7 +227,7 @@ func (s *PostgresStore) Record(
 			created_by, updated_by
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, 'NEW', $7, $8, $9, NULLIF($10, ''),
-			NULLIF($11, ''), NULLIF($12, ''), $13, 1, $14, $14, $14, $14, $15, $15
+			NULLIF($11, ''), $12, $13, 1, $14, $14, $14, $14, $15, $15
 		) RETURNING `+alertSelectColumns,
 		alertID, scope.TenantID, scope.RegionID, string(input.Source), input.Kind,
 		string(input.Level), input.Title, input.Message, deviceHash, input.RuleID,

@@ -38,7 +38,7 @@ class AuditOperationFieldsFrAud01Test {
 
     @Test
     void propagatesSessionAndChangedFieldsIntoRecordAndHashFrAud01() {
-        MDC.put(AuditRequestContext.SESSION_MDC_KEY, "sess-0123456789abcdef");
+        MDC.put(AuditRequestContext.SESSION_MDC_KEY, "sess-test-0001");
         AuditEvent event = new AuditEvent(
                 TENANT_ID,
                 REGION_ID,
@@ -53,12 +53,12 @@ class AuditOperationFieldsFrAud01Test {
                 "req-aud-01",
                 "vitest",
                 AT);
-        assertThat(event.sessionId()).isEqualTo("sess-0123456789abcdef");
+        assertThat(event.sessionId()).isEqualTo("sess-test-0001");
         assertThat(event.changedFields()).containsExactly("priority");
 
         AuditRecord record = AuditRecordFactory.create(
                 UUID.randomUUID(), event, 1, AuditHashChain.GENESIS_HASH);
-        assertThat(record.sessionId()).isEqualTo("sess-0123456789abcdef");
+        assertThat(record.sessionId()).isEqualTo("sess-test-0001");
         assertThat(record.changedFields()).containsExactly("priority");
         assertThat(AuditHashChain.computeHash(record)).isEqualTo(record.hash());
 

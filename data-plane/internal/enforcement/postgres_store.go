@@ -429,7 +429,7 @@ func (s *PostgresCommandStore) ListAlerts(ctx context.Context, scope CommandScop
 	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx, `
 		SELECT aa.kind, aa.command_id, encode(aa.device_id_hash, 'hex'),
-		       COALESCE(aa.rule_id, ''), COALESCE(a.action_type, ''), aa.message, aa.alerted_at
+		       COALESCE(a.rule_id, ''), COALESCE(a.action_type, ''), aa.message, aa.alerted_at
 		FROM action_alert aa
 		LEFT JOIN action a ON a.id = aa.action_id
 		ORDER BY aa.alerted_at DESC, aa.id DESC LIMIT $1`, limit)
