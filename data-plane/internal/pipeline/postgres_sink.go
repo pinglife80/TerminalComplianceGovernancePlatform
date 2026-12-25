@@ -584,69 +584,88 @@ func (s *PostgresEventSink) findDevice(ctx context.Context, tx pgx.Tx,
 	if len(macHashes) == 0 && len(deviceHashes) == 0 {
 		return "", false, false, nil
 	}
-	args := []any{s.tenantID, s.regionID}
-	placeholderList := func(hashes [][]byte) string {
-		placeholders := make([]string, len(hashes))
-		for index, hash := range hashes {
-			args = append(args, hash)
-			placeholders[index] = fmt.Sprintf("$%d", len(args))
+	// 按主键类型拆分为简单等值查询，确保参数化执行计划稳定命中索引；
+	// 避免 OR 夹杂相关 EXISTS 在 10k 设备规模下退化为全表扫描（含每行合并别名子查询）。
+	lookup := func(query string, args ...any) (string, bool, error) {
+		var id string
+		err := tx.QueryRow(ctx, query, args...).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, nil
 		}
-		return strings.Join(placeholders, ",")
-	}
-	conditions := make([]string, 0, 4)
-	ipHostnameKey := keyType == identity.KeyTypeIPHostname && len(ipIndex.Active) > 0 && len(hostnameIndex.Active) > 0
-	if !ipHostnameKey {
-		if list := placeholderList(macHashes); list != "" {
-			conditions = append(conditions,
-				"mac_hmac IN ("+list+")", "mac_hmac_previous IN ("+list+")")
+		if err != nil {
+			return "", false, fmt.Errorf("pipeline: find existing device: %w", err)
 		}
+		return id, true, nil
 	}
-	// ip:hostname 主键的 device_id_hash 由组合键派生，不等于 COALESCE(mac,hostname,ip) 任一单列 HMAC，
-	// 需按 (ip_hmac, hostname_hmac) 成对匹配，否则同一设备每条事件都会被重复建档并触发身份冲突。
-	if ipHostnameKey {
-		args = append(args, ipIndex.Active, hostnameIndex.Active)
-		conditions = append(conditions, fmt.Sprintf("(ip_hmac = $%d AND hostname_hmac = $%d)",
-			len(args)-1, len(args)))
+	const (
+		devicePrefix = `SELECT id FROM device
+			WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL AND `
+		deviceOrder = ` ORDER BY last_seen DESC NULLS LAST, id LIMIT 1`
+	)
+	switch {
+	case keyType == identity.KeyTypeIPHostname && len(ipIndex.Active) > 0 && len(hostnameIndex.Active) > 0:
+		// ip:hostname 主键的 device_id_hash 由组合键派生，不等于 COALESCE(mac,hostname,ip) 任一单列 HMAC，
+		// 需按 (ip_hmac, hostname_hmac) 成对匹配，否则同一设备每条事件都会被重复建档并触发身份冲突。
+		if id, found, err := lookup(devicePrefix+`ip_hmac = $3 AND hostname_hmac = $4`+deviceOrder,
+			s.tenantID, s.regionID, ipIndex.Active, hostnameIndex.Active); err != nil || found {
+			return id, found, false, err
+		}
 		if len(ipIndex.Previous) > 0 && len(hostnameIndex.Previous) > 0 {
-			args = append(args, ipIndex.Previous, hostnameIndex.Previous)
-			conditions = append(conditions, fmt.Sprintf("(ip_hmac_previous = $%d AND hostname_hmac_previous = $%d)",
-				len(args)-1, len(args)))
+			if id, found, err := lookup(devicePrefix+`ip_hmac_previous = $3 AND hostname_hmac_previous = $4`+deviceOrder,
+				s.tenantID, s.regionID, ipIndex.Previous, hostnameIndex.Previous); err != nil || found {
+				return id, found, false, err
+			}
 		}
-	}
-	// MAC 主键的 device_id_hash 与 mac_hmac 相等，无需再叠加 COALESCE 单列条件，避免干扰索引选择。
-	if !ipHostnameKey && keyType != identity.KeyTypeMAC {
-		if list := placeholderList(deviceHashes); list != "" {
-			conditions = append(conditions,
-				"COALESCE(mac_hmac, hostname_hmac, ip_hmac) IN ("+list+")",
-				"COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) IN ("+list+")")
+	case len(macHashes) > 0:
+		// MAC 主键的 device_id_hash 与 mac_hmac 相等，只需匹配当前/轮换前列。
+		if list, hashes := placeholderList(3, macHashes); list != "" {
+			args := append([]any{s.tenantID, s.regionID}, hashes...)
+			if id, found, err := lookup(devicePrefix+`mac_hmac IN (`+list+`)`+deviceOrder, args...); err != nil || found {
+				return id, found, false, err
+			}
+			if id, found, err := lookup(devicePrefix+`mac_hmac_previous IN (`+list+`)`+deviceOrder, args...); err != nil || found {
+				return id, found, false, err
+			}
 		}
-	}
-	if len(conditions) == 0 {
-		return "", false, false, nil
+	default:
+		if list, hashes := placeholderList(3, deviceHashes); list != "" {
+			args := append([]any{s.tenantID, s.regionID}, hashes...)
+			if id, found, err := lookup(devicePrefix+`COALESCE(mac_hmac, hostname_hmac, ip_hmac) IN (`+list+`)`+deviceOrder, args...); err != nil || found {
+				return id, found, false, err
+			}
+			if id, found, err := lookup(devicePrefix+`COALESCE(mac_hmac_previous, hostname_hmac_previous, ip_hmac_previous) IN (`+list+`)`+deviceOrder, args...); err != nil || found {
+				return id, found, false, err
+			}
+		}
 	}
 	allHashes := make([][]byte, 0, len(macHashes)+len(deviceHashes))
 	allHashes = append(allHashes, macHashes...)
 	allHashes = append(allHashes, deviceHashes...)
-	aliasExpr := "false"
-	if list := placeholderList(allHashes); list != "" {
-		aliasExpr = `EXISTS (SELECT 1 FROM device_merge_history m
-			WHERE m.tenant_id = $1 AND m.region_id = $2 AND m.target_device_id = device.id
-			  AND m.status = 'MERGED' AND m.source_hash IN (` + list + `))`
-	}
-	query := `SELECT id, (` + aliasExpr + `) AS via_alias FROM device
-		WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
-		  AND ((` + strings.Join(conditions, " OR ") + `) OR ` + aliasExpr + `)
-		ORDER BY via_alias ASC, last_seen DESC NULLS LAST, id LIMIT 1`
-	var id string
-	var viaAlias bool
-	err := tx.QueryRow(ctx, query, args...).Scan(&id, &viaAlias)
-	if errors.Is(err, pgx.ErrNoRows) {
+	list, hashes := placeholderList(3, allHashes)
+	if list == "" {
 		return "", false, false, nil
 	}
-	if err != nil {
-		return "", false, false, fmt.Errorf("pipeline: find existing device: %w", err)
+	aliasQuery := `SELECT d.id FROM device_merge_history m
+		JOIN device d ON d.id = m.target_device_id
+		 AND d.tenant_id = m.tenant_id AND d.region_id = m.region_id AND d.deleted_at IS NULL
+		WHERE m.tenant_id = $1 AND m.region_id = $2 AND m.status = 'MERGED'
+		  AND m.source_hash IN (` + list + `)
+		ORDER BY d.last_seen DESC NULLS LAST, d.id LIMIT 1`
+	args := append([]any{s.tenantID, s.regionID}, hashes...)
+	if id, found, err := lookup(aliasQuery, args...); err != nil || found {
+		return id, found, true, err
 	}
-	return id, true, viaAlias, nil
+	return "", false, false, nil
+}
+
+func placeholderList(start int, hashes [][]byte) (string, []any) {
+	placeholders := make([]string, len(hashes))
+	args := make([]any, 0, len(hashes))
+	for index, hash := range hashes {
+		placeholders[index] = fmt.Sprintf("$%d", start+index)
+		args = append(args, hash)
+	}
+	return strings.Join(placeholders, ","), args
 }
 
 func (s *PostgresEventSink) encrypt(ctx context.Context, value string) ([]byte, error) {
