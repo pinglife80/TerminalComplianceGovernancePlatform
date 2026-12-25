@@ -139,6 +139,15 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 	if command.Approval.State == ApprovalRejected || command.Approval.State == ApprovalExpired {
 		return command, true, nil
 	}
+	if command.State.Terminal() {
+		// 同一 command_id 已终态（例如突发复用既有终端）：跳过重复领取与回读，只保证终态审计幂等存在。
+		if p.audit != nil {
+			if err := p.audit.RecordCommand(ctx, command); err != nil {
+				return command, true, err
+			}
+		}
+		return command, true, nil
+	}
 	if command.Approval.State == ApprovalApproved && !command.Executable(now) {
 		return command, true, nil
 	}

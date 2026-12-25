@@ -2,7 +2,7 @@
 """M3-09 合成负载生成器：10,000 终端稳态 + 3 倍突发 + 可选长稳周期。
 
 与 M1/M2 性能基线使用同一身份派生与 Syslog/HTTP Pull 入口格式，仅生成
-合成设备标识与文档保留 IP（192.0.2.0/24），不包含真实终端信息。
+合成设备标识与 RFC 2544 基准测试保留 IPv4 段（198.18.0.0/15），每终端唯一地址，不包含真实终端信息。
 """
 import argparse
 import csv
@@ -37,7 +37,9 @@ def synthetic_mac(index: int) -> str:
 
 
 def reserved_ip(index: int) -> str:
-    return f"192.0.2.{(index % 250) + 1}"
+    # 使用 RFC 2544 基准测试保留段（198.18.0.0/15），保证 10,000 个合成终端 IP 唯一，避免共享 IP 触发身份冲突风暴与身份漂移污染性能基线。
+    value = index + 1
+    return f"198.18.{(value >> 8) & 0xff}.{value & 0xff}"
 
 
 def build_schedule(args) -> list[dict]:

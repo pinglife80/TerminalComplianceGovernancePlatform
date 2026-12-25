@@ -51,44 +51,59 @@ func (s *PostgresStore) SaveResult(ctx context.Context, result Result) (bool, Re
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if err := setRLSScope(ctx, tx, result.TenantID, result.RegionID); err != nil {
-		return false, result, err
+	window := s.riskWindow
+	if window <= 0 {
+		window = DefaultRiskWindow
 	}
 	if result.Verdict == VerdictFail {
-		if err := lockRiskWindowTx(ctx, tx, result); err != nil {
-			return false, result, err
-		}
-		window := s.riskWindow
-		if window <= 0 {
-			window = DefaultRiskWindow
+		// 同一事务内设置 RLS 作用域并按设备加咨询锁，避免并发事件漏算风险窗口贡献。
+		if _, err := tx.Exec(ctx, `SELECT set_config('tcgp.tenant_id', $1, true),
+			set_config('tcgp.region_id', $2, true),
+			pg_advisory_xact_lock(hashtext($3), hashtext($4))`,
+			result.TenantID, result.RegionID, result.TenantID+"|"+result.RegionID,
+			result.DeviceIDHash); err != nil {
+			return false, result, fmt.Errorf("detection: set result scope and lock risk window: %w", err)
 		}
 		history, err := loadRiskHistoryTx(ctx, tx, result, deviceIDHash, window)
 		if err != nil {
 			return false, result, err
 		}
 		enrichRisk(&result, history, window)
+	} else if err := setRLSScope(ctx, tx, result.TenantID, result.RegionID); err != nil {
+		return false, result, err
 	}
 	artifacts, err := buildResultArtifacts(result)
 	if err != nil {
 		return false, result, err
 	}
+	// 结果与 Outbox 合并为单条语句，减少每事件往返与提交开销；冲突时 CTE 不返回行，Outbox 也不会写入。
 	command, err := tx.Exec(ctx, `
-		INSERT INTO compliance_result (
-			result_id, tenant_id, region_id, device_id, device_id_hash,
-			event_id, rule_id, rule_version, verdict, risk_level,
-			matched_evidence, evidence_schema_version, evaluated_at,
-			cost_ms, device_id_hash_previous, risk_score, risk_contribution
-		) VALUES (
-			$1, $2, $3, NULL, $4,
-			$5, $6, $7, $8, $9,
-			$10, 1, $11,
-			$12, $13, $14, $15
+		WITH saved AS (
+			INSERT INTO compliance_result (
+				result_id, tenant_id, region_id, device_id, device_id_hash,
+				event_id, rule_id, rule_version, verdict, risk_level,
+				matched_evidence, evidence_schema_version, evaluated_at,
+				cost_ms, device_id_hash_previous, risk_score, risk_contribution
+			) VALUES (
+				$1, $2, $3, NULL, $4,
+				$5, $6, $7, $8, $9,
+				$10, 1, $11,
+				$12, $13, $14, $15
+			)
+			ON CONFLICT (tenant_id, region_id, result_id) DO NOTHING
+			RETURNING result_id
 		)
-		ON CONFLICT (tenant_id, region_id, result_id) DO NOTHING`,
+		INSERT INTO outbox (
+			tenant_id, region_id, aggregate_type, aggregate_id, event_type,
+			payload, headers, idempotency_key
+		)
+		SELECT $2, $3, 'compliance_result', result_id, $16, $17, $18, result_id
+		FROM saved`,
 		result.ResultID, result.TenantID, result.RegionID, artifacts.deviceIDHash,
 		result.EventID, result.RuleID, result.RuleVersion, result.Verdict, result.RiskLevel,
 		artifacts.matchedEvidence, result.EvaluatedAt, result.CostMs,
-		nullableHash(artifacts.previousDeviceIDHash), result.RiskScore, result.riskContribution)
+		nullableHash(artifacts.previousDeviceIDHash), result.RiskScore, result.riskContribution,
+		EventType, artifacts.payload, artifacts.headers)
 	if err != nil {
 		return false, result, fmt.Errorf("detection: insert compliance result: %w", err)
 	}
@@ -98,29 +113,10 @@ func (s *PostgresStore) SaveResult(ctx context.Context, result Result) (bool, Re
 		}
 		return false, result, nil
 	}
-
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO outbox (
-			tenant_id, region_id, aggregate_type, aggregate_id, event_type,
-			payload, headers, idempotency_key
-		) VALUES ($1, $2, 'compliance_result', $3, $4, $5, $6, $3)`,
-		result.TenantID, result.RegionID, result.ResultID, EventType,
-		artifacts.payload, artifacts.headers); err != nil {
-		return false, result, fmt.Errorf("detection: insert compliance result outbox: %w", err)
-	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, result, fmt.Errorf("detection: commit compliance result: %w", err)
 	}
 	return true, result, nil
-}
-
-// lockRiskWindowTx 串行化同一设备的风险累计写事务，避免并发事件遗漏窗口贡献。
-func lockRiskWindowTx(ctx context.Context, tx pgx.Tx, result Result) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
-		result.TenantID+"|"+result.RegionID, result.DeviceIDHash); err != nil {
-		return fmt.Errorf("detection: lock risk window: %w", err)
-	}
-	return nil
 }
 
 // loadRiskHistoryTx 读取同设备在评估窗口内的历史 FAIL 结果（同规则去重由累计算法处理）。
