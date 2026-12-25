@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### 新功能
+
+* **m3:** 补齐 M3 治理运营、自治对账与审计门户能力 ([#260](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/260)) ([d26996b](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/d26996b2ebafd2e8024647f6a2e340cc1c43493d))
+* **m3:** 补齐 M3 系统设计开发态功能并统一验收口径 ([#268](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/268)) ([3331c7b](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/3331c7b3e853c0ea003cf8e524a532d7b920c953)), refs [#266](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/266)
+
+
+### 修复
+
+* **perf:** 为审计链去重查询补充索引 ([#276](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/276)) ([add38cd](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/add38cda9fc1c6d3070652a98d98942771c49eb0)), refs [#275](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/275)
+* **perf:** 为设备身份查询补充索引 ([#274](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/274)) ([31369f4](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/31369f4ecf0208cc1d5deca9d5e3a65298f02ba8)), refs [#273](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/273)
+* **perf:** 修复 ip:hostname 身份匹配并优化事件入库热路径 ([#278](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/278)) ([a2f4131](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/a2f41314305d7407bfa097231a6b5d39f4f1b224)), refs [#277](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/277)
+* **perf:** 收敛 10k 终端长稳态的审计去重与终态核对扫描 ([#280](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/280)) ([073f361](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/073f3619602c5e50734c0a621fd6eb5978491f75)), refs [#279](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/279)
+* **perf:** 设备身份查询按主键拆分索引路径并即时写终态审计 ([#282](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/282)) ([2f324b0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/2f324b0cc294c7e08d63d3c11354d2426f833a37)), refs [#281](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/281)
+* **perf:** 隔离 M3-09 基线中的非目标后台任务 ([#272](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/272)) ([894c106](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/894c106df82791d27021b88b07606d2244b3e57f)), refs [#253](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/253)
+
 ## [0.7.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.6.1...v0.7.0) (2026-12-23)
 
 
