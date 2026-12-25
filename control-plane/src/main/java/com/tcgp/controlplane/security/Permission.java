@@ -34,6 +34,8 @@ public enum Permission {
     REGION_WRITE("region", "write"),
     CONFIG_READ("config", "read"),
     CONFIG_WRITE("config", "write"),
+    MODEL_READ("model", "read"),
+    MODEL_WRITE("model", "write"),
     DATASOURCE_READ("datasource", "read"),
     DATASOURCE_WRITE("datasource", "write"),
     TASK_READ("task", "read"),

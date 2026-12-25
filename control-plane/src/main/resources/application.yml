@@ -117,6 +117,9 @@ tcgp:
   compliance:
     # M4-03 合规标准库：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${COMPLIANCE_STORE:postgres}
+  model:
+    # M4-02 模型治理：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${MODEL_STORE:postgres}
   report:
     # M3-08 报表与订阅：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${REPORT_STORE:postgres}

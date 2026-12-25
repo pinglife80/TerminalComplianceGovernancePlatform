@@ -25,6 +25,7 @@ import (
 	"github.com/tcgp/data-plane/internal/alerting"
 	"github.com/tcgp/data-plane/internal/auditarchive"
 	"github.com/tcgp/data-plane/internal/autonomy"
+	"github.com/tcgp/data-plane/internal/behavior"
 	"github.com/tcgp/data-plane/internal/config"
 	"github.com/tcgp/data-plane/internal/datasource"
 	"github.com/tcgp/data-plane/internal/detection"
@@ -140,7 +141,23 @@ func main() {
 	if dedupErr != nil {
 		log.Fatalf("configure ingest event dedup: %v", dedupErr)
 	}
-	processor, detectionStats, detectionRuntime, detectionEngine, outboxRelay, closeSink, err := buildProcessor(cfg, pool, l3Cipher, deriver, fingerprintService, normalizationRegistry, errorPolicyCache, limitCache, ingestDedup, emergencyGuard.Shedding)
+	var behaviorMonitor *behavior.Monitor
+	var behaviorObserver pipeline.EventObserver
+	if strings.TrimSpace(cfg.Behavior.URL) != "" {
+		behaviorMonitor = behavior.NewMonitor(behavior.Options{
+			URL:           cfg.Behavior.URL,
+			ModelName:     cfg.Behavior.ModelName,
+			Timeout:       cfg.Behavior.Timeout,
+			BatchSize:     cfg.Behavior.BatchSize,
+			FlushInterval: cfg.Behavior.FlushInterval,
+			MaxBuffered:   cfg.Behavior.MaxBuffered,
+			Logger:        log.Default(),
+			TenantID:      cfg.Detection.TenantID,
+			RegionID:      cfg.RegionID,
+		})
+		behaviorObserver = behaviorMonitor
+	}
+	processor, detectionStats, detectionRuntime, detectionEngine, outboxRelay, closeSink, err := buildProcessor(cfg, pool, l3Cipher, deriver, fingerprintService, normalizationRegistry, errorPolicyCache, limitCache, ingestDedup, emergencyGuard.Shedding, behaviorObserver)
 	if err != nil {
 		log.Fatalf("build ingest pipeline: %v", err)
 	}
@@ -276,6 +293,17 @@ func main() {
 		processor.Stats().Snapshot, platformSnapshot)
 	if err != nil {
 		log.Fatalf("build alerting runtime: %v", err)
+	}
+	if behaviorMonitor != nil && alertRuntime != nil {
+		behaviorMonitor.SetAlertSink(&behaviorAlertSink{
+			service:  alertRuntime.service,
+			tenantID: cfg.Detection.TenantID,
+			regionID: cfg.RegionID,
+		})
+		start("behavior-monitor", behaviorMonitor.Run)
+		log.Printf("behavior baseline monitor enabled url=%s model=%s timeout=%s batchSize=%d flushInterval=%s",
+			cfg.Behavior.URL, cfg.Behavior.ModelName, cfg.Behavior.Timeout,
+			cfg.Behavior.BatchSize, cfg.Behavior.FlushInterval)
 	}
 	var admissionHandler http.Handler
 	var admissionAdapter enforcement.Adapter
@@ -1942,7 +1970,7 @@ func isUUID(value string) bool {
 	return true
 }
 
-func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.EnvelopeService, deriver *identity.Deriver, fingerprintService *fingerprint.Service, normalizationRegistry *normalize.Registry, errorPolicies ingest.ErrorPolicyResolver, limitResolver ingest.LimitResolver, dedup ingest.Deduplicator, shedding func() bool) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.Engine, *detection.PostgresOutboxRelay, func() error, error) {
+func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.EnvelopeService, deriver *identity.Deriver, fingerprintService *fingerprint.Service, normalizationRegistry *normalize.Registry, errorPolicies ingest.ErrorPolicyResolver, limitResolver ingest.LimitResolver, dedup ingest.Deduplicator, shedding func() bool, observer pipeline.EventObserver) (*pipeline.Processor, *detection.Stats, *detection.Runtime, *detection.Engine, *detection.PostgresOutboxRelay, func() error, error) {
 	stats := ingest.NewStats()
 	deadLetters := ingest.NewMemoryDeadLetterQueue(cfg.Ingest.DeadLetterSize, cfg.Ingest.MaxSampleBytes)
 
@@ -2088,8 +2116,45 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 		ErrorPolicies: errorPolicies,
 		Dedup:         dedup,
 		Shedding:      shedding,
+		Observer:      observer,
 	})
 	return processor, detectionStats, detectionRuntime, detectionEngine, outboxRelay, closeAll, nil
+}
+
+// behaviorAlertSink 将行为基线异常写入告警中心（FR-AI-04：仅告警与审计，不产生自动阻断动作）。
+type behaviorAlertSink struct {
+	service  *alerting.Service
+	tenantID string
+	regionID string
+}
+
+func (s *behaviorAlertSink) RecordAlert(ctx context.Context, alert behavior.AnomalyAlert) error {
+	if s == nil || s.service == nil {
+		return nil
+	}
+	topFeature := ""
+	if len(alert.Contributions) > 0 {
+		topFeature = fmt.Sprintf(" top=%s:%.3f", alert.Contributions[0].Feature, alert.Contributions[0].Deviation)
+	}
+	message := fmt.Sprintf(
+		"行为基线异常（仅告警，不自动阻断）model=%s@v%d score=%.3f threshold=%.3f group=%s%s",
+		alert.ModelName, alert.ModelVersion, alert.Score, alert.Threshold, alert.DeviceGroup, topFeature)
+	_, err := s.service.Record(ctx, alerting.Scope{TenantID: s.tenantID, RegionID: s.regionID}, alerting.AlertInput{
+		Source:       alerting.SourcePlatform,
+		Kind:         "BEHAVIOR_ANOMALY",
+		Level:        alerting.LevelHigh,
+		Title:        "行为基线异常（仅告警）",
+		Message:      message,
+		DeviceIDHash: alert.DeviceIDHash,
+		RuleID:       "MODEL:" + alert.ModelName,
+		DedupKey:     "behavior:" + alert.DeviceIDHash + ":" + alert.ModelName,
+		SourceKey: fmt.Sprintf("behavior:%s:%s:%d",
+			alert.DeviceIDHash, alert.ModelName, alert.ObservedAt.Unix()),
+		OccurredAt: alert.ObservedAt,
+		Actor:      "behavior-baseline",
+		TraceID:    alert.TraceID,
+	})
+	return err
 }
 
 type autonomyAuditSink struct {
