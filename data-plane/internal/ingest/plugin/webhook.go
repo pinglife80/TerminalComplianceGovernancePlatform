@@ -3,11 +3,13 @@ package plugin
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,6 +26,7 @@ type webhookPluginConfig struct {
 	SourceType   string
 	Token        string
 	MaxBodyBytes int64
+	TLS          adapterTLSConfig
 }
 
 func parseWebhookPluginConfig(cfg map[string]any) (webhookPluginConfig, error) {
@@ -67,6 +70,9 @@ func parseWebhookPluginConfig(cfg map[string]any) (webhookPluginConfig, error) {
 		return config, errors.New("webhook plugin: maxBodyBytes must be between 1024 and 8388608")
 	}
 	config.MaxBodyBytes = int64(maxBody)
+	if config.TLS, err = parseAdapterTLSConfig(cfg, "webhook"); err != nil {
+		return config, err
+	}
 	return config, nil
 }
 
@@ -159,6 +165,17 @@ func (p *WebhookPlugin) Start(ctx context.Context, handler ingest.Handler) error
 		p.mu.Unlock()
 		mux := http.NewServeMux()
 		mux.HandleFunc(cfg.Path, p.webhookHandler(cfg, handler))
+		tlsConfig, err := cfg.TLS.ServerConfig(p.logger)
+		if err != nil {
+			return err
+		}
+		listener, err := net.Listen("tcp", cfg.Addr)
+		if err != nil {
+			return err
+		}
+		if tlsConfig != nil {
+			listener = tls.NewListener(listener, tlsConfig)
+		}
 		server := &http.Server{
 			Addr:              cfg.Addr,
 			Handler:           mux,
@@ -169,7 +186,7 @@ func (p *WebhookPlugin) Start(ctx context.Context, handler ingest.Handler) error
 		}
 		errCh := make(chan error, 1)
 		go func() {
-			if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- err
 			}
 		}()

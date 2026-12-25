@@ -198,6 +198,7 @@ services:
       INGEST_PROMETHEUS_WRITE_TOKEN: local-demo-prometheus-remote-write-token-0123456789
       INGEST_PROMETHEUS_WRITE_SOURCE_ID: prometheus-compose
       INGEST_OTEL_ADDR: ":4318"
+      INGEST_OTEL_GRPC_ADDR: ":4317"
       INGEST_OTEL_TOKEN: local-demo-otel-http-token-0123456789
       INGEST_OTEL_SOURCE_ID: otel-compose
       INGEST_INFLUX_ADDR: ":19093"

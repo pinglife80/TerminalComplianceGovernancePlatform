@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ type fluentForwardPluginConfig struct {
 	SourceType    string
 	MaxFrameBytes int
 	ReadTimeout   time.Duration
+	TLS           adapterTLSConfig
 }
 
 func parseFluentForwardPluginConfig(cfg map[string]any) (fluentForwardPluginConfig, error) {
@@ -59,6 +61,9 @@ func parseFluentForwardPluginConfig(cfg map[string]any) (fluentForwardPluginConf
 	}
 	if config.ReadTimeout <= 0 {
 		return config, errors.New("fluent_forward plugin: readTimeout must be positive")
+	}
+	if config.TLS, err = parseAdapterTLSConfig(cfg, "fluent_forward"); err != nil {
+		return config, err
 	}
 	return config, nil
 }
@@ -153,6 +158,14 @@ func (p *FluentForwardPlugin) Start(ctx context.Context, handler ingest.Handler)
 		listener, err := net.Listen("tcp", cfg.Addr)
 		if err != nil {
 			return err
+		}
+		tlsConfig, err := cfg.TLS.ServerConfig(p.logger)
+		if err != nil {
+			_ = listener.Close()
+			return err
+		}
+		if tlsConfig != nil {
+			listener = tls.NewListener(listener, tlsConfig)
 		}
 		runCtx, cancel := context.WithCancel(ctx)
 		var connectionsMu sync.Mutex

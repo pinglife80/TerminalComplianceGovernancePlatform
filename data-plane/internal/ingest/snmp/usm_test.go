@@ -3,6 +3,7 @@ package snmp
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/des"
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/sha1"
@@ -41,8 +42,12 @@ func usmTestHash(name string) func() hash.Hash {
 		return md5.New
 	case AuthProtocolSHA:
 		return sha1.New
+	case AuthProtocolSHA224:
+		return sha256.New224
 	case AuthProtocolSHA256:
 		return sha256.New
+	case AuthProtocolSHA384:
+		return sha512.New384
 	default:
 		return sha512.New
 	}
@@ -61,16 +66,55 @@ func buildUSMPacket(t *testing.T, packetOptions usmPacketOptions) []byte {
 	}
 	if packetOptions.flags&0x02 != 0 {
 		key := localizedKey(usmTestHash(packetOptions.authProtocol), packetOptions.privPassphrase, packetOptions.engineID)
-		block, err := aes.NewCipher(key[:aes.BlockSize])
+		privacyProtocol, err := NormalizePrivProtocol(packetOptions.privProtocol)
 		if err != nil {
-			t.Fatalf("init AES for test packet: %v", err)
+			t.Fatalf("normalize test priv protocol: %v", err)
 		}
-		iv := make([]byte, aes.BlockSize)
-		binary.BigEndian.PutUint32(iv[0:4], uint32(packetOptions.engineBoots))
-		binary.BigEndian.PutUint32(iv[4:8], uint32(packetOptions.engineTime))
-		copy(iv[8:16], salt)
-		ciphertext := make([]byte, len(scoped))
-		cipher.NewCFBEncrypter(block, iv).XORKeyStream(ciphertext, scoped)
+		var ciphertext []byte
+		switch privacyProtocol {
+		case PrivProtocolAES:
+			block, err := aes.NewCipher(key[:aes.BlockSize])
+			if err != nil {
+				t.Fatalf("init AES for test packet: %v", err)
+			}
+			iv := make([]byte, aes.BlockSize)
+			binary.BigEndian.PutUint32(iv[0:4], uint32(packetOptions.engineBoots))
+			binary.BigEndian.PutUint32(iv[4:8], uint32(packetOptions.engineTime))
+			copy(iv[8:16], salt)
+			ciphertext = make([]byte, len(scoped))
+			cipher.NewCFBEncrypter(block, iv).XORKeyStream(ciphertext, scoped)
+		case PrivProtocolDES, PrivProtocol3DES:
+			padded := append([]byte(nil), scoped...)
+			if remainder := len(padded) % des.BlockSize; remainder != 0 {
+				padded = append(padded, make([]byte, des.BlockSize-remainder)...)
+			}
+			var block cipher.Block
+			var preIV []byte
+			if privacyProtocol == PrivProtocolDES {
+				if len(key) < 16 {
+					t.Fatalf("DES key too short: %d", len(key))
+				}
+				block, err = des.NewCipher(key[:8])
+				preIV = key[8:16]
+			} else {
+				if len(key) < 32 {
+					t.Fatalf("3DES key too short: %d", len(key))
+				}
+				block, err = des.NewTripleDESCipher(key[:24])
+				preIV = key[24:32]
+			}
+			if err != nil {
+				t.Fatalf("init %s for test packet: %v", privacyProtocol, err)
+			}
+			iv := make([]byte, des.BlockSize)
+			for index := 0; index < des.BlockSize; index++ {
+				iv[index] = preIV[index] ^ salt[index]
+			}
+			ciphertext = make([]byte, len(padded))
+			cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, padded)
+		default:
+			t.Fatalf("unsupported test priv protocol %q", privacyProtocol)
+		}
 		messageData = berTLV(berTagOctetString, ciphertext)
 	}
 	authParams := packetOptions.authOverride
@@ -138,7 +182,9 @@ func TestUSMLocalizedKeyVectors_STD_ING_01(t *testing.T) {
 func TestNormalizeUSMProtocols_STD_ING_01(t *testing.T) {
 	authCases := map[string]string{
 		"": AuthProtocolSHA, "sha": AuthProtocolSHA, "SHA1": AuthProtocolSHA, " md5 ": AuthProtocolMD5,
-		"SHA-256": AuthProtocolSHA256, "sha512": AuthProtocolSHA512,
+		"SHA-224": AuthProtocolSHA224, "sha224": AuthProtocolSHA224,
+		"SHA-256": AuthProtocolSHA256, "SHA-384": AuthProtocolSHA384, "sha384": AuthProtocolSHA384,
+		"sha512": AuthProtocolSHA512,
 	}
 	for input, expected := range authCases {
 		got, err := NormalizeAuthProtocol(input)
@@ -149,14 +195,18 @@ func TestNormalizeUSMProtocols_STD_ING_01(t *testing.T) {
 	if _, err := NormalizeAuthProtocol("DES"); err == nil {
 		t.Fatal("unsupported auth protocol must be rejected")
 	}
-	privCases := map[string]string{"": PrivProtocolAES, "aes": PrivProtocolAES, "AES128": PrivProtocolAES}
+	privCases := map[string]string{
+		"": PrivProtocolAES, "aes": PrivProtocolAES, "AES128": PrivProtocolAES,
+		"DES": PrivProtocolDES, "des": PrivProtocolDES,
+		"3DES": PrivProtocol3DES, "DES3": PrivProtocol3DES, "TRIPLE-DES": PrivProtocol3DES,
+	}
 	for input, expected := range privCases {
 		got, err := NormalizePrivProtocol(input)
 		if err != nil || got != expected {
 			t.Fatalf("NormalizePrivProtocol(%q)=%q err=%v, want %q", input, got, err, expected)
 		}
 	}
-	if _, err := NormalizePrivProtocol("DES"); err == nil {
+	if _, err := NormalizePrivProtocol("AES256"); err == nil {
 		t.Fatal("unsupported priv protocol must be rejected")
 	}
 }
@@ -164,7 +214,7 @@ func TestNormalizeUSMProtocols_STD_ING_01(t *testing.T) {
 func TestParseTrapSecuredV3AuthNoPriv_STD_ING_01(t *testing.T) {
 	received := time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC)
 	engineID := []byte("engine-1")
-	for _, protocol := range []string{AuthProtocolMD5, AuthProtocolSHA, AuthProtocolSHA256, AuthProtocolSHA512} {
+	for _, protocol := range []string{AuthProtocolMD5, AuthProtocolSHA, AuthProtocolSHA224, AuthProtocolSHA256, AuthProtocolSHA384, AuthProtocolSHA512} {
 		packet := buildUSMPacket(t, usmPacketOptions{
 			flags: 0x01, user: "trapuser", authProtocol: protocol, authPassphrase: "authpass123",
 			engineID: engineID, engineBoots: 3, engineTime: 120,
@@ -286,6 +336,51 @@ func TestParseTrapSecuredV3AuthPriv_STD_ING_01(t *testing.T) {
 	})
 	if _, err := ParseTrapSecured(badAuthParams, nil, received, authNoPrivSecurity); err == nil {
 		t.Fatal("invalid auth parameter length must be rejected")
+	}
+}
+
+func TestParseTrapSecuredV3AuthPrivDesAndSha2_STD_ING_01(t *testing.T) {
+	received := time.Date(2026, 12, 25, 9, 15, 0, 0, time.UTC)
+	engineID := []byte("engine-priv-des-1")
+	cases := []struct {
+		name string
+		auth string
+		priv string
+	}{
+		{"SHA224-DES", AuthProtocolSHA224, PrivProtocolDES},
+		{"SHA384-3DES", AuthProtocolSHA384, PrivProtocol3DES},
+		{"SHA256-DES", AuthProtocolSHA256, PrivProtocolDES},
+		{"SHA512-3DES", AuthProtocolSHA512, PrivProtocol3DES},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			security := Security{
+				V3User: "privuser", V3AuthProtocol: item.auth, V3AuthPassphrase: "authpass123",
+				V3PrivProtocol: item.priv, V3PrivPassphrase: "privpass123",
+			}
+			packet := buildUSMPacket(t, usmPacketOptions{
+				flags: 0x03, user: "privuser", authProtocol: item.auth, authPassphrase: "authpass123",
+				privProtocol: item.priv, privPassphrase: "privpass123",
+				engineID: engineID, engineBoots: 6, engineTime: 42,
+			})
+			message, err := ParseTrapSecured(packet, net.ParseIP("192.0.2.62"), received, security)
+			if err != nil {
+				t.Fatalf("%s parse authPriv: %v", item.name, err)
+			}
+			if !message.Authenticated || !message.Encrypted || message.Record["snmp.sys_name"] != "Switch-1" {
+				t.Fatalf("%s unexpected message: %+v", item.name, message)
+			}
+			wrongPriv := security
+			wrongPriv.V3PrivPassphrase = "wrongpriv123"
+			if _, err := ParseTrapSecured(packet, nil, received, wrongPriv); err == nil {
+				t.Fatalf("%s wrong priv passphrase must be rejected", item.name)
+			}
+			wrongAuth := security
+			wrongAuth.V3AuthPassphrase = "wrongauth123"
+			if _, err := ParseTrapSecured(packet, nil, received, wrongAuth); err == nil {
+				t.Fatalf("%s wrong auth passphrase must be rejected", item.name)
+			}
+		})
 	}
 }
 

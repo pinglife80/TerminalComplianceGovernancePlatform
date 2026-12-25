@@ -63,6 +63,9 @@ func parseWriteRequest(raw []byte) ([]Sample, error) {
 			}
 			samples = append(samples, series...)
 		default:
+			if number == 4 || number == 5 {
+				return nil, errors.New("prometheus: remote write v2 request requires v2 content-type or version header")
+			}
 			consumed := protowire.ConsumeFieldValue(number, wireType, raw)
 			if consumed < 0 {
 				return nil, protowire.ParseError(consumed)

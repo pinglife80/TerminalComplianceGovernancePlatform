@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,6 +25,7 @@ type influxWritePluginConfig struct {
 	SourceID     string
 	SourceType   string
 	MaxBodyBytes int64
+	TLS          adapterTLSConfig
 }
 
 func parseInfluxWritePluginConfig(cfg map[string]any) (influxWritePluginConfig, error) {
@@ -67,6 +69,9 @@ func parseInfluxWritePluginConfig(cfg map[string]any) (influxWritePluginConfig, 
 		return config, errors.New("influx_write plugin: maxBodyBytes must be between 1024 and 16777216")
 	}
 	config.MaxBodyBytes = int64(maxBody)
+	if config.TLS, err = parseAdapterTLSConfig(cfg, "influx_write"); err != nil {
+		return config, err
+	}
 	return config, nil
 }
 
@@ -166,6 +171,17 @@ func (p *InfluxWritePlugin) Start(ctx context.Context, handler ingest.Handler) e
 			registered[path] = true
 			mux.HandleFunc(path, handlerFunc)
 		}
+		tlsConfig, err := cfg.TLS.ServerConfig(p.logger)
+		if err != nil {
+			return err
+		}
+		listener, err := net.Listen("tcp", cfg.Addr)
+		if err != nil {
+			return err
+		}
+		if tlsConfig != nil {
+			listener = tls.NewListener(listener, tlsConfig)
+		}
 		server := &http.Server{
 			Addr:              cfg.Addr,
 			Handler:           mux,
@@ -176,7 +192,7 @@ func (p *InfluxWritePlugin) Start(ctx context.Context, handler ingest.Handler) e
 		}
 		errCh := make(chan error, 1)
 		go func() {
-			if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- err
 			}
 		}()

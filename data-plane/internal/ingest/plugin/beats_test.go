@@ -180,16 +180,15 @@ func TestBeatsPluginFramesAckAndHotUpdate_STD_ING_05(t *testing.T) {
 	if _, err := conn.Write(stream); err != nil {
 		t.Fatalf("write beats frames: %v", err)
 	}
-	for _, sequence := range []uint32{1, 2, 3, 4} {
-		expected := beats.EncodeAck(sequence)
-		buffer := make([]byte, len(expected))
-		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-		if _, err := io.ReadFull(conn, buffer); err != nil {
-			t.Fatalf("read ack %d: %v", sequence, err)
-		}
-		if !bytes.Equal(buffer, expected) {
-			t.Fatalf("ack mismatch for %d: got %x want %x", sequence, buffer, expected)
-		}
+	// 窗口批量确认：4 帧在同一窗口内只回写最后序号 ACK（超时刷新）。
+	expected := beats.EncodeAck(4)
+	ackBuffer := make([]byte, len(expected))
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := io.ReadFull(conn, ackBuffer); err != nil {
+		t.Fatalf("read batched ack 4: %v", err)
+	}
+	if !bytes.Equal(ackBuffer, expected) {
+		t.Fatalf("ack mismatch: got %x want %x", ackBuffer, expected)
 	}
 	_ = conn.Close()
 

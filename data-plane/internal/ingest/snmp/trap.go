@@ -48,7 +48,7 @@ func ParseTrap(packet []byte, remote net.IP, receivedAt time.Time) (Message, err
 }
 
 // ParseTrapSecured 解析并校验 SNMP 报文：v1/v2c 常量时间比对团体字，v3 校验用户名并按配置执行
-// USM authNoPriv（HMAC-MD5/SHA/SHA256/SHA512）或 authPriv（AES-128-CFB）认证与解密。
+// USM authNoPriv（HMAC-MD5/SHA/SHA224/SHA256/SHA384/SHA512）或 authPriv（AES-128-CFB/DES-CBC/3DES-CBC）认证与解密。
 func ParseTrapSecured(packet []byte, remote net.IP, receivedAt time.Time, security Security) (Message, error) {
 	return parseTrap(packet, remote, receivedAt, &security)
 }
@@ -226,7 +226,10 @@ func parseTrap(packet []byte, remote net.IP, receivedAt time.Time, security *Sec
 					return Message{}, err
 				}
 				if scopedEnd != len(plaintext) {
-					return Message{}, errors.New("snmp: trailing bytes after v3 scoped PDU")
+					padding := plaintext[scopedEnd:]
+					if !usmPrivacyAllowsPadding(*security) || len(padding) >= 8 || !allZeroBytes(padding) {
+						return Message{}, errors.New("snmp: trailing bytes after v3 scoped PDU")
+					}
 				}
 				contextName, pdu, err = parseScopedPDU(scoped)
 				if err != nil {
@@ -280,6 +283,15 @@ func parseTrap(packet []byte, remote net.IP, receivedAt time.Time, security *Sec
 		EngineID: engineID, EngineBoots: engineBoots, EngineTime: engineTime,
 		Authenticated: authenticated, Encrypted: encrypted, Record: record,
 	}, nil
+}
+
+func allZeroBytes(data []byte) bool {
+	for _, value := range data {
+		if value != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func parseScopedPDU(messageData berValue) (string, berValue, error) {
