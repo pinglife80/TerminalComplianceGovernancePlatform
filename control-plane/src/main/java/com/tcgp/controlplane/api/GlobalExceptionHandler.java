@@ -277,6 +277,36 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(422).body(error);
     }
 
+    @ExceptionHandler(com.tcgp.controlplane.compliance.ComplianceExceptions.NotFound.class)
+    public ResponseEntity<ApiError> handleComplianceNotFound(
+            com.tcgp.controlplane.compliance.ComplianceExceptions.NotFound ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("RES_404", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.compliance.ComplianceExceptions.Conflict.class)
+    public ResponseEntity<ApiError> handleComplianceConflict(
+            com.tcgp.controlplane.compliance.ComplianceExceptions.Conflict ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT_409", ex.getMessage(), requestId, false));
+    }
+
+    @ExceptionHandler(com.tcgp.controlplane.compliance.ComplianceExceptions.Validation.class)
+    public ResponseEntity<ApiError> handleComplianceValidation(
+            com.tcgp.controlplane.compliance.ComplianceExceptions.Validation ex,
+            HttpServletRequest request) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String requestId = context != null ? context.requestId() : headerOrNull(request, "X-Request-Id");
+        return ResponseEntity.status(422)
+                .body(new ApiError("VAL_422", ex.getMessage(), ex.details(), requestId, false));
+    }
+
     private static String headerOrNull(HttpServletRequest request, String name) {
         String value = request.getHeader(name);
         if (value == null || value.isBlank()) {
