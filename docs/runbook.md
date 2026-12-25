@@ -1393,6 +1393,16 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 本地验证：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`；`cd frontend && pnpm test:e2e:states`（含 axe 无障碍与门户语言/时区/配置面板用例）；`cd control-plane && mvn -B test -Dtest=PortalControllerIntegrationTest,PostgresPortalConfigStoreIntegrationTest,EventStreamControllerIntegrationTest,ControllerOpenApiContractTest`；`bash scripts/release/test-migrations.sh`；`make contract-check`、`make verify-strict`、`python3 scripts/check_docs.py`。
 - 边界：开发态验证门户品牌/主题/文案配置、SSE 实时推送与断线降级、UTC/时区与中英文切换（门户外壳、导航、页面标题、登录页、系统设置门户面板、实时状态及可配置文案）；业务明细表格内部逐字段多语言词典不在本次范围，由 M5 全量符合性验收核对是否补齐；生产环境门户验收、真实 IdP/浏览器兼容矩阵与外部门户评审归 M6-08。
 
+### 4.60 成本模型与优化清单（M4-06、NFR-COST-01、系统设计 §10.1/§12.2）
+
+- 模型与脚本：`scripts/release/cost_model.py` 读取参数化配置 `scripts/release/cost-model.default.json`，按系统设计 §10.1 公式计算 EPS_avg/EPS_peak、日增原始/压缩量与对象存储容量，按中心共享（一次）与区域（每区域）资源清单计算月/年基础成本，叠加 `reserveRatio`（默认 20%）容量预留后得到年化与单终端年化成本；支持 `--regions`/`--terminals-per-region`/`--reserve-ratio`/`--environment` 覆盖与 `--format json|markdown` 输出。
+- 默认开发态口径（M4 参考假设，非目标环境报价）：资源规格取自系统设计 §10.1/§12.2（中心 BFF/治理各 3 副本、中心 PG 主备 8C32G+1TB、区域 Kafka 3 节点/TSDB 2 节点 8C32G+1TB、区域 PG 主备 8C32G+500GB、标准化与检测 8 副本 4C8G、区域对象存储按 30 天写入量等）；默认单价 100 CNY/vCPU·月、25 CNY/GiB 内存·月、1.2 CNY/GiB SSD·月、0.15 CNY/GiB 对象存储·月；默认负载 100,000 终端/区域、在线率 0.6、2000 事件/终端·小时、峰值 3 倍、事件 1KB、压缩比 5、对象保留 30 天。当前默认单区域 10 万终端结果为月基础 45,873.52 CNY、年预留 660,578.74 CNY、**单终端年化 6.61 CNY**（EPS_avg 33,333.33、EPS_peak 100,000、日增压缩后 549.32 GiB、对象存储 16,479.49 GiB），完整报告见 [cost-model.md](cost-model.md)。
+- 分摊口径：中心共享资源按区域均摊、区域资源按区域直接归集；租户按 `tenants[].share`（合计必须为 1.0）分摊总年化成本；环境按 `environmentScales`（production=1.0、staging=0.25 沿用 §12.1 四分之一规模、development=0.1 为开发参考假设）归集；三类分摊均含预留余量且合计回到总年化成本。
+- 优化清单：报告 §5 输出结构化优化清单（8 项），每项含容量/可用性/安全影响与回滚约束，状态分为 candidate/adopted/prohibited；含审计冷热分层（180 天热 + 3 年 WORM 不可缩短）、Kafka 保留/压缩、弹性副本与分区对齐、规则成本排序/超时/缓存、观测降采样、目标环境压测校准规格，以及禁止项（禁止以降低跨可用区副本/主备/备份、关闭审计或缩短 WORM、降低 L3 脱敏或将区域明细上送中心换成本）。
+- 配置校验与测试：`python3 -m unittest scripts/release/test_cost_model.py`（公式与设计参数溯源、区域/租户/环境分摊、非法配置拒绝、优化清单护栏、文档同步、CLI 覆盖）；配置校验覆盖负单价、零终端、预留比例或在线率/峰值/压缩比越界、重复组件/租户、非法作用域、零资源组件、租户分摊合计不为 1、缺字段/非法状态与环境未定义。
+- 本地验证：`python3 scripts/release/cost_model.py --format markdown`、`python3 scripts/release/cost_model.py --format json --regions 2 --terminals-per-region 50000 --reserve-ratio 0.15 --environment staging`、`python3 -m unittest scripts/release/test_cost_model.py`、`python3 scripts/check_docs.py`、`make verify-strict`。
+- 边界：开发态仅提供参数化核算模型、分摊口径与优化清单，不采集目标环境真实账单/报价；目标环境真实成本数据核算、单终端年化成本目标评审与采购决策归 M6-08；`docs/cost-model.md` 由脚本生成，修改默认配置后需重新生成以保持文档同步（单测校验一致）。
+
 ## 5. 故障处置
 
 | 现象 | 首查 | 处置 |
