@@ -18,6 +18,7 @@ import com.tcgp.controlplane.model.ModelGovernanceModels.RegisterRequest;
 import com.tcgp.controlplane.model.ModelGovernanceModels.RollbackRequest;
 import com.tcgp.controlplane.model.ModelGovernanceModels.RoutingView;
 import com.tcgp.controlplane.security.TenantContext;
+import com.tcgp.controlplane.slo.ReleaseFreezeGuard;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -33,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -60,6 +62,12 @@ public class ModelGovernanceService {
     private final AuditSink auditSink;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private ReleaseFreezeGuard releaseFreezeGuard;
+
+    @Autowired(required = false)
+    public void setReleaseFreezeGuard(ReleaseFreezeGuard releaseFreezeGuard) {
+        this.releaseFreezeGuard = releaseFreezeGuard;
+    }
 
     public ModelGovernanceService(
             ModelStore store, AuditSink auditSink, ObjectMapper objectMapper, Clock clock) {
@@ -206,6 +214,9 @@ public class ModelGovernanceService {
     @Transactional
     public synchronized ModelDetail publish(
             TenantContext context, String name, PublishRequest request, String idempotencyKey) {
+        if (releaseFreezeGuard != null) {
+            releaseFreezeGuard.ensureReleaseAllowed(context, "model.publish");
+        }
         if (request == null || request.version() == null || request.version() <= 0) {
             throw new Validation("$.version", "VERSION_REQUIRED", "发布必须提供正整数版本");
         }

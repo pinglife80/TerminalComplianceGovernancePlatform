@@ -168,6 +168,164 @@
           "legendFormat": "availability"
         }
       ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "接口可用性错误预算剩余（30d）",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "tcgp-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min((tcgp:slo_api_availability:ratio_30d - 0.9995) / (1 - 0.9995), 0)",
+          "legendFormat": "错误预算剩余"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "SLO 燃烧率告警数",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "tcgp-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(ALERTS{alertname=~\"Slo.*\",alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "firing"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "其他 SLO 错误预算剩余（30d）",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "tcgp-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min((tcgp:slo_detection_latency:ratio_30d - 0.95) / (1 - 0.95), 0)",
+          "legendFormat": "检测时延"
+        },
+        {
+          "refId": "B",
+          "expr": "clamp_min((tcgp:slo_enforcement_success:ratio_30d - 0.99) / (1 - 0.99), 0)",
+          "legendFormat": "处置成功率"
+        },
+        {
+          "refId": "C",
+          "expr": "clamp_min((tcgp:slo_region_sync:ratio_30d - 0.99) / (1 - 0.99), 0)",
+          "legendFormat": "区域同步"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "多窗口燃烧率（1h/30m/5m/6h/3d）",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "tcgp-prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 2 },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(1 - tcgp:slo_api_availability:ratio_5m) / (1 - 0.9995)",
+          "legendFormat": "接口可用性 5m"
+        },
+        {
+          "refId": "B",
+          "expr": "(1 - tcgp:slo_api_availability:ratio_1h) / (1 - 0.9995)",
+          "legendFormat": "接口可用性 1h"
+        },
+        {
+          "refId": "C",
+          "expr": "(1 - tcgp:slo_api_availability:ratio_30m) / (1 - 0.9995)",
+          "legendFormat": "接口可用性 30m"
+        },
+        {
+          "refId": "D",
+          "expr": "(1 - tcgp:slo_api_availability:ratio_6h) / (1 - 0.9995)",
+          "legendFormat": "接口可用性 6h"
+        },
+        {
+          "refId": "E",
+          "expr": "(1 - tcgp:slo_api_availability:ratio_3d) / (1 - 0.9995)",
+          "legendFormat": "接口可用性 3d"
+        }
+      ]
     }
   ]
 }

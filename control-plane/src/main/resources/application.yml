@@ -120,6 +120,17 @@ tcgp:
   model:
     # M4-02 模型治理：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${MODEL_STORE:postgres}
+  slo:
+    # M4-04 SLO 与发布冻结：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
+    store: ${SLO_STORE:postgres}
+    # Prometheus 地址（如 http://prometheus:9090）；为空时 SLO 看板返回无数据且不自动冻结。
+    prometheus-url: ${SLO_PROMETHEUS_URL:}
+    query-timeout-ms: ${SLO_QUERY_TIMEOUT_MS:2000}
+    # 周期评估器按 SLO_EVALUATION_SCOPES（tenantId=regionId;...）自动冻结/告警，默认不配置作用域即不执行。
+    worker-enabled: ${SLO_WORKER_ENABLED:true}
+    scopes: ${SLO_EVALUATION_SCOPES:}
+    initial-delay-ms: ${SLO_INITIAL_DELAY_MS:30000}
+    evaluation-interval-ms: ${SLO_EVALUATION_INTERVAL_MS:60000}
   report:
     # M3-08 报表与订阅：生产默认 PostgreSQL；内存仓储仅用于测试与本地 demo。
     store: ${REPORT_STORE:postgres}

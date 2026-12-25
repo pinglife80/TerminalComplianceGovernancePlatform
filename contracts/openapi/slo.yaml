@@ -1,0 +1,173 @@
+openapi: 3.0.3
+info:
+  title: TCGP SLO, Error Budget and Release Freeze API
+  version: 1.0.0
+  x-owner: control-plane
+  x-data-scope: tenant-region
+  description: |
+    SLO 看板、错误预算与发布冻结接口（FR-OBS-02、系统设计 §11.3/§12.4）：
+    读取 Prometheus 记录规则计算检测时延、处置成功率、接口可用性与区域同步滞后 SLO 的
+    30 天错误预算与 5m/30m/1h/6h/3d 多窗口燃烧率；错误预算耗尽自动冻结非紧急发布
+    （规则/配置/模型发布），冻结状态按租户/区域隔离并写审计；读需 slo:read，写需 slo:write（仅 ADMIN）。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: slo
+    description: SLO、错误预算与发布冻结
+paths:
+  /api/v1/slos:
+    get:
+      operationId: getSloDashboard
+      summary: 查询当前租户区域的 SLO 看板（指标、错误预算与多窗口燃烧率）
+      tags: [slo]
+      responses:
+        "200":
+          description: SLO 看板
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SloDashboard"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/slos:evaluate:
+    post:
+      operationId: evaluateSlos
+      summary: 立即评估 SLO 并更新错误预算冻结与告警
+      tags: [slo]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 评估结果
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SloEvaluationResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/release-freeze:
+    get:
+      operationId: getReleaseFreezeStatus
+      summary: 查询当前租户区域的发布冻结状态
+      tags: [slo]
+      responses:
+        "200":
+          description: 发布冻结状态
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReleaseFreezeStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    post:
+      operationId: switchReleaseFreeze
+      summary: 手动冻结或解除非紧急发布（需 ADMIN 与原因/变更单）
+      tags: [slo]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReleaseFreezeRequest"}
+      responses:
+        "200":
+          description: 更新后的发布冻结状态
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReleaseFreezeStatus"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 写接口幂等键
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Error:
+      description: 标准错误
+      content:
+        application/json:
+          schema: {$ref: "components/error.yaml#/Error"}
+  schemas:
+    SloView:
+      type: object
+      required: [id, name, description, target, window, available, ratios, burnRates, status, reason, alerting]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        target: {type: number, minimum: 0, maximum: 1}
+        window: {type: string}
+        available: {type: boolean}
+        sli: {type: number, nullable: true, minimum: 0, maximum: 1}
+        errorBudgetRemaining: {type: number, nullable: true, minimum: 0, maximum: 1}
+        ratios:
+          type: object
+          additionalProperties: {type: number, minimum: 0, maximum: 1}
+        burnRates:
+          type: object
+          additionalProperties: {type: number, minimum: 0}
+        status: {type: string, enum: [HEALTHY, WARNING, CRITICAL, NO_DATA]}
+        reason: {type: string}
+        alerting: {type: boolean}
+      additionalProperties: false
+    ReleaseFreezeStatus:
+      type: object
+      required: [tenantId, regionId, frozen, reason, version]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        frozen: {type: boolean}
+        source: {type: string, nullable: true}
+        triggerSlo: {type: string, nullable: true}
+        reason: {type: string}
+        errorBudgetRemaining: {type: number, nullable: true}
+        changeTicket: {type: string, nullable: true}
+        updatedBy: {type: string, nullable: true}
+        updatedAt: {type: string, format: date-time, nullable: true}
+        version: {type: integer, minimum: 0}
+      additionalProperties: false
+    SloDashboard:
+      type: object
+      required: [tenantId, regionId, evaluatedAt, prometheusAvailable, overallStatus, slos, freeze]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        evaluatedAt: {type: string, format: date-time}
+        prometheusAvailable: {type: boolean}
+        overallStatus: {type: string, enum: [HEALTHY, DEGRADED, FROZEN, NO_DATA]}
+        slos:
+          type: array
+          items: {$ref: "#/components/schemas/SloView"}
+        freeze: {$ref: "#/components/schemas/ReleaseFreezeStatus"}
+      additionalProperties: false
+    SloEvaluationResult:
+      type: object
+      required: [tenantId, regionId, evaluatedAt, prometheusAvailable, overallStatus, freeze, slos, alertsPublished, alertsResolved]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        evaluatedAt: {type: string, format: date-time}
+        prometheusAvailable: {type: boolean}
+        overallStatus: {type: string, enum: [HEALTHY, DEGRADED, FROZEN, NO_DATA]}
+        freeze: {$ref: "#/components/schemas/ReleaseFreezeStatus"}
+        slos:
+          type: array
+          items: {$ref: "#/components/schemas/SloView"}
+        alertsPublished: {type: integer, minimum: 0}
+        alertsResolved: {type: integer, minimum: 0}
+      additionalProperties: false
+    ReleaseFreezeRequest:
+      type: object
+      required: [frozen, reason, changeTicket]
+      properties:
+        frozen: {type: boolean}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        changeTicket: {type: string, minLength: 1, maxLength: 128}
+      additionalProperties: false

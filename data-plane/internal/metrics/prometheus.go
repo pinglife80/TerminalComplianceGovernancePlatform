@@ -16,6 +16,7 @@ func NewPrometheusHandler(
 	ingestStats *ingest.Stats,
 	detectionStats *detection.Stats,
 	enforcementStats *enforcement.Stats,
+	httpMetrics ...*HTTPMetrics,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -24,11 +25,11 @@ func NewPrometheusHandler(
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		_, _ = w.Write([]byte(render(snapshot(ingestStats, detectionStats, enforcementStats), detectionStats)))
+		_, _ = w.Write([]byte(render(snapshot(ingestStats, detectionStats, enforcementStats), detectionStats, httpMetrics...)))
 	})
 }
 
-func render(s Snapshot, detectionStats *detection.Stats) string {
+func render(s Snapshot, detectionStats *detection.Stats, httpMetrics ...*HTTPMetrics) string {
 	var b strings.Builder
 	writeCounterHeader(&b, "ingest_events_total", "采集事件计数，按处理阶段分组。")
 	writeCounter(&b, "ingest_events_total", "stage", "received", s.Throughput.Received)
@@ -77,6 +78,14 @@ func render(s Snapshot, detectionStats *detection.Stats) string {
 	writeCounterHeader(&b, "enforcement_reconciliation_differences_total", "回读对账差异累计条数。")
 	writeCounterValue(&b, "enforcement_reconciliation_differences_total",
 		s.Enforcement.ReconciliationDifferences)
+
+	if len(httpMetrics) > 0 && httpMetrics[0] != nil {
+		httpSnapshot := httpMetrics[0].Snapshot()
+		okCount := httpSnapshot.Total - min(httpSnapshot.ServerErrors, httpSnapshot.Total)
+		writeCounterHeader(&b, "tcgp_http_requests_total", "数据面 HTTP 响应计数，按状态类（ok/5xx）分组。")
+		writeCounter(&b, "tcgp_http_requests_total", "status_class", "ok", okCount)
+		writeCounter(&b, "tcgp_http_requests_total", "status_class", "5xx", httpSnapshot.ServerErrors)
+	}
 	return b.String()
 }
 

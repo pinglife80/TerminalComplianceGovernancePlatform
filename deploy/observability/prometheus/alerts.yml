@@ -145,3 +145,166 @@ groups:
         annotations:
           summary: 接入背压或丢弃持续放大
           description: 5 分钟内背压/限流/落盘错误超过 100 条，按 runbook 限流上游并检查区域数据面与 PostgreSQL。
+
+  - name: tcgp-slo-burn
+    rules:
+      - alert: SloDetectionLatencyFastBurn
+        expr: >-
+          ((1 - tcgp:slo_detection_latency:ratio_1h) / (1 - 0.95) > 14.4)
+          and
+          ((1 - tcgp:slo_detection_latency:ratio_5m) / (1 - 0.95) > 14.4)
+        for: 2m
+        labels:
+          severity: critical
+          category: slo
+          slo: detection_latency
+        annotations:
+          summary: 检测时延 SLO 1h/5m 快速燃烧率越界
+          description: 1h 与 5m 窗口燃烧率同时超过 14.4，错误预算快速消耗，按 runbook §5.1 降级或回滚规则。
+      - alert: SloDetectionLatencySlowBurn
+        expr: >-
+          (((1 - tcgp:slo_detection_latency:ratio_6h) / (1 - 0.95) > 6)
+          and
+          ((1 - tcgp:slo_detection_latency:ratio_30m) / (1 - 0.95) > 6))
+          or
+          (((1 - tcgp:slo_detection_latency:ratio_3d) / (1 - 0.95) > 1)
+          and
+          ((1 - tcgp:slo_detection_latency:ratio_6h) / (1 - 0.95) > 1))
+        for: 10m
+        labels:
+          severity: warning
+          category: slo
+          slo: detection_latency
+        annotations:
+          summary: 检测时延 SLO 6h/30m 或 3d/6h 慢速燃烧率越界
+          description: 多窗口燃烧率联合判定触发，检查规则复杂度与下游写入，评估是否需要回滚或扩容。
+      - alert: SloDetectionLatencyBudgetExhausted
+        expr: tcgp:slo_detection_latency:ratio_30d < 0.95
+        for: 5m
+        labels:
+          severity: critical
+          category: slo
+          slo: detection_latency
+        annotations:
+          summary: 检测时延 SLO 错误预算耗尽
+          description: 30 天窗口检测时延达标比例低于 95%，控制面评估器将冻结非紧急发布。
+      - alert: SloEnforcementSuccessFastBurn
+        expr: >-
+          ((1 - tcgp:slo_enforcement_success:ratio_1h) / (1 - 0.99) > 14.4)
+          and
+          ((1 - tcgp:slo_enforcement_success:ratio_5m) / (1 - 0.99) > 14.4)
+        for: 2m
+        labels:
+          severity: critical
+          category: slo
+          slo: enforcement_success
+        annotations:
+          summary: 处置成功率 SLO 1h/5m 快速燃烧率越界
+          description: 1h 与 5m 窗口燃烧率同时超过 14.4，检查设备可达性与回读结果，必要时触发补偿回滚。
+      - alert: SloEnforcementSuccessSlowBurn
+        expr: >-
+          (((1 - tcgp:slo_enforcement_success:ratio_6h) / (1 - 0.99) > 6)
+          and
+          ((1 - tcgp:slo_enforcement_success:ratio_30m) / (1 - 0.99) > 6))
+          or
+          (((1 - tcgp:slo_enforcement_success:ratio_3d) / (1 - 0.99) > 1)
+          and
+          ((1 - tcgp:slo_enforcement_success:ratio_6h) / (1 - 0.99) > 1))
+        for: 10m
+        labels:
+          severity: warning
+          category: slo
+          slo: enforcement_success
+        annotations:
+          summary: 处置成功率 SLO 6h/30m 或 3d/6h 慢速燃烧率越界
+          description: 多窗口燃烧率联合判定触发，排查设备适配器失败率与网络可达性。
+      - alert: SloEnforcementSuccessBudgetExhausted
+        expr: tcgp:slo_enforcement_success:ratio_30d < 0.99
+        for: 5m
+        labels:
+          severity: critical
+          category: slo
+          slo: enforcement_success
+        annotations:
+          summary: 处置成功率 SLO 错误预算耗尽
+          description: 30 天窗口处置成功率低于 99%，控制面评估器将冻结非紧急发布。
+      - alert: SloApiAvailabilityFastBurn
+        expr: >-
+          ((1 - tcgp:slo_api_availability:ratio_1h) / (1 - 0.9995) > 14.4)
+          and
+          ((1 - tcgp:slo_api_availability:ratio_5m) / (1 - 0.9995) > 14.4)
+        for: 2m
+        labels:
+          severity: critical
+          category: slo
+          slo: api_availability
+        annotations:
+          summary: 接口可用性 SLO 1h/5m 快速燃烧率越界
+          description: 1h 与 5m 窗口燃烧率同时超过 14.4，检查控制面/数据面 5xx 与抓取可用性。
+      - alert: SloApiAvailabilitySlowBurn
+        expr: >-
+          (((1 - tcgp:slo_api_availability:ratio_6h) / (1 - 0.9995) > 6)
+          and
+          ((1 - tcgp:slo_api_availability:ratio_30m) / (1 - 0.9995) > 6))
+          or
+          (((1 - tcgp:slo_api_availability:ratio_3d) / (1 - 0.9995) > 1)
+          and
+          ((1 - tcgp:slo_api_availability:ratio_6h) / (1 - 0.9995) > 1))
+        for: 10m
+        labels:
+          severity: warning
+          category: slo
+          slo: api_availability
+        annotations:
+          summary: 接口可用性 SLO 6h/30m 或 3d/6h 慢速燃烧率越界
+          description: 多窗口燃烧率联合判定触发，排查接口错误率与依赖可用性。
+      - alert: SloApiAvailabilityBudgetExhausted
+        expr: tcgp:slo_api_availability:ratio_30d < 0.9995
+        for: 5m
+        labels:
+          severity: critical
+          category: slo
+          slo: api_availability
+        annotations:
+          summary: 接口可用性 SLO 错误预算耗尽
+          description: 30 天窗口接口可用性低于 99.95%，控制面评估器将冻结非紧急发布。
+      - alert: SloRegionSyncFastBurn
+        expr: >-
+          ((1 - tcgp:slo_region_sync:ratio_1h) / (1 - 0.99) > 14.4)
+          and
+          ((1 - tcgp:slo_region_sync:ratio_5m) / (1 - 0.99) > 14.4)
+        for: 2m
+        labels:
+          severity: critical
+          category: slo
+          slo: region_sync
+        annotations:
+          summary: 区域同步滞后 SLO 1h/5m 快速燃烧率越界
+          description: 1h 与 5m 窗口燃烧率同时超过 14.4，检查区域在线状态、ACK 与对账差异。
+      - alert: SloRegionSyncSlowBurn
+        expr: >-
+          (((1 - tcgp:slo_region_sync:ratio_6h) / (1 - 0.99) > 6)
+          and
+          ((1 - tcgp:slo_region_sync:ratio_30m) / (1 - 0.99) > 6))
+          or
+          (((1 - tcgp:slo_region_sync:ratio_3d) / (1 - 0.99) > 1)
+          and
+          ((1 - tcgp:slo_region_sync:ratio_6h) / (1 - 0.99) > 1))
+        for: 10m
+        labels:
+          severity: warning
+          category: slo
+          slo: region_sync
+        annotations:
+          summary: 区域同步滞后 SLO 6h/30m 或 3d/6h 慢速燃烧率越界
+          description: 多窗口燃烧率联合判定触发，检查区域网络与规则/配置同步链路。
+      - alert: SloRegionSyncBudgetExhausted
+        expr: tcgp:slo_region_sync:ratio_30d < 0.99
+        for: 5m
+        labels:
+          severity: critical
+          category: slo
+          slo: region_sync
+        annotations:
+          summary: 区域同步滞后 SLO 错误预算耗尽
+          description: 30 天窗口区域对账无差异时间比例低于 99%，控制面评估器将冻结非紧急发布。
