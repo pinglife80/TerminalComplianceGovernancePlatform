@@ -1498,6 +1498,17 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **外部强依赖（未在开发态宣称完成）**：真实多厂商设备/设备实验室（#319/M6-07）、现网 NAC/RADIUS/DHCP/802.1X（M6-07）、企业 IdP/AD 与外部 KMS/Vault/PKI（M6-03）、真实 WORM 桶与留存合规（M6-07）、APM/SLO 长窗口与外部通知渠道（M6-04）、目标容量/性能/HA/72h 灾备（#307/M6-05/M6-06）、生产漏洞数据/现场回滚演练/正式发布门禁（M6-09）与正式等保测评（M6-07/M6-08）保持 blocked 并移交 [M6 Issue 清单](milestone-6-issues.md) §8。
 
 
+### 4.66 v0.9.0 发布与开发态收尾（#338）
+
+> 记录 2026-12-26 Release v0.9.0 发布审批与开发态收尾（文档基线同步 + 本地 staging `main@8a2c383` 复验）；仅开发/测试环境与发布流水线证据，不等同于生产环境验收，M6 仍为 planned 且受外部依赖阻塞。
+
+- **Release v0.9.0**：[发布流水线 run 51898805896](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51898805896) 全部成功（2026-12-26 13:12:53 CST）；`prod` Environment 审批人 `pinglife80`，审批通过时间 2026-12-26 13:01:32 CST；Release [v0.9.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.9.0) 7 个资产齐全（`release-digests.txt`、4 份 SPDX-2.3 SBOM、Chart `tcgp-0.9.0.tgz`、前端包 `tcgp-frontend-v0.9.0.tar.gz`）；`verify-release.sh v0.9.0` PASS（4 个镜像 digest 固定且与 Release Notes 一致、cosign 签名/SBOM 证明与多架构校验通过）。固定 digest 见 `docs/m5-acceptance.md` §9.2 与 Release 资产 `release-digests.txt`。
+- **代码与文档基线**：G-01～G-17 内部缺口随 PR #335（Issue #334）合并，Dependabot 批处理 PR #337（Issue #336）合并；当前应用代码基线 `main@8a2c383`；README、`docs/roadmap.md`、`docs/m5-acceptance.md`、`docs/m5-traceability.md`、`docs/milestone-5-issues.md` 与 `docs/staging-k3s.md` §13 已同步开发态收尾记录，M5 验收历史基线 `main@8596d5d` 与 76 条符合 / 5 条部分符合口径不变。
+- **本地 K3s staging 复验**：在 `main@8a2c383` 本地构建 control-plane/data-plane/frontend（本地 staging 使用 `VITE_AUTH_MODE=dev-headers`）并推送本地 registry，以不可变 digest 升级 `tcgp-staging`：控制面 17→23（V18–V23）、数据面 35→38（V36–V38），同 digest 重复升级迁移 Job 输出 `Successfully validated 23/38 migrations` 与 `Schema "public" is up to date. No migration necessary.`；`deploy-staging.sh` 四类 smoke 全部 PASS（`DEPLOY_RC=0`：主链、授权、Web 旅程 6 + 五态/axe 101、控制面/数据面 Pod 重启恢复），`test-migrations.sh` 空库/重复迁移 23/38 PASS；证据见 `docs/staging-k3s.md` §13 与 `.artifacts/staging-wrapup/`（仓库忽略）。
+- **本地端口注意**：本地 `tcgp-dev` Compose 栈默认占用 `127.0.0.1:18080–18082`；若同时运行 staging 复验，应先停止该栈或显式设置空闲端口 `CONTROL_BASE`/`DATA_BASE`/`WEB_BASE_URL`（如 `28080–28082`），否则 `deploy-staging.sh` 的自动 port-forward 会被占用且 smoke 会请求到错误控制面。
+- **门禁命令**：`make verify-strict`、`python3 scripts/check_docs.py`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py scripts/release/test_algorithm_deploy.py scripts/release/test_k3s_single.py scripts/release/test_release_scripts.py scripts/release/test_compose_prod.py scripts/release/test_release_workflow.py`、`bash scripts/release/test-migrations.sh`（23/38）。
+
+
 ## 5. 故障处置
 
 | 现象 | 首查 | 处置 |

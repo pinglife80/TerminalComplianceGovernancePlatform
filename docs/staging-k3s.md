@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-STG-K3S-001 |
-| 验证日期 | M1：2026-12-22；M2-01 当前基线复验：2026-12-23；M5-02 当前基线复验（#318）：2026-12-25（Asia/Shanghai） |
-| 代码验证基线 | M1：`main@1787fb2691169465b870bbc0251f6bc267f24f6d`；M2-01 复验：`main@454b479e97a4627e8601df194c6de761319dcac5`（PR #233，含 staging 发现缺陷 #232 修复）；M5-02 复验：`main@6e3ca369373916490f1367f9a2d6bb7d452e5492`（详见 §11、§12） |
-| 代码基线 CI | M1：main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892)；M2-01：#233 CI run [51258567384](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51258567384) 全绿 |
+| 验证日期 | M1：2026-12-22；M2-01 当前基线复验：2026-12-23；M5-02 当前基线复验（#318）：2026-12-25；v0.9.0 开发态收尾复验（#338）：2026-12-26（Asia/Shanghai） |
+| 代码验证基线 | M1：`main@1787fb2691169465b870bbc0251f6bc267f24f6d`；M2-01 复验：`main@454b479e97a4627e8601df194c6de761319dcac5`（PR #233，含 staging 发现缺陷 #232 修复）；M5-02 复验：`main@6e3ca369373916490f1367f9a2d6bb7d452e5492`（详见 §11、§12）；v0.9.0 复验：`main@8a2c383`（详见 §13） |
+| 代码基线 CI | M1：main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892)；M2-01：#233 CI run [51258567384](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51258567384) 全绿；v0.9.0 Release 流水线 run [51898805896](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51898805896) 全绿 |
 | 环境与授权 | 用户明确授权使用 k3d 容器化 K3s 作为 #148 实际部署验收环境；**本地单节点 K3s，不等同于托管云 staging** |
 | 集群 | k3d v5.9.0 创建 `tcgp-staging` 集群；K3s `v1.35.5+k3s1`，1 个 server 节点、0 个 agent；kubectl v1.38.0；Helm v3.16.4；宿主机 Linux 6.8.0 x86_64、8 vCPU、30 GiB |
 | 部署入口 | `scripts/release/deploy-staging.sh`（三角色 Helm release、不可变 digest、迁移 hook、四类真实 staging smoke） |
-| 结论 | 本地单节点 K3s staging 部署、迁移、服务发现、NetworkPolicy、四类 smoke、重复迁移与生产 profile 前端 HPA/PDB/拓扑配置均验证通过；M2-01 与 M5-02（#318）在当前基线的复验见 §11、§12；单节点等环境限制见 §8 |
+| 结论 | 本地单节点 K3s staging 部署、迁移、服务发现、NetworkPolicy、四类 smoke、重复迁移与生产 profile 前端 HPA/PDB/拓扑配置均验证通过；M2-01 与 M5-02（#318）在当前基线的复验见 §11、§12；v0.9.0 开发态收尾复验见 §13（`main@8a2c383`，控制面 23 / 数据面 38 迁移与四类 smoke PASS）；单节点等环境限制见 §8 |
 
 ## 1. 环境准备与集群拓扑
 
@@ -252,3 +252,43 @@ bash scripts/release/deploy-staging.sh
 
 - 本地单节点 k3d/K3s staging 复验只证明当前基线的 Helm 配置、迁移幂等、真实入口主链、授权/L3、Web 旅程/状态回归与 Pod 重启恢复可在本地标准组件复现；不等同于托管云/生产集群、多节点/跨 zone、真实 TLS/Ingress、企业 IdP/Vault/WORM、HA 或目标容量/SLO 验收（M6-02/M6-05/M6-06/M6-08）。
 - 本地 staging 前端 `VITE_AUTH_MODE=dev-headers` 构建仅用于本地测试身份注入；禁止进入生产镜像或发布流水线（`test_release_workflow.py` 防护）。
+
+## 13. v0.9.0 开发态收尾复验（2026-12-26，`main@8a2c383`，Issue #338）
+
+> 本节验证当前应用代码基线（含 #335 G-01～G-17 内部缺口、#337 依赖与基础镜像批处理与 v0.9.0 Chart/制品）在本地单节点 k3d/K3s `tcgp-staging` 上的控制面 17→23 / 数据面 35→38 迁移升级、重复升级幂等与四类真实 smoke；目标环境、外部资源与生产硬指标仍归 M6。
+
+| 项 | 内容 |
+|---|---|
+| 代码基线 | `main@8a2c383`（Release v0.9.0 提交；应用代码等价基线，本次复验未改业务代码、契约或迁移） |
+| 运行环境 | 沿用本地单节点 k3d 集群 `tcgp-staging`（K3s v1.35.5+k3s1，1 server + 0 agent）；本地 `registry:2` 监听 `127.0.0.1:5000`，K3s `registries.yaml` 将 `docker.io`/`ghcr.io` 指向本地 registry |
+| 本次构建镜像 digest | control-plane `sha256:22cf4e97b71b0b41d8de86f3290ec031804553d663a2de12841c76c71b780df0`、data-plane `sha256:d6d4dbdd9d6f4e905f8e034bf7bf96f90a31f3763fef46d6cfea15bc85809971`、frontend 本地 staging `VITE_AUTH_MODE=dev-headers` `sha256:e432e98646b01e0118148f9967521aeceeb4b998ffca5d81f135f9875451eaa0`；基础设施沿用 §12 既有 digest（flyway `sha256:90b1598d…`、postgres `sha256:a21b89cb…`、kafka `sha256:3e324d2b…`、python `sha256:8c37df45…`） |
+| 部署命令 | `source .artifacts/staging-318/staging.env` 并以本次 digest 覆盖 `CONTROL_DIGEST`/`DATA_DIGEST`/`FRONTEND_DIGEST`/`FLYWAY_DIGEST`，设置空闲端口 `CONTROL_BASE=http://127.0.0.1:28080`、`DATA_BASE=http://127.0.0.1:28081`、`WEB_BASE_URL=http://127.0.0.1:28082` 后执行 `bash scripts/release/deploy-staging.sh`（三角色 Helm release + Flyway pre-upgrade hook + 四类 smoke）；日志与产物在 `.artifacts/staging-wrapup/`（仓库忽略） |
+| 结论 | 升级前控制面 17 / 数据面 35，升级后控制面 V18–V23 与数据面 V36–V38 应用成功，达到 **23/38**；同 digest 后续 Helm revision 7–9 迁移 Job 输出 `Successfully validated 23 migrations` / `38 migrations` 与 `Schema "public" is up to date. No migration necessary.`；最终 Helm revision 9（Chart `tcgp-0.9.0`、appVersion `0.9.0`）与三镜像 digest 一致；四类 smoke 全部 PASS（`DEPLOY_RC=0`，详见 `.artifacts/staging-wrapup/deploy-staging.log`） |
+
+### 13.1 集群、镜像与迁移
+
+- 三个 release 均 `deployed`（revision 9，Chart `tcgp-0.9.0` / appVersion `0.9.0`）；Deployment 实际镜像与 Chart 渲染 digest 一致（control-plane/data-plane/frontend）；`postgres-0`、`kafka-0`、`pull-fixture`、三角色 Pod 与迁移 Job 均为 Running/Completed。
+- 升级前 `flyway_schema_history` 控制面 17 / 数据面 35；升级本次新增控制面 V18–V23（`installed_on` 2026-12-26 05:59:43–05:59:45 UTC）、数据面 V36–V38（06:00:27 UTC），计数 **23/38** 全部 `success=t`；`tcgp_control` 37 张表、`tcgp_data` 39 张表；`tcgp_migrate` 与 `tcgp_app` 均 `rolsuper=f`、`rolbypassrls=f`。
+- 重复部署幂等：后续同一 digest 的 Helm revision 7–9 迁移 Job 均输出 `Successfully validated 23 migrations` / `38 migrations`、`Current version of schema "public": 23/38`、`Schema "public" is up to date. No migration necessary.`。
+- 已安装 NetworkPolicy：`tcgp-control-plane`、`tcgp-data-plane`、`tcgp-frontend` 与 staging-only `allow-data-plane-pull-fixture`（podSelector 限定 `tcgp.io/component=application`）。
+- 空库/重复迁移脚本：`bash scripts/release/test-migrations.sh` PASS（控制面 23 / 数据面 38，空库与重复迁移两次、角色表隔离）。
+
+### 13.2 四类真实 staging smoke
+
+`scripts/release/deploy-staging.sh` 全流程 `DEPLOY_RC=0`（完整输出 `.artifacts/staging-wrapup/deploy-staging.log`）：
+
+1. **真实主链** `tests/e2e/staging-journey.sh`：规则 `R-STAGING-001` 发布 `status=DISTRIBUTING desiredVersion=1`；Syslog UDP 重复投递 2 次 + HTTP Pull fixture 双入口幂等（event 3、唯一结果 1、Outbox/Kafka 3 条唯一结果发布）、两次审批 `APPROVED` 后回读 `EFFECTIVE`、设备身份加密持久化 3、成功终态审计 2、审批申请与通过审计 4、trace ID 保留；真实入口指标 `ingest received=536 emitted=4 duplicates=532 syslog_enqueued=2 syslog_processed=2 syslog_dropped=0`，检测 `events_evaluated=4 results_produced=3 results_deduplicated=1 outbox_published=3 outbox_failed=0 p95_ms=0.231 within_budget=true`；设备拒绝 `FAILED`+告警+终态审计，回读不一致 `ROLLED_BACK` + `reconciliation_differences=2` + 回滚告警，超时后删除数据面 Pod 经 `RecoverPending` 进入 `FAILED`（attempts=2）并写终态审计。
+2. **授权** `tests/e2e/staging-auth.sh`：全部通过（缺失上下文 422、非法角色 422、无角色/VIEWER/OPERATOR/AUDITOR 发布规则 403、VIEWER 只读 200、VIEWER/AUDITOR L3 403、OPERATOR 非法字段 422、合法字段查看 L3 明文且 `auditStatus=PERSISTED`、双链校验通过、`device.sensitive.reveal` 审计存在）。
+3. **Web** `tests/e2e/staging-web.sh`：已部署前端真实主链旅程 `6 passed`；六页五态/axe/安全回归（本地 dev 服务，含 OIDC 会话 mock）`101 passed`（1.3m）。
+4. **恢复** `tests/e2e/staging-recovery.sh`：重启前 `dataPlaneReachable=true partial=false rulesTotal=1`、双链 `lengths=[71, 221]`、计数 `events/results/actions/audits/outbox_pending=39|39|31|221|0`、规则发布记录 `count=1`；重启控制面后规则发布与双链保持；重启数据面后持久计数 `39|39|31|222|0`、双链 `[71, 222]` 有效、`rulesTotal=1`。
+
+### 13.3 复验发现与环境注意
+
+1. **本地端口冲突（环境问题，非仓库缺陷）**：本机 `tcgp-dev` Compose 栈占用 `127.0.0.1:18080–18082`（control-plane/data-plane/algorithm），而 `deploy-staging.sh` 在未显式设置 `CONTROL_BASE/DATA_BASE/WEB_BASE_URL` 时会以相同端口启动 `kubectl port-forward` 且将输出重定向，导致转发生效失败后 smoke 误请求到 `tcgp-dev` 控制面（跨库审批返回 404）。复验时在 Helm 部署后使用空闲端口 `28080–28082` 启动 port-forward 并显式传入 `CONTROL_BASE/DATA_BASE/WEB_BASE_URL`，四类 smoke 全部通过；该问题未修改仓库脚本/Chart。
+2. **本次未发现业务代码/迁移/配置缺陷**：控制面 23 / 数据面 38 迁移、重复部署幂等、授权/L3、Web 五态/axe、重启恢复与主链指标全部通过；非仓库环境限制与 §12.6 边界一致。
+
+### 13.4 静态与边界
+
+- 本基线 `python3 scripts/check_docs.py`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py scripts/release/test_algorithm_deploy.py scripts/release/test_k3s_single.py scripts/release/test_release_scripts.py scripts/release/test_compose_prod.py scripts/release/test_release_workflow.py`（61 tests OK）、`make verify-strict` 与 `test-migrations.sh`（23/38）均 PASS（证据见 PR 与 `.artifacts/`，仓库忽略）。
+- 原始日志：`.artifacts/staging-wrapup/build-images-2.log`、`.artifacts/staging-wrapup/deploy-staging.log`、`.artifacts/staging-wrapup/test-migrations.log`、`.artifacts/staging-wrapup/journey.env`、`.artifacts/staging-wrapup/recovery-enforcement-stats.json`、`.artifacts/staging-wrapup/pf-control.log`/`pf-data.log`/`pf-frontend.log`；历史 #318 证据仍在 `.artifacts/staging-318/`。
+- 边界：本复验与 §12.6 相同，仅证明当前应用代码与 Chart 0.9.0 在本地单节点 K3s staging 的迁移升级、幂等、主链、授权/L3、Web 回归与重启恢复可复现；不等同于目标生产环境、真实外部资源、多节点/跨 zone、真实 TLS/Ingress、企业 IdP/Vault/WORM、HA 或目标容量/SLO 验收（M6-02/M6-05/M6-06/M6-08）。
