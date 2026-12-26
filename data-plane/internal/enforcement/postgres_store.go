@@ -243,68 +243,78 @@ func (s *PostgresCommandStore) claim(ctx context.Context, scope CommandScope, co
 	if err := setCommandScope(ctx, tx, scope); err != nil {
 		return Command{}, false, err
 	}
-	var deviceHex string
-	if commandID != "" {
-		err = tx.QueryRow(ctx, `
-			SELECT encode(device_id_hash, 'hex') FROM action
-			WHERE tenant_id = $1 AND region_id = $2 AND command_id = $3`,
-			scope.TenantID, scope.RegionID, commandID).Scan(&deviceHex)
-	} else {
-		err = tx.QueryRow(ctx, `
-			SELECT encode(device_id_hash, 'hex') FROM action
-			WHERE tenant_id = $1 AND region_id = $2
-			  AND `+claimableCommandSQL+`
-			  AND `+noActiveDeviceLeaseSQL+`
-			ORDER BY updated_at, id
-			LIMIT 1`, scope.TenantID, scope.RegionID).Scan(&deviceHex)
+	// 无指定 command_id 时，多个副本可能同时选中同一设备候选；拿到设备事务锁后若该设备
+	// 已被其他副本领取，则继续选择下一个可领取设备，避免空跑导致跨设备并行退化。
+	for attempt := 0; attempt < maxClaimCandidateAttempts; attempt++ {
+		var deviceHex string
+		if commandID != "" {
+			err = tx.QueryRow(ctx, `
+				SELECT encode(device_id_hash, 'hex') FROM action
+				WHERE tenant_id = $1 AND region_id = $2 AND command_id = $3`,
+				scope.TenantID, scope.RegionID, commandID).Scan(&deviceHex)
+		} else {
+			err = tx.QueryRow(ctx, `
+				SELECT encode(device_id_hash, 'hex') FROM action
+				WHERE tenant_id = $1 AND region_id = $2
+				  AND `+claimableCommandSQL+`
+				  AND `+noActiveDeviceLeaseSQL+`
+				ORDER BY updated_at, id
+				LIMIT 1`, scope.TenantID, scope.RegionID).Scan(&deviceHex)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Command{}, false, nil
+		}
+		if err != nil {
+			return Command{}, false, fmt.Errorf("enforcement: select claim candidate: %w", err)
+		}
+		if err := lockDeviceTx(ctx, tx, scope, deviceHex); err != nil {
+			return Command{}, false, err
+		}
+		filter := "AND device_id_hash = decode($5, 'hex')"
+		candidate := deviceHex
+		if commandID != "" {
+			filter = "AND command_id = $5"
+			candidate = commandID
+		}
+		row := tx.QueryRow(ctx, `
+			WITH candidate AS (
+				SELECT id FROM action
+				WHERE tenant_id = $1 AND region_id = $2
+				  `+filter+`
+				  AND `+claimableCommandSQL+`
+				  AND `+noActiveDeviceLeaseSQL+`
+				ORDER BY updated_at, id
+				FOR UPDATE SKIP LOCKED
+				LIMIT 1
+			)
+			UPDATE action AS target
+			SET lease_owner = $3,
+			    lease_until = now() + make_interval(secs => $4),
+			    version = target.version + 1,
+			    updated_at = now()
+			FROM candidate
+			WHERE target.id = candidate.id
+			RETURNING `+qualifiedCommandColumns("target"),
+			scope.TenantID, scope.RegionID, owner, lease.Seconds(), candidate)
+		command, err := scanCommand(row)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if commandID == "" {
+				continue
+			}
+			return Command{}, false, nil
+		}
+		if err != nil {
+			return Command{}, false, fmt.Errorf("enforcement: claim command: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return Command{}, false, fmt.Errorf("enforcement: commit claim: %w", err)
+		}
+		return command, true, nil
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Command{}, false, nil
-	}
-	if err != nil {
-		return Command{}, false, fmt.Errorf("enforcement: select claim candidate: %w", err)
-	}
-	if err := lockDeviceTx(ctx, tx, scope, deviceHex); err != nil {
-		return Command{}, false, err
-	}
-	filter := "AND device_id_hash = decode($5, 'hex')"
-	candidate := deviceHex
-	if commandID != "" {
-		filter = "AND command_id = $5"
-		candidate = commandID
-	}
-	row := tx.QueryRow(ctx, `
-		WITH candidate AS (
-			SELECT id FROM action
-			WHERE tenant_id = $1 AND region_id = $2
-			  `+filter+`
-			  AND `+claimableCommandSQL+`
-			  AND `+noActiveDeviceLeaseSQL+`
-			ORDER BY updated_at, id
-			FOR UPDATE SKIP LOCKED
-			LIMIT 1
-		)
-		UPDATE action AS target
-		SET lease_owner = $3,
-		    lease_until = now() + make_interval(secs => $4),
-		    version = target.version + 1,
-		    updated_at = now()
-		FROM candidate
-		WHERE target.id = candidate.id
-		RETURNING `+qualifiedCommandColumns("target"),
-		scope.TenantID, scope.RegionID, owner, lease.Seconds(), candidate)
-	command, err := scanCommand(row)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Command{}, false, nil
-	}
-	if err != nil {
-		return Command{}, false, fmt.Errorf("enforcement: claim command: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Command{}, false, fmt.Errorf("enforcement: commit claim: %w", err)
-	}
-	return command, true, nil
+	return Command{}, false, nil
 }
+
+const maxClaimCandidateAttempts = 16
 
 func (s *PostgresCommandStore) Save(ctx context.Context, command *Command) error {
 	return s.Finalize(ctx, command, nil, nil)
