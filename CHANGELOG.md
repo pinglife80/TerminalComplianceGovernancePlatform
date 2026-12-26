@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.9.0...v0.10.0) (2026-12-26)
+
+
+### 新功能
+
+* **auth:** 内置 Keycloak 测试 IdP 并启用真实 OIDC 登录与 E2E ([#340](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/340)) ([#341](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/341)) ([179b667](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/179b667797edcb41e930138beaeef40625bfb63e))
+
 ## [0.9.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.8.0...v0.9.0) (2026-12-26)
 
 
