@@ -42,6 +42,7 @@ final class LocalOidcTestIdP implements AutoCloseable {
     private volatile List<TestJwtSupport.KeyMaterial> publishedKeys = List.of(key1);
     private volatile boolean refreshReturnsIdToken;
     private volatile long tokenTtlSeconds = 300;
+    private volatile String advertisedIssuer;
     private volatile int jwksRequests;
     private volatile String lastLogoutQuery;
     private volatile boolean rejectNextCode;
@@ -70,6 +71,14 @@ final class LocalOidcTestIdP implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    String advertisedIssuer() {
+        return advertisedIssuer;
+    }
+
+    synchronized void setAdvertisedIssuer(String value) {
+        advertisedIssuer = value;
+    }
+
     TestJwtSupport.KeyMaterial firstKey() {
         return key1;
     }
@@ -92,6 +101,7 @@ final class LocalOidcTestIdP implements AutoCloseable {
         publishedKeys = List.of(key1);
         refreshReturnsIdToken = false;
         tokenTtlSeconds = 300;
+        advertisedIssuer = issuer();
         jwksRequests = 0;
         lastLogoutQuery = null;
         rejectNextCode = false;
@@ -171,12 +181,13 @@ final class LocalOidcTestIdP implements AutoCloseable {
     }
 
     private void handleDiscovery(HttpExchange exchange) throws IOException {
+        String publicIssuer = advertisedIssuer;
         Map<String, Object> metadata = new LinkedHashMap<>();
-        metadata.put("issuer", issuer());
-        metadata.put("authorization_endpoint", issuer() + "/authorize");
-        metadata.put("token_endpoint", issuer() + "/token");
-        metadata.put("jwks_uri", issuer() + "/jwks");
-        metadata.put("end_session_endpoint", issuer() + "/end_session");
+        metadata.put("issuer", publicIssuer);
+        metadata.put("authorization_endpoint", publicIssuer + "/authorize");
+        metadata.put("token_endpoint", publicIssuer + "/token");
+        metadata.put("jwks_uri", publicIssuer + "/jwks");
+        metadata.put("end_session_endpoint", publicIssuer + "/end_session");
         metadata.put("response_types_supported", List.of("code"));
         metadata.put("subject_types_supported", List.of("public"));
         metadata.put("id_token_signing_alg_values_supported", List.of("RS256"));
@@ -295,7 +306,7 @@ final class LocalOidcTestIdP implements AutoCloseable {
             Map<String, Object> sourceClaims, String nonce, boolean includeIdToken) {
         long now = Instant.now().getEpochSecond();
         Map<String, Object> idClaims = new LinkedHashMap<>(sourceClaims);
-        idClaims.put("iss", issuer());
+        idClaims.put("iss", advertisedIssuer);
         idClaims.put("aud", List.of(audience));
         idClaims.put("iat", now);
         idClaims.put("exp", now + tokenTtlSeconds);

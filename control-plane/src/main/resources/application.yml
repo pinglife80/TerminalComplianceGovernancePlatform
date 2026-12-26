@@ -57,6 +57,7 @@ tcgp:
       # M2-02 本地技术准备：默认关闭；启用时禁止与测试身份请求头并存（ADR-0006）。
       enabled: ${AUTH_OIDC_ENABLED:false}
       issuer: ${AUTH_OIDC_ISSUER:}
+      internal-issuer: ${AUTH_OIDC_INTERNAL_ISSUER:}
       client-id: ${AUTH_OIDC_CLIENT_ID:}
       client-secret: ${AUTH_OIDC_CLIENT_SECRET:}
       audience: ${AUTH_OIDC_AUDIENCE:}

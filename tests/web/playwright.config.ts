@@ -10,7 +10,7 @@ const OIDC_PORT = new URL(OIDC_BASE_URL).port || "5174";
 
 export default defineConfig({
   testDir: __dirname,
-  testIgnore: ["journey/**"],
+  testIgnore: ["journey/**", "oidc/**"],
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,
   retries: 0,

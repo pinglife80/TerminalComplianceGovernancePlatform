@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import unittest
 
@@ -11,6 +12,21 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE_WORKFLOW = ROOT / ".github/workflows/release.yml"
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Compose 覆盖层使用 !override 标签，静态校验时按普通序列/映射解析。"""
+
+
+def _construct_override(loader: yaml.Loader, node: yaml.Node):
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node)
+    return loader.construct_scalar(node)
+
+
+_ComposeLoader.add_constructor("!override", _construct_override)
 
 
 class ReleaseWorkflowSupplyChainTest(unittest.TestCase):
@@ -85,8 +101,72 @@ class ReleaseWorkflowSupplyChainTest(unittest.TestCase):
         )
         self.assertEqual(
             dev_compose["services"]["frontend"]["build"]["args"]["VITE_AUTH_MODE"],
-            "dev-headers",
+            "oidc",
         )
+
+    def test_dev_compose_bundles_local_test_idp_and_real_oidc_login(self) -> None:
+        dev_compose = yaml.safe_load(
+            (ROOT / "deploy/compose/docker-compose.dev.yml").read_text(encoding="utf-8")
+        )
+        services = dev_compose["services"]
+        keycloak = services["keycloak"]
+        self.assertNotIn(":latest", keycloak["image"])
+        self.assertTrue(
+            any("tcgp-realm.json" in str(volume) for volume in keycloak["volumes"]),
+            "Keycloak 必须挂载预置 realm 配置",
+        )
+
+        env = services["control-plane"]["environment"]
+        self.assertEqual(env["TCGP_SECURITY_TRUSTED_HEADERS_ENABLED"], "false")
+        self.assertEqual(env["AUTH_OIDC_ENABLED"], "true")
+        self.assertEqual(env["AUTH_OIDC_INTERNAL_ISSUER"], "http://keycloak:8080/realms/tcgp")
+        self.assertIn("/realms/tcgp", env["AUTH_OIDC_ISSUER"])
+        self.assertIn("/api/v1/auth/callback", env["AUTH_OIDC_REDIRECT_URI"])
+        self.assertEqual(env["AUTH_OIDC_COOKIE_SECURE"], "false")
+        self.assertEqual(env["AUTH_OIDC_ALLOW_INSECURE_COOKIES"], "true")
+
+        realm = json.loads(
+            (ROOT / "deploy/compose/keycloak/tcgp-realm.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(realm["realm"], "tcgp")
+        client = next(item for item in realm["clients"] if item["clientId"] == env["AUTH_OIDC_CLIENT_ID"])
+        self.assertEqual(client["secret"], env["AUTH_OIDC_CLIENT_SECRET"])
+        self.assertTrue(client["standardFlowEnabled"])
+        self.assertFalse(client["implicitFlowEnabled"])
+        self.assertFalse(client["directAccessGrantsEnabled"])
+        self.assertIn("http://localhost:15173/api/v1/auth/callback", client["redirectUris"])
+        self.assertIn("http://localhost:25173/api/v1/auth/callback", client["redirectUris"])
+        self.assertIn("${DEV_FRONTEND_PORT:-15173}", env["AUTH_OIDC_REDIRECT_URI"])
+        mapper_names = {mapper["name"] for mapper in client["protocolMappers"]}
+        self.assertTrue({"groups", "tenant_id", "region_ids", "amr"} <= mapper_names)
+        group_paths = {group["path"] for group in realm["groups"]}
+        self.assertTrue(
+            {
+                "/tcgp-security-admin",
+                "/tcgp-operator",
+                "/tcgp-auditor",
+                "/tcgp-observer",
+            }
+            <= group_paths
+        )
+        usernames = {user["username"] for user in realm["users"]}
+        self.assertEqual(usernames, {"operator", "admin", "auditor", "viewer"})
+
+        mainline_overlay = yaml.load(
+            (ROOT / "tests/e2e/docker-compose.mainline.yml").read_text(encoding="utf-8"),
+            Loader=_ComposeLoader,
+        )
+        mainline_env = mainline_overlay["services"]["control-plane"]["environment"]
+        self.assertEqual(mainline_env["TCGP_SECURITY_TRUSTED_HEADERS_ENABLED"], "true")
+        self.assertEqual(mainline_env["AUTH_OIDC_ENABLED"], "false")
+
+        recovery_overlay = yaml.load(
+            (ROOT / "tests/e2e/docker-compose.recovery.yml").read_text(encoding="utf-8"),
+            Loader=_ComposeLoader,
+        )
+        recovery_env = recovery_overlay["services"]["control-plane"]["environment"]
+        self.assertEqual(recovery_env["TCGP_SECURITY_TRUSTED_HEADERS_ENABLED"], "true")
+        self.assertEqual(recovery_env["AUTH_OIDC_ENABLED"], "false")
 
     def test_vulnerability_gate_runs_before_bom_and_signing(self) -> None:
         steps = self.steps("publish-images")

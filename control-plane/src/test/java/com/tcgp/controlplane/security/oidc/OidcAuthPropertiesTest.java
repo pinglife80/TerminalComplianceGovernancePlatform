@@ -73,6 +73,23 @@ class OidcAuthPropertiesTest {
                 "必须使用 https");
         assertInvalid(
                 properties -> properties.setMfaAmrValues(List.of()), "mfa-amr-values");
+        assertInvalid(
+                properties -> properties.setInternalIssuer("not-a-uri"), "AUTH_OIDC_INTERNAL_ISSUER");
+        assertInvalid(
+                properties -> properties.setInternalIssuer("http://keycloak:8080/realms/tcgp"),
+                "AUTH_OIDC_INTERNAL_ISSUER 在安全配置下必须使用 https");
+    }
+
+    @Test
+    void internalIssuerAllowsHttpOnlyWithExplicitLocalOptIn() {
+        OidcAuthProperties properties = validProperties();
+        properties.setIssuer("http://localhost:18083/realms/tcgp");
+        properties.setRedirectUri("http://localhost:15173/api/v1/auth/callback");
+        properties.setInternalIssuer("http://keycloak:8080/realms/tcgp/");
+        properties.setCookieSecure(false);
+        properties.setAllowInsecureCookies(true);
+        assertThatCode(() -> properties.validate(false)).doesNotThrowAnyException();
+        assertThat(properties.normalizedInternalIssuer()).isEqualTo("http://keycloak:8080/realms/tcgp");
     }
 
     @Test

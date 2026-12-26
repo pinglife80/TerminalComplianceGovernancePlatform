@@ -12,7 +12,7 @@
 
 ## 背景
 
-ADR-0008 已支持 A/B/C 三种基于 Kubernetes/K3s 的真实部署形态，并明确开发/测试默认使用本地自建 Docker Compose。但当前 Compose 配置 [docker-compose.dev.yml](../../deploy/compose/docker-compose.dev.yml) 是开发配置，包含 `demo` Profile、固定开发密码、测试身份请求头、`L3_FAKE_KMS_*` 与明文 Kafka，不能直接用于生产，也不具备 K8s 的高可用、NetworkPolicy、PDB/HPA、GitOps 能力。
+ADR-0008 已支持 A/B/C 三种基于 Kubernetes/K3s 的真实部署形态，并明确开发/测试默认使用本地自建 Docker Compose。但当前 Compose 配置 [docker-compose.dev.yml](../../deploy/compose/docker-compose.dev.yml) 是开发配置，包含 `demo` Profile、固定开发密码、内置 Keycloak 测试 IdP（仅开发演示 OIDC 登录，固定演示账号与 `amr`）、测试覆盖层的测试身份请求头、`L3_FAKE_KMS_*` 与明文 Kafka，不能直接用于生产，也不具备 K8s 的高可用、NetworkPolicy、PDB/HPA、GitOps 能力。
 
 部分小型/边缘/内网场景只有单台服务器，无法提供 K8s 集群，也不希望承担生产级 K8s/托管资源成本。项目需要为这类场景定义一种**明确受限的单机 Compose 部署形态**，同时避免：
 
@@ -46,7 +46,7 @@ ADR-0008 已支持 A/B/C 三种基于 Kubernetes/K3s 的真实部署形态，并
 
 ### 2. 与开发 Compose 的隔离
 
-- 开发/测试继续使用 `deploy/compose/docker-compose.dev.yml`，允许 `demo` Profile、本地测试身份头与隔离的 fake KMS。
+- 开发/测试继续使用 `deploy/compose/docker-compose.dev.yml`，允许 `demo` Profile、本地 Keycloak 测试 IdP（默认 OIDC 登录）、测试覆盖层受信任测试身份头与隔离的 fake KMS；测试 IdP 与演示凭据禁止用于生产。
 - 生产形态 D 必须使用独立的生产 Compose 文件与配置（`deploy/compose/docker-compose.prod.yml` 与 `deploy/compose/prod/`），不得复用开发文件中的默认密码、`DEMO_MODE=true`、`L3_FAKE_KMS_*` 或公开映射到宿主机的明文 Kafka 端口；Kafka 仅在 Compose 内部网络运行，当前客户端未支持 SASL/TLS，若要求端到端 Kafka TLS/SASL 应选择 A/B/C 或后续适配。
 - 两种 Compose 配置必须同步文档说明，禁止把开发 Compose 执行结果写成形态 D 生产验收证据。
 

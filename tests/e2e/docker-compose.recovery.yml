@@ -25,8 +25,9 @@ services:
   control-plane:
     environment:
       SPRING_PROFILES_ACTIVE: ""
-      # 恢复演练属于测试环境，显式开启测试身份请求头；生产基线保持关闭。
+      # 恢复演练属于测试环境，显式开启测试身份请求头并关闭开发 Compose 默认 OIDC；生产基线保持关闭。
       TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "true"
+      AUTH_OIDC_ENABLED: "false"
       CONTROL_PLANE_DB_URL: jdbc:postgresql://postgres:5432/tcgp_control
       CONTROL_PLANE_DB_USERNAME: tcgp_migrate
       CONTROL_PLANE_DB_PASSWORD: tcgp_migrate_dev_only
