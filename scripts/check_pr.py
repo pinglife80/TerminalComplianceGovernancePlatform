@@ -31,6 +31,9 @@ BOT_ALLOWED_PATHS = {
         re.compile(r"^data-plane/go\.sum$"),
         re.compile(r"^algorithm/pyproject\.toml$"),
         re.compile(r"^algorithm/uv\.lock$"),
+        re.compile(r"^control-plane/Dockerfile$"),
+        re.compile(r"^data-plane/Dockerfile$"),
+        re.compile(r"^algorithm/Dockerfile$"),
         re.compile(r"^\.github/dependabot\.yml$"),
     ),
     "release-please": (
@@ -40,7 +43,7 @@ BOT_ALLOWED_PATHS = {
     ),
 }
 BOT_DESCRIPTIONS = {
-    "dependabot": "依赖清单/lockfile 自动更新",
+    "dependabot": "依赖清单/lockfile/Dockerfile 基础镜像自动更新",
     "release-please": "版本发布与 CHANGELOG 自动更新",
 }
 
