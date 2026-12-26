@@ -115,7 +115,8 @@ var federationSchemaStatements = []string{
 		rule_id TEXT NOT NULL,
 		rule_version TEXT NOT NULL,
 		matched_evidence JSONB NOT NULL,
-		evaluated_at TIMESTAMPTZ NOT NULL
+		evaluated_at TIMESTAMPTZ NOT NULL,
+		device_group VARCHAR(64) NOT NULL DEFAULT 'default'
 	)`,
 	`CREATE POLICY rls_federation_compliance_result ON compliance_result USING (
 		tenant_id = NULLIF(current_setting('tcgp.tenant_id', true), '')::uuid

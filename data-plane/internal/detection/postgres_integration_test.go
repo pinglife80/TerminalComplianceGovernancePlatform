@@ -301,6 +301,7 @@ func integrationSchemaStatements() []string {
 			cost_ms double precision CHECK (cost_ms IS NULL OR cost_ms >= 0),
 			risk_score double precision NOT NULL DEFAULT 0 CHECK (risk_score >= 0),
 			risk_contribution double precision NOT NULL DEFAULT 0 CHECK (risk_contribution >= 0),
+			device_group varchar(64) NOT NULL DEFAULT 'default',
 			created_at timestamptz NOT NULL DEFAULT now(),
 			CONSTRAINT uk_compliance_result_test UNIQUE (tenant_id, region_id, result_id)
 		)`,
