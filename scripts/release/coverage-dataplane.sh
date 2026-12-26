@@ -85,12 +85,25 @@ DSN_MIGRATE="postgres://tcgp_migrate:tcgp_migrate_dev_only@127.0.0.1:${PORT}/tcg
 DSN_APP="postgres://tcgp_app:tcgp_app_dev_only@127.0.0.1:${PORT}/tcgp_coverage?sslmode=disable"
 
 cd "${ROOT_DIR}/data-plane"
-TEST_POSTGRES_DSN="${DSN_MIGRATE}" go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/dq.out" \
-  ./internal/detection ./internal/query >/dev/null
-TEST_POSTGRES_DSN="${DSN_APP}" go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/ei.out" \
-  ./internal/enforcement ./internal/alerting ./internal/ingest/... ./internal/pipeline >/dev/null
-go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/rest.out" \
-  ./internal/identity ./internal/normalize ./internal/l3 ./internal/health ./internal/metrics ./internal/observability >/dev/null
+run_go_test() {
+  local profile="$1"
+  shift
+  local log="${TMP_DIR}/$(basename "${profile}").log"
+  if ! "$@" >"${log}" 2>&1; then
+    echo "FAIL go test 失败（coverage profile: ${profile}）:" >&2
+    cat "${log}" >&2
+    exit 1
+  fi
+}
+TEST_POSTGRES_DSN="${DSN_MIGRATE}" run_go_test "${TMP_DIR}/dq.out" \
+  go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/dq.out" \
+  ./internal/detection ./internal/query
+TEST_POSTGRES_DSN="${DSN_APP}" run_go_test "${TMP_DIR}/ei.out" \
+  go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/ei.out" \
+  ./internal/enforcement ./internal/alerting ./internal/ingest/... ./internal/pipeline
+run_go_test "${TMP_DIR}/rest.out" \
+  go test -count=1 -covermode=atomic -coverprofile="${TMP_DIR}/rest.out" \
+  ./internal/identity ./internal/normalize ./internal/l3 ./internal/health ./internal/metrics ./internal/observability
 
 python3 - "${TMP_DIR}" "${THRESHOLD}" <<'PY'
 import json
