@@ -101,6 +101,23 @@ class CheckPrTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(bot, "dependabot")
 
+    def test_dependabot_dockerfile_updates_pass(self):
+        errors, bot = check_pr.validate(
+            {
+                "body": "Bumps eclipse-temurin from 25 to 26",
+                "labels": [],
+                "files": [
+                    {"path": "control-plane/Dockerfile"},
+                    {"path": "data-plane/Dockerfile"},
+                    {"path": "algorithm/Dockerfile"},
+                ],
+                "author": {"login": "dependabot[bot]"},
+                "headRefName": "dependabot/docker/control-plane/eclipse-temurin-26",
+            }
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(bot, "dependabot")
+
     def test_dependabot_out_of_scope_path_fails(self):
         errors, bot = check_pr.validate(
             {
