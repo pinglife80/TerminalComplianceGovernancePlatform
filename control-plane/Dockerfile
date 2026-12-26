@@ -6,7 +6,7 @@ COPY control-plane/src ./src
 COPY contracts/rules /contracts/rules
 RUN mvn -B -q -DskipTests package
 
-FROM eclipse-temurin:25.0.5.1_2-jre-noble
+FROM eclipse-temurin:26.0.2.1_1-jre-noble
 # 发布前补齐 Ubuntu 安全更新（M2-06 Trivy 高危门禁），不安装/保留测试用 Pebble。
 RUN apt-get update \
     && apt-get upgrade -y \
