@@ -54,6 +54,8 @@ type AuditFilter struct {
 	Actor        string
 	Action       string
 	Resource     string
+	Decision     string
+	Keyword      string
 	TraceID      string
 	DeviceIDHash string
 	From         *time.Time
@@ -152,6 +154,22 @@ func (s *PostgresStore) ListAuditRecords(ctx context.Context, scope Scope, pagin
 	appendEqual("action", filter.Action)
 	appendEqual("resource", filter.Resource)
 	appendEqual("COALESCE(trace_id, '')", filter.TraceID)
+	if decision := normalizeAuditDecision(filter.Decision); decision != "" {
+		args = append(args, decision)
+		where += fmt.Sprintf(" AND UPPER(COALESCE(result, '')) = $%d", len(args))
+	}
+	if keyword := strings.ToLower(strings.TrimSpace(filter.Keyword)); keyword != "" {
+		pattern := "%" + escapeAuditLike(keyword) + "%"
+		args = append(args, pattern)
+		index := len(args)
+		where += fmt.Sprintf(` AND (LOWER(COALESCE(actor, '')) LIKE $%[1]d ESCAPE '\'
+			OR LOWER(COALESCE(action, '')) LIKE $%[1]d ESCAPE '\'
+			OR LOWER(COALESCE(resource, '')) LIKE $%[1]d ESCAPE '\'
+			OR LOWER(COALESCE(result, '')) LIKE $%[1]d ESCAPE '\'
+			OR LOWER(COALESCE(trace_id, '')) LIKE $%[1]d ESCAPE '\'
+			OR LOWER(COALESCE(convert_from(before_state, 'UTF8'), '')) LIKE $%[1]d ESCAPE '\'
+			OR LOWER(COALESCE(convert_from(after_state, 'UTF8'), '')) LIKE $%[1]d ESCAPE '\')`, index)
+	}
 	if hash := strings.ToLower(strings.TrimSpace(filter.DeviceIDHash)); hash != "" {
 		args = append(args, hash)
 		where += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM action a
@@ -202,6 +220,25 @@ func (s *PostgresStore) ListAuditRecords(ctx context.Context, scope Scope, pagin
 		return Page[AuditRecord]{}, err
 	}
 	return Page[AuditRecord]{Items: items, Page: paging.Page, PageSize: paging.PageSize, Total: total}, nil
+}
+
+func normalizeAuditDecision(decision string) string {
+	switch strings.ToUpper(strings.TrimSpace(decision)) {
+	case "":
+		return ""
+	case "ALLOW", "SUCCESS":
+		return "SUCCESS"
+	case "DENY", "DENIED":
+		return "DENIED"
+	case "FAIL", "FAILURE":
+		return "FAILURE"
+	default:
+		return strings.ToUpper(strings.TrimSpace(decision))
+	}
+}
+
+func escapeAuditLike(value string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
 }
 
 type auditChainRecord struct {
@@ -378,6 +415,8 @@ func NewAuditRecordsHandler(lister OperationalLister) http.Handler {
 			Actor:        strings.TrimSpace(r.URL.Query().Get("actor")),
 			Action:       strings.TrimSpace(r.URL.Query().Get("action")),
 			Resource:     strings.TrimSpace(r.URL.Query().Get("resource")),
+			Decision:     strings.TrimSpace(r.URL.Query().Get("decision")),
+			Keyword:      strings.TrimSpace(r.URL.Query().Get("keyword")),
 			TraceID:      strings.TrimSpace(r.URL.Query().Get("traceId")),
 			DeviceIDHash: deviceIDHash,
 			From:         from,

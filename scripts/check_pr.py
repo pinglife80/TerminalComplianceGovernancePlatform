@@ -112,6 +112,25 @@ def validate(payload: dict) -> tuple[list[str], str | None]:
         if not CHECKED.search(g4):
             errors.append("G4 自查没有任何已勾选项")
 
+    # NFR-MNT-03 / G-16：每个变更都必须声明可回滚方案或前向兼容策略。
+    rollback = section(body, "回滚方案") or section(body, "影响面与回滚")
+    if rollback is None:
+        errors.append("PR 描述缺少“## 回滚方案”章节")
+    elif not rollback.strip():
+        errors.append("“## 回滚方案”章节为空，需说明回滚步骤或前向兼容声明")
+    elif not any(token in rollback for token in ("回滚", "前向兼容", "兼容", "降级", "切换")):
+        errors.append("“## 回滚方案”需明确说明回滚步骤或前向兼容声明")
+    migration_files = [
+        path
+        for path in files
+        if re.search(r"(^|/)(db/migration|migrations)/.*\.sql$", path)
+    ]
+    if migration_files:
+        if rollback is None or not any(token in rollback for token in ("回滚", "前向兼容")):
+            errors.append(
+                "改动数据库迁移时必须提供可执行回滚脚本或明确前向兼容声明（列明迁移文件与兼容策略）"
+            )
+
     if any(path.startswith("contracts/") for path in files):
         contract_section = section(body, "契约兼容性")
         if contract_section is None:

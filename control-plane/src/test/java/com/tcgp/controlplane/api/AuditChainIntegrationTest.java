@@ -165,6 +165,43 @@ class AuditChainIntegrationTest {
     }
 
     @Test
+    void decisionAndKeywordFiltersCombineWithActorAndTime() {
+        // FR-AUD-03：结果/决策过滤 + 模糊关键字 + 用户 + 时间组合查询。
+        auditSink.record(event(
+                "alice", "rule.release.publish", "rule:R-K1", "alpha match",
+                Instant.parse("2026-01-02T01:00:00Z")));
+        auditSink.record(event(
+                "alice", "rule.release.publish", "rule:R-K2", "beta other",
+                Instant.parse("2026-01-02T02:00:00Z")));
+        auditSink.record(event(
+                "bob", "rule.release.publish", "rule:R-K1", "alpha other",
+                Instant.parse("2026-01-02T03:00:00Z")));
+        auditSink.record(event(
+                "alice", "rule.release.rollback", "rule:R-K1", "alpha old",
+                Instant.parse("2026-01-01T01:00:00Z")));
+
+        AuditQueryResult result = auditQuery(
+                "/api/v1/audit?decision=SUCCESS&keyword=alpha&actor=alice&action=rule.release.publish"
+                        + "&from=2026-01-02T00:00:00Z&to=2026-01-02T23:59:59Z");
+
+        assertThat(result.total()).isEqualTo(1);
+        assertThat(result.records()).singleElement()
+                .satisfies(record -> assertThat(record.resource()).isEqualTo("rule:R-K1"));
+        assertThat(auditSink.records()).anySatisfy(record -> {
+            assertThat(record.action()).isEqualTo("audit.query");
+            assertThat(record.reason()).contains("decision=SUCCESS", "keyword=present");
+        });
+
+        // 模糊关键字未命中时返回空集，且大小写不敏感匹配资源字段。
+        AuditQueryResult keywordMiss = auditQuery(
+                "/api/v1/audit?keyword=not-present-token&page=1&pageSize=20");
+        assertThat(keywordMiss.total()).isZero();
+        AuditQueryResult caseInsensitive = auditQuery(
+                "/api/v1/audit?keyword=ALPHA&decision=success&page=1&pageSize=20");
+        assertThat(caseInsensitive.total()).isEqualTo(3);
+    }
+
+    @Test
     void cursorPaginationIsStableReplayableAndAuditedWithoutChangingTheResultSet() {
         auditSink.record(event(
                 "alice", "cursor.test", "rule:R-CURSOR", "first",

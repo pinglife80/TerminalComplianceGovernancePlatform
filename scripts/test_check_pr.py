@@ -10,7 +10,8 @@ def human_payload(**overrides):
     payload = {
         "body": (
             "Closes #1\n\n设计章节：系统设计 §5\n规范条款：STD-API-001\n\n"
-            "## 证据\n\n`make verify`\n\n## G4 自查\n\n- [x] 无调试代码\n"
+            "## 证据\n\n`make verify`\n\n## G4 自查\n\n- [x] 无调试代码\n\n"
+            "## 回滚方案\n\n前向兼容，可回滚到上一镜像版本。\n"
         ),
         "labels": [{"name": "type:feature"}],
         "files": [{"path": "frontend/src/App.tsx"}],
@@ -49,6 +50,43 @@ class CheckPrTest(unittest.TestCase):
             )
         )
         self.assertTrue(any("契约兼容性" in error for error in errors))
+
+    def test_rollback_section_required(self):
+        errors, _ = check_pr.validate(
+            human_payload(
+                body=(
+                    "Closes #1\n\n设计章节：系统设计 §5\n规范条款：STD-API-001\n\n"
+                    "## 证据\n\n`make verify`\n\n## G4 自查\n\n- [x] 无调试代码\n"
+                )
+            )
+        )
+        self.assertTrue(any("回滚方案" in error for error in errors))
+
+    def test_migration_change_requires_rollback_or_forward_compat(self):
+        errors, _ = check_pr.validate(
+            human_payload(
+                files=[{"path": "control-plane/src/main/resources/db/migration/V20__demo.sql"}],
+                labels=[{"name": "risk:high"}],
+                body=(
+                    "Closes #1\n\n设计章节：系统设计 §5\n规范条款：STD-DATA-001\n\n"
+                    "## 证据\n\n`make verify`\n\n## G4 自查\n\n- [x] 无调试代码\n\n"
+                    "## 回滚方案\n\n按 runbook 应用切换。\n"
+                ),
+            )
+        )
+        self.assertTrue(any("数据库迁移" in error for error in errors))
+        errors, _ = check_pr.validate(
+            human_payload(
+                files=[{"path": "control-plane/src/main/resources/db/migration/V20__demo.sql"}],
+                labels=[{"name": "risk:high"}],
+                body=(
+                    "Closes #1\n\n设计章节：系统设计 §5\n规范条款：STD-DATA-001\n\n"
+                    "## 证据\n\n`make verify`\n\n## G4 自查\n\n- [x] 无调试代码\n\n"
+                    "## 回滚方案\n\n仅新增可空列，前向兼容并保留旧版本应用回滚能力。\n"
+                ),
+            )
+        )
+        self.assertEqual(errors, [])
 
     def test_dependabot_allowed_paths_pass_without_human_template(self):
         errors, bot = check_pr.validate(

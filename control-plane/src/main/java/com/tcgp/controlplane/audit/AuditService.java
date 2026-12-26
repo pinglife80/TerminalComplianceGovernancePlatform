@@ -56,6 +56,8 @@ public class AuditService {
                 query.actor(),
                 query.action(),
                 query.resource(),
+                query.decision(),
+                query.keyword(),
                 query.page(),
                 query.pageSize(),
                 query.cursor(),
@@ -165,6 +167,18 @@ public class AuditService {
             String actor,
             String action,
             String resource) {
+        return collectExportRecords(context, from, to, actor, action, resource, null, null);
+    }
+
+    public List<AuditRecord> collectExportRecords(
+            TenantContext context,
+            Instant from,
+            Instant to,
+            String actor,
+            String action,
+            String resource,
+            String decision,
+            String keyword) {
         AuditQuery query = new AuditQuery(
                 context.tenantId(),
                 context.regionId(),
@@ -173,8 +187,12 @@ public class AuditService {
                 actor,
                 action,
                 resource,
+                decision,
+                keyword,
                 1,
-                AuditQuery.MAX_PAGE_SIZE);
+                AuditQuery.MAX_PAGE_SIZE,
+                null,
+                0);
         List<AuditRecord> merged = new ArrayList<>(controlPlaneRecords(context, query, null, null));
         merged.addAll(regionRecords(context, query, null, null));
         merged.sort(Comparator.comparing(AuditRecord::at)
@@ -223,6 +241,37 @@ public class AuditService {
                         || !record.resource().toLowerCase().contains(deviceFilter))) {
             return false;
         }
+        return matchesDecisionAndKeyword(record, query);
+    }
+
+    /** FR-AUD-03：决策/结果精确过滤（大小写不敏感）与跨字段模糊关键字过滤。 */
+    private static boolean matchesDecisionAndKeyword(AuditRecord record, AuditQuery query) {
+        if (StringUtils.hasText(query.decision())) {
+            if (record.decision() == null || !query.decision().trim().equalsIgnoreCase(record.decision().trim())) {
+                return false;
+            }
+        }
+        if (StringUtils.hasText(query.keyword())) {
+            String term = query.keyword().trim().toLowerCase();
+            StringBuilder haystack = new StringBuilder();
+            for (String part : new String[] {
+                record.actor(),
+                record.action(),
+                record.resource(),
+                record.decision(),
+                record.reason(),
+                record.beforeState(),
+                record.afterState(),
+                record.requestId()
+            }) {
+                if (part != null) {
+                    haystack.append(part.toLowerCase()).append('\n');
+                }
+            }
+            if (!haystack.toString().contains(term)) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -251,7 +300,10 @@ public class AuditService {
                 break;
             }
             for (RegionAuditRecord item : result.items()) {
-                records.add(toAuditRecord(context, item));
+                AuditRecord mapped = toAuditRecord(context, item);
+                if (matchesDecisionAndKeyword(mapped, query)) {
+                    records.add(mapped);
+                }
             }
             fetched += result.items().size();
             if (fetched >= result.total()) {
@@ -332,6 +384,8 @@ public class AuditService {
                 + ",actor=" + query.actor()
                 + ",action=" + query.action()
                 + ",resource=" + query.resource()
+                + ",decision=" + query.decision()
+                + ",keyword=" + (StringUtils.hasText(query.keyword()) ? "present" : "")
                 + ",traceId=" + traceId
                 + ",deviceIdHash=" + deviceIdHash
                 + ",page=" + query.page()

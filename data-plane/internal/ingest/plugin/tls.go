@@ -108,7 +108,8 @@ func (config adapterTLSConfig) ServerConfig(logger *log.Logger) (*tls.Config, er
 	}
 	reloader.snapshot = snapshot
 	return &tls.Config{
-		MinVersion: tls.VersionTLS12,
+		// NFR-SEC-01 / G-11：插件 TLS 最低 TLS 1.3。
+		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
 			return reloader.clientConfig()
 		},
@@ -182,7 +183,7 @@ func (reloader *tlsReloader) clientConfig() (*tls.Config, error) {
 		}
 	}
 	config := &tls.Config{
-		MinVersion:   tls.VersionTLS12,
+		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{reloader.snapshot.cert},
 	}
 	if reloader.snapshot.clientCA != nil {

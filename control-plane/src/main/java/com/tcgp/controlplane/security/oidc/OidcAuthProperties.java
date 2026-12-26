@@ -36,6 +36,7 @@ public class OidcAuthProperties {
     private String groupClaim = "groups";
     private String tenantClaim = "tenant_id";
     private String regionClaim = "region_ids";
+    private String deviceGroupClaim = "device_groups";
     private String amrClaim = "amr";
     private List<String> mfaAmrValues = new ArrayList<>(List.of("mfa", "otp", "webauthn", "hwk"));
     private Set<Role> mfaRequiredRoles = EnumSet.of(Role.ADMIN, Role.AUDITOR);
@@ -129,6 +130,7 @@ public class OidcAuthProperties {
         requireText(groupClaim, "tcgp.auth.oidc.group-claim");
         requireText(tenantClaim, "tcgp.auth.oidc.tenant-claim");
         requireText(regionClaim, "tcgp.auth.oidc.region-claim");
+        requireText(deviceGroupClaim, "tcgp.auth.oidc.device-group-claim");
         requireText(amrClaim, "tcgp.auth.oidc.amr-claim");
         requireText(scope, "tcgp.auth.oidc.scope");
         requireText(sessionCookieName, "tcgp.auth.oidc.session-cookie-name");
@@ -309,6 +311,14 @@ public class OidcAuthProperties {
 
     public void setRegionClaim(String regionClaim) {
         this.regionClaim = regionClaim;
+    }
+
+    public String getDeviceGroupClaim() {
+        return deviceGroupClaim;
+    }
+
+    public void setDeviceGroupClaim(String deviceGroupClaim) {
+        this.deviceGroupClaim = deviceGroupClaim;
     }
 
     public String getAmrClaim() {

@@ -57,10 +57,16 @@ public class AlertController {
             @RequestParam(required = false) String state,
             @RequestParam(required = false) String level,
             @RequestParam(required = false) String source,
+            @RequestParam(required = false) String deviceGroup,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(200) int pageSize) {
+        String normalizedDeviceGroup = authorizationService.normalizeDeviceGroupFilter(deviceGroup);
         authorizationService.require(
-                context, Permission.ALERT_READ, context.tenantId(), context.regionId());
+                context,
+                Permission.ALERT_READ,
+                context.tenantId(),
+                context.regionId(),
+                normalizedDeviceGroup);
         String normalizedState = normalizeFilter(state, STATES, "state");
         String normalizedLevel = normalizeFilter(level, LEVELS, "level");
         String normalizedSource = normalizeFilter(source, SOURCES, "source");
@@ -68,15 +74,26 @@ public class AlertController {
             String field = normalizedState == null ? "state" : normalizedLevel == null ? "level" : "source";
             return invalid(context, field, field + " 取值非法");
         }
-        return ResponseEntity.ok(PageResponse.from(dataPlaneClient.listAlerts(
-                context,
-                context.tenantId(),
-                context.regionId(),
-                page,
-                pageSize,
-                normalizedState,
-                normalizedLevel,
-                normalizedSource)));
+        return ResponseEntity.ok(PageResponse.from(normalizedDeviceGroup == null
+                ? dataPlaneClient.listAlerts(
+                        context,
+                        context.tenantId(),
+                        context.regionId(),
+                        page,
+                        pageSize,
+                        normalizedState,
+                        normalizedLevel,
+                        normalizedSource)
+                : dataPlaneClient.listAlerts(
+                        context,
+                        context.tenantId(),
+                        context.regionId(),
+                        page,
+                        pageSize,
+                        normalizedState,
+                        normalizedLevel,
+                        normalizedSource,
+                        normalizedDeviceGroup)));
     }
 
     @GetMapping("/{alertId}")
@@ -89,8 +106,15 @@ public class AlertController {
         if (normalizedAlertId == null) {
             return invalid(context, "alertId", "alertId 长度必须在 1 到 128 之间");
         }
-        return ResponseEntity.ok(dataPlaneClient.getAlert(
-                context, context.tenantId(), context.regionId(), normalizedAlertId));
+        DataPlaneClient.AlertItem alert = dataPlaneClient.getAlert(
+                context, context.tenantId(), context.regionId(), normalizedAlertId);
+        authorizationService.requireDeviceGroupAccess(
+                context,
+                Permission.ALERT_READ,
+                context.tenantId(),
+                context.regionId(),
+                alert.deviceGroup());
+        return ResponseEntity.ok(alert);
     }
 
     @PostMapping("/{alertId}:ack")
@@ -145,6 +169,12 @@ public class AlertController {
         }
         DataPlaneClient.AlertItem alert = dataPlaneClient.transitionAlert(
                 context, context.tenantId(), context.regionId(), normalizedAlertId, action, note);
+        authorizationService.requireDeviceGroupAccess(
+                context,
+                Permission.ALERT_WRITE,
+                context.tenantId(),
+                context.regionId(),
+                alert.deviceGroup());
         auditSink.record(new AuditEvent(
                 context.tenantId(),
                 context.regionId(),

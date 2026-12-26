@@ -22,7 +22,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 
 RUN useradd --system --uid 10001 --home-dir /app app \
-    && chown -R app:app /app
+    && mkdir -p /var/lib/tcgp/algorithm/registry \
+    && chown -R app:app /app /var/lib/tcgp
 USER app
 
 EXPOSE 8082

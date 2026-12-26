@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tcgp.controlplane.portal.PortalModels.PortalConfig;
+import com.tcgp.controlplane.portal.PortalModels.PortalConfigVersion;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -87,6 +88,48 @@ class PostgresPortalConfigStoreIntegrationTest {
         transactions.executeWithoutResult(status -> {
             store.scope(TENANT_A, REGION_B);
             assertThat(store.find(TENANT_A, REGION_B)).isEmpty();
+        });
+
+        // V23 版本流：草稿保存、发布状态切换、历史 SUPERSEDED 与 RLS 隔离。
+        PortalConfig withTemplates = new PortalConfig(
+                TENANT_A,
+                REGION_A,
+                "Acme 安全运营",
+                "ACME",
+                "#0f766e",
+                "#112233",
+                "#223344",
+                "en-US",
+                "UTC",
+                Map.of("zh-CN", Map.of("app.title", "Acme 合规门户")),
+                2,
+                "admin-b",
+                NOW,
+                Map.of("alert.subject", "[告警] 终端合规"),
+                Map.of("region", "区域"));
+        transactions.executeWithoutResult(status -> {
+            store.scope(TENANT_A, REGION_A);
+            store.save(withTemplates);
+            PortalConfig loaded = store.find(TENANT_A, REGION_A).orElseThrow();
+            assertThat(loaded.notificationTemplates()).containsEntry("alert.subject", "[告警] 终端合规");
+            assertThat(loaded.glossary()).containsEntry("region", "区域");
+            int next = store.maxVersion(TENANT_A, REGION_A) + 1;
+            assertThat(next).isEqualTo(3);
+            store.saveVersion(new PortalConfigVersion(
+                    TENANT_A, REGION_A, next, "DRAFT", withTemplates, null, "admin-b", NOW, null, null));
+            store.updateVersionStatus(TENANT_A, REGION_A, next, "PUBLISHED", "admin-b", NOW);
+            store.saveVersion(new PortalConfigVersion(
+                    TENANT_A, REGION_A, next + 1, "PUBLISHED", withTemplates, next, "admin-b", NOW, "admin-b", NOW));
+            store.supersedePublishedVersions(TENANT_A, REGION_A, next + 1);
+            assertThat(store.listVersions(TENANT_A, REGION_A)).hasSize(2);
+            assertThat(store.findVersion(TENANT_A, REGION_A, next).orElseThrow().status())
+                    .isEqualTo("SUPERSEDED");
+            assertThat(store.findVersion(TENANT_A, REGION_A, next + 1).orElseThrow().sourceVersion())
+                    .isEqualTo(next);
+        });
+        transactions.executeWithoutResult(status -> {
+            store.scope(TENANT_B, REGION_B);
+            assertThat(store.listVersions(TENANT_B, REGION_B)).isEmpty();
         });
 
         // 数据库约束拒绝非法主题色。

@@ -50,25 +50,42 @@ public class ComplianceResultController {
             @RequestParam(required = false)
                     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startTime,
             @RequestParam(required = false)
-                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endTime) {
+                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endTime,
+            @RequestParam(required = false) String deviceGroup) {
         if (startTime != null && endTime != null && startTime.isAfter(endTime)) {
             throw new IllegalArgumentException("startTime 必须早于或等于 endTime");
         }
         UUID targetTenantId = tenantId != null ? tenantId : context.tenantId();
         UUID targetRegionId = regionId != null ? regionId : context.regionId();
-        authorizationService.require(context, Permission.DEVICE_READ, targetTenantId, targetRegionId);
-        return PageResponse.from(dataPlaneClient.listComplianceResults(
-                context,
-                targetTenantId,
-                targetRegionId,
-                page,
-                pageSize,
-                verdict,
-                riskLevel,
-                deviceIdHash,
-                ruleId,
-                startTime,
-                endTime));
+        String normalizedGroup = authorizationService.normalizeDeviceGroupFilter(deviceGroup);
+        authorizationService.require(
+                context, Permission.DEVICE_READ, targetTenantId, targetRegionId, normalizedGroup);
+        return PageResponse.from(normalizedGroup == null
+                ? dataPlaneClient.listComplianceResults(
+                        context,
+                        targetTenantId,
+                        targetRegionId,
+                        page,
+                        pageSize,
+                        verdict,
+                        riskLevel,
+                        deviceIdHash,
+                        ruleId,
+                        startTime,
+                        endTime)
+                : dataPlaneClient.listComplianceResults(
+                        context,
+                        targetTenantId,
+                        targetRegionId,
+                        page,
+                        pageSize,
+                        verdict,
+                        riskLevel,
+                        deviceIdHash,
+                        ruleId,
+                        startTime,
+                        endTime,
+                        normalizedGroup));
     }
 
     @GetMapping("/{resultId}")
@@ -80,6 +97,10 @@ public class ComplianceResultController {
         UUID targetTenantId = tenantId != null ? tenantId : context.tenantId();
         UUID targetRegionId = regionId != null ? regionId : context.regionId();
         authorizationService.require(context, Permission.DEVICE_READ, targetTenantId, targetRegionId);
-        return dataPlaneClient.getComplianceResult(context, targetTenantId, targetRegionId, resultId);
+        DataPlaneClient.ComplianceResult result =
+                dataPlaneClient.getComplianceResult(context, targetTenantId, targetRegionId, resultId);
+        authorizationService.requireDeviceGroupAccess(
+                context, Permission.DEVICE_READ, targetTenantId, targetRegionId, result.deviceGroup());
+        return result;
     }
 }

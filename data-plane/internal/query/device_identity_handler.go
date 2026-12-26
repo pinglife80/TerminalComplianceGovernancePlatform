@@ -30,6 +30,8 @@ func NewDeviceIdentityHistoryHandler(lister DeviceIdentityHistoryLister) http.Ha
 		items, err := lister.ListDeviceIdentityHistory(ctx, scope, deviceHash, 200)
 		if err != nil {
 			switch {
+			case errors.Is(err, ErrForbidden):
+				writeError(w, http.StatusForbidden, codeForbidden, "无权访问该设备组数据域")
 			case errors.Is(err, ErrNotFound):
 				writeError(w, http.StatusNotFound, codeNotFound, "设备不存在")
 			case errors.Is(err, ErrMergeConflict):

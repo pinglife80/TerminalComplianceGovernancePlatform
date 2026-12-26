@@ -94,6 +94,7 @@ public class RuleReleaseService {
         String fingerprint = compiler.contentChecksum(rule);
         RuleRelease latest = repository.latest(context.tenantId(), context.regionId(), ruleId).orElse(null);
         if (latest != null
+                && latest.status() != RuleReleaseStatus.DISABLED
                 && latest.contentFingerprint().equals(fingerprint)
                 && sameRollout(latest, rollout)) {
             RuleRelease result = latest;
@@ -187,6 +188,39 @@ public class RuleReleaseService {
         return approved;
     }
 
+    /**
+     * 显式停用当前区域生效规则（FR-DET-02）：期望状态保留 DISABLED 标记供区域卸载并 ACK，
+     * 不删除历史版本；重复停用幂等并记录 {@code rule.release.disable} 审计。
+     */
+    @Transactional
+    public synchronized RuleRelease disable(
+            TenantContext context, DisableRequest request, String idempotencyKey) {
+        if (request == null || request.ruleId() == null || request.ruleId().isBlank()) {
+            throw invalid("$.ruleId", "RULE_ID_REQUIRED", "必须提供 ruleId");
+        }
+        String key = normalizeKey(idempotencyKey);
+        repository.scope(context.tenantId(), context.regionId());
+        RuleRelease replay = replay(context, "DISABLE", key, request);
+        if (replay != null) {
+            return replay;
+        }
+        repository.lockRule(context.tenantId(), context.regionId(), request.ruleId());
+        RuleRelease current = repository.desired(context.tenantId(), context.regionId(), request.ruleId())
+                .orElseThrow(() -> invalid("$.ruleId", "RELEASE_NOT_FOUND", "规则尚未在当前区域发布，无法停用"));
+        if (current.status() == RuleReleaseStatus.DISABLED) {
+            saveReplay(context, "DISABLE", key, request, current);
+            return current;
+        }
+        RuleRelease disabled = update(current, RuleReleaseStatus.DISABLED, current.approvedBy());
+        repository.setDesired(disabled);
+        audit(context, "rule.release.disable", "rule:" + request.ruleId(),
+                releaseState(current), releaseState(disabled), "DISABLE",
+                "ruleVersion=" + current.ruleVersion() + ",desiredVersion=" + current.desiredVersion()
+                        + ",previousStatus=" + current.status());
+        saveReplay(context, "DISABLE", key, request, disabled);
+        return disabled;
+    }
+
     @Transactional
     public synchronized RuleRelease ack(TenantContext context, AckRequest request, String idempotencyKey) {
         if (request == null || request.ruleId() == null || request.ruleId().isBlank()) {
@@ -223,7 +257,11 @@ public class RuleReleaseService {
         RuleRelease result;
         String decision;
         boolean autoPaused = false;
-        if (!checksumMatches) {
+        if (current.status() == RuleReleaseStatus.DISABLED) {
+            // 停用确认：区域卸载完成并 ACK 后保持 DISABLED，不因成功 ACK 重新激活规则。
+            result = current;
+            decision = "DISABLED";
+        } else if (!checksumMatches) {
             result = deactivate(current);
             decision = "CHECKSUM_MISMATCH";
         } else if ("FAILED".equalsIgnoreCase(request.outcome())) {
@@ -346,7 +384,8 @@ public class RuleReleaseService {
     public DesiredState desiredState(TenantContext context) {
         repository.scope(context.tenantId(), context.regionId());
         List<DesiredRelease> releases = repository.desiredReleases(context.tenantId(), context.regionId()).stream()
-                .filter(release -> isDesired(release.status()))
+                .filter(release -> isDesired(release.status())
+                        || release.status() == RuleReleaseStatus.DISABLED)
                 .map(release -> new DesiredRelease(
                         release.ruleId(),
                         release.ruleVersion(),
@@ -686,6 +725,9 @@ public class RuleReleaseService {
     }
 
     public record RollbackRequest(String ruleId, Integer targetVersion) {
+    }
+
+    public record DisableRequest(String ruleId) {
     }
 
     public record RuleRelease(

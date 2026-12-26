@@ -431,6 +431,7 @@ var schemaStatements = []string{
 		os_version VARCHAR(64),
 		device_type VARCHAR(32),
 		open_ports JSONB,
+		device_group VARCHAR(64) NOT NULL DEFAULT 'default',
 		status TEXT NOT NULL,
 		last_seen TIMESTAMPTZ,
 		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -465,7 +466,8 @@ var schemaStatements = []string{
 		false_positive_marked_by TEXT,
 		false_positive_reason TEXT,
 		false_positive_category TEXT,
-		false_positive_review_id TEXT
+		false_positive_review_id TEXT,
+		device_group VARCHAR(64) NOT NULL DEFAULT 'default'
 	)`,
 	`CREATE TABLE action (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -490,7 +492,8 @@ var schemaStatements = []string{
 		approval_note TEXT,
 		effective_from TIMESTAMPTZ,
 		effective_until TIMESTAMPTZ,
-		expired_at TIMESTAMPTZ
+		expired_at TIMESTAMPTZ,
+		device_group VARCHAR(64) NOT NULL DEFAULT 'default'
 	)`,
 	`CREATE TABLE action_approval (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

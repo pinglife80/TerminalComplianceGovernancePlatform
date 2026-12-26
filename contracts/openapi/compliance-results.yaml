@@ -56,6 +56,13 @@ paths:
           required: false
           schema:
             type: string
+        - name: deviceGroup
+          in: query
+          required: false
+          description: 设备组数据域过滤（FR-GOV-01），受限主体请求未授权设备组返回 403
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
         - name: startTime
           in: query
           required: false
@@ -278,6 +285,10 @@ components:
         falsePositiveReviewId:
           type: string
           description: 关联误报复核记录 ID
+        deviceGroup:
+          type: string
+          maxLength: 64
+          description: 设备组数据域标识（FR-GOV-01）
       additionalProperties: false
     ComplianceResultPage:
       type: object

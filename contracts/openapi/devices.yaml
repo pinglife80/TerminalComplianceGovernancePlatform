@@ -22,6 +22,7 @@ paths:
         - {name: pageSize, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
         - {name: status, in: query, required: false, schema: {$ref: "#/components/schemas/DeviceStatus"}}
         - {name: keyword, in: query, required: false, schema: {type: string, maxLength: 128}}
+        - {name: deviceGroup, in: query, required: false, schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,64}$"}, description: 设备组数据域过滤；受限主体请求未授权设备组返回 403}
       responses:
         "200":
           description: 脱敏设备分页
@@ -360,6 +361,7 @@ components:
           uniqueItems: true
           items: {type: integer, minimum: 0, maximum: 65535}
           description: 开放端口画像（升序去重，来自标准化事件显式字段）
+        deviceGroup: {type: string, maxLength: 64, description: 设备组数据域标识（FR-GOV-01）}
       additionalProperties: false
     DevicePage:
       type: object

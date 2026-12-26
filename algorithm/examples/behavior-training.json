@@ -1,0 +1,1045 @@
+{
+  "modelName": "behavior-baseline",
+  "version": 1,
+  "groupKey": "laptop|employee|cn-east",
+  "owner": "ai-owner",
+  "seed": 20261226,
+  "epochs": 40,
+  "trees": 12,
+  "thresholdQuantile": 0.95,
+  "trainingRange": {
+    "from": "2026-12-01T00:00:00Z",
+    "to": "2026-12-26T00:00:00Z",
+    "source": "demo-synthetic-windows"
+  },
+  "modelCard": {
+    "description": "示例离线训练配置（合成脱敏特征窗口，仅用于本地/演示注册流程验证）",
+    "default_action": "ALERT_ONLY",
+    "data_classification": "synthetic-desensitized"
+  },
+  "samples": [
+    {
+      "events": [
+        {
+          "timestamp": 1700000000,
+          "bytes": 940,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700000001,
+          "bytes": 1080,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700000002,
+          "bytes": 1010,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700000003,
+          "bytes": 1033,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700000600,
+          "bytes": 1003,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700000601,
+          "bytes": 952,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700000602,
+          "bytes": 996,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700000603,
+          "bytes": 1100,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700001200,
+          "bytes": 1053,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700001201,
+          "bytes": 1005,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700001202,
+          "bytes": 1013,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700001203,
+          "bytes": 1007,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700001800,
+          "bytes": 1045,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700001801,
+          "bytes": 919,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700001802,
+          "bytes": 943,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700001803,
+          "bytes": 1024,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700002400,
+          "bytes": 946,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700002401,
+          "bytes": 1035,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700002402,
+          "bytes": 1034,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700002403,
+          "bytes": 934,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700003000,
+          "bytes": 929,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700003001,
+          "bytes": 939,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700003002,
+          "bytes": 1073,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700003003,
+          "bytes": 956,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700003600,
+          "bytes": 903,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700003601,
+          "bytes": 1037,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700003602,
+          "bytes": 957,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700003603,
+          "bytes": 966,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700004200,
+          "bytes": 1082,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700004201,
+          "bytes": 910,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700004202,
+          "bytes": 1071,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700004203,
+          "bytes": 1061,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700004800,
+          "bytes": 1089,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700004801,
+          "bytes": 1050,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700004802,
+          "bytes": 1029,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700004803,
+          "bytes": 1024,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700005400,
+          "bytes": 936,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700005401,
+          "bytes": 1077,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700005402,
+          "bytes": 1032,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700005403,
+          "bytes": 973,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700006000,
+          "bytes": 1012,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700006001,
+          "bytes": 1042,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700006002,
+          "bytes": 959,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700006003,
+          "bytes": 979,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700006600,
+          "bytes": 923,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700006601,
+          "bytes": 926,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700006602,
+          "bytes": 990,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700006603,
+          "bytes": 1056,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700007200,
+          "bytes": 1065,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700007201,
+          "bytes": 902,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700007202,
+          "bytes": 999,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700007203,
+          "bytes": 1056,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700007800,
+          "bytes": 1027,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700007801,
+          "bytes": 1060,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700007802,
+          "bytes": 977,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700007803,
+          "bytes": 1018,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700008400,
+          "bytes": 1055,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700008401,
+          "bytes": 1022,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700008402,
+          "bytes": 1022,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700008403,
+          "bytes": 918,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700009000,
+          "bytes": 905,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700009001,
+          "bytes": 968,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700009002,
+          "bytes": 959,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700009003,
+          "bytes": 1048,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700009600,
+          "bytes": 1032,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700009601,
+          "bytes": 1009,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700009602,
+          "bytes": 947,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700009603,
+          "bytes": 925,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700010200,
+          "bytes": 984,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700010201,
+          "bytes": 1075,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700010202,
+          "bytes": 1057,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700010203,
+          "bytes": 1036,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700010800,
+          "bytes": 1034,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700010801,
+          "bytes": 969,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700010802,
+          "bytes": 987,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700010803,
+          "bytes": 998,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700011400,
+          "bytes": 958,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700011401,
+          "bytes": 992,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700011402,
+          "bytes": 917,
+          "dst_hash": "h1",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700011403,
+          "bytes": 1044,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700012000,
+          "bytes": 1087,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700012001,
+          "bytes": 1028,
+          "dst_hash": "h2",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700012002,
+          "bytes": 971,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700012003,
+          "bytes": 965,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700012600,
+          "bytes": 1061,
+          "dst_hash": "h2",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700012601,
+          "bytes": 1004,
+          "dst_hash": "h1",
+          "protocol": "udp"
+        },
+        {
+          "timestamp": 1700012602,
+          "bytes": 1038,
+          "dst_hash": "h3",
+          "protocol": "tcp"
+        },
+        {
+          "timestamp": 1700012603,
+          "bytes": 915,
+          "dst_hash": "h3",
+          "protocol": "udp"
+        }
+      ],
+      "label": false
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700100000,
+          "bytes": 45649,
+          "dst_hash": "dst-0-689",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100001,
+          "bytes": 44125,
+          "dst_hash": "dst-1-636",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100002,
+          "bytes": 44857,
+          "dst_hash": "dst-2-900",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100003,
+          "bytes": 46869,
+          "dst_hash": "dst-3-792",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100004,
+          "bytes": 40425,
+          "dst_hash": "dst-4-189",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100005,
+          "bytes": 42002,
+          "dst_hash": "dst-5-123",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100006,
+          "bytes": 40001,
+          "dst_hash": "dst-6-282",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100007,
+          "bytes": 40524,
+          "dst_hash": "dst-7-252",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100008,
+          "bytes": 46576,
+          "dst_hash": "dst-8-884",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100009,
+          "bytes": 43526,
+          "dst_hash": "dst-9-336",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100010,
+          "bytes": 45265,
+          "dst_hash": "dst-10-117",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100011,
+          "bytes": 41709,
+          "dst_hash": "dst-11-27",
+          "protocol": "other"
+        }
+      ],
+      "label": true
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700100600,
+          "bytes": 46507,
+          "dst_hash": "dst-0-136",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100601,
+          "bytes": 44268,
+          "dst_hash": "dst-1-313",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100602,
+          "bytes": 42493,
+          "dst_hash": "dst-2-751",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100603,
+          "bytes": 48492,
+          "dst_hash": "dst-3-312",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100604,
+          "bytes": 42346,
+          "dst_hash": "dst-4-609",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100605,
+          "bytes": 48980,
+          "dst_hash": "dst-5-243",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100606,
+          "bytes": 47668,
+          "dst_hash": "dst-6-824",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100607,
+          "bytes": 40814,
+          "dst_hash": "dst-7-416",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100608,
+          "bytes": 47049,
+          "dst_hash": "dst-8-256",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100609,
+          "bytes": 43204,
+          "dst_hash": "dst-9-195",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700100610,
+          "bytes": 45565,
+          "dst_hash": "dst-10-948",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700100611,
+          "bytes": 48991,
+          "dst_hash": "dst-11-837",
+          "protocol": "other"
+        }
+      ],
+      "label": true
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700101200,
+          "bytes": 49338,
+          "dst_hash": "dst-0-503",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101201,
+          "bytes": 46968,
+          "dst_hash": "dst-1-253",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101202,
+          "bytes": 47178,
+          "dst_hash": "dst-2-37",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101203,
+          "bytes": 49712,
+          "dst_hash": "dst-3-486",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101204,
+          "bytes": 40780,
+          "dst_hash": "dst-4-289",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101205,
+          "bytes": 47997,
+          "dst_hash": "dst-5-773",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101206,
+          "bytes": 42824,
+          "dst_hash": "dst-6-629",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101207,
+          "bytes": 43092,
+          "dst_hash": "dst-7-117",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101208,
+          "bytes": 40990,
+          "dst_hash": "dst-8-574",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101209,
+          "bytes": 48531,
+          "dst_hash": "dst-9-523",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101210,
+          "bytes": 48777,
+          "dst_hash": "dst-10-0",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101211,
+          "bytes": 40949,
+          "dst_hash": "dst-11-175",
+          "protocol": "other"
+        }
+      ],
+      "label": true
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700101800,
+          "bytes": 41978,
+          "dst_hash": "dst-0-304",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101801,
+          "bytes": 40587,
+          "dst_hash": "dst-1-40",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101802,
+          "bytes": 42495,
+          "dst_hash": "dst-2-500",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101803,
+          "bytes": 47203,
+          "dst_hash": "dst-3-290",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101804,
+          "bytes": 47152,
+          "dst_hash": "dst-4-704",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101805,
+          "bytes": 49956,
+          "dst_hash": "dst-5-345",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101806,
+          "bytes": 42280,
+          "dst_hash": "dst-6-240",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101807,
+          "bytes": 45641,
+          "dst_hash": "dst-7-924",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101808,
+          "bytes": 41355,
+          "dst_hash": "dst-8-893",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101809,
+          "bytes": 48911,
+          "dst_hash": "dst-9-799",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700101810,
+          "bytes": 45899,
+          "dst_hash": "dst-10-345",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700101811,
+          "bytes": 45871,
+          "dst_hash": "dst-11-86",
+          "protocol": "other"
+        }
+      ],
+      "label": true
+    },
+    {
+      "events": [
+        {
+          "timestamp": 1700102400,
+          "bytes": 40144,
+          "dst_hash": "dst-0-670",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700102401,
+          "bytes": 48305,
+          "dst_hash": "dst-1-154",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700102402,
+          "bytes": 41611,
+          "dst_hash": "dst-2-79",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700102403,
+          "bytes": 49257,
+          "dst_hash": "dst-3-856",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700102404,
+          "bytes": 47055,
+          "dst_hash": "dst-4-75",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700102405,
+          "bytes": 42906,
+          "dst_hash": "dst-5-768",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700102406,
+          "bytes": 47509,
+          "dst_hash": "dst-6-157",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700102407,
+          "bytes": 47143,
+          "dst_hash": "dst-7-324",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700102408,
+          "bytes": 44604,
+          "dst_hash": "dst-8-259",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700102409,
+          "bytes": 43739,
+          "dst_hash": "dst-9-712",
+          "protocol": "icmp"
+        },
+        {
+          "timestamp": 1700102410,
+          "bytes": 43862,
+          "dst_hash": "dst-10-597",
+          "protocol": "other"
+        },
+        {
+          "timestamp": 1700102411,
+          "bytes": 44147,
+          "dst_hash": "dst-11-483",
+          "protocol": "other"
+        }
+      ],
+      "label": true
+    }
+  ]
+}

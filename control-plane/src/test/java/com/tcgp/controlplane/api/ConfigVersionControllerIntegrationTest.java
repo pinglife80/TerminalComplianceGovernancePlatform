@@ -325,6 +325,138 @@ class ConfigVersionControllerIntegrationTest {
         assertThat(badStatusFilter.getStatusCode().value()).isEqualTo(422);
     }
 
+    @Test
+    void incrementalCanaryAckAndDiffReconcileConfigRollout_FR_GOV_05() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID regionId = UUID.randomUUID();
+
+        assertUnprocessableMap(restTemplate, Map.of("type", "INGESTION",
+                "content", Map.of("a", 1), "rolloutMode", "INCREMENTAL"), tenantId, regionId);
+        assertUnprocessableMap(restTemplate, Map.of("type", "INGESTION",
+                "content", Map.of("a", 1), "rolloutMode", "INCREMENTAL", "canaryPercent", 0),
+                tenantId, regionId);
+        assertUnprocessableMap(restTemplate, Map.of("type", "INGESTION",
+                "content", Map.of("a", 1), "rolloutMode", "INCREMENTAL", "canaryPercent", 101),
+                tenantId, regionId);
+
+        Map<String, Object> createBody = new LinkedHashMap<>();
+        createBody.put("type", "INGESTION");
+        createBody.put("scope", "device-group:office");
+        createBody.put("content", Map.of("batchSize", 150, "format", "json"));
+        createBody.put("rolloutMode", "INCREMENTAL");
+        createBody.put("canaryPercent", 25);
+        ResponseEntity<String> created = restTemplate.exchange(
+                "/api/v1/configs",
+                HttpMethod.POST,
+                new HttpEntity<>(createBody, headers("ADMIN", tenantId, regionId)),
+                String.class);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        JsonNode v1 = JSON.readTree(created.getBody());
+        assertThat(v1.get("rolloutMode").asString()).isEqualTo("INCREMENTAL");
+        assertThat(v1.get("canaryPercent").asInt()).isEqualTo(25);
+        String configId = v1.get("configId").asString();
+        String checksum = v1.get("checksum").asString();
+
+        ResponseEntity<String> published = restTemplate.exchange(
+                "/api/v1/configs/" + configId + ":publish",
+                HttpMethod.POST,
+                new HttpEntity<>(headers("ADMIN", tenantId, regionId)),
+                String.class);
+        assertThat(published.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<String> diffBeforeAck = restTemplate.exchange(
+                "/api/v1/configs:diff",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("VIEWER", tenantId, regionId)),
+                String.class);
+        assertThat(diffBeforeAck.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode beforeItems = JSON.readTree(diffBeforeAck.getBody());
+        assertThat(beforeItems.size()).isEqualTo(1);
+        assertThat(beforeItems.get(0).get("desiredVersion").asInt()).isEqualTo(1);
+        assertThat(beforeItems.get(0).get("actualVersion").isNull()).isTrue();
+        assertThat(beforeItems.get(0).get("inSync").asBoolean()).isFalse();
+
+        Map<String, Object> ackItem = new LinkedHashMap<>();
+        ackItem.put("configId", configId);
+        ackItem.put("type", "INGESTION");
+        ackItem.put("scope", "device-group:office");
+        ackItem.put("version", 1);
+        ackItem.put("checksum", checksum);
+        ackItem.put("rolloutMode", "INCREMENTAL");
+        ackItem.put("canaryPercent", 25);
+        ackItem.put("rolloutSummary", "INCREMENTAL:25%;scope=device-group:office;bucket=7;selected=true");
+        ResponseEntity<String> viewerAck = restTemplate.exchange(
+                "/api/v1/configs:ack",
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("items", List.of(ackItem)), headers("VIEWER", tenantId, regionId)),
+                String.class);
+        assertThat(viewerAck.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        ResponseEntity<String> ack = restTemplate.exchange(
+                "/api/v1/configs:ack",
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("items", List.of(ackItem)), headers("ADMIN", tenantId, regionId)),
+                String.class);
+        assertThat(ack.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(JSON.readTree(ack.getBody()).get("accepted").asInt()).isEqualTo(1);
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("config.ack");
+            assertThat(event.resource()).isEqualTo("config:region-state");
+            assertThat(event.afterState()).contains("items=1");
+        });
+
+        ResponseEntity<String> diffAfterAck = restTemplate.exchange(
+                "/api/v1/configs:diff",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("VIEWER", tenantId, regionId)),
+                String.class);
+        JsonNode afterItems = JSON.readTree(diffAfterAck.getBody());
+        assertThat(afterItems.size()).isEqualTo(1);
+        JsonNode synced = afterItems.get(0);
+        assertThat(synced.get("actualVersion").asInt()).isEqualTo(1);
+        assertThat(synced.get("inSync").asBoolean()).isTrue();
+        assertThat(synced.get("rolloutMode").asString()).isEqualTo("INCREMENTAL");
+        assertThat(synced.get("canaryPercent").asInt()).isEqualTo(25);
+        assertThat(synced.get("actualRolloutSummary").asString()).contains("INCREMENTAL:25%");
+
+        Map<String, Object> badAck = new LinkedHashMap<>(ackItem);
+        badAck.put("rolloutSummary", "x");
+        // 校验和不一致的 ACK 必须被拒绝。
+        badAck.put("checksum", "0".repeat(64));
+        ResponseEntity<ApiError> badAckResponse = restTemplate.exchange(
+                "/api/v1/configs:ack",
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("items", List.of(badAck)), headers("ADMIN", tenantId, regionId)),
+                ApiError.class);
+        assertThat(badAckResponse.getStatusCode().value()).isEqualTo(422);
+
+        Map<String, Object> v2Body = new LinkedHashMap<>(createBody);
+        v2Body.put("content", Map.of("batchSize", 200, "format", "json"));
+        v2Body.put("canaryPercent", 60);
+        ResponseEntity<String> createdV2 = restTemplate.exchange(
+                "/api/v1/configs",
+                HttpMethod.POST,
+                new HttpEntity<>(v2Body, headers("ADMIN", tenantId, regionId)),
+                String.class);
+        assertThat(createdV2.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String v2Id = JSON.readTree(createdV2.getBody()).get("configId").asString();
+        restTemplate.exchange(
+                "/api/v1/configs/" + v2Id + ":publish",
+                HttpMethod.POST,
+                new HttpEntity<>(headers("ADMIN", tenantId, regionId)),
+                String.class);
+        ResponseEntity<String> diffAfterPublishV2 = restTemplate.exchange(
+                "/api/v1/configs:diff",
+                HttpMethod.GET,
+                new HttpEntity<>(headers("VIEWER", tenantId, regionId)),
+                String.class);
+        JsonNode v2Diff = JSON.readTree(diffAfterPublishV2.getBody()).get(0);
+        assertThat(v2Diff.get("desiredVersion").asInt()).isEqualTo(2);
+        assertThat(v2Diff.get("actualVersion").asInt()).isEqualTo(1);
+        assertThat(v2Diff.get("inSync").asBoolean()).isFalse();
+        assertThat(v2Diff.get("canaryPercent").asInt()).isEqualTo(60);
+    }
+
     private static void assertUnprocessable(
             TestRestTemplate restTemplate,
             Map<String, Object> template,

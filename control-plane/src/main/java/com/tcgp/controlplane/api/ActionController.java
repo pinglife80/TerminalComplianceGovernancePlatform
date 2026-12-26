@@ -51,13 +51,28 @@ public class ActionController {
             @RequestParam(required = false) UUID regionId,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(200) int pageSize,
-            @RequestParam(required = false) String state) {
+            @RequestParam(required = false) String state,
+            @RequestParam(required = false) String deviceGroup) {
         UUID targetTenantId = tenantId != null ? tenantId : context.tenantId();
         UUID targetRegionId = regionId != null ? regionId : context.regionId();
+        String normalizedGroup = authorizationService.normalizeDeviceGroupFilter(deviceGroup);
         authorizationService.require(
-                context, Permission.ENFORCEMENT_READ, targetTenantId, targetRegionId);
-        return PageResponse.from(dataPlaneClient.listActions(
-                context, targetTenantId, targetRegionId, page, pageSize, state));
+                context,
+                Permission.ENFORCEMENT_READ,
+                targetTenantId,
+                targetRegionId,
+                normalizedGroup);
+        return PageResponse.from(normalizedGroup == null
+                ? dataPlaneClient.listActions(
+                        context, targetTenantId, targetRegionId, page, pageSize, state)
+                : dataPlaneClient.listActions(
+                        context,
+                        targetTenantId,
+                        targetRegionId,
+                        page,
+                        pageSize,
+                        state,
+                        normalizedGroup));
     }
 
     @PostMapping("/{actionId}:approve")
@@ -105,6 +120,12 @@ public class ActionController {
                 note,
                 validUntil,
                 changeTicket);
+        authorizationService.requireDeviceGroupAccess(
+                context,
+                Permission.ENFORCEMENT_EXECUTE,
+                context.tenantId(),
+                context.regionId(),
+                action.deviceGroup());
         auditSink.record(new AuditEvent(
                 context.tenantId(),
                 context.regionId(),

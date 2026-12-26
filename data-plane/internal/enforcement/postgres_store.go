@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -72,13 +73,13 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 			require_approval, approval_state, required_approvals,
 			approval_expires_at, approval_requested_at, approved_by, approved_at,
 			approval_note, effective_from, effective_until, expired_at,
-			device_id_hash_previous, rule_id
+			device_id_hash_previous, rule_id, device_group
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $1, $9, 'orchestrator',
 			$10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, NULLIF($18, ''),
 			$19, $20, $21,
 			$22, $23, $24, $25, $26, NULLIF($27, ''), $28, NULLIF($29, ''),
-			$30, $31, $32, $33, NULLIF($34, '')
+			$30, $31, $32, $33, NULLIF($34, ''), $35
 		)
 		ON CONFLICT (tenant_id, region_id, command_id) DO NOTHING
 		RETURNING `+commandSelectColumns,
@@ -92,7 +93,8 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 		timePointer(approval.ExpiresAt), timePointer(approval.RequestedAt),
 		approval.ApprovedBy, timePointer(approval.ApprovedAt), approval.Note,
 		timePointer(approval.EffectiveFrom), timePointer(approval.EffectiveUntil),
-		timePointer(approval.ExpiredAt), previousDeviceHash, command.Action.RuleID)
+		timePointer(approval.ExpiredAt), previousDeviceHash, command.Action.RuleID,
+		normalizeActionDeviceGroup(command.Action.DeviceGroup))
 	created, err := scanCommand(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, getErr := getCommandTx(ctx, tx, CommandScope{TenantID: command.Action.TenantID, RegionID: command.Action.RegionID}, command.Action.CommandID)
@@ -111,6 +113,17 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 		return Command{}, false, fmt.Errorf("enforcement: commit command: %w", err)
 	}
 	return created, true, nil
+}
+
+func normalizeActionDeviceGroup(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "default"
+	}
+	if len(trimmed) > 64 {
+		return trimmed[:64]
+	}
+	return trimmed
 }
 
 // HasRecentAction 查询同租户/区域、同设备与规则在冷却窗口内是否存在其他动作。
@@ -230,68 +243,78 @@ func (s *PostgresCommandStore) claim(ctx context.Context, scope CommandScope, co
 	if err := setCommandScope(ctx, tx, scope); err != nil {
 		return Command{}, false, err
 	}
-	var deviceHex string
-	if commandID != "" {
-		err = tx.QueryRow(ctx, `
-			SELECT encode(device_id_hash, 'hex') FROM action
-			WHERE tenant_id = $1 AND region_id = $2 AND command_id = $3`,
-			scope.TenantID, scope.RegionID, commandID).Scan(&deviceHex)
-	} else {
-		err = tx.QueryRow(ctx, `
-			SELECT encode(device_id_hash, 'hex') FROM action
-			WHERE tenant_id = $1 AND region_id = $2
-			  AND `+claimableCommandSQL+`
-			  AND `+noActiveDeviceLeaseSQL+`
-			ORDER BY updated_at, id
-			LIMIT 1`, scope.TenantID, scope.RegionID).Scan(&deviceHex)
+	// 无指定 command_id 时，多个副本可能同时选中同一设备候选；拿到设备事务锁后若该设备
+	// 已被其他副本领取，则继续选择下一个可领取设备，避免空跑导致跨设备并行退化。
+	for attempt := 0; attempt < maxClaimCandidateAttempts; attempt++ {
+		var deviceHex string
+		if commandID != "" {
+			err = tx.QueryRow(ctx, `
+				SELECT encode(device_id_hash, 'hex') FROM action
+				WHERE tenant_id = $1 AND region_id = $2 AND command_id = $3`,
+				scope.TenantID, scope.RegionID, commandID).Scan(&deviceHex)
+		} else {
+			err = tx.QueryRow(ctx, `
+				SELECT encode(device_id_hash, 'hex') FROM action
+				WHERE tenant_id = $1 AND region_id = $2
+				  AND `+claimableCommandSQL+`
+				  AND `+noActiveDeviceLeaseSQL+`
+				ORDER BY updated_at, id
+				LIMIT 1`, scope.TenantID, scope.RegionID).Scan(&deviceHex)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Command{}, false, nil
+		}
+		if err != nil {
+			return Command{}, false, fmt.Errorf("enforcement: select claim candidate: %w", err)
+		}
+		if err := lockDeviceTx(ctx, tx, scope, deviceHex); err != nil {
+			return Command{}, false, err
+		}
+		filter := "AND device_id_hash = decode($5, 'hex')"
+		candidate := deviceHex
+		if commandID != "" {
+			filter = "AND command_id = $5"
+			candidate = commandID
+		}
+		row := tx.QueryRow(ctx, `
+			WITH candidate AS (
+				SELECT id FROM action
+				WHERE tenant_id = $1 AND region_id = $2
+				  `+filter+`
+				  AND `+claimableCommandSQL+`
+				  AND `+noActiveDeviceLeaseSQL+`
+				ORDER BY updated_at, id
+				FOR UPDATE SKIP LOCKED
+				LIMIT 1
+			)
+			UPDATE action AS target
+			SET lease_owner = $3,
+			    lease_until = now() + make_interval(secs => $4),
+			    version = target.version + 1,
+			    updated_at = now()
+			FROM candidate
+			WHERE target.id = candidate.id
+			RETURNING `+qualifiedCommandColumns("target"),
+			scope.TenantID, scope.RegionID, owner, lease.Seconds(), candidate)
+		command, err := scanCommand(row)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if commandID == "" {
+				continue
+			}
+			return Command{}, false, nil
+		}
+		if err != nil {
+			return Command{}, false, fmt.Errorf("enforcement: claim command: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return Command{}, false, fmt.Errorf("enforcement: commit claim: %w", err)
+		}
+		return command, true, nil
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Command{}, false, nil
-	}
-	if err != nil {
-		return Command{}, false, fmt.Errorf("enforcement: select claim candidate: %w", err)
-	}
-	if err := lockDeviceTx(ctx, tx, scope, deviceHex); err != nil {
-		return Command{}, false, err
-	}
-	filter := "AND device_id_hash = decode($5, 'hex')"
-	candidate := deviceHex
-	if commandID != "" {
-		filter = "AND command_id = $5"
-		candidate = commandID
-	}
-	row := tx.QueryRow(ctx, `
-		WITH candidate AS (
-			SELECT id FROM action
-			WHERE tenant_id = $1 AND region_id = $2
-			  `+filter+`
-			  AND `+claimableCommandSQL+`
-			  AND `+noActiveDeviceLeaseSQL+`
-			ORDER BY updated_at, id
-			FOR UPDATE SKIP LOCKED
-			LIMIT 1
-		)
-		UPDATE action AS target
-		SET lease_owner = $3,
-		    lease_until = now() + make_interval(secs => $4),
-		    version = target.version + 1,
-		    updated_at = now()
-		FROM candidate
-		WHERE target.id = candidate.id
-		RETURNING `+qualifiedCommandColumns("target"),
-		scope.TenantID, scope.RegionID, owner, lease.Seconds(), candidate)
-	command, err := scanCommand(row)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Command{}, false, nil
-	}
-	if err != nil {
-		return Command{}, false, fmt.Errorf("enforcement: claim command: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Command{}, false, fmt.Errorf("enforcement: commit claim: %w", err)
-	}
-	return command, true, nil
+	return Command{}, false, nil
 }
+
+const maxClaimCandidateAttempts = 16
 
 func (s *PostgresCommandStore) Save(ctx context.Context, command *Command) error {
 	return s.Finalize(ctx, command, nil, nil)
@@ -545,7 +568,7 @@ const commandSelectColumns = `id, action_id, tenant_id, region_id, encode(device
 	COALESCE(lease_owner, ''), lease_until, attempt_started_at, attempt_finished_at,
 	require_approval, approval_state, required_approvals, approval_expires_at,
 	approval_requested_at, COALESCE(approved_by, ''), approved_at, COALESCE(approval_note, ''),
-	effective_from, effective_until, expired_at, version, COALESCE(rule_id, '')`
+	effective_from, effective_until, expired_at, version, COALESCE(rule_id, ''), COALESCE(device_group, 'default')`
 
 func qualifiedCommandColumns(alias string) string {
 	return `target.id, target.action_id, target.tenant_id, target.region_id, encode(target.device_id_hash, 'hex'),
@@ -555,7 +578,8 @@ func qualifiedCommandColumns(alias string) string {
 	COALESCE(target.lease_owner, ''), target.lease_until, target.attempt_started_at, target.attempt_finished_at,
 	target.require_approval, target.approval_state, target.required_approvals, target.approval_expires_at,
 	target.approval_requested_at, COALESCE(target.approved_by, ''), target.approved_at, COALESCE(target.approval_note, ''),
-	target.effective_from, target.effective_until, target.expired_at, target.version, COALESCE(target.rule_id, '')`
+	target.effective_from, target.effective_until, target.expired_at, target.version, COALESCE(target.rule_id, ''),
+	COALESCE(target.device_group, 'default')`
 }
 
 func getCommandTx(ctx context.Context, tx pgx.Tx, scope CommandScope, commandID string) (Command, error) {
@@ -584,7 +608,8 @@ func scanCommand(row pgx.Row) (Command, error) {
 		&nextAttempt, &command.LeaseOwner, &leaseUntil, &started, &finished,
 		&command.Approval.Required, &approvalState, &requiredApprovals, &approvalExpiresAt,
 		&approvalRequestedAt, &command.Approval.ApprovedBy, &approvedAt, &command.Approval.Note,
-		&effectiveFrom, &effectiveUntil, &expiredAt, &command.Version, &command.Action.RuleID)
+		&effectiveFrom, &effectiveUntil, &expiredAt, &command.Version, &command.Action.RuleID,
+		&command.DeviceGroup)
 	if err != nil {
 		return Command{}, err
 	}

@@ -67,16 +67,17 @@ func NewRecordHandler(service *Service) http.Handler {
 			occurredAt = parsed.UTC()
 		}
 		input := AlertInput{
-			Source:     SourcePlatform,
-			Kind:       strings.ToUpper(strings.TrimSpace(derefString(payload.Kind))),
-			Level:      Level(strings.ToUpper(strings.TrimSpace(derefString(payload.Level)))),
-			Title:      strings.TrimSpace(derefString(payload.Title)),
-			Message:    strings.TrimSpace(derefString(payload.Message)),
-			RuleID:     strings.TrimSpace(derefString(payload.RuleID)),
-			DedupKey:   dedupeKey,
-			OccurredAt: occurredAt,
-			Actor:      actor,
-			TraceID:    strings.TrimSpace(derefString(payload.TraceID)),
+			Source:      SourcePlatform,
+			Kind:        strings.ToUpper(strings.TrimSpace(derefString(payload.Kind))),
+			Level:       Level(strings.ToUpper(strings.TrimSpace(derefString(payload.Level)))),
+			Title:       strings.TrimSpace(derefString(payload.Title)),
+			Message:     strings.TrimSpace(derefString(payload.Message)),
+			RuleID:      strings.TrimSpace(derefString(payload.RuleID)),
+			DeviceGroup: strings.TrimSpace(derefString(payload.DeviceGroup)),
+			DedupKey:    dedupeKey,
+			OccurredAt:  occurredAt,
+			Actor:       actor,
+			TraceID:     strings.TrimSpace(derefString(payload.TraceID)),
 		}
 		alert, err := service.Record(r.Context(), scope, input)
 		if err != nil {
@@ -93,17 +94,18 @@ func NewRecordHandler(service *Service) http.Handler {
 }
 
 type alertRecordPayload struct {
-	Kind       *string `json:"kind"`
-	Level      *string `json:"level"`
-	Title      *string `json:"title"`
-	Message    *string `json:"message"`
-	RuleID     *string `json:"ruleId"`
-	DedupKey   *string `json:"dedupeKey"`
-	Actor      *string `json:"actor"`
-	OccurredAt *string `json:"occurredAt"`
-	TraceID    *string `json:"traceId"`
-	Resolved   *bool   `json:"resolved"`
-	Note       *string `json:"note"`
+	Kind        *string `json:"kind"`
+	Level       *string `json:"level"`
+	Title       *string `json:"title"`
+	Message     *string `json:"message"`
+	RuleID      *string `json:"ruleId"`
+	DeviceGroup *string `json:"deviceGroup"`
+	DedupKey    *string `json:"dedupeKey"`
+	Actor       *string `json:"actor"`
+	OccurredAt  *string `json:"occurredAt"`
+	TraceID     *string `json:"traceId"`
+	Resolved    *bool   `json:"resolved"`
+	Note        *string `json:"note"`
 }
 
 func derefString(value *string) string {

@@ -39,6 +39,10 @@ config:
   INSPECTION_REPORT_DIR: "/tmp/inspection"
   INGEST_DEDUP_TTL: "24h"
   INGEST_DEDUP_MAX_ENTRIES: "100000"
+  # 单集群 staging 当前仅部署三角色；未部署 tcgp-algorithm 时关闭行为基线调用避免噪声，
+  # 部署算法服务后覆盖为 http://tcgp-algorithm:8082。
+  BEHAVIOR_BASELINE_URL: ""
+  AUTO_BLOCK_BEHAVIOR_ANOMALY: "false"
 
 # 仅挂载合成 staging 规则，不启用 demo API。
 detectionRules:

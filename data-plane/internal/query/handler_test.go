@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -104,7 +105,7 @@ func TestDeviceSensitiveHandlerReturnsRequestedField(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", recorder.Code, recorder.Body.String())
 	}
-	if reader.scope != (Scope{TenantID: testTenantID, RegionID: testRegionID}) || reader.hash != hash {
+	if !reflect.DeepEqual(reader.scope, Scope{TenantID: testTenantID, RegionID: testRegionID}) || reader.hash != hash {
 		t.Fatalf("scope=%+v hash=%s", reader.scope, reader.hash)
 	}
 	var body map[string]string
@@ -181,7 +182,7 @@ func TestComplianceResultsHandlerPassesScopePagingAndFilters(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", recorder.Code, recorder.Body.String())
 	}
-	if lister.scope != (Scope{TenantID: testTenantID, RegionID: testRegionID}) {
+	if !reflect.DeepEqual(lister.scope, Scope{TenantID: testTenantID, RegionID: testRegionID}) {
 		t.Fatalf("scope = %+v", lister.scope)
 	}
 	if lister.paging != (Paging{Page: 2, PageSize: 10}) {
@@ -392,7 +393,7 @@ func TestAuditRecordsHandlerForwardsRegionAuditFilters(t *testing.T) {
 	lister := &fakeOperationalLister{verification: AuditChainVerification{Valid: true}}
 	recorder := httptest.NewRecorder()
 	target := "/api/v1/audit-records?actor=result-consumer&action=command.completed&resource=cmd-1" +
-		"&traceId=trace-1&deviceIdHash=" + hash +
+		"&decision=FAIL&keyword=cmd&traceId=trace-1&deviceIdHash=" + hash +
 		"&from=2026-12-21T00:00:00Z&to=2026-12-21T23:59:59Z&page=2&pageSize=10"
 	NewAuditRecordsHandler(lister).ServeHTTP(recorder, requestWithContext(t, target))
 
@@ -401,6 +402,7 @@ func TestAuditRecordsHandlerForwardsRegionAuditFilters(t *testing.T) {
 	}
 	filter := lister.auditFilter
 	if filter.Actor != "result-consumer" || filter.Action != "command.completed" || filter.Resource != "cmd-1" ||
+		filter.Decision != "FAIL" || filter.Keyword != "cmd" ||
 		filter.TraceID != "trace-1" || filter.DeviceIDHash != hash || filter.From == nil || filter.To == nil {
 		t.Fatalf("filter = %+v", filter)
 	}
@@ -427,6 +429,93 @@ func TestAuditRecordsHandlerRejectsInvalidFilters(t *testing.T) {
 	}
 }
 
+// FR-GOV-01：设备组数据域隔离，受限主体跨设备组请求被拒绝且查询仅下推授权设备组。
+func TestDeviceGroupScopeFiltersAndRejectsCrossGroup_FR_GOV_01(t *testing.T) {
+	lister := &fakeLister{}
+	recorder := httptest.NewRecorder()
+	request := requestWithContext(t, "/api/v1/devices?deviceGroup=office")
+	request.Header.Set(headerDeviceGroups, "office,lab")
+
+	NewDevicesHandler(lister).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+	if !reflect.DeepEqual(lister.scope.DeviceGroups, []string{"office", "lab"}) {
+		t.Fatalf("scope device groups = %+v", lister.scope.DeviceGroups)
+	}
+	if lister.deviceFilter.DeviceGroup != "office" {
+		t.Fatalf("device filter = %+v", lister.deviceFilter)
+	}
+
+	denied := &fakeLister{}
+	recorder = httptest.NewRecorder()
+	request = requestWithContext(t, "/api/v1/devices?deviceGroup=finance")
+	request.Header.Set(headerDeviceGroups, "office")
+	NewDevicesHandler(denied).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), `"code":"AUTHZ_403"`) {
+		t.Fatalf("cross group status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if denied.devicesCalled {
+		t.Fatal("cross-device-group request must not query storage")
+	}
+}
+
+// FR-GOV-01：检测结果列表透传设备组下推，详情跨组返回 403。
+func TestComplianceResultDeviceGroupForbidden_FR_GOV_01(t *testing.T) {
+	lister := &fakeLister{}
+	recorder := httptest.NewRecorder()
+	request := requestWithContext(t, "/api/v1/compliance-results?deviceGroup=office")
+	request.Header.Set(headerDeviceGroups, "office")
+	NewComplianceResultsHandler(lister).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || lister.compliance.DeviceGroup != "office" {
+		t.Fatalf("status=%d filter=%+v body=%s", recorder.Code, lister.compliance, recorder.Body.String())
+	}
+
+	detail := &fakeLister{err: ErrForbidden}
+	recorder = httptest.NewRecorder()
+	request = requestWithContext(t, "/api/v1/compliance-results/res-1")
+	request.SetPathValue("resultId", "res-1")
+	request.Header.Set(headerDeviceGroups, "office")
+	NewComplianceResultHandler(detail).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), `"code":"AUTHZ_403"`) {
+		t.Fatalf("detail status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	sensitive := &fakeSensitiveReader{err: ErrForbidden}
+	recorder = httptest.NewRecorder()
+	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	request = requestWithContext(t, "/api/v1/devices/"+hash+"/sensitive?field=ip")
+	request.SetPathValue("deviceIdHash", hash)
+	request.Header.Set(headerDeviceGroups, "office")
+	NewDeviceSensitiveHandler(sensitive).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("sensitive status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// FR-GOV-01：X-Device-Groups 解析、通配兼容与非法值拒绝。
+func TestDeviceGroupHeaderParsing_FR_GOV_01(t *testing.T) {
+	groups, err := parseDeviceGroupsHeader(" office , lab ")
+	if err != nil || !reflect.DeepEqual(groups, []string{"office", "lab"}) {
+		t.Fatalf("groups=%v err=%v", groups, err)
+	}
+	if groups, err := parseDeviceGroupsHeader("*"); err != nil || groups != nil {
+		t.Fatalf("wildcard groups=%v err=%v", groups, err)
+	}
+	if _, err := parseDeviceGroupsHeader("bad group"); err == nil {
+		t.Fatal("malformed device groups header must be rejected")
+	}
+	recorder := httptest.NewRecorder()
+	request := requestWithContext(t, "/api/v1/devices")
+	request.Header.Set(headerDeviceGroups, "bad group")
+	NewDevicesHandler(&fakeLister{}).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(recorder.Body.String(), `"code":"TENANT_CONTEXT_INVALID"`) {
+		t.Fatalf("malformed header status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
 func TestAuditVerifyHandlerReturnsRegionChainStatus(t *testing.T) {
 	lister := &fakeOperationalLister{verification: AuditChainVerification{
 		Valid: true, ChainScope: "region:" + testRegionID, Length: 3,
@@ -438,7 +527,7 @@ func TestAuditVerifyHandlerReturnsRegionChainStatus(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", recorder.Code, recorder.Body.String())
 	}
-	if lister.verifyScope != (Scope{TenantID: testTenantID, RegionID: testRegionID}) {
+	if !reflect.DeepEqual(lister.verifyScope, Scope{TenantID: testTenantID, RegionID: testRegionID}) {
 		t.Fatalf("scope = %+v", lister.verifyScope)
 	}
 	var body AuditChainVerification

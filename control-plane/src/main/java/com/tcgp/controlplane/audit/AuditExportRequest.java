@@ -12,4 +12,18 @@ public record AuditExportRequest(
         String action,
         String resource,
         String approvalId,
-        String purpose) {}
+        String purpose,
+        String decision,
+        String keyword) {
+
+    public AuditExportRequest(
+            Instant from,
+            Instant to,
+            String actor,
+            String action,
+            String resource,
+            String approvalId,
+            String purpose) {
+        this(from, to, actor, action, resource, approvalId, purpose, null, null);
+    }
+}

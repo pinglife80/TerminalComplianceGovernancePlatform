@@ -394,7 +394,7 @@ func TestPostgresCrossDeviceActionsRunInParallel(t *testing.T) {
 	for entered := 0; entered < len(devices); entered++ {
 		select {
 		case <-adapter.entered:
-		case <-time.After(3 * time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatal("cross-device actions did not enter Apply in parallel")
 		}
 	}

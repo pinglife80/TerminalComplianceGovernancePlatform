@@ -121,6 +121,7 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 		DeviceIDHashPrevious: data.PreviousDeviceIDHash,
 		ActionType:           actionType, Target: target, RuleVersion: data.RuleVersion,
 		RuleID:      data.RuleID,
+		DeviceGroup: data.DeviceGroup,
 		RequestedAt: data.EvaluatedAt, TraceID: data.TraceID,
 	}, now)
 	command, err := p.orchestrator.SubmitApproval(

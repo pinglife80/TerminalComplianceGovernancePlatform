@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -77,18 +78,19 @@ func (s *PostgresStore) SaveResult(ctx context.Context, result Result) (bool, Re
 		return false, result, err
 	}
 	// 结果与 Outbox 合并为单条语句，减少每事件往返与提交开销；冲突时 CTE 不返回行，Outbox 也不会写入。
+	deviceGroup := normalizeResultDeviceGroup(result.DeviceGroup)
 	command, err := tx.Exec(ctx, `
 		WITH saved AS (
 			INSERT INTO compliance_result (
 				result_id, tenant_id, region_id, device_id, device_id_hash,
 				event_id, rule_id, rule_version, verdict, risk_level,
 				matched_evidence, evidence_schema_version, evaluated_at,
-				cost_ms, device_id_hash_previous, risk_score, risk_contribution
+				cost_ms, device_id_hash_previous, risk_score, risk_contribution, device_group
 			) VALUES (
 				$1, $2, $3, NULL, $4,
 				$5, $6, $7, $8, $9,
 				$10, 1, $11,
-				$12, $13, $14, $15
+				$12, $13, $14, $15, $16
 			)
 			ON CONFLICT (tenant_id, region_id, result_id) DO NOTHING
 			RETURNING result_id
@@ -97,13 +99,13 @@ func (s *PostgresStore) SaveResult(ctx context.Context, result Result) (bool, Re
 			tenant_id, region_id, aggregate_type, aggregate_id, event_type,
 			payload, headers, idempotency_key
 		)
-		SELECT $2, $3, 'compliance_result', result_id, $16, $17, $18, result_id
+		SELECT $2, $3, 'compliance_result', result_id, $17, $18, $19, result_id
 		FROM saved`,
 		result.ResultID, result.TenantID, result.RegionID, artifacts.deviceIDHash,
 		result.EventID, result.RuleID, result.RuleVersion, result.Verdict, result.RiskLevel,
 		artifacts.matchedEvidence, result.EvaluatedAt, result.CostMs,
 		nullableHash(artifacts.previousDeviceIDHash), result.RiskScore, result.riskContribution,
-		EventType, artifacts.payload, artifacts.headers)
+		deviceGroup, EventType, artifacts.payload, artifacts.headers)
 	if err != nil {
 		return false, result, fmt.Errorf("detection: insert compliance result: %w", err)
 	}
@@ -117,6 +119,17 @@ func (s *PostgresStore) SaveResult(ctx context.Context, result Result) (bool, Re
 		return false, result, fmt.Errorf("detection: commit compliance result: %w", err)
 	}
 	return true, result, nil
+}
+
+func normalizeResultDeviceGroup(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "default"
+	}
+	if len(trimmed) > 64 {
+		return trimmed[:64]
+	}
+	return trimmed
 }
 
 // loadRiskHistoryTx 读取同设备在评估窗口内的历史 FAIL 结果（同规则去重由累计算法处理）。

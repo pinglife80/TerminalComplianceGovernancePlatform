@@ -71,6 +71,60 @@ describe("区域态势与联邦聚合页", () => {
     expect(captured[0].headers["Idempotency-Key"]).toBeTruthy();
   });
 
+  it("设备级下钻仅请求并展示脱敏字段且写审计", async () => {
+    const captured: { url: string; body: Record<string, unknown> }[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname.endsWith("/devices") && method === "POST") {
+        captured.push({
+          url: url.pathname,
+          body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        });
+        return json({
+          items: [
+            {
+              deviceIdHash: "a".repeat(64),
+              hostnameMasked: "fi***01",
+              ipMasked: "192.0.***.***",
+              macMasked: "00:00:5e:**:**:**",
+              deviceGroup: "office",
+              status: "ACTIVE",
+              riskLevel: "HIGH",
+              latestVerdict: "FAIL",
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+        });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/federation"], "operator");
+    await screen.findByRole("heading", { level: 2, name: /区域态势与联邦聚合/ });
+
+    fireEvent.click(screen.getByRole("button", { name: "下钻脱敏设备" }));
+
+    expect(await screen.findByText("设备级脱敏下钻（中心不落明细）")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "联邦设备级脱敏下钻结果" })).toBeInTheDocument();
+    expect(screen.getAllByText("fi***01").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("192.0.***.***").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "查看本次下钻审计" })).toHaveAttribute(
+      "href",
+      `/audit?action=federation.devices&resource=${encodeURIComponent(`region:${REGIONS[0].id}`)}`,
+    );
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].url).toBe(`/api/v1/regions/${REGIONS[0].id}/devices`);
+    expect(captured[0].body).toMatchObject({
+      pageSize: 20,
+      fields: expect.arrayContaining(["deviceIdHash", "hostnameMasked", "ipMasked", "macMasked"]),
+    });
+    expect(JSON.stringify(captured[0].body)).not.toContain('"ip"');
+    expect(JSON.stringify(captured[0].body)).not.toContain('"password"');
+  });
+
   it("选择其他区域触发 403 越域拒绝并提示 DENY 审计", async () => {
     const capturedPaths: string[] = [];
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {

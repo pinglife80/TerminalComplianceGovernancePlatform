@@ -120,6 +120,85 @@ describe("门户品牌/主题/文案配置面板（FR-POR-02/03、STD-DATA-001�
     expect(await screen.findByRole("link", { name: "设备资产" })).toBeInTheDocument();
   });
 
+  it("管理员可保存草稿、预览差异、发布草稿并回滚历史版本，且配置通知模板与术语表", async () => {
+    const captured = capturePortalRequests();
+    renderPortal(["/settings"], "admin");
+
+    expect(await screen.findByText("门户品牌、主题与文案")).toBeInTheDocument();
+    const panel = screen.getByText("门户品牌、主题与文案").closest(".ant-card") as HTMLElement;
+
+    fireEvent.change(within(panel).getByLabelText("品牌名称"), {
+      target: { value: "草稿门户" },
+    });
+    fireEvent.change(within(panel).getByLabelText("通知模板覆盖（留空使用内置模板） · alert.subject"), {
+      target: { value: "[告警] 终端合规" },
+    });
+    fireEvent.change(within(panel).getByLabelText("术语表覆盖（留空使用内置术语） · region"), {
+      target: { value: "区域" },
+    });
+
+    fireEvent.click(within(panel).getByRole("button", { name: "预览修改" }));
+    await waitFor(() => {
+      expect(
+        captured.filter((item) => item.method === "POST" && item.path === "/api/v1/portal/config:preview"),
+      ).toHaveLength(1);
+    });
+    const previewRequest = captured.find(
+      (item) => item.path === "/api/v1/portal/config:preview",
+    );
+    expect(previewRequest?.body).toMatchObject({
+      notificationTemplates: { "alert.subject": "[告警] 终端合规" },
+      glossary: { region: "区域" },
+    });
+    expect(await screen.findByText(/预览变更字段： brandName/)).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "保存草稿" }));
+    await waitFor(() => {
+      expect(
+        captured.filter((item) => item.method === "POST" && item.path === "/api/v1/portal/config:draft"),
+      ).toHaveLength(1);
+    });
+    expect((await screen.findAllByText(/草稿已保存/)).length).toBeGreaterThan(0);
+
+    const publishButton = await within(panel).findByRole("button", { name: "发布 v1" });
+    fireEvent.click(publishButton);
+    await waitFor(() => {
+      expect(
+        captured.filter((item) => item.path === "/api/v1/portal/config/versions/1:publish"),
+      ).toHaveLength(1);
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "草稿门户" })).toBeInTheDocument();
+
+    fireEvent.change(within(panel).getByLabelText("品牌名称"), {
+      target: { value: "第二版门户" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: "保存草稿" }));
+    await waitFor(() => {
+      expect(
+        captured.filter((item) => item.method === "POST" && item.path === "/api/v1/portal/config:draft"),
+      ).toHaveLength(2);
+    });
+    const publishV2 = await within(panel).findByRole("button", { name: "发布 v2" });
+    fireEvent.click(publishV2);
+    await waitFor(() => {
+      expect(
+        captured.filter((item) => item.path === "/api/v1/portal/config/versions/2:publish"),
+      ).toHaveLength(1);
+    });
+
+    const rollbackButton = await within(panel).findByRole("button", { name: "回滚 v1" });
+    fireEvent.click(rollbackButton);
+    await waitFor(() => {
+      expect(
+        captured.filter((item) => item.path === "/api/v1/portal/config:rollback"),
+      ).toHaveLength(1);
+    });
+    const rollbackRequest = captured.find((item) => item.path === "/api/v1/portal/config:rollback");
+    expect(rollbackRequest?.body).toMatchObject({ targetVersion: 1 });
+    expect(await screen.findByRole("heading", { level: 1, name: "草稿门户" })).toBeInTheDocument();
+    expect((await screen.findAllByText(/已回滚/)).length).toBeGreaterThan(0);
+  });
+
   it("只读角色可查看门户配置但禁用保存与重置", async () => {
     renderPortal(["/settings"], "observer");
 

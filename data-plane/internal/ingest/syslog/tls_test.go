@@ -33,7 +33,7 @@ func TestNewTLSConfigValidatesAndLoadsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("server-only tls config: %v", err)
 	}
-	if serverOnly.MinVersion != tls.VersionTLS12 || len(serverOnly.Certificates) != 1 {
+	if serverOnly.MinVersion != tls.VersionTLS13 || len(serverOnly.Certificates) != 1 {
 		t.Fatalf("unexpected server tls config: %+v", serverOnly)
 	}
 	if serverOnly.ClientAuth != tls.NoClientCert {

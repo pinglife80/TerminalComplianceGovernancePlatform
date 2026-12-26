@@ -78,6 +78,7 @@ type deviceSnapshot struct {
 	CreatedBy        string     `json:"createdBy"`
 	UpdatedBy        string     `json:"updatedBy"`
 	Version          int        `json:"version"`
+	DeviceGroup      string     `json:"deviceGroup,omitempty"`
 }
 
 func (s *PostgresStore) beginWrite(ctx context.Context, scope Scope) (pgx.Tx, error) {
@@ -112,7 +113,8 @@ const deviceSelectColumns = `
 	       hostname_cipher, hostname_hmac, hostname_hmac_previous,
 	       COALESCE(vendor, ''), COALESCE(model, ''), COALESCE(os_type, ''), COALESCE(os_version, ''),
 	       COALESCE(device_type, ''), COALESCE(open_ports, '[]'::jsonb), confidence::float8, status,
-	       first_seen, last_seen, created_at, updated_at, created_by, updated_by, version
+	       first_seen, last_seen, created_at, updated_at, created_by, updated_by, version,
+	       COALESCE(device_group, 'default')
 	FROM device`
 
 func scanDeviceSnapshot(row pgx.Row) (deviceSnapshot, error) {
@@ -126,7 +128,7 @@ func scanDeviceSnapshot(row pgx.Row) (deviceSnapshot, error) {
 		&item.Vendor, &item.Model, &item.OSType, &item.OSVersion,
 		&item.DeviceType, &openPortsRaw, &item.Confidence, &item.Status,
 		&item.FirstSeen, &item.LastSeen, &item.CreatedAt, &item.UpdatedAt,
-		&item.CreatedBy, &item.UpdatedBy, &item.Version,
+		&item.CreatedBy, &item.UpdatedBy, &item.Version, &item.DeviceGroup,
 	); err != nil {
 		return deviceSnapshot{}, err
 	}
@@ -168,6 +170,9 @@ func resolveDeviceByHashTx(
 	}
 	if len(matches) > 1 {
 		return deviceSnapshot{}, fmt.Errorf("%w: 设备摘要匹配到多个设备，请先人工确认", ErrMergeConflict)
+	}
+	if !scope.AllowsDeviceGroup(matches[0].DeviceGroup) {
+		return deviceSnapshot{}, fmt.Errorf("%w: deviceGroup=%s", ErrForbidden, matches[0].DeviceGroup)
 	}
 	return matches[0], nil
 }
@@ -627,10 +632,11 @@ func (s *PostgresStore) SplitDevice(
 			id, tenant_id, region_id, mac_cipher, mac_hmac, mac_hmac_previous,
 			ip_cipher, ip_hmac, ip_hmac_previous, hostname_cipher, hostname_hmac, hostname_hmac_previous,
 			vendor, model, os_type, os_version, device_type, open_ports, confidence, status,
-			first_seen, last_seen, created_at, updated_at, created_by, updated_by, version)
+			first_seen, last_seen, created_at, updated_at, created_by, updated_by, version, device_group)
 		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
 		        NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''),
-		        NULLIF($17, ''), NULLIF($18, '')::jsonb, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+		        NULLIF($17, ''), NULLIF($18, '')::jsonb, $19, $20, $21, $22, $23, $24, $25, $26, $27,
+		        COALESCE(NULLIF($29, ''), 'default'))
 		ON CONFLICT (id) DO UPDATE SET
 			mac_cipher = EXCLUDED.mac_cipher, mac_hmac = EXCLUDED.mac_hmac,
 			mac_hmac_previous = EXCLUDED.mac_hmac_previous,
@@ -641,7 +647,7 @@ func (s *PostgresStore) SplitDevice(
 			vendor = EXCLUDED.vendor, model = EXCLUDED.model,
 			os_type = EXCLUDED.os_type, os_version = EXCLUDED.os_version,
 			device_type = EXCLUDED.device_type, open_ports = EXCLUDED.open_ports,
-			confidence = EXCLUDED.confidence,
+			confidence = EXCLUDED.confidence, device_group = EXCLUDED.device_group,
 			status = EXCLUDED.status, first_seen = EXCLUDED.first_seen, last_seen = EXCLUDED.last_seen,
 			created_at = EXCLUDED.created_at, updated_at = now(), updated_by = $28,
 			deleted_at = NULL, merged_into = NULL, merged_at = NULL,
@@ -653,7 +659,7 @@ func (s *PostgresStore) SplitDevice(
 		snapshot.Vendor, snapshot.Model, snapshot.OSType, snapshot.OSVersion,
 		snapshot.DeviceType, openPortsJSON, snapshot.Confidence, snapshot.Status,
 		snapshot.FirstSeen, snapshot.LastSeen, snapshot.CreatedAt, snapshot.UpdatedAt,
-		snapshot.CreatedBy, snapshot.UpdatedBy, snapshot.Version, actor,
+		snapshot.CreatedBy, snapshot.UpdatedBy, snapshot.Version, actor, snapshot.DeviceGroup,
 	); err != nil {
 		return DeviceMergeResult{}, fmt.Errorf("query: restore source device snapshot: %w", err)
 	}
@@ -733,14 +739,20 @@ func (s *PostgresStore) ListDeviceMerges(
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// 兼容合并后目标主摘要变化：允许按合并前目标摘要定位。
-			var targetID string
+			var targetID, deviceGroup string
 			findErr := tx.QueryRow(ctx, `
-				SELECT target_device_id::text FROM device_merge_history
-				WHERE tenant_id = $1 AND region_id = $2 AND target_hash = $3
-				ORDER BY created_at DESC LIMIT 1`,
-				scope.TenantID, scope.RegionID, targetHash).Scan(&targetID)
+				SELECT m.target_device_id::text, COALESCE(d.device_group, 'default')
+				FROM device_merge_history m
+				LEFT JOIN device d ON d.id = m.target_device_id
+				  AND d.tenant_id = m.tenant_id AND d.region_id = m.region_id
+				WHERE m.tenant_id = $1 AND m.region_id = $2 AND m.target_hash = $3
+				ORDER BY m.created_at DESC LIMIT 1`,
+				scope.TenantID, scope.RegionID, targetHash).Scan(&targetID, &deviceGroup)
 			if findErr != nil {
 				return nil, err
+			}
+			if !scope.AllowsDeviceGroup(deviceGroup) {
+				return nil, fmt.Errorf("%w: deviceGroup=%s", ErrForbidden, deviceGroup)
 			}
 			target = deviceSnapshot{ID: targetID}
 		} else {

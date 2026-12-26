@@ -140,6 +140,27 @@ class GroupRoleMapperTest {
                 .containsExactly(Role.OPERATOR);
     }
 
+    @Test
+    void mapsDeviceGroupClaimForDataDomainScope_FR_GOV_01() throws Exception {
+        OidcAuthenticationResult result = map("""
+                {"groups":["tcgp-observer"],"tenant_id":"%s","region_ids":["%s"],
+                 "device_groups":["office","lab"]}
+                """.formatted(TENANT, REGION_A));
+        assertThat(result).isInstanceOf(OidcAuthenticationResult.Allowed.class);
+        assertThat(((OidcAuthenticationResult.Allowed) result).identity().deviceGroups())
+                .containsExactlyInAnyOrder("office", "lab");
+
+        OidcAuthenticationResult missing = map("""
+                {"groups":["tcgp-observer"],"tenant_id":"%s","region_ids":["%s"]}
+                """.formatted(TENANT, REGION_A));
+        assertThat(((OidcAuthenticationResult.Allowed) missing).identity().deviceGroups()).isEmpty();
+
+        assertDenied("""
+                {"groups":["tcgp-observer"],"tenant_id":"%s","region_ids":["%s"],
+                 "device_groups":["bad!group"]}
+                """.formatted(TENANT, REGION_A), "OIDC_DEVICE_GROUP_CLAIM_INVALID");
+    }
+
     private void assertDenied(String json, String expectedCode) throws Exception {
         OidcAuthenticationResult result = mapper.map("user-1", claims(json));
         assertThat(result).isInstanceOf(OidcAuthenticationResult.Denied.class);

@@ -40,6 +40,8 @@ type Options struct {
 	CoATarget      string
 	DHCPGatewayURL string
 	GatewaySecret  []byte
+	NACURL         string
+	NACToken       string
 	Timeout        time.Duration
 	Attempts       int
 	Audit          AuditAppender
@@ -67,7 +69,7 @@ type Service struct {
 	authorizedVLAN string
 	quarantineVLAN string
 	nasID          string
-	nac            *NACSimulator
+	nac            NAC
 	dhcp           *DHCPServer
 	dhcpGateway    *GatewayDHCPEnforcer
 	coaServer      *CoAServer
@@ -135,10 +137,9 @@ func NewService(options Options) (*Service, error) {
 	if now == nil {
 		now = time.Now
 	}
-	nac := NewNACSimulator(authorized, quarantine, now)
 	service := &Service{
 		scope: options.Scope, mode: mode, authorizedVLAN: authorized, quarantineVLAN: quarantine,
-		nasID: nasID, nac: nac, audit: options.Audit, alerts: options.Alerts, now: now,
+		nasID: nasID, audit: options.Audit, alerts: options.Alerts, now: now,
 		stateStore: options.StateStore,
 		events:     make(map[string]EventResult), preSnapshots: make(map[string]simSnapshot),
 		meta: make(map[string]deviceMeta), applied: make(map[string]enforcement.ExecutionResult),
@@ -149,6 +150,7 @@ func NewService(options Options) (*Service, error) {
 	var err error
 	switch mode {
 	case "simulator":
+		service.nac = NewNACSimulator(authorized, quarantine, now)
 		dhcp, err = NewDHCPServer(options.Scope, now)
 		if err != nil {
 			return nil, err
@@ -179,11 +181,17 @@ func NewService(options Options) (*Service, error) {
 		if err != nil {
 			return nil, err
 		}
+		liveNAC, err := NewLiveNACClient(options.NACURL, options.NACToken, timeout, attempts)
+		if err != nil {
+			_ = gateway.Close()
+			return nil, err
+		}
 		client, err := NewCoAClient(coaTarget, options.RadiusSecret, timeout, attempts)
 		if err != nil {
 			_ = gateway.Close()
 			return nil, err
 		}
+		service.nac = liveNAC
 		service.dhcpGateway = gateway
 		service.coaClient = client
 	}

@@ -79,6 +79,9 @@ type Admission struct {
 	DHCPGatewayURL    string
 	GatewaySecret     string
 	GatewaySecretFile string
+	NACURL            string
+	NACToken          string
+	NACTokenFile      string
 	Timeout           time.Duration
 	Attempts          int
 }
@@ -779,10 +782,11 @@ func Load() Config {
 			S3SecretKeyFile:       env("AUDIT_ARCHIVE_S3_SECRET_KEY_FILE", ""),
 			S3SessionToken:        env("AUDIT_ARCHIVE_S3_SESSION_TOKEN", ""),
 			S3SessionTokenFile:    env("AUDIT_ARCHIVE_S3_SESSION_TOKEN_FILE", ""),
-			S3ObjectLockMode:      env("AUDIT_ARCHIVE_S3_OBJECT_LOCK_MODE", "GOVERNANCE"),
-			S3BypassGovernance:    envBool("AUDIT_ARCHIVE_S3_BYPASS_GOVERNANCE", true),
-			S3AutoCreateBuckets:   envBool("AUDIT_ARCHIVE_S3_AUTO_CREATE_BUCKETS", false),
-			S3Timeout:             durationEnv("AUDIT_ARCHIVE_S3_TIMEOUT", 10*time.Second),
+			// 默认使用 COMPLIANCE 且禁止绕过锁定；仅本地验证可显式覆盖为 GOVERNANCE。
+			S3ObjectLockMode:    env("AUDIT_ARCHIVE_S3_OBJECT_LOCK_MODE", "COMPLIANCE"),
+			S3BypassGovernance:  envBool("AUDIT_ARCHIVE_S3_BYPASS_GOVERNANCE", false),
+			S3AutoCreateBuckets: envBool("AUDIT_ARCHIVE_S3_AUTO_CREATE_BUCKETS", false),
+			S3Timeout:           durationEnv("AUDIT_ARCHIVE_S3_TIMEOUT", 10*time.Second),
 		},
 		Admission: Admission{
 			Enabled:           envBool("ADMISSION_ENABLED", false),
@@ -796,6 +800,9 @@ func Load() Config {
 			DHCPGatewayURL:    env("ADMISSION_DHCP_GATEWAY_URL", ""),
 			GatewaySecret:     os.Getenv("ADMISSION_GATEWAY_SECRET"),
 			GatewaySecretFile: os.Getenv("ADMISSION_GATEWAY_SECRET_FILE"),
+			NACURL:            env("ADMISSION_NAC_URL", ""),
+			NACToken:          os.Getenv("ADMISSION_NAC_TOKEN"),
+			NACTokenFile:      os.Getenv("ADMISSION_NAC_TOKEN_FILE"),
 			Timeout:           durationEnv("ADMISSION_TIMEOUT", 2*time.Second),
 			Attempts:          intEnv("ADMISSION_ATTEMPTS", 3),
 		},

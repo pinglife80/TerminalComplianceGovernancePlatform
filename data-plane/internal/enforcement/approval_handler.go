@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -12,11 +13,14 @@ import (
 )
 
 const (
-	headerTenant = "X-Tenant-Id"
-	headerRegion = "X-Region-Id"
-	headerUserID = "X-User-Id"
-	headerRoles  = "X-Roles"
+	headerTenant       = "X-Tenant-Id"
+	headerRegion       = "X-Region-Id"
+	headerUserID       = "X-User-Id"
+	headerRoles        = "X-Roles"
+	headerDeviceGroups = "X-Device-Groups"
 )
+
+var approvalDeviceGroupPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // NewActionApprovalHandler 返回区域内部审批端点：
 // POST /api/v1/actions/{actionId}:approve。调用方为控制面 BFF，已完成 RBAC 校验。
@@ -78,6 +82,8 @@ func NewActionApprovalHandler(service *ApprovalService) http.Handler {
 			switch {
 			case errors.Is(err, ErrCommandNotFound):
 				writeApprovalError(w, http.StatusNotFound, "RES_404", "处置动作不存在")
+			case errors.Is(err, ErrDeviceGroupForbidden):
+				writeApprovalError(w, http.StatusForbidden, "AUTHZ_403", "无权访问该设备组数据域")
 			case errors.Is(err, ErrApprovalInvalid):
 				writeApprovalError(w, http.StatusUnprocessableEntity, "VAL_422", err.Error())
 			case errors.Is(err, ErrApprovalConflict):
@@ -118,7 +124,37 @@ func approvalScope(w http.ResponseWriter, r *http.Request) (CommandScope, bool) 
 		writeApprovalError(w, http.StatusUnprocessableEntity, "TENANT_CONTEXT_INVALID", "租户或区域上下文格式非法")
 		return CommandScope{}, false
 	}
-	return CommandScope{TenantID: tenantID, RegionID: regionID}, true
+	deviceGroups, ok := parseApprovalDeviceGroups(r.Header.Get(headerDeviceGroups))
+	if !ok {
+		writeApprovalError(w, http.StatusUnprocessableEntity, "TENANT_CONTEXT_INVALID", "设备组上下文格式非法")
+		return CommandScope{}, false
+	}
+	return CommandScope{TenantID: tenantID, RegionID: regionID, DeviceGroups: deviceGroups}, true
+}
+
+func parseApprovalDeviceGroups(raw string) ([]string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, true
+	}
+	groups := make([]string, 0)
+	for _, item := range strings.Split(trimmed, ",") {
+		group := strings.TrimSpace(item)
+		if group == "" {
+			continue
+		}
+		if group == "*" {
+			return nil, true
+		}
+		if !approvalDeviceGroupPattern.MatchString(group) {
+			return nil, false
+		}
+		groups = append(groups, group)
+	}
+	if len(groups) == 0 {
+		return nil, true
+	}
+	return groups, true
 }
 
 func validScopeUUID(value string) bool {
@@ -142,6 +178,7 @@ type approvalResponse struct {
 	TenantID          string           `json:"tenantId"`
 	RegionID          string           `json:"regionId"`
 	DeviceIDHash      string           `json:"deviceIdHash"`
+	DeviceGroup       string           `json:"deviceGroup,omitempty"`
 	ActionType        string           `json:"actionType"`
 	Target            string           `json:"target,omitempty"`
 	State             string           `json:"state"`
@@ -170,7 +207,8 @@ func newApprovalResponse(command Command) approvalResponse {
 	return approvalResponse{
 		ActionID: command.Action.CommandID, TenantID: command.Action.TenantID,
 		RegionID: command.Action.RegionID, DeviceIDHash: command.Action.DeviceIDHash,
-		ActionType: string(command.Action.ActionType), Target: command.Action.Target,
+		DeviceGroup: command.DeviceGroup,
+		ActionType:  string(command.Action.ActionType), Target: command.Action.Target,
 		State: contractState(command.State), CommandID: command.Action.CommandID,
 		RuleVersion:       command.Action.RuleVersion,
 		RequireApproval:   command.Approval.Required,

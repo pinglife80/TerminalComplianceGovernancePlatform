@@ -6,9 +6,9 @@ info:
   x-data-scope: tenant-region
   description: |
     配置版本管理接口（FR-GOV-05、系统设计 §5.11/§6.2）：配置按类型+范围版本化并保持版本号单调递增，
-    保存规范化 checksum、内容引用、下发模式（全量/增量/灰度/定时）与发布轨迹；读需 config:read，
-    创建、发布与回滚需 config:write（仅 ADMIN），写操作写 config.create / config.publish / config.rollback 审计，
-    按当前租户/区域隔离；回滚基于历史已发布内容创建新的 PUBLISHED 版本用于标准化映射等配置的热回退。
+    保存规范化 checksum、内容引用、下发模式（全量/增量/灰度/定时）与发布轨迹；INCREMENTAL 与 CANARY 均需 1-100 比例并按稳定分桶生效；
+    读需 config:read，创建、发布、回滚与区域 ACK 上报需 config:write（仅 ADMIN），写操作写 config.create / config.publish / config.rollback / config.ack 审计，
+    按当前租户/区域隔离；回滚基于历史已发布内容创建新的 PUBLISHED 版本用于标准化映射等配置的热回退；对账接口识别配置实际版本与灰度进度差异。
 servers:
   - url: http://localhost:8080
 security:
@@ -99,6 +99,48 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
+  /api/v1/configs:ack:
+    post:
+      operationId: ackConfigs
+      summary: 区域数据面上报实际生效配置版本与灰度摘要并写 config.ack 审计（FR-GOV-05 对账）
+      tags: [configs]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConfigAckRequest"}
+      responses:
+        "200":
+          description: 实际生效配置状态已记录
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted: {type: integer, minimum: 0}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/configs:diff:
+    get:
+      operationId: diffConfigs
+      summary: 配置期望版本与区域实际版本/灰度摘要对账（FR-GOV-05）
+      tags: [configs]
+      responses:
+        "200":
+          description: 配置期望与实际对账差异列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ConfigDiff"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -130,7 +172,7 @@ components:
         scope: {type: string, maxLength: 128, pattern: "^[A-Za-z][A-Za-z0-9_.:-]{0,127}$", description: 缺省为 region:<当前区域 ID>}
         content: {type: object, description: 配置正文 JSON 对象，不超过 64 KiB 且禁止内嵌明文凭据字段}
         rolloutMode: {$ref: "#/components/schemas/ConfigRolloutMode"}
-        canaryPercent: {type: integer, minimum: 1, maximum: 100, description: 仅 CANARY 模式必填}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, description: CANARY 或 INCREMENTAL 模式必填（1-100）}
         effectiveFrom: {type: string, format: date-time}
         effectiveUntil: {type: string, format: date-time, description: SCHEDULED 模式必须提供 effectiveFrom}
       additionalProperties: false
@@ -182,4 +224,42 @@ components:
         page: {type: integer, minimum: 1}
         pageSize: {type: integer, minimum: 1, maximum: 200}
         total: {type: integer, minimum: 0}
+      additionalProperties: false
+    ConfigAckRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            required: [configId, version, checksum]
+            properties:
+              configId: {type: string, format: uuid}
+              type: {type: string, maxLength: 64}
+              scope: {type: string, maxLength: 128}
+              version: {type: integer, minimum: 1}
+              checksum: {type: string, pattern: "^[0-9a-f]{64}$"}
+              rolloutMode: {$ref: "#/components/schemas/ConfigRolloutMode"}
+              canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
+              rolloutSummary: {type: string, maxLength: 256}
+      additionalProperties: false
+    ConfigDiff:
+      type: object
+      required: [configId, type, scope, desiredVersion, desiredChecksum, inSync, rolloutMode]
+      properties:
+        configId: {type: string, format: uuid}
+        type: {type: string}
+        scope: {type: string}
+        desiredVersion: {type: integer, minimum: 1}
+        actualVersion: {type: integer, minimum: 1, nullable: true}
+        desiredChecksum: {type: string, pattern: "^[0-9a-f]{64}$"}
+        actualChecksum: {type: string, nullable: true}
+        inSync: {type: boolean}
+        rolloutMode: {$ref: "#/components/schemas/ConfigRolloutMode"}
+        canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
+        actualRolloutSummary: {type: string, nullable: true}
+        reportedAt: {type: string, format: date-time, nullable: true}
       additionalProperties: false

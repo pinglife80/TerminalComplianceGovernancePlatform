@@ -156,6 +156,154 @@ class PortalControllerIntegrationTest {
         assertThat(JSON.readTree(response.getBody()).get("code").asString()).isEqualTo("VAL_422");
     }
 
+    @Test
+    void draftPreviewPublishRollbackNotificationTemplatesGlossaryAndIdempotency() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID regionId = UUID.randomUUID();
+        Map<String, Object> draftBody = updateBody();
+        draftBody.put("notificationTemplates", Map.of(
+                "alert.subject", "[告警] 终端合规事件",
+                "digest.subject", "[日报] 终端合规摘要"));
+        draftBody.put("glossary", Map.of(
+                "region", "区域",
+                "device", "终端"));
+
+        // 预览：返回规范化候选与差异字段，不持久化、不写写审计。
+        ResponseEntity<String> preview = exchange(
+                HttpMethod.POST, "/api/v1/portal/config:preview", draftBody, "ADMIN", tenantId, regionId);
+        assertThat(preview.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode previewBody = JSON.readTree(preview.getBody());
+        assertThat(JSON.writeValueAsString(previewBody.get("changedFields")))
+                .contains("brandName", "notificationTemplates", "glossary");
+        assertThat(previewBody.get("config").get("notificationTemplates").get("alert.subject").asString())
+                .isEqualTo("[告警] 终端合规事件");
+        assertThat(JSON.readTree(exchange(
+                HttpMethod.GET, "/api/v1/portal/config", null, "VIEWER", tenantId, regionId).getBody())
+                .get("version").asInt()).isZero();
+
+        // 保存草稿：生成 DRAFT v1，不影响当前生效配置；幂等键重放与同内容重复保存保持 v1。
+        ResponseEntity<String> draft = exchange(
+                HttpMethod.POST, "/api/v1/portal/config:draft", draftBody, "ADMIN", tenantId, regionId);
+        assertThat(draft.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode draftJson = JSON.readTree(draft.getBody());
+        assertThat(draftJson.get("version").asInt()).isEqualTo(1);
+        assertThat(draftJson.get("status").asString()).isEqualTo("DRAFT");
+        assertThat(draftJson.get("config").get("glossary").get("region").asString()).isEqualTo("区域");
+        ResponseEntity<String> repeatedDraft = exchange(
+                HttpMethod.POST, "/api/v1/portal/config:draft", draftBody, "ADMIN", tenantId, regionId);
+        assertThat(JSON.readTree(repeatedDraft.getBody()).get("version").asInt()).isEqualTo(1);
+        assertThat(JSON.readTree(exchange(
+                HttpMethod.GET, "/api/v1/portal/config", null, "VIEWER", tenantId, regionId).getBody())
+                .get("version").asInt()).isZero();
+
+        // 同一幂等键重放由过滤器缓存首次响应。
+        String fixedKey = "idem-portal-fixed-" + UUID.randomUUID();
+        ResponseEntity<String> replayFirst = postWithKey(
+                "/api/v1/portal/config:preview", draftBody, "ADMIN", tenantId, regionId, fixedKey);
+        ResponseEntity<String> replaySecond = postWithKey(
+                "/api/v1/portal/config:preview", draftBody, "ADMIN", tenantId, regionId, fixedKey);
+        assertThat(replayFirst.getHeaders().getFirst("Idempotency-Replayed")).isNull();
+        assertThat(replaySecond.getHeaders().getFirst("Idempotency-Replayed")).isEqualTo("true");
+
+        // 发布草稿 v1 切换生效配置并写 publish 审计。
+        ResponseEntity<String> published = exchange(
+                HttpMethod.POST, "/api/v1/portal/config/versions/1:publish",
+                null, "ADMIN", tenantId, regionId);
+        assertThat(published.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode publishedJson = JSON.readTree(published.getBody());
+        assertThat(publishedJson.get("version").asInt()).isEqualTo(1);
+        assertThat(publishedJson.get("brandName").asString()).isEqualTo("Acme 安全运营");
+        assertThat(publishedJson.get("notificationTemplates").get("digest.subject").asString())
+                .isEqualTo("[日报] 终端合规摘要");
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("portal.config.publish");
+            assertThat(event.reason()).contains("publishVersion=1").contains("notificationTemplates");
+        });
+
+        // 保存并发布第二版后回滚到 v1：生成新版本 v3 并保留历史状态。
+        Map<String, Object> secondDraft = updateBody();
+        secondDraft.put("brandName", "Beta 安全运营");
+        ResponseEntity<String> draft2 = exchange(
+                HttpMethod.POST, "/api/v1/portal/config:draft", secondDraft, "ADMIN", tenantId, regionId);
+        assertThat(JSON.readTree(draft2.getBody()).get("version").asInt()).isEqualTo(2);
+        ResponseEntity<String> published2 = exchange(
+                HttpMethod.POST, "/api/v1/portal/config/versions/2:publish",
+                null, "ADMIN", tenantId, regionId);
+        assertThat(JSON.readTree(published2.getBody()).get("version").asInt()).isEqualTo(2);
+
+        Map<String, Object> rollback = new LinkedHashMap<>();
+        rollback.put("targetVersion", 1);
+        rollback.put("reason", "回归验证 v1 配置");
+        ResponseEntity<String> rolledBack = exchange(
+                HttpMethod.POST, "/api/v1/portal/config:rollback",
+                rollback, "ADMIN", tenantId, regionId);
+        assertThat(rolledBack.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode rollbackJson = JSON.readTree(rolledBack.getBody());
+        assertThat(rollbackJson.get("version").asInt()).isEqualTo(3);
+        assertThat(rollbackJson.get("brandName").asString()).isEqualTo("Acme 安全运营");
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("portal.config.rollback");
+            assertThat(event.reason()).contains("targetVersion=1").contains("回归验证 v1 配置");
+        });
+
+        ResponseEntity<String> versions = exchange(
+                HttpMethod.GET, "/api/v1/portal/config/versions", null, "AUDITOR", tenantId, regionId);
+        assertThat(versions.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode list = JSON.readTree(versions.getBody());
+        assertThat(list.size()).isEqualTo(3);
+        assertThat(list.get(0).get("version").asInt()).isEqualTo(3);
+        assertThat(list.get(0).get("status").asString()).isEqualTo("PUBLISHED");
+        assertThat(list.get(0).get("sourceVersion").asInt()).isEqualTo(1);
+        assertThat(list.get(1).get("status").asString()).isEqualTo("SUPERSEDED");
+        assertThat(list.get(2).get("status").asString()).isEqualTo("SUPERSEDED");
+
+        ResponseEntity<String> draftDetail = exchange(
+                HttpMethod.GET, "/api/v1/portal/config/versions/1", null, "VIEWER", tenantId, regionId);
+        assertThat(draftDetail.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(JSON.readTree(draftDetail.getBody()).get("config").get("logoText").asString())
+                .isEqualTo("ACME");
+
+        // 通知模板/术语表非法键与值、无权限与非法回滚目标均被拒绝。
+        Map<String, Object> badTemplate = updateBody();
+        badTemplate.put("notificationTemplates", Map.of("unknown.template", "x"));
+        assertUnprocessableForPath("/api/v1/portal/config:draft", tenantId, regionId, "ADMIN", badTemplate);
+        Map<String, Object> badGlossary = updateBody();
+        badGlossary.put("glossary", Map.of("unknown-term", "x"));
+        assertUnprocessableForPath("/api/v1/portal/config:preview", tenantId, regionId, "ADMIN", badGlossary);
+        Map<String, Object> badRollback = new LinkedHashMap<>();
+        badRollback.put("targetVersion", 99);
+        assertUnprocessableForPath("/api/v1/portal/config:rollback", tenantId, regionId, "ADMIN", badRollback);
+        ResponseEntity<String> forbiddenDraft = exchange(
+                HttpMethod.POST, "/api/v1/portal/config:draft", draftBody, "OPERATOR", tenantId, regionId);
+        assertThat(forbiddenDraft.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    private void assertUnprocessableForPath(
+            String path, UUID tenantId, UUID regionId, String role, Map<String, Object> body) throws Exception {
+        ResponseEntity<String> response = exchange(HttpMethod.POST, path, body, role, tenantId, regionId);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(JSON.readTree(response.getBody()).get("code").asString()).isEqualTo("VAL_422");
+    }
+
+    private ResponseEntity<String> postWithKey(
+            String path,
+            Object body,
+            String role,
+            UUID tenantId,
+            UUID regionId,
+            String idempotencyKey) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-Tenant-Id", tenantId.toString());
+        headers.set("X-Region-Id", regionId.toString());
+        headers.set("X-Roles", role);
+        headers.set("X-User-Id", role.toLowerCase() + "-portal-test");
+        headers.set("X-Request-Id", "req-portal-" + UUID.randomUUID());
+        headers.set("Idempotency-Key", idempotencyKey);
+        return restTemplate.exchange(
+                path, HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
+    }
+
     private static Map<String, Object> updateBody() {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("brandName", "Acme 安全运营");

@@ -296,6 +296,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("build alerting runtime: %v", err)
 	}
+	if detectionRuntime != nil && pool != nil {
+		var auditAlerts detection.DetectionAuditAlertSink = &detectionAuditAlertSink{
+			tenantID: cfg.Detection.TenantID, regionID: cfg.RegionID,
+		}
+		if alertRuntime != nil {
+			auditAlerts = &detectionAuditAlertSink{
+				service:  alertRuntime.service,
+				tenantID: cfg.Detection.TenantID,
+				regionID: cfg.RegionID,
+			}
+		}
+		detectionAuditor := detection.NewDetectionAuditor(pool, auditAlerts)
+		defer detectionAuditor.Close()
+		detectionRuntime.SetResultAuditor(detectionAuditor)
+		log.Printf("detection audit chain writer enabled (FR-AUD-02)")
+	}
 	if behaviorMonitor != nil && alertRuntime != nil {
 		behaviorSink = &behaviorAlertSink{
 			service:  alertRuntime.service,
@@ -329,6 +345,11 @@ func main() {
 		if err != nil {
 			log.Fatalf("configure admission gateway secret: %v", err)
 		}
+		nacToken, err := readOptionalSecret(
+			cfg.Admission.NACToken, cfg.Admission.NACTokenFile, "ADMISSION_NAC_TOKEN")
+		if err != nil {
+			log.Fatalf("configure admission nac token: %v", err)
+		}
 		var admissionAlerts admission.AlertSink = &admissionAlertSink{
 			tenantID: cfg.Detection.TenantID, regionID: cfg.RegionID,
 		}
@@ -344,6 +365,7 @@ func main() {
 			QuarantineVLAN: cfg.Admission.QuarantineVLAN, NASID: cfg.Admission.NASID,
 			RadiusSecret: secret, CoATarget: cfg.Admission.CoATarget,
 			DHCPGatewayURL: cfg.Admission.DHCPGatewayURL, GatewaySecret: gatewaySecret,
+			NACURL: cfg.Admission.NACURL, NACToken: string(nacToken),
 			Timeout: cfg.Admission.Timeout, Attempts: cfg.Admission.Attempts,
 			Audit: regionaudit.NewWriter(pool), Alerts: admissionAlerts,
 			StateStore: admission.NewPostgresStateStore(pool),
@@ -616,7 +638,10 @@ func main() {
 		mux.Handle("GET /api/v1/events", query.NewEventsHandler(store))
 		mux.Handle("GET /api/v1/audit-records", query.NewAuditRecordsHandler(store))
 		mux.Handle("GET /api/v1/audit-records:verify", query.NewAuditVerifyHandler(store))
-		mux.Handle("POST /api/v1/federation/query", federation.NewQueryHandler(federation.NewPostgresStore(pool)))
+		federationStore := federation.NewPostgresStore(pool,
+			federation.WithCipher(l3Cipher), federation.WithMaskPolicy(maskPolicy))
+		mux.Handle("POST /api/v1/federation/query", federation.NewQueryHandler(federationStore))
+		mux.Handle("POST /api/v1/federation/devices", federation.NewDevicesHandler(federationStore))
 		mux.Handle("GET /api/v1/reports/compliance", reporting.NewHandler(reporting.NewPostgresStore(pool)))
 		log.Print("read-only query endpoints enabled: devices, device-sensitive, device-merge/split/merges/identities, events, compliance-results, actions, audit-records, audit-records:verify, federation, reports/compliance")
 	}
@@ -1521,28 +1546,18 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 	if cfg.Enforcement.RequiredApprovers != 1 && cfg.Enforcement.RequiredApprovers != 2 {
 		return nil, fmt.Errorf("ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS must be 1 or 2, got %d", cfg.Enforcement.RequiredApprovers)
 	}
-	var adapter enforcement.Adapter
-	switch cfg.Enforcement.Adapter {
-	case "simulator":
-		simulator := enforcement.NewSimulator(
-			enforcement.WithReadbackMismatch(cfg.Enforcement.SimulatorReadbackDrift))
-		fault := enforcement.FaultKind(strings.ToUpper(cfg.Enforcement.SimulatorFault))
-		switch fault {
-		case enforcement.FaultNone, enforcement.FaultTimeout, enforcement.FaultAuthFailed, enforcement.FaultCommandRejected:
-		default:
-			return nil, fmt.Errorf("unsupported ENFORCEMENT_SIMULATOR_FAULT %q", cfg.Enforcement.SimulatorFault)
-		}
-		if fault != enforcement.FaultNone {
-			simulator.InjectFault(cfg.Enforcement.SimulatorFaultDevice, fault, cfg.Enforcement.SimulatorFaultTimes)
-		}
-		adapter = simulator
-	case "admission":
-		if admissionAdapter == nil {
-			return nil, errors.New("ENFORCEMENT_ADAPTER=admission requires ADMISSION_ENABLED=true")
-		}
-		adapter = admissionAdapter
-	default:
-		return nil, fmt.Errorf("unsupported ENFORCEMENT_ADAPTER %q (supported: simulator, admission)", cfg.Enforcement.Adapter)
+	scope := enforcement.CommandScope{TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID}
+	adapter, err := enforcement.DefaultAdapterRegistry().Build(cfg.Enforcement.Adapter, enforcement.AdapterDeps{
+		SimulatorReadbackDrift: cfg.Enforcement.SimulatorReadbackDrift,
+		SimulatorFault:         cfg.Enforcement.SimulatorFault,
+		SimulatorFaultTimes:    cfg.Enforcement.SimulatorFaultTimes,
+		SimulatorFaultDevice:   cfg.Enforcement.SimulatorFaultDevice,
+		Admission:              admissionAdapter,
+		VRPConfig:              enforcement.VRPConfigFromEnv(),
+		VRPAudit:               enforcement.NewPostgresVRPAuditSink(pool, scope),
+	})
+	if err != nil {
+		return nil, err
 	}
 	commandStore := enforcement.NewPostgresCommandStore(pool)
 	auditWriter := enforcement.NewPostgresAuditWriter(pool)
@@ -1559,7 +1574,6 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 			enforcement.WithCircuitOpenTimeout(cfg.Enforcement.CircuitOpenTimeout),
 		)),
 		enforcement.WithStats(stats))
-	scope := enforcement.CommandScope{TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID}
 	recoveryCtx, cancelRecovery := context.WithTimeout(context.Background(), 30*time.Second)
 	recovered, recoveryErr := orchestrator.RecoverPendingInScope(recoveryCtx, scope)
 	cancelRecovery()
@@ -2510,6 +2524,42 @@ func (s *admissionAlertSink) Raise(ctx context.Context, alert admission.Alert) e
 	})
 	if err != nil {
 		log.Printf("admission alert record failed: %v", err)
+	}
+	return err
+}
+
+type detectionAuditAlertSink struct {
+	service  *alerting.Service
+	tenantID string
+	regionID string
+}
+
+func (s *detectionAuditAlertSink) RaiseAuditFailure(ctx context.Context, alert detection.DetectionAuditAlert) error {
+	if s == nil || s.service == nil {
+		log.Printf("detection audit alert code=%s severity=%s resource=%s message=%s",
+			alert.Code, alert.Severity, alert.Resource, alert.Message)
+		return nil
+	}
+	tenantID := alert.TenantID
+	if tenantID == "" {
+		tenantID = s.tenantID
+	}
+	regionID := alert.RegionID
+	if regionID == "" {
+		regionID = s.regionID
+	}
+	occurredAt := alert.OccurredAt
+	if occurredAt.IsZero() {
+		occurredAt = time.Now().UTC()
+	}
+	_, err := s.service.Record(ctx, alerting.Scope{TenantID: tenantID, RegionID: regionID}, alerting.AlertInput{
+		Source: alerting.SourceAudit, Kind: alert.Code, Level: alerting.LevelHigh,
+		Title: "检测数据审计写入失败: " + alert.Code, Message: alert.Message,
+		DedupKey:   alert.Code + ":" + tenantID + ":" + regionID + ":" + alert.Resource,
+		OccurredAt: occurredAt, Actor: "detection-engine",
+	})
+	if err != nil {
+		log.Printf("detection audit alert record failed: %v", err)
 	}
 	return err
 }

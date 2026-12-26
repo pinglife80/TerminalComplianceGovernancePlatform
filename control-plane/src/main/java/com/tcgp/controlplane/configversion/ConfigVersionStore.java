@@ -30,4 +30,8 @@ public interface ConfigVersionStore {
     ConfigVersion save(ConfigVersion config);
 
     List<ConfigVersion> latestPublished(UUID tenantId, UUID regionId);
+
+    void saveRegionState(ConfigRegionState state);
+
+    List<ConfigRegionState> listRegionStates(UUID tenantId, UUID regionId);
 }

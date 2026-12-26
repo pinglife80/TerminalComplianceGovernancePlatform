@@ -70,6 +70,50 @@ services:
       timeout: 10s
       retries: 10
 
+  # FR-AI-01/02/03（G-09）行为基线算法服务：在线只读推理；模型来自签名校验通过的注册表。
+  algorithm:
+    build:
+      context: ../../algorithm
+    environment:
+      PORT: "8082"
+      BEHAVIOR_REGISTRY_DIR: /var/lib/tcgp/algorithm/registry
+      BEHAVIOR_MODEL_NAME: behavior-baseline
+      # 仅本地开发演示使用的 HMAC 签名密钥，禁止用于任何共享或生产环境。
+      BEHAVIOR_SIGNING_KEY: local-demo-behavior-signing-key-0123456789abcdef
+      BEHAVIOR_TIMEOUT_MS: "100"
+    volumes:
+      - algorithm-registry:/var/lib/tcgp/algorithm
+    ports:
+      - "127.0.0.1:18082:8082"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8082/api/v1/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # 一次性离线训练初始化：首次启动注册 v1 CANDIDATE 并发布为 PRODUCTION；重跑幂等跳过。
+  algorithm-train:
+    build:
+      context: ../../algorithm
+    environment:
+      PORT: "8082"
+      BEHAVIOR_REGISTRY_DIR: /var/lib/tcgp/algorithm/registry
+      BEHAVIOR_MODEL_NAME: behavior-baseline
+      # 仅本地开发演示使用的 HMAC 签名密钥，须与 algorithm 服务一致。
+      BEHAVIOR_SIGNING_KEY: local-demo-behavior-signing-key-0123456789abcdef
+    command:
+      - python
+      - -m
+      - tcgp_algorithm.trainer
+      - --input
+      - /etc/tcgp/training/behavior-training.json
+      - --skip-existing
+      - --publish
+    volumes:
+      - algorithm-registry:/var/lib/tcgp/algorithm
+      - ../../algorithm/examples/behavior-training.json:/etc/tcgp/training/behavior-training.json:ro
+    restart: "no"
+
   control-plane:
     build:
       context: ../..
@@ -168,6 +212,11 @@ services:
       INGEST_DEDUP_TTL: 24h
       INGEST_DEDUP_REDIS_ADDR: redis:6379
       INGEST_DEDUP_MAX_ENTRIES: "100000"
+      # FR-AI-01/03/04（G-09）：默认启用区域行为基线服务，100ms 超时降级为仅规则判定；
+      # 异常默认只告警，不自动拉黑（AUTO_BLOCK_BEHAVIOR_ANOMALY 缺省 false）。
+      BEHAVIOR_BASELINE_URL: http://algorithm:8082
+      BEHAVIOR_MODEL_NAME: behavior-baseline
+      BEHAVIOR_TIMEOUT: 100ms
       # FR-ING-02 内置 syslog 插件（容器内 UDP 5514，由插件管理器启停与热更新）。
       INGEST_SYSLOG_UDP_ADDR: ":5514"
       INGEST_SYSLOG_SOURCE_ID: syslog-compose
@@ -221,6 +270,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      algorithm:
+        condition: service_healthy
+      algorithm-train:
+        condition: service_completed_successfully
 
   frontend:
     build:
@@ -286,3 +339,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  algorithm-registry:

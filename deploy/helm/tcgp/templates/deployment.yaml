@@ -120,6 +120,10 @@ spec:
               mountPath: {{ .Values.detectionRules.mountPath }}
               readOnly: true
             {{- end }}
+            {{- if eq .Values.role "algorithm" }}
+            - name: algorithm-registry
+              mountPath: {{ .Values.registry.mountPath | default "/var/lib/tcgp/algorithm" }}
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -141,6 +145,15 @@ spec:
           configMap:
             name: {{ include "tcgp.fullname" . }}-detection-rules
             defaultMode: 0444
+        {{- end }}
+        {{- if eq .Values.role "algorithm" }}
+        - name: algorithm-registry
+          {{- if .Values.registry.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.registry.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

@@ -781,7 +781,7 @@ interface DeviceAdapter {
 | 子模块 | 设计 |
 |---|---|
 | 租户与区域 | 层级模型；区域包含时区、数据留存、跨境策略；删除需级联检查 |
-| 用户与角色 | RBAC + 数据域 scope；权限点按 `resource:action`；内置 4 类角色，可自定义 |
+| 用户与角色 | RBAC + 数据域 scope；权限点按 `resource:action`；内置 4 类角色 + 企业 IdP 组映射（自定义角色由 ADR-0011/ADR-0014 收敛为受控偏差） |
 | 认证 | OIDC/OAuth2（PKCE）、LDAP/AD 联邦、本地账号（可禁用）、API Key（哈希存储、可轮换） |
 | 节点管理 | 注册（一次性令牌 + mTLS）→ 心跳（30 秒）→ 健康 → 版本与容量上报 → 优雅下线 |
 | 配置版本 | 全量、增量、灰度、定时；版本号单调递增；发布记录可追溯 |
@@ -843,7 +843,7 @@ interface DeviceAdapter {
 |---|---|---|
 | 认证 | `POST /api/v1/auth/login`、`POST /auth/refresh`、`POST /auth/logout` | 登录、刷新、登出 |
 | 租户区域 | `GET/POST /tenants`、`GET/PATCH /regions/{id}` | 租户与区域管理 |
-| 用户权限 | `GET/POST /users`、`GET/POST /roles`、`PUT /roles/{id}/permissions` | 用户、角色、权限 |
+| 用户权限 | `GET /auth/access`（只读角色权限矩阵与 IdP 组映射；用户/角色写能力由 ADR-0011/ADR-0014 收敛） | 角色、权限 |
 | 设备 | `GET /devices`、`GET /devices/{id}`、`POST /devices/{id}/merge`、`POST /devices/{id}/split` | 资产查询与合并拆分 |
 | 联邦查询 | `POST /regions/{id}/query` | 明细下推查询，按权限脱敏返回 |
 | 数据源 | `GET/POST /datasources`、`POST /datasources/{id}/test` | 采集源配置与连通性测试 |

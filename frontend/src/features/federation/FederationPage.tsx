@@ -6,7 +6,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   queryRegionFederation,
+  queryRegionFederationDevices,
   type FederationAggregate,
+  type FederationDevice,
+  type FederationDevicePage,
   type RiskLevel,
   type Verdict,
 } from "../../shared/api/bffClient";
@@ -116,8 +119,113 @@ export default function FederationPage() {
     },
   });
 
+  const [deviceState, setDeviceState] = useState<{
+    scope: string;
+    targetRegionId: string;
+    data: FederationDevicePage;
+  } | null>(null);
+  const deviceReport =
+    deviceState &&
+    deviceState.scope === scope &&
+    deviceState.targetRegionId === targetRegionId
+      ? deviceState.data
+      : null;
+  const deviceMutation = useMutation({
+    mutationFn: (input: {
+      tenantId: string;
+      regionId: string;
+      role: typeof role.id;
+      targetRegionId: string;
+      verdict?: Verdict;
+      riskLevel?: RiskLevel;
+      ruleId: string;
+      startTime: string;
+      endTime: string;
+      cursor?: string;
+      pageSize?: number;
+      fields?: string[];
+    }) => queryRegionFederationDevices(input),
+    onSuccess: (page, variables) => {
+      const nextScope = `${variables.tenantId}:${variables.regionId}`;
+      setDeviceState((previous) => {
+        const sameTarget =
+          previous &&
+          previous.scope === nextScope &&
+          previous.targetRegionId === variables.targetRegionId;
+        if (variables.cursor && sameTarget) {
+          return {
+            scope: nextScope,
+            targetRegionId: variables.targetRegionId,
+            data: {
+              ...page,
+              items: [...previous.data.items, ...page.items],
+            },
+          };
+        }
+        return {
+          scope: nextScope,
+          targetRegionId: variables.targetRegionId,
+          data: page,
+        };
+      });
+    },
+  });
+
   const regionName = (id: string) => regions.find((item) => item.id === id)?.name ?? id;
   const otherRegions = regions.filter((item) => item.id !== region.id);
+
+  const deviceFailure =
+    deviceMutation.variables &&
+    deviceMutation.variables.tenantId === tenant.id &&
+    deviceMutation.variables.regionId === region.id &&
+    deviceMutation.variables.targetRegionId === targetRegionId &&
+    deviceMutation.error
+      ? federationFailure(deviceMutation.error)
+      : null;
+
+  const deviceColumns: DataTableColumn<FederationDevice>[] = [
+    {
+      key: "deviceIdHash",
+      title: tr("设备摘要"),
+      width: 210,
+      render: (record) => (
+        <Typography.Text code>
+          {record.deviceIdHash ? `${record.deviceIdHash.slice(0, 16)}…` : "—"}
+        </Typography.Text>
+      ),
+    },
+    { key: "hostnameMasked", title: tr("主机名（脱敏）"), width: 140, render: (record) => record.hostnameMasked ?? "—" },
+    { key: "ipMasked", title: tr("IP（脱敏）"), width: 150, render: (record) => record.ipMasked ?? "—" },
+    { key: "macMasked", title: tr("MAC（脱敏）"), width: 170, render: (record) => record.macMasked ?? "—" },
+    { key: "deviceGroup", title: tr("设备组"), width: 120, render: (record) => record.deviceGroup ?? "—" },
+    { key: "status", title: tr("状态"), width: 110, render: (record) => record.status ?? "—" },
+    {
+      key: "riskLevel",
+      title: tr("风险级别"),
+      width: 120,
+      render: (record) =>
+        record.riskLevel ? (
+          <Tag color={RISK_LEVEL_COLORS[record.riskLevel as RiskLevel]}>
+            {RISK_LEVEL_LABELS[record.riskLevel as RiskLevel] ?? record.riskLevel}
+          </Tag>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "latestVerdict",
+      title: tr("最新结论"),
+      width: 120,
+      render: (record) =>
+        record.latestVerdict ? (
+          <Tag color={VERDICT_COLORS[record.latestVerdict]}>
+            {VERDICT_LABELS[record.latestVerdict] ?? record.latestVerdict}
+          </Tag>
+        ) : (
+          "—"
+        ),
+    },
+  ];
 
   const riskColumns: DataTableColumn<FederationAggregate["byRiskLevel"][number]>[] = [
     {
@@ -183,7 +291,9 @@ export default function FederationPage() {
           <Button
             onClick={() => {
               setReportState(null);
+              setDeviceState(null);
               mutation.reset();
+              deviceMutation.reset();
             }}
             disabled={!canRead}
           >
@@ -301,6 +411,35 @@ export default function FederationPage() {
               }
             >
               {tr("查询聚合结果")}</Button>
+            <Button
+              disabled={!canRead}
+              loading={deviceMutation.isPending}
+              onClick={() =>
+                deviceMutation.mutate({
+                  tenantId: tenant.id,
+                  regionId: region.id,
+                  role: role.id,
+                  targetRegionId,
+                  verdict,
+                  riskLevel,
+                  ruleId,
+                  startTime,
+                  endTime,
+                  pageSize: 20,
+                  fields: [
+                    "deviceIdHash",
+                    "hostnameMasked",
+                    "ipMasked",
+                    "macMasked",
+                    "deviceGroup",
+                    "status",
+                    "riskLevel",
+                    "latestVerdict",
+                  ],
+                })
+              }
+            >
+              {tr("下钻脱敏设备")}</Button>
             <Typography.Text type="secondary">
               {tr("目标区域：")}{regionName(targetRegionId)}
               {targetRegionId === region.id ? tr("（当前会话区域）") : tr("（非当前会话区域，预期返回 403 越域拒绝）")}
@@ -318,6 +457,20 @@ export default function FederationPage() {
             <Space direction="vertical" size={2}>
               <span>{failure.description}</span>
               {failure.auditLink ? <Link to={failure.auditLink}>{tr("查看访问拒绝审计")}</Link> : null}
+            </Space>
+          }
+        />
+      ) : null}
+
+      {deviceFailure ? (
+        <Alert
+          type="error"
+          showIcon
+          message={deviceFailure.title}
+          description={
+            <Space direction="vertical" size={2}>
+              <span>{deviceFailure.description}</span>
+              {deviceFailure.auditLink ? <Link to={deviceFailure.auditLink}>{tr("查看访问拒绝审计")}</Link> : null}
             </Space>
           }
         />
@@ -385,6 +538,61 @@ export default function FederationPage() {
         <Card size="small">
           <Typography.Text type="secondary">
             {tr("选择目标区域与过滤条件后点击“查询聚合结果”。返回结果仅包含 total/pass/fail/unknown、 风险级别统计与规则聚合，不包含任何设备明细。")}</Typography.Text>
+        </Card>
+      ) : null}
+
+      {deviceReport ? (
+        <Card
+          size="small"
+          title={tr("设备级脱敏下钻（中心不落明细）")}
+          extra={
+            <Link
+              to={`/audit?action=federation.devices&resource=${encodeURIComponent(
+                `region:${targetRegionId}`,
+              )}`}
+            >
+              {tr("查看本次下钻审计")}</Link>
+          }
+        >
+          <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Alert
+              type="info"
+              showIcon
+              message={tr("仅返回脱敏字段")}
+              description={tr("MAC 仅保留 OUI、IP 仅保留前两段、主机名保留首尾、账号仅保留首字符；查询下推到区域数据面执行，中心不落明细。共 __p0__ 台设备。", { p0: deviceReport.total })}
+            />
+            <DataTable
+              caption={tr("联邦设备级脱敏下钻结果")}
+              columns={deviceColumns}
+              rows={deviceReport.items}
+              rowKey={(record) => record.deviceIdHash}
+              page={1}
+              pageSize={Math.max(deviceReport.items.length, 10)}
+              total={deviceReport.items.length}
+              onPageChange={() => undefined}
+            />
+            {deviceReport.nextCursor ? (
+              <Button
+                loading={deviceMutation.isPending}
+                onClick={() =>
+                  deviceMutation.mutate({
+                    tenantId: tenant.id,
+                    regionId: region.id,
+                    role: role.id,
+                    targetRegionId,
+                    verdict,
+                    riskLevel,
+                    ruleId,
+                    startTime,
+                    endTime,
+                    cursor: deviceReport.nextCursor,
+                    pageSize: 20,
+                  })
+                }
+              >
+                {tr("下一页")}</Button>
+            ) : null}
+          </Space>
         </Card>
       ) : null}
     </Space>

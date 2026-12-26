@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tcgp/data-plane/internal/l3"
 )
 
 // ErrInvalidFilter 表示筛选条件不在允许范围内。
@@ -68,14 +69,42 @@ type Querier interface {
 	Aggregate(ctx context.Context, scope Scope, filter Filter) (Aggregate, error)
 }
 
+// StoreOption 配置联邦查询存储的可选能力。
+type StoreOption func(*PostgresStore)
+
+// WithCipher 注入 L3 信封服务用于设备下钻脱敏（仅内存解密并立即脱敏，不落中心库）。
+func WithCipher(cipher *l3.EnvelopeService) StoreOption {
+	return func(store *PostgresStore) {
+		if cipher != nil {
+			store.cipher = cipher
+		}
+	}
+}
+
+// WithMaskPolicy 注入脱敏策略；未配置时使用默认策略。
+func WithMaskPolicy(policy l3.MaskPolicy) StoreOption {
+	return func(store *PostgresStore) {
+		if strings.TrimSpace(policy.Placeholder) == "" {
+			return
+		}
+		store.maskPolicy = policy
+	}
+}
+
 // PostgresStore 是区域 PostgreSQL 的联邦聚合查询实现。
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool       *pgxpool.Pool
+	cipher     *l3.EnvelopeService
+	maskPolicy l3.MaskPolicy
 }
 
 // NewPostgresStore 创建区域联邦聚合查询存储。
-func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
-	return &PostgresStore{pool: pool}
+func NewPostgresStore(pool *pgxpool.Pool, options ...StoreOption) *PostgresStore {
+	store := &PostgresStore{pool: pool, maskPolicy: l3.DefaultMaskPolicy()}
+	for _, option := range options {
+		option(store)
+	}
+	return store
 }
 
 var riskLevelOrder = []string{"LOW", "MEDIUM", "HIGH", "CRITICAL"}

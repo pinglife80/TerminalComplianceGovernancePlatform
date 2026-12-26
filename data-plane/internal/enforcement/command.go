@@ -3,18 +3,20 @@ package enforcement
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 )
 
 var (
-	ErrCommandNotFound  = errors.New("orchestrator: command not found")
-	ErrScopeRequired    = errors.New("orchestrator: tenant and region scope required")
-	ErrCommandConflict  = errors.New("orchestrator: command conflict")
-	ErrClaimLost        = errors.New("orchestrator: command lease or version lost")
-	ErrApprovalRequired = errors.New("orchestrator: action requires approval")
-	ErrApprovalConflict = errors.New("enforcement: approval conflict")
-	ErrApprovalInvalid  = errors.New("enforcement: invalid approval request")
+	ErrCommandNotFound      = errors.New("orchestrator: command not found")
+	ErrScopeRequired        = errors.New("orchestrator: tenant and region scope required")
+	ErrCommandConflict      = errors.New("orchestrator: command conflict")
+	ErrClaimLost            = errors.New("orchestrator: command lease or version lost")
+	ErrApprovalRequired     = errors.New("orchestrator: action requires approval")
+	ErrApprovalConflict     = errors.New("enforcement: approval conflict")
+	ErrApprovalInvalid      = errors.New("enforcement: invalid approval request")
+	ErrDeviceGroupForbidden = errors.New("enforcement: device group forbidden")
 )
 
 // State 是执行编排状态机的状态。
@@ -177,6 +179,7 @@ type Command struct {
 	Version           int              `json:"-"`
 	LeaseOwner        string           `json:"-"`
 	LeaseUntil        time.Time        `json:"-"`
+	DeviceGroup       string           `json:"-"`
 }
 
 // CommandStore 是编排层状态存储的最小接口，后续可替换为数据库实现。
@@ -186,10 +189,25 @@ type CommandStore interface {
 	List() []Command
 }
 
-// CommandScope 限制一次数据库操作只能访问一个租户与区域。
+// CommandScope 限制一次数据库操作只能访问一个租户与区域；DeviceGroups 非空时限制设备组数据域（FR-GOV-01）。
 type CommandScope struct {
-	TenantID string
-	RegionID string
+	TenantID     string
+	RegionID     string
+	DeviceGroups []string
+}
+
+// AllowsDeviceGroup 判断设备组是否在授权数据域内；无限制时恒为 true。
+func (s CommandScope) AllowsDeviceGroup(deviceGroup string) bool {
+	if len(s.DeviceGroups) == 0 {
+		return true
+	}
+	normalized := strings.TrimSpace(deviceGroup)
+	for _, allowed := range s.DeviceGroups {
+		if allowed == normalized {
+			return true
+		}
+	}
+	return false
 }
 
 // RecentActionChecker 提供按设备与规则查询冷却窗口内既有动作的能力。

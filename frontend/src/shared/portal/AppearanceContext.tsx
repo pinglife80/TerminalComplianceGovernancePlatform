@@ -69,6 +69,8 @@ function fallbackConfig(tenantId: string, regionId: string): PortalConfig {
     version: 0,
     updatedBy: null,
     updatedAt: null,
+    notificationTemplates: {},
+    glossary: {},
   };
 }
 

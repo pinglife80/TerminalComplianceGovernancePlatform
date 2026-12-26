@@ -27,10 +27,46 @@ var ErrInvalidFilter = errors.New("query: invalid filter")
 // ErrNotFound 表示未找到匹配的设备。
 var ErrNotFound = errors.New("query: not found")
 
-// Scope 是请求的租户与区域数据域。
+// ErrForbidden 表示请求跨越主体授权的设备组数据域。
+var ErrForbidden = errors.New("query: device group forbidden")
+
+// Scope 是请求的租户、区域与设备组数据域。
+// DeviceGroups 为空表示无设备组限制（保持既有行为）；非空表示仅允许列出设备组（FR-GOV-01）。
 type Scope struct {
-	TenantID string
-	RegionID string
+	TenantID     string
+	RegionID     string
+	DeviceGroups []string
+}
+
+// AllowsDeviceGroup 判断设备组是否在授权数据域内；无限制时恒为 true。
+func (s Scope) AllowsDeviceGroup(deviceGroup string) bool {
+	if len(s.DeviceGroups) == 0 {
+		return true
+	}
+	normalized := strings.TrimSpace(deviceGroup)
+	for _, allowed := range s.DeviceGroups {
+		if allowed == normalized {
+			return true
+		}
+	}
+	return false
+}
+
+func appendDeviceGroupFilter(
+	scope Scope, conditions []string, args []any, column, explicit string,
+) ([]string, []any, error) {
+	if len(scope.DeviceGroups) > 0 {
+		args = append(args, scope.DeviceGroups)
+		conditions = append(conditions, fmt.Sprintf("%s::text = ANY($%d::text[])", column, len(args)))
+	}
+	if explicit = strings.TrimSpace(explicit); explicit != "" {
+		if !scope.AllowsDeviceGroup(explicit) {
+			return nil, nil, fmt.Errorf("%w: deviceGroup=%s", ErrForbidden, explicit)
+		}
+		args = append(args, explicit)
+		conditions = append(conditions, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	return conditions, args, nil
 }
 
 // Paging 是分页参数，Page 从 1 开始。
@@ -45,6 +81,7 @@ type ComplianceFilter struct {
 	RiskLevel     string
 	DeviceIDHash  string
 	RuleID        string
+	DeviceGroup   string
 	StartTime     *time.Time
 	EndTime       *time.Time
 	FalsePositive *bool
@@ -52,13 +89,15 @@ type ComplianceFilter struct {
 
 // DeviceFilter 是设备筛选条件；Keyword 只匹配设备摘要，不接触 L3 明文。
 type DeviceFilter struct {
-	Status  string
-	Keyword string
+	Status      string
+	Keyword     string
+	DeviceGroup string
 }
 
 // ActionFilter 是处置指令筛选条件。
 type ActionFilter struct {
-	State string
+	State       string
+	DeviceGroup string
 }
 
 // ComplianceResult 是脱敏后的检测结果，不携带 MAC/IP/主机名。
@@ -81,6 +120,7 @@ type ComplianceResult struct {
 	FalsePositiveReason   string     `json:"falsePositiveReason,omitempty"`
 	FalsePositiveCategory string     `json:"falsePositiveCategory,omitempty"`
 	FalsePositiveReviewID string     `json:"falsePositiveReviewId,omitempty"`
+	DeviceGroup           string     `json:"deviceGroup,omitempty"`
 }
 
 // Device 是设备资产摘要。主机名与 IP 只返回脱敏占位，明文由 L3 授权接口提供。
@@ -97,6 +137,7 @@ type Device struct {
 	OSVersion      string    `json:"osVersion,omitempty"`
 	DeviceType     string    `json:"deviceType,omitempty"`
 	OpenPorts      []int     `json:"openPorts"`
+	DeviceGroup    string    `json:"deviceGroup,omitempty"`
 }
 
 // ActionApproval 是处置动作审批记录视图。
@@ -133,6 +174,7 @@ type Action struct {
 	Approvals         []ActionApproval `json:"approvals"`
 	CreatedAt         time.Time        `json:"createdAt"`
 	UpdatedAt         time.Time        `json:"updatedAt"`
+	DeviceGroup       string           `json:"deviceGroup,omitempty"`
 }
 
 // Page 是统一分页响应。
@@ -234,6 +276,12 @@ func (s *PostgresStore) ListComplianceResults(
 		args = append(args, *filter.FalsePositive)
 		conditions = append(conditions, fmt.Sprintf("false_positive = $%d", len(args)))
 	}
+	var groupErr error
+	conditions, args, groupErr = appendDeviceGroupFilter(
+		scope, conditions, args, "device_group", filter.DeviceGroup)
+	if groupErr != nil {
+		return Page[ComplianceResult]{}, groupErr
+	}
 	where := strings.Join(conditions, " AND ")
 
 	tx, err := s.begin(ctx, scope)
@@ -253,7 +301,8 @@ func (s *PostgresStore) ListComplianceResults(
 		       verdict, risk_level, COALESCE(risk_score, 0), rule_id, rule_version, matched_evidence, evaluated_at,
 		       COALESCE(cost_ms, 0), false_positive, false_positive_marked_at,
 		       COALESCE(false_positive_marked_by, ''), COALESCE(false_positive_reason, ''),
-		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, '')
+		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, ''),
+		       COALESCE(device_group, 'default')
 		FROM compliance_result
 		WHERE `+where+`
 		ORDER BY evaluated_at DESC, result_id
@@ -272,7 +321,7 @@ func (s *PostgresStore) ListComplianceResults(
 			&item.Verdict, &item.RiskLevel, &item.RiskScore, &item.RuleID, &item.RuleVersion,
 			&evidence, &item.EvaluatedAt, &item.CostMs, &item.FalsePositive, &item.FalsePositiveMarkedAt,
 			&item.FalsePositiveMarkedBy, &item.FalsePositiveReason,
-			&item.FalsePositiveCategory, &item.FalsePositiveReviewID); err != nil {
+			&item.FalsePositiveCategory, &item.FalsePositiveReviewID, &item.DeviceGroup); err != nil {
 			return Page[ComplianceResult]{}, fmt.Errorf("query: scan compliance result: %w", err)
 		}
 		if err := json.Unmarshal(evidence, &item.MatchedEvidence); err != nil {
@@ -305,7 +354,8 @@ func (s *PostgresStore) GetComplianceResult(
 		       verdict, risk_level, COALESCE(risk_score, 0), rule_id, rule_version, matched_evidence, evaluated_at,
 		       COALESCE(cost_ms, 0), false_positive, false_positive_marked_at,
 		       COALESCE(false_positive_marked_by, ''), COALESCE(false_positive_reason, ''),
-		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, '')
+		       COALESCE(false_positive_category, ''), COALESCE(false_positive_review_id, ''),
+		       COALESCE(device_group, 'default')
 		FROM compliance_result
 		WHERE tenant_id = $1 AND region_id = $2 AND result_id = $3`,
 		scope.TenantID, scope.RegionID, resultID).Scan(
@@ -313,12 +363,15 @@ func (s *PostgresStore) GetComplianceResult(
 		&item.Verdict, &item.RiskLevel, &item.RiskScore, &item.RuleID, &item.RuleVersion,
 		&evidence, &item.EvaluatedAt, &item.CostMs, &item.FalsePositive, &item.FalsePositiveMarkedAt,
 		&item.FalsePositiveMarkedBy, &item.FalsePositiveReason,
-		&item.FalsePositiveCategory, &item.FalsePositiveReviewID)
+		&item.FalsePositiveCategory, &item.FalsePositiveReviewID, &item.DeviceGroup)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ComplianceResult{}, ErrNotFound
 	}
 	if err != nil {
 		return ComplianceResult{}, fmt.Errorf("query: get compliance result: %w", err)
+	}
+	if !scope.AllowsDeviceGroup(item.DeviceGroup) {
+		return ComplianceResult{}, fmt.Errorf("%w: deviceGroup=%s", ErrForbidden, item.DeviceGroup)
 	}
 	if err := json.Unmarshal(evidence, &item.MatchedEvidence); err != nil {
 		return ComplianceResult{}, fmt.Errorf("query: decode matched evidence: %w", err)
@@ -363,6 +416,12 @@ func (s *PostgresStore) ListDevices(
 		conditions = append(conditions, fmt.Sprintf(
 			"position($%d in encode(%s, 'hex')) > 0", len(args), deviceHashExpr))
 	}
+	var groupErr error
+	conditions, args, groupErr = appendDeviceGroupFilter(
+		scope, conditions, args, "d.device_group", filter.DeviceGroup)
+	if groupErr != nil {
+		return Page[Device]{}, groupErr
+	}
 	where := strings.Join(conditions, " AND ")
 	from := `
 		FROM device d
@@ -397,7 +456,7 @@ func (s *PostgresStore) ListDevices(
 		       d.hostname_cipher, d.ip_cipher,
 		       COALESCE(d.vendor, ''), COALESCE(d.model, ''), COALESCE(d.os_type, ''),
 		       COALESCE(d.os_version, ''), COALESCE(d.device_type, ''),
-		       COALESCE(d.open_ports, '[]'::jsonb)`+from+`
+		       COALESCE(d.open_ports, '[]'::jsonb), COALESCE(d.device_group, 'default')`+from+`
 		ORDER BY d.last_seen DESC NULLS LAST, d.id
 		LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), queryArgs...)
 	if err != nil {
@@ -414,7 +473,7 @@ func (s *PostgresStore) ListDevices(
 			&item.DeviceIDHash, &status, &item.RiskLevel, &item.LastSeenAt,
 			&hostnameCipher, &ipCipher,
 			&item.Vendor, &item.Model, &item.OSType, &item.OSVersion, &item.DeviceType,
-			&openPortsRaw); err != nil {
+			&openPortsRaw, &item.DeviceGroup); err != nil {
 			return Page[Device]{}, fmt.Errorf("query: scan device: %w", err)
 		}
 		item.Status = deviceStatusFromDB(status)
@@ -453,6 +512,12 @@ func (s *PostgresStore) ListActions(
 		args = append(args, filter.State)
 		conditions = append(conditions, fmt.Sprintf("state = $%d", len(args)))
 	}
+	var groupErr error
+	conditions, args, groupErr = appendDeviceGroupFilter(
+		scope, conditions, args, "device_group", filter.DeviceGroup)
+	if groupErr != nil {
+		return Page[Action]{}, groupErr
+	}
 	where := strings.Join(conditions, " AND ")
 
 	tx, err := s.begin(ctx, scope)
@@ -473,7 +538,7 @@ func (s *PostgresStore) ListActions(
 		       created_at, updated_at,
 		       require_approval, approval_state, required_approvals, approval_expires_at,
 		       COALESCE(approved_by, ''), approved_at, COALESCE(approval_note, ''),
-		       effective_from, effective_until,
+		       effective_from, effective_until, COALESCE(device_group, 'default'),
 		       COALESCE((
 		           SELECT json_agg(json_build_object(
 		               'approver', ap.approver, 'decision', ap.decision, 'note', ap.note,
@@ -506,7 +571,7 @@ func (s *PostgresStore) ListActions(
 			&item.CommandID, &item.CreatedAt, &item.UpdatedAt,
 			&item.RequireApproval, &item.ApprovalState, &item.RequiredApprovals,
 			&approvalExpiresAt, &item.ApprovedBy, &approvedAt, &item.ApprovalNote,
-			&effectiveFrom, &effectiveUntil, &approvalsJSON); err != nil {
+			&effectiveFrom, &effectiveUntil, &item.DeviceGroup, &approvalsJSON); err != nil {
 			return Page[Action]{}, fmt.Errorf("query: scan action: %w", err)
 		}
 		item.ApprovalExpiresAt = approvalExpiresAt
@@ -545,10 +610,11 @@ func (s *PostgresStore) DeviceSensitive(
 	var (
 		matchedHash                         string
 		hostnameCipher, ipCipher, macCipher []byte
+		deviceGroup                         string
 	)
 	err = tx.QueryRow(ctx, `
 		SELECT encode(COALESCE(mac_hmac, hostname_hmac, ip_hmac), 'hex'),
-		       hostname_cipher, ip_cipher, mac_cipher
+		       hostname_cipher, ip_cipher, mac_cipher, COALESCE(device_group, 'default')
 		FROM device
 		WHERE tenant_id = $1 AND region_id = $2 AND deleted_at IS NULL
 		  AND (encode(mac_hmac, 'hex') = $3
@@ -559,12 +625,15 @@ func (s *PostgresStore) DeviceSensitive(
 		       OR encode(ip_hmac_previous, 'hex') = $3)
 		ORDER BY last_seen DESC NULLS LAST, id
 		LIMIT 1`, scope.TenantID, scope.RegionID, deviceIDHash).
-		Scan(&matchedHash, &hostnameCipher, &ipCipher, &macCipher)
+		Scan(&matchedHash, &hostnameCipher, &ipCipher, &macCipher, &deviceGroup)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DeviceSensitive{}, ErrNotFound
 	}
 	if err != nil {
 		return DeviceSensitive{}, fmt.Errorf("query: get device sensitive: %w", err)
+	}
+	if !scope.AllowsDeviceGroup(deviceGroup) {
+		return DeviceSensitive{}, fmt.Errorf("%w: deviceGroup=%s", ErrForbidden, deviceGroup)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return DeviceSensitive{}, fmt.Errorf("query: commit device sensitive query: %w", err)

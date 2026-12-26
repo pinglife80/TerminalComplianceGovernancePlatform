@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
 import com.tcgp.controlplane.bff.BffUpstreamException;
 import com.tcgp.controlplane.bff.DataPlaneClient;
+import com.tcgp.controlplane.security.TenantContextFilter;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -94,6 +95,97 @@ class FederationControllerIntegrationTest {
             assertThat(event.afterState()).contains("total=5");
             assertThat(event.reason()).contains("verdict=FAIL").contains("ruleId=R-1");
         });
+    }
+
+    @Test
+    void deviceDrilldownReturnsMaskedFieldsAndWritesAudit_FR_GOV_07() {
+        when(dataPlaneClient.queryFederationDevices(any(), any(), any(), any()))
+                .thenReturn(new DataPlaneClient.FederationDevicePage(
+                        List.of(java.util.Map.of(
+                                "deviceIdHash", "a".repeat(64),
+                                "hostnameMasked", "fi***01",
+                                "ipMasked", "192.0.***.***",
+                                "macMasked", "00:00:5e:**:**:**",
+                                "status", "ACTIVE",
+                                "riskLevel", "HIGH")),
+                        1,
+                        20,
+                        1L,
+                        "cursor-next"));
+        HttpHeaders headers = headers("OPERATOR");
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/regions/" + REGION_ID + "/devices",
+                HttpMethod.POST,
+                new HttpEntity<>("""
+                        {"verdict":"fail","riskLevel":"high","ruleId":"R-1",
+                         "deviceGroup":"office","pageSize":20,
+                         "fields":["deviceIdHash","hostnameMasked","ipMasked","macMasked"]}
+                        """, headers),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody())
+                .contains("\"hostnameMasked\":\"fi***01\"")
+                .contains("\"ipMasked\":\"192.0.***.***\"")
+                .contains("\"nextCursor\":\"cursor-next\"")
+                .doesNotContain("\"ip\":")
+                .doesNotContain("\"mac\":")
+                .doesNotContain("\"hostname\":");
+        verify(dataPlaneClient).queryFederationDevices(any(), eq(TENANT_ID), eq(REGION_ID), any());
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("federation.devices");
+            assertThat(event.resource()).isEqualTo("region:" + REGION_ID);
+            assertThat(event.decision()).isEqualTo("ALLOW");
+            assertThat(event.afterState()).contains("total=1");
+            assertThat(event.reason()).contains("deviceGroup=office").contains("verdict=FAIL");
+        });
+    }
+
+    @Test
+    void deviceDrilldownRejectsUnauthorizedFieldsAndCrossScope_FR_GOV_07() {
+        HttpHeaders headers = headers("OPERATOR");
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        ResponseEntity<ApiError> fieldDenied = restTemplate.exchange(
+                "/api/v1/regions/" + REGION_ID + "/devices",
+                HttpMethod.POST,
+                new HttpEntity<>("{\"fields\":[\"ipMasked\",\"ip\"]}", headers),
+                ApiError.class);
+        assertThat(fieldDenied.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(fieldDenied.getBody()).isNotNull();
+        assertThat(fieldDenied.getBody().code()).isEqualTo("AUTHZ_403");
+        verify(dataPlaneClient, never()).queryFederationDevices(any(), any(), any(), any());
+        assertThat(auditSink.events()).anySatisfy(event -> {
+            assertThat(event.action()).isEqualTo("access");
+            assertThat(event.decision()).isEqualTo("DENY");
+            assertThat(event.reason()).isEqualTo("FIELD_DENIED");
+        });
+
+        auditSink.clear();
+        ResponseEntity<ApiError> crossRegion = restTemplate.exchange(
+                "/api/v1/regions/" + OTHER_REGION + "/devices",
+                HttpMethod.POST,
+                new HttpEntity<>("{}", headers),
+                ApiError.class);
+        assertThat(crossRegion.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(crossRegion.getBody()).isNotNull();
+        assertThat(crossRegion.getBody().code()).isEqualTo("AUTHZ_403");
+        verify(dataPlaneClient, never()).queryFederationDevices(any(), any(), any(), any());
+
+        auditSink.clear();
+        HttpHeaders restricted = headers("OPERATOR");
+        restricted.setContentType(MediaType.APPLICATION_JSON);
+        restricted.set(TenantContextFilter.HEADER_DEVICE_GROUPS, "office");
+        ResponseEntity<ApiError> crossGroup = restTemplate.exchange(
+                "/api/v1/regions/" + REGION_ID + "/devices",
+                HttpMethod.POST,
+                new HttpEntity<>("{\"deviceGroup\":\"finance\"}", restricted),
+                ApiError.class);
+        assertThat(crossGroup.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(crossGroup.getBody()).isNotNull();
+        assertThat(crossGroup.getBody().code()).isEqualTo("AUTHZ_403");
+        verify(dataPlaneClient, never()).queryFederationDevices(any(), any(), any(), any());
     }
 
     @Test

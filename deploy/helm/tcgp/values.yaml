@@ -1,6 +1,6 @@
-# 单个 Chart 通过 role 区分中心控制面、区域数据面与门户前端，避免维护多套模板。
+# 单个 Chart 通过 role 区分中心控制面、区域数据面、门户前端与区域行为基线算法服务，避免维护多套模板。
 # 生产基线 values 见 deploy/helm/tcgp/values/。
-role: control-plane # control-plane | data-plane | frontend
+role: control-plane # control-plane | data-plane | frontend | algorithm
 deploymentProfile: development # development | staging | production
 
 replicaCount: 1
@@ -165,4 +165,26 @@ migrations:
   activeDeadlineSeconds: 600
   ttlSecondsAfterFinished: 600
   annotations: {}
+  resources: {}
+
+# 行为基线模型注册表持久卷（仅 algorithm role）。生产必须配置 existingClaim，
+# 服务与离线训练 CronJob 共享同一目录以读取签名校验后的模型产物。
+registry:
+  existingClaim: ""
+  mountPath: /var/lib/tcgp/algorithm
+
+# 行为基线每日离线训练 CronJob（仅 algorithm role 且 training.enabled=true）。
+# existingConfigMap 需包含 training.configKey 指向的离线训练配置 JSON（脱敏特征窗口样本）；
+# 签名密钥 BEHAVIOR_SIGNING_KEY 由 existingSecret 注入，训练只注册 CANDIDATE 版本。
+training:
+  enabled: false
+  schedule: "0 2 * * *"
+  existingConfigMap: ""
+  configKey: training-config.json
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  backoffLimit: 1
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 3600
   resources: {}

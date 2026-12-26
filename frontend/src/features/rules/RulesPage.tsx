@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import {
   ackRule,
   approveRule,
+  disableRule,
   getRuleDesiredState,
   getRuleDiff,
   impactRule,
@@ -83,6 +84,7 @@ const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
   PAUSED: "blue",
   FAILED: "red",
   ROLLED_BACK: "default",
+  DISABLED: "default",
 };
 
 const ROLLOUT_MODE_OPTIONS = localized([
@@ -296,6 +298,24 @@ export default function RulesPage() {
     onError: (error) => message.error(errorText(error, tr("ACK 上报失败"))),
   });
 
+  const disableMutation = useMutation({
+    mutationFn: (ruleId: string) => disableRule({ ...context, ruleId }),
+    onSuccess: (result) => {
+      if (isRuleValidationResponse(result)) {
+        setValidation(result);
+        message.error(result.errors.map((item) => item.message).join("；") || tr("停用失败"));
+        return;
+      }
+      setValidation(null);
+      setLastMessage(
+        tr("规则 __p0__ 已停用，状态 __p1__。", { p0: result.ruleId, p1: result.status }),
+      );
+      message.success(tr("停用已提交"));
+      invalidateAll();
+    },
+    onError: (error) => message.error(errorText(error, tr("停用失败"))),
+  });
+
   const rollbackMutation = useMutation({
     mutationFn: (ruleId: string) => rollbackRule({ ...context, ruleId }),
     onSuccess: (result) => {
@@ -406,6 +426,17 @@ export default function RulesPage() {
     });
   };
 
+  const handleDisable = (record: RuleRelease) => {
+    Modal.confirm({
+      title: tr("确认停用规则 __p0__？", { p0: record.ruleId }),
+      content: tr("停用后区域将卸载该规则并回报 DISABLED ACK；历史版本与回滚能力保留，操作会写入审计链。"),
+      okText: tr("确认停用"),
+      okButtonProps: { danger: true },
+      cancelText: tr("取消"),
+      onOk: () => disableMutation.mutateAsync(record.ruleId),
+    });
+  };
+
   const handleRollback = (record: RuleRelease) => {
     Modal.confirm({
       title: tr("确认回滚规则 __p0__？", { p0: record.ruleId }),
@@ -489,6 +520,15 @@ export default function RulesPage() {
               onClick={() => approveMutation.mutate(record.releaseId)}
             >
               {tr("审批")}</Button>
+          ) : null}
+          {record.status !== "VALIDATED" && record.status !== "DISABLED" ? (
+            <Button
+              size="small"
+              disabled={!canWrite}
+              loading={disableMutation.isPending}
+              onClick={() => handleDisable(record)}
+            >
+              {tr("停用")}</Button>
           ) : null}
           <Button
             size="small"

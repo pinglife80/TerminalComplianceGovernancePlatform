@@ -8,9 +8,10 @@
 
 - `center-control-plane.yaml`：中心控制面，多副本、HPA、PDB、topology、NetworkPolicy 与中心迁移 Job。
 - `center-frontend.yaml`：中心门户，Nginx 静态托管、`/api` 反向代理与 Ingress。
-- `region-data-plane.yaml`：区域数据面，包含 Syslog TCP/UDP 5514、区域迁移 Job、Kafka 积压 HPA 与设备/数据库/Kafka 必要网络端口。
+- `region-data-plane.yaml`：区域数据面，包含 Syslog TCP/UDP 5514、区域迁移 Job、Kafka 积压 HPA 与设备/数据库/Kafka/算法服务（8082）必要网络端口；默认配置 `BEHAVIOR_BASELINE_URL=http://tcgp-algorithm:8082`、`BEHAVIOR_TIMEOUT=100ms`、`AUTO_BLOCK_BEHAVIOR_ANOMALY=false`（行为异常默认仅告警，算法不可用时降级为仅规则判定）。
+- `region-algorithm.yaml`：区域行为基线算法服务（`role=algorithm`，FR-AI-01/02/03，G-09），Service 端口 8082，读写探针 `/api/v1/health`，`BEHAVIOR_TIMEOUT_MS=100`；模型注册表通过 `registry.existingClaim` 持久化（生产必填），`BEHAVIOR_SIGNING_KEY` 仅由 `existingSecret`（默认 `tcgp-algorithm-secrets`）注入；默认启用每日 02:00 离线训练 CronJob（`training.enabled=true`，读取 ConfigMap `tcgp-algorithm-training` 的 `training-config.json` 并以同一镜像调用 `python -m tcgp_algorithm.trainer` 注册 CANDIDATE 版本）。algorithm 不启用数据库迁移与 ServiceMonitor。
 
-单集群 staging 必须在对应生产角色基线之后叠加 `staging-control-plane.yaml`、`staging-data-plane.yaml` 或 `staging-frontend.yaml`。三个角色位于同一 namespace，副本数为 1，HPA/PDB 关闭；数据面 `DEMO_MODE=false`，只挂载 `R-STAGING-001.json` 合成规则，不使用 demo API 替代真实主链。`staging-overrides.yaml` 仅保留旧调用兼容，新部署不得再用它代替角色 overlay。
+单集群 staging 必须在对应生产角色基线之后叠加 `staging-control-plane.yaml`、`staging-data-plane.yaml` 或 `staging-frontend.yaml`。三个角色位于同一 namespace，副本数为 1，HPA/PDB 关闭；数据面 `DEMO_MODE=false`，只挂载 `R-STAGING-001.json` 合成规则，不使用 demo API 替代真实主链；staging 未部署算法服务时显式设置 `BEHAVIOR_BASELINE_URL=""`，部署 `region-algorithm.yaml` 后覆盖为同命名空间 `http://tcgp-algorithm:8082` 并使用持久注册表与 Secret。`staging-overrides.yaml` 仅保留旧调用兼容，新部署不得再用它代替角色 overlay。
 
 `deploymentProfile` 取值为：
 
@@ -35,7 +36,7 @@
 - 生产 NetworkPolicy 同时声明 Ingress/Egress，空 egress 会渲染失败。生产基线的 `0.0.0.0/0` 仅配合端口限制，实际部署必须按区域网关、数据库、Kafka 与设备 CIDR 进一步收敛。
 - control-plane HPA 的 `tcgp_reconciliation_diff` 依赖 Prometheus Adapter；data-plane 的 `kafka_consumergroup_lag{topic="detected.results"}` 依赖 Kafka Exporter/Prometheus Adapter。生产后端启用 HPA 必须有业务指标和 PDB，多副本必须配置 topology spread；这些外部组件与网络连通性仍需集群验证。
 
-所有密钥（数据库连接串、Kafka 地址、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`、本地/测试 `L3_FAKE_KMS_KEK` 与迁移凭据）只能通过 `existingSecret` 引用 External Secrets / Sealed Secrets 生成的 Secret，不进入 Git；`DETECTION_HMAC_KEY` 仅用于本地/测试 fake KMS 作为租户主密钥材料，生产 Vault 模式不使用。非敏感配置才放入 `config`/`env` ConfigMap。生产 L3 密钥使用 Vault Transit 适配器（M2-02）：`config.L3_KMS_PROVIDER=vault`、`config.L3_KMS_KEY_ID`、`config.L3_HMAC_TENANT_KEY_ID`、`config.L3_VAULT_ADDR`、可选 `L3_VAULT_NAMESPACE`/`L3_VAULT_KEY_PREFIX`/`L3_VAULT_TLS_CA_FILE`/`L3_VAULT_CLIENT_CERT_FILE`/`L3_VAULT_CLIENT_KEY_FILE`，令牌只经 `existingSecret` 注入 `L3_VAULT_TOKEN`；字段/审计 HMAC 盐由 KMS 按 KDF(租户主密钥, region_id) 派生且只在进程内存缓存（不落库/不导出）。未配置或 Vault 不可用时启动/读写 fail-closed，禁止回落 fake KMS。HMAC 盐轮换双写窗口通过 `config.L3_HMAC_PREVIOUS_TENANT_KEY_ID` 与/或 `config.L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启，只应在轮换期间配置；窗口内新写双写新旧索引、查询双读，并用同一数据面镜像执行 `dataplane rebuild-hmac` 分批校验/重建索引，未映射行 > 0 时必须保持旧代配置并排查，不得关闭窗口。过渡列由 V11 迁移新增 `*_hmac_previous`/`device_id_hash_previous`，后续 contract 发布再清理。
+所有密钥（数据库连接串、Kafka 地址、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`、算法模型签名密钥 `BEHAVIOR_SIGNING_KEY`、本地/测试 `L3_FAKE_KMS_KEK` 与迁移凭据）只能通过 `existingSecret` 引用 External Secrets / Sealed Secrets 生成的 Secret，不进入 Git；`DETECTION_HMAC_KEY` 仅用于本地/测试 fake KMS 作为租户主密钥材料，生产 Vault 模式不使用。非敏感配置才放入 `config`/`env` ConfigMap。生产 L3 密钥使用 Vault Transit 适配器（M2-02）：`config.L3_KMS_PROVIDER=vault`、`config.L3_KMS_KEY_ID`、`config.L3_HMAC_TENANT_KEY_ID`、`config.L3_VAULT_ADDR`、可选 `L3_VAULT_NAMESPACE`/`L3_VAULT_KEY_PREFIX`/`L3_VAULT_TLS_CA_FILE`/`L3_VAULT_CLIENT_CERT_FILE`/`L3_VAULT_CLIENT_KEY_FILE`，令牌只经 `existingSecret` 注入 `L3_VAULT_TOKEN`；字段/审计 HMAC 盐由 KMS 按 KDF(租户主密钥, region_id) 派生且只在进程内存缓存（不落库/不导出）。未配置或 Vault 不可用时启动/读写 fail-closed，禁止回落 fake KMS。HMAC 盐轮换双写窗口通过 `config.L3_HMAC_PREVIOUS_TENANT_KEY_ID` 与/或 `config.L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启，只应在轮换期间配置；窗口内新写双写新旧索引、查询双读，并用同一数据面镜像执行 `dataplane rebuild-hmac` 分批校验/重建索引，未映射行 > 0 时必须保持旧代配置并排查，不得关闭窗口。过渡列由 V11 迁移新增 `*_hmac_previous`/`device_id_hash_previous`，后续 contract 发布再清理。
 
 采集 TLS 证书/私钥与 CA 同样只能由 Secret 以文件挂载注入：通过 `extraVolumes` 引用 Secret、`extraVolumeMounts` 挂载到容器只读路径，并在 `config` 中仅填写 `INGEST_SYSLOG_TLS_CERT_FILE`、`INGEST_SYSLOG_TLS_KEY_FILE`、`INGEST_SYSLOG_TLS_CLIENT_CA_FILE`、`INGEST_PULL_CA_FILE`、`INGEST_PULL_CLIENT_CERT_FILE`、`INGEST_PULL_CLIENT_KEY_FILE` 等路径；`extraPorts` 与 `networkPolicy.additionalFrom` 只开放所需 TLS 端口和来源网段。生产设置 `INGEST_PULL_REQUIRE_TLS=true` 并关闭明文 Syslog 监听。
 
@@ -77,6 +78,7 @@ bash scripts/release/deploy-staging.sh
 ```bash
 helm lint deploy/helm/tcgp
 python3 scripts/release/test_helm.py
+python3 scripts/release/test_algorithm_deploy.py
 bash scripts/release/test-migrations.sh
 
 # 生产部署预检（先静态渲染；目标集群就绪后设置 CHECK_CLUSTER=1 与 KUBE_CONTEXT）
@@ -88,6 +90,6 @@ CHECK_CLUSTER=0 \
 bash scripts/release/preflight-production.sh
 ```
 
-`test_helm.py` 覆盖开发 tag、生产/staging digest、角色 SQL、服务发现、egress、HPA/PDB/topology、ServiceMonitor 正反例、生产预检脚本及 Argo CD/发布入口静态约束；可用 `HELM_BIN=/path/to/helm` 指定 Helm。`test-migrations.sh` 使用一次性 Docker PostgreSQL，对两个角色分别空库迁移两次并断言表隔离。`preflight-production.sh` 在 `CHECK_CLUSTER=0` 时只做静态渲染并显式输出 `SKIP`；设置 `CHECK_CLUSTER=1` 后仅读取目标命名空间、Secret 键名、IngressClass、ClusterIssuer、Argo CD CRD 与可选 ServiceMonitor CRD，不修改集群、不输出 Secret 值。发布解析与 `verify-release.sh` 的合成 fixture 回归测试为 `python3 -m unittest scripts/release/test_release_scripts.py`（CI verify 的 deploy 步骤执行）。
+`test_helm.py` 覆盖开发 tag、生产/staging digest、角色 SQL、服务发现、egress、HPA/PDB/topology、ServiceMonitor 正反例、algorithm 角色部署/训练 CronJob 正反例、生产预检脚本及 Argo CD/发布入口静态约束；可用 `HELM_BIN=/path/to/helm` 指定 Helm。`test_algorithm_deploy.py` 覆盖本地 Compose 算法/训练编排、示例训练配置、离线训练脚本注册/幂等/签名校验与算法服务启动评分（`ALERT_ONLY`）。`test-migrations.sh` 使用一次性 Docker PostgreSQL，对两个角色分别空库迁移两次并断言表隔离。`preflight-production.sh` 在 `CHECK_CLUSTER=0` 时只做静态渲染并显式输出 `SKIP`；设置 `CHECK_CLUSTER=1` 后仅读取目标命名空间、Secret 键名、IngressClass、ClusterIssuer、Argo CD CRD 与可选 ServiceMonitor CRD，不修改集群、不输出 Secret 值。发布解析与 `verify-release.sh` 的合成 fixture 回归测试为 `python3 -m unittest scripts/release/test_release_scripts.py`（CI verify 的 deploy 步骤执行）。
 
 这些检查不构成真实集群验收。未实际部署并通过 rollout、真实主链、授权、Web、恢复、外部 HPA 指标与 NetworkPolicy 连通性验证前，必须明确标注“未做真实集群验证”。

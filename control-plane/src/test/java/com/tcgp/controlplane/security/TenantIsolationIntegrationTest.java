@@ -3,6 +3,8 @@ package com.tcgp.controlplane.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.tcgp.controlplane.api.ApiError;
@@ -11,6 +13,7 @@ import com.tcgp.controlplane.api.HealthResponse;
 import com.tcgp.controlplane.audit.AuditEvent;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
 import com.tcgp.controlplane.bff.DataPlaneClient;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -235,6 +238,117 @@ class TenantIsolationIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getHeaders().getFirst(TenantContextFilter.HEADER_TRACE_ID))
                 .isEqualTo("fallback-request");
+    }
+
+    @Test
+    void crossDeviceGroupListIsForbiddenAndAudited_FR_GOV_01() {
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_DEVICE_GROUPS, "office");
+
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/devices?deviceGroup=finance",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("AUTHZ_403");
+        assertThat(auditSink.events()).singleElement().satisfies(event -> {
+            assertThat(event.resource()).isEqualTo("device:read");
+            assertThat(event.decision()).isEqualTo("DENY");
+            assertThat(event.reason()).isEqualTo(AccessDeniedException.DEVICE_GROUP_DENIED);
+        });
+    }
+
+    @Test
+    void allowedDeviceGroupFilterIsForwardedToDataPlane_FR_GOV_01() {
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_DEVICE_GROUPS, "office,lab");
+        when(dataPlaneClient.listDevices(
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), eq("office")))
+                .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 20, 0));
+
+        ResponseEntity<DeviceListResponse> response = restTemplate.exchange(
+                "/api/v1/devices?deviceGroup=office",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                DeviceListResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(dataPlaneClient).listDevices(
+                any(), any(), any(), anyInt(), anyInt(), any(), any(), eq("office"));
+    }
+
+    @Test
+    void restrictedSubjectWithoutExplicitGroupKeepsCompatibleListing_FR_GOV_01() {
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_DEVICE_GROUPS, "office");
+
+        ResponseEntity<DeviceListResponse> response = restTemplate.exchange(
+                "/api/v1/devices",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                DeviceListResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(auditSink.events()).isEmpty();
+    }
+
+    @Test
+    void malformedDeviceGroupsHeaderIsRejected_FR_GOV_01() {
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_DEVICE_GROUPS, "bad group");
+
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/devices",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                ApiError.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("TENANT_CONTEXT_INVALID");
+    }
+
+    @Test
+    void crossDeviceGroupDetailIsForbiddenAndAudited_FR_GOV_01() {
+        when(dataPlaneClient.getComplianceResult(any(), any(), any(), eq("r1")))
+                .thenReturn(new DataPlaneClient.ComplianceResult(
+                        "r1",
+                        TENANT_A.toString(),
+                        REGION_A.toString(),
+                        "a".repeat(64),
+                        "FAIL",
+                        "HIGH",
+                        0.9,
+                        "R-1",
+                        "v1",
+                        List.of(),
+                        Instant.parse("2026-12-21T00:00:00Z"),
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "finance"));
+        HttpHeaders headers = headers(TENANT_A.toString(), REGION_A.toString(), "VIEWER");
+        headers.set(TenantContextFilter.HEADER_DEVICE_GROUPS, "office");
+
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/compliance-results/r1",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                ApiError.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("AUTHZ_403");
+        assertThat(auditSink.events()).singleElement().satisfies(event -> {
+            assertThat(event.decision()).isEqualTo("DENY");
+            assertThat(event.reason()).isEqualTo(AccessDeniedException.DEVICE_GROUP_DENIED);
+        });
     }
 
     @Test

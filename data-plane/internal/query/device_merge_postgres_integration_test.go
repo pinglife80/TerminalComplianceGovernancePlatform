@@ -272,6 +272,7 @@ var deviceMergeSchemaStatements = []string{
 		os_version VARCHAR(64),
 		device_type VARCHAR(32),
 		open_ports JSONB,
+		device_group VARCHAR(64) NOT NULL DEFAULT 'default',
 		confidence NUMERIC(5,4) NOT NULL DEFAULT 0,
 		status VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN',
 		first_seen TIMESTAMPTZ,
@@ -322,7 +323,8 @@ var deviceMergeSchemaStatements = []string{
 		false_positive_marked_by TEXT,
 		false_positive_reason TEXT,
 		false_positive_category TEXT,
-		false_positive_review_id TEXT
+		false_positive_review_id TEXT,
+		device_group VARCHAR(64) NOT NULL DEFAULT 'default'
 	)`,
 	`CREATE TABLE device_merge_history (
 		merge_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

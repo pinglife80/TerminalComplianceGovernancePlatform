@@ -6,8 +6,9 @@ info:
   x-data-scope: tenant-region
   description: |
     控制面联邦查询契约（FR-GOV-07、D7，系统设计 §4.4、§6、§7）。
-    查询下推到目标区域数据面执行，仅返回聚合结果；明细不出域，响应禁止包含
-    deviceId、deviceIdHash、IP、MAC、主机名等任何明细字段。
+    聚合查询下推到目标区域数据面执行，仅返回聚合结果；明细不出域。
+    设备级脱敏下钻同样下推区域执行，按权限仅返回脱敏字段（MAC 保留 OUI、IP 保留前两段、
+    主机名保留首尾、账号保留首字符），中心不落明细；未授权字段与跨租户/跨区域请求拒绝。
 servers:
   - url: http://localhost:8080
     description: 本地开发
@@ -59,6 +60,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FederationAggregate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidArgument"
+        "503":
+          $ref: "#/components/responses/DependencyError"
+        "504":
+          $ref: "#/components/responses/DependencyError"
+  /api/v1/regions/{regionId}/devices:
+    post:
+      operationId: queryRegionFederationDevices
+      summary: 区域联邦设备级脱敏下钻（下推，仅返回脱敏字段，中心不落明细）
+      tags:
+        - federation
+      parameters:
+        - name: regionId
+          in: path
+          required: true
+          description: 目标区域标识，必须与租户上下文区域一致
+          schema:
+            type: string
+            format: uuid
+        - name: tenantId
+          in: query
+          required: false
+          description: 目标租户标识；省略时取租户上下文，跨租户请求返回 403
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: POST 请求必填，同键同请求 24 小时内返回首次查询结果
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FederationDeviceQuery"
+      responses:
+        "200":
+          description: 设备级脱敏下钻分页结果（不含明文与未授权字段）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FederationDevicePage"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -214,4 +269,111 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RuleAggregate"
+      additionalProperties: false
+    FederationDeviceQuery:
+      type: object
+      description: 设备级脱敏下钻查询条件；仅允许脱敏字段与白名单字段名
+      properties:
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        riskLevel:
+          $ref: "#/components/schemas/RiskLevel"
+        ruleId:
+          type: string
+          maxLength: 128
+        deviceGroup:
+          type: string
+          maxLength: 64
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        cursor:
+          type: string
+          maxLength: 512
+          description: 上一页返回的游标（nextCursor）
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 20
+        fields:
+          type: array
+          maxItems: 12
+          description: 请求字段白名单（仅脱敏字段），未授权字段返回 403
+          items:
+            type: string
+            enum:
+              - deviceIdHash
+              - hostnameMasked
+              - ipMasked
+              - macMasked
+              - accountMasked
+              - deviceGroup
+              - status
+              - riskLevel
+              - lastSeenAt
+              - latestResultId
+              - latestVerdict
+              - latestEvaluatedAt
+      additionalProperties: false
+    FederationDevice:
+      type: object
+      description: 设备级下钻脱敏字段；禁止包含 IP/MAC/主机名/账号明文
+      properties:
+        deviceIdHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        hostnameMasked:
+          type: string
+        ipMasked:
+          type: string
+        macMasked:
+          type: string
+        accountMasked:
+          type: string
+        deviceGroup:
+          type: string
+        status:
+          type: string
+        riskLevel:
+          type: string
+        lastSeenAt:
+          type: string
+          format: date-time
+        latestResultId:
+          type: string
+        latestVerdict:
+          type: string
+          enum: [PASS, FAIL, UNKNOWN]
+        latestEvaluatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    FederationDevicePage:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FederationDevice"
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+        nextCursor:
+          type: string
       additionalProperties: false

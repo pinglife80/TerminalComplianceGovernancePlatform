@@ -1,0 +1,96 @@
+# 区域行为基线算法服务生产基线（FR-AI-01/02/03，G-09）。
+# 模型注册表依赖已有 PVC（tcgp-algorithm-registry 或按环境覆盖），
+# 签名密钥 BEHAVIOR_SIGNING_KEY 仅由 existingSecret 注入，禁止写入 values/ConfigMap。
+role: algorithm
+deploymentProfile: production
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/pinglife80/tcgp-algorithm
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8082
+
+containerPort: 8082
+
+config:
+  PORT: "8082"
+  BEHAVIOR_REGISTRY_DIR: /var/lib/tcgp/algorithm/registry
+  BEHAVIOR_MODEL_NAME: behavior-baseline
+  # 单次评分超时上限；超时返回降级语义，数据面回落规则判定（FR-AI-03）。
+  BEHAVIOR_TIMEOUT_MS: "100"
+  # 只读根文件系统下禁止运行时写字节码。
+  PYTHONDONTWRITEBYTECODE: "1"
+
+podSecurityContext:
+  runAsNonRoot: true
+  # 与 algorithm/Dockerfile 的 app 用户（uid 10001）一致，保证注册表 PVC 可写。
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+existingSecret: tcgp-algorithm-secrets
+
+registry:
+  existingClaim: tcgp-algorithm-registry
+  mountPath: /var/lib/tcgp/algorithm
+
+# 每日离线训练：读取运维导出的脱敏特征窗口 ConfigMap，注册 CANDIDATE 版本并留档签名/指标。
+# 需提前创建 ConfigMap tcgp-algorithm-training（键 training-config.json）；version 缺省时自动递增。
+training:
+  enabled: true
+  schedule: "0 2 * * *"
+  existingConfigMap: tcgp-algorithm-training
+  configKey: training-config.json
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+probes:
+  startup:
+    enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  maxUnavailable: ""
+
+networkPolicy:
+  enabled: true
+  allowSameNamespace: true
+  ingressControllerNamespaces: []
+  # 算法服务不访问外部依赖，仅保留 DNS 出向；数据面在区域内通过 Service 名访问。
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchExpressions:
+        - key: tcgp.io/role
+          operator: In
+          values:
+            - algorithm

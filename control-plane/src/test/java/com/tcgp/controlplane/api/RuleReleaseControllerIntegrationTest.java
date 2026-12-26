@@ -211,6 +211,71 @@ class RuleReleaseControllerIntegrationTest {
     }
 
     @Test
+    void disableRuleUnloadsDesiredAndKeepsAuditAndRollback() {
+        // FR-DET-02：显式停用后期望状态保留 DISABLED 通知区域卸载，ACK 不重新激活并可回滚历史版本。
+        RuleRelease first = publish(rule("R-DIS-901", "ALLOW", "停用规则一", false), null, "ADMIN");
+        RuleRelease second = publish(rule("R-DIS-901", "ALLOW", "停用规则二", false), null, "ADMIN");
+        RuleRelease active = ack("R-DIS-901", second.desiredVersion(), second.ruleVersion());
+        assertThat(active.status()).isEqualTo(RuleReleaseStatus.ACTIVE);
+
+        ResponseEntity<RuleRelease> response = restTemplate.exchange(
+                "/api/v1/rules:disable",
+                HttpMethod.POST,
+                new HttpEntity<>(disableBody("R-DIS-901"), headers("ADMIN")),
+                RuleRelease.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        RuleRelease disabled = response.getBody();
+        assertThat(disabled).isNotNull();
+        assertThat(disabled.status()).isEqualTo(RuleReleaseStatus.DISABLED);
+        assertThat(auditSink.events())
+                .anyMatch(event -> "rule.release.disable".equals(event.action())
+                        && "DISABLE".equals(event.decision()));
+        assertThat(desiredState("ADMIN").releases())
+                .filteredOn(item -> item.ruleId().equals("R-DIS-901"))
+                .singleElement()
+                .satisfies(item -> assertThat(item.status()).isEqualTo(RuleReleaseStatus.DISABLED));
+
+        // 重复停用幂等。
+        ResponseEntity<RuleRelease> repeated = restTemplate.exchange(
+                "/api/v1/rules:disable",
+                HttpMethod.POST,
+                new HttpEntity<>(disableBody("R-DIS-901"), headers("ADMIN")),
+                RuleRelease.class);
+        assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(repeated.getBody()).isNotNull();
+        assertThat(repeated.getBody().status()).isEqualTo(RuleReleaseStatus.DISABLED);
+        assertThat(repeated.getBody().desiredVersion()).isEqualTo(disabled.desiredVersion());
+
+        // 区域卸载成功 ACK 不重新激活停用规则。
+        RuleRelease afterAck = ack("R-DIS-901", disabled.desiredVersion(), 0, "DISABLED");
+        assertThat(afterAck.status()).isEqualTo(RuleReleaseStatus.DISABLED);
+
+        // 停用后仍可回滚到历史版本并重新进入期望状态。
+        ResponseEntity<RuleRelease> rollback = restTemplate.exchange(
+                "/api/v1/rules:rollback",
+                HttpMethod.POST,
+                new HttpEntity<>(rollbackBody("R-DIS-901"), headers("ADMIN")),
+                RuleRelease.class);
+        assertThat(rollback.getStatusCode()).isEqualTo(HttpStatus.OK);
+        RuleRelease restored = rollback.getBody();
+        assertThat(restored).isNotNull();
+        assertThat(restored.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(restored.ruleVersion()).isEqualTo(first.ruleVersion());
+        assertThat(restored.ruleVersion()).isLessThan(second.ruleVersion());
+    }
+
+    @Test
+    void viewerCannotDisable() {
+        publish(rule("R-DIS-902", "ALLOW", "停用越权规则", false), null, "ADMIN");
+        ResponseEntity<ApiError> response = restTemplate.exchange(
+                "/api/v1/rules:disable",
+                HttpMethod.POST,
+                new HttpEntity<>(disableBody("R-DIS-902"), headers("VIEWER")),
+                ApiError.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
     void viewerCannotPublish() {
         ResponseEntity<ApiError> response = restTemplate.exchange(
                 "/api/v1/rules:release",
@@ -222,6 +287,12 @@ class RuleReleaseControllerIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("AUTHZ_403");
+    }
+
+    private ObjectNode disableBody(String ruleId) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("ruleId", ruleId);
+        return body;
     }
 
     private RuleRelease publish(String ruleJson, String approvalId, String roles) {

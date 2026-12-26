@@ -8,6 +8,7 @@ import com.tcgp.controlplane.rule.RuleReleaseService;
 import com.tcgp.controlplane.rule.RuleReleaseService.AckRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.ApproveRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.DesiredState;
+import com.tcgp.controlplane.rule.RuleReleaseService.DisableRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.PublishRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.ReleaseDiff;
 import com.tcgp.controlplane.rule.RuleReleaseService.RollbackRequest;
@@ -93,6 +94,20 @@ public class RuleReleaseController {
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         try {
             return ResponseEntity.ok(releaseService.ack(context, request, idempotencyKey));
+        } catch (RuleValidationException ex) {
+            return unprocessable(ex, context.requestId());
+        }
+    }
+
+    @PostMapping("/api/v1/rules:disable")
+    public ResponseEntity<?> disable(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody DisableRequest request) {
+        authorizationService.require(
+                context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
+        try {
+            return ResponseEntity.ok(releaseService.disable(context, request, idempotencyKey));
         } catch (RuleValidationException ex) {
             return unprocessable(ex, context.requestId());
         }

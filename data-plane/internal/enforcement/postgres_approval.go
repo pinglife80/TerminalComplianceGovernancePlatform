@@ -45,6 +45,9 @@ func (s *PostgresCommandStore) DecideApproval(
 	if !command.Approval.Required {
 		return Command{}, ApprovalDecision{}, fmt.Errorf("%w: 动作未要求审批", ErrApprovalInvalid)
 	}
+	if !scope.AllowsDeviceGroup(command.DeviceGroup) {
+		return Command{}, ApprovalDecision{}, fmt.Errorf("%w: deviceGroup=%s", ErrDeviceGroupForbidden, command.DeviceGroup)
+	}
 	var requestedBy string
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(requested_by, '') FROM action
 		WHERE tenant_id = $1 AND region_id = $2 AND action_id = $3`,

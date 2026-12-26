@@ -48,8 +48,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{- define "tcgp.validateRole" -}}
-{{- if not (has .Values.role (list "control-plane" "data-plane" "frontend")) -}}
-{{- fail (printf "不支持的 role=%s，可选 control-plane|data-plane|frontend" .Values.role) -}}
+{{- if not (has .Values.role (list "control-plane" "data-plane" "frontend" "algorithm")) -}}
+{{- fail (printf "不支持的 role=%s，可选 control-plane|data-plane|frontend|algorithm" .Values.role) -}}
 {{- end -}}
 {{- end -}}
 
@@ -70,8 +70,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- fail (printf "%s image.digest 必须是 sha256:<64 位小写十六进制>" .Values.role) -}}
 {{- end -}}
 {{- if .Values.migrations.enabled -}}
-{{- if eq .Values.role "frontend" -}}
-{{- fail "frontend 不得启用数据库迁移" -}}
+{{- if or (eq .Values.role "frontend") (eq .Values.role "algorithm") -}}
+{{- fail (printf "%s 不得启用数据库迁移" .Values.role) -}}
 {{- end -}}
 {{- if eq .Values.migrations.image.tag "latest" -}}
 {{- fail "迁移镜像禁止使用 latest 标签" -}}
@@ -85,6 +85,32 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- if and .Values.detectionRules.enabled (ne .Values.role "data-plane") -}}
 {{- fail "detectionRules 仅适用于 data-plane" -}}
+{{- end -}}
+{{- /* G-09：algorithm 角色以签名密钥与持久注册表运行，不提供指标端点。 */ -}}
+{{- if eq .Values.role "algorithm" -}}
+{{- if and (ne $profile "development") (not .Values.existingSecret) -}}
+{{- fail (printf "%s profile algorithm 必须配置 existingSecret（提供 BEHAVIOR_SIGNING_KEY）" $profile) -}}
+{{- end -}}
+{{- if and (eq $profile "production") (not .Values.registry.existingClaim) -}}
+{{- fail "生产 algorithm 必须配置 registry.existingClaim 持久化模型注册表" -}}
+{{- end -}}
+{{- if not .Values.registry.mountPath -}}
+{{- fail "algorithm 必须配置 registry.mountPath" -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.training.enabled -}}
+{{- if ne .Values.role "algorithm" -}}
+{{- fail "training 仅适用于 algorithm" -}}
+{{- end -}}
+{{- if not .Values.training.existingConfigMap -}}
+{{- fail "启用 training 必须配置 training.existingConfigMap" -}}
+{{- end -}}
+{{- if not .Values.existingSecret -}}
+{{- fail "启用 training 必须配置 existingSecret（提供 BEHAVIOR_SIGNING_KEY）" -}}
+{{- end -}}
+{{- if not .Values.training.schedule -}}
+{{- fail "training.schedule 不能为空" -}}
+{{- end -}}
 {{- end -}}
 {{- if eq .Values.role "control-plane" -}}
 {{- $dataPlaneURL := get .Values.config "DATA_PLANE_URL" | default "" -}}
@@ -105,8 +131,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 {{- if .Values.serviceMonitor.enabled -}}
-{{- if eq .Values.role "frontend" -}}
-{{- fail "frontend 不提供指标端点，不得启用 serviceMonitor" -}}
+{{- if or (eq .Values.role "frontend") (eq .Values.role "algorithm") -}}
+{{- fail (printf "%s 不提供指标端点，不得启用 serviceMonitor" .Values.role) -}}
 {{- end -}}
 {{- if not .Values.serviceMonitor.interval -}}
 {{- fail "serviceMonitor.interval 不能为空" -}}
@@ -135,6 +161,24 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.egress) -}}
 {{- fail "生产 NetworkPolicy 必须显式配置必要 egress" -}}
+{{- end -}}
+{{- /* NFR-SEC-01 / G-11：生产入口必须启用 TLS，内部链路身份校验不得关闭。 */ -}}
+{{- if and .Values.ingress.enabled (not .Values.ingress.tls) -}}
+{{- fail "生产 profile 启用 Ingress 时必须配置 ingress.tls" -}}
+{{- end -}}
+{{- if and (eq .Values.role "frontend") (not .Values.ingress.enabled) -}}
+{{- fail "生产 frontend 必须启用 Ingress 并配置 TLS" -}}
+{{- end -}}
+{{- if and (hasKey .Values.config "TCGP_SECURITY_TRUSTED_HEADERS_ENABLED") (eq (lower (toString (get .Values.config "TCGP_SECURITY_TRUSTED_HEADERS_ENABLED"))) "true") -}}
+{{- fail "生产 profile 禁止启用测试身份请求头 TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true" -}}
+{{- end -}}
+{{- if and (hasKey .Values.config "TCGP_SECURITY_API_KEY_REQUIRE_MTLS") (eq (lower (toString (get .Values.config "TCGP_SECURITY_API_KEY_REQUIRE_MTLS"))) "false") -}}
+{{- fail "生产 profile 禁止关闭 API Key mTLS 校验" -}}
+{{- end -}}
+{{- if eq .Values.role "control-plane" -}}
+{{- if and (hasKey .Values.config "TCGP_NODE_REQUIRE_MTLS") (eq (lower (toString (get .Values.config "TCGP_NODE_REQUIRE_MTLS"))) "false") -}}
+{{- fail "生产 profile 禁止关闭节点 mTLS 校验" -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

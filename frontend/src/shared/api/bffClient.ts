@@ -1495,6 +1495,8 @@ export interface ListAuditEventsParams {
   actor?: string;
   action?: string;
   resource?: string;
+  decision?: string;
+  keyword?: string;
   traceId?: string;
   deviceIdHash?: string;
   page?: number;
@@ -1511,6 +1513,8 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
     actor,
     action,
     resource,
+    decision,
+    keyword,
     traceId,
     deviceIdHash,
     page = 1,
@@ -1534,6 +1538,12 @@ export async function listAuditEvents(params: ListAuditEventsParams): Promise<Au
   }
   if (resource?.trim()) {
     query.set("resource", resource.trim());
+  }
+  if (decision?.trim()) {
+    query.set("decision", decision.trim());
+  }
+  if (keyword?.trim()) {
+    query.set("keyword", keyword.trim());
   }
   if (traceId?.trim()) {
     query.set("traceId", traceId.trim());
@@ -1704,13 +1714,27 @@ export interface ExportAuditRecordsParams extends AuditArchiveScope {
   actor?: string;
   action?: string;
   resource?: string;
+  decision?: string;
+  keyword?: string;
 }
 
 export async function exportAuditRecords(
   params: ExportAuditRecordsParams,
 ): Promise<MutationOutcome<AuditExportResult>> {
-  const { tenantId, regionId, role, approvalId, purpose, from, to, actor, action, resource } =
-    params;
+  const {
+    tenantId,
+    regionId,
+    role,
+    approvalId,
+    purpose,
+    from,
+    to,
+    actor,
+    action,
+    resource,
+    decision,
+    keyword,
+  } = params;
   const body: AuditExportRequest = {
     approvalId: approvalId.trim(),
     purpose: purpose.trim(),
@@ -1719,6 +1743,8 @@ export async function exportAuditRecords(
     actor: actor?.trim() || null,
     action: action || null,
     resource: resource?.trim() || null,
+    decision: decision?.trim() || null,
+    keyword: keyword?.trim() || null,
   };
   const outcome = await requestJsonDetailed<AuditExportResult>(
     "/api/v1/audit:export",
@@ -1878,6 +1904,18 @@ export async function ackRule(
     body: { ruleId, desiredVersion, actualVersion, outcome },
     acceptStatuses: [422],
   });
+}
+
+export async function disableRule(
+  params: RuleContext & { ruleId: string },
+): Promise<RuleRelease | RuleValidationResponse> {
+  const { ruleId, ...context } = params;
+  return requestJson<RuleRelease | RuleValidationResponse>(
+    "/api/v1/rules:disable",
+    undefined,
+    context,
+    { method: "POST", body: { ruleId }, acceptStatuses: [422] },
+  );
 }
 
 export async function rollbackRule(
@@ -2134,6 +2172,99 @@ export interface QueryRegionFederationParams extends PortalRequestContext {
   startTime?: string;
   endTime?: string;
   idempotencyKey?: string;
+}
+
+export interface FederationDevice {
+  deviceIdHash: string;
+  hostnameMasked?: string;
+  ipMasked?: string;
+  macMasked?: string;
+  accountMasked?: string;
+  deviceGroup?: string;
+  status?: string;
+  riskLevel?: string;
+  lastSeenAt?: string;
+  latestResultId?: string;
+  latestVerdict?: Verdict;
+  latestEvaluatedAt?: string;
+}
+
+export interface FederationDevicePage {
+  items: FederationDevice[];
+  page: number;
+  pageSize: number;
+  total: number;
+  nextCursor?: string;
+}
+
+export interface QueryRegionFederationDevicesParams extends PortalRequestContext {
+  targetRegionId: string;
+  verdict?: Verdict;
+  riskLevel?: RiskLevel;
+  ruleId?: string;
+  deviceGroup?: string;
+  startTime?: string;
+  endTime?: string;
+  cursor?: string;
+  pageSize?: number;
+  fields?: string[];
+  idempotencyKey?: string;
+}
+
+export async function queryRegionFederationDevices(
+  params: QueryRegionFederationDevicesParams,
+): Promise<FederationDevicePage> {
+  const {
+    tenantId,
+    regionId,
+    role,
+    targetRegionId,
+    verdict,
+    riskLevel,
+    ruleId,
+    deviceGroup,
+    startTime,
+    endTime,
+    cursor,
+    pageSize,
+    fields,
+    idempotencyKey,
+  } = params;
+  const body: Record<string, unknown> = {};
+  if (verdict) {
+    body.verdict = verdict;
+  }
+  if (riskLevel) {
+    body.riskLevel = riskLevel;
+  }
+  if (ruleId?.trim()) {
+    body.ruleId = ruleId.trim();
+  }
+  if (deviceGroup?.trim()) {
+    body.deviceGroup = deviceGroup.trim();
+  }
+  if (startTime?.trim()) {
+    body.startTime = startTime.trim();
+  }
+  if (endTime?.trim()) {
+    body.endTime = endTime.trim();
+  }
+  if (cursor?.trim()) {
+    body.cursor = cursor.trim();
+  }
+  if (pageSize) {
+    body.pageSize = pageSize;
+  }
+  if (fields && fields.length > 0) {
+    body.fields = fields;
+  }
+  const outcome = await requestJsonDetailed<FederationDevicePage>(
+    `/api/v1/regions/${encodeURIComponent(targetRegionId)}/devices`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
+  return outcome.data;
 }
 
 export async function queryRegionFederation(
@@ -3173,9 +3304,28 @@ export async function retryTaskRun(params: RetryTaskRunParams): Promise<Mutation
 
 export type PortalConfig = PortalComponents["schemas"]["PortalConfig"];
 export type PortalConfigUpdateInput = PortalComponents["schemas"]["PortalConfigUpdateRequest"];
+export type PortalConfigVersion = PortalComponents["schemas"]["PortalConfigVersion"];
+export type PortalConfigPreview = PortalComponents["schemas"]["PortalConfigPreview"];
 
 export async function getPortalConfig(params: PortalRequestContext): Promise<PortalConfig> {
   return requestJson<PortalConfig>("/api/v1/portal/config", undefined, params);
+}
+
+export async function listPortalConfigVersions(
+  params: PortalRequestContext,
+): Promise<PortalConfigVersion[]> {
+  return requestJson<PortalConfigVersion[]>("/api/v1/portal/config/versions", undefined, params);
+}
+
+export async function getPortalConfigVersion(
+  params: PortalRequestContext & { version: number },
+): Promise<PortalConfigVersion> {
+  const { version, ...context } = params;
+  return requestJson<PortalConfigVersion>(
+    `/api/v1/portal/config/versions/${version}`,
+    undefined,
+    context,
+  );
 }
 
 export interface SavePortalConfigParams extends PortalRequestContext {
@@ -3190,6 +3340,54 @@ export async function updatePortalConfig(params: SavePortalConfigParams): Promis
     undefined,
     { tenantId, regionId, role },
     { method: "POST", body: config, idempotencyKey },
+  );
+}
+
+export async function savePortalConfigDraft(
+  params: SavePortalConfigParams,
+): Promise<PortalConfigVersion> {
+  const { tenantId, regionId, role, config, idempotencyKey } = params;
+  return requestJson<PortalConfigVersion>(
+    "/api/v1/portal/config:draft",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: config, idempotencyKey },
+  );
+}
+
+export async function previewPortalConfig(
+  params: SavePortalConfigParams,
+): Promise<PortalConfigPreview> {
+  const { tenantId, regionId, role, config } = params;
+  return requestJson<PortalConfigPreview>(
+    "/api/v1/portal/config:preview",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body: config },
+  );
+}
+
+export async function publishPortalConfigDraft(
+  params: PortalRequestContext & { version: number },
+): Promise<PortalConfig> {
+  const { version, ...context } = params;
+  return requestJson<PortalConfig>(
+    `/api/v1/portal/config/versions/${version}:publish`,
+    undefined,
+    context,
+    { method: "POST" },
+  );
+}
+
+export async function rollbackPortalConfig(
+  params: PortalRequestContext & { targetVersion: number; reason?: string },
+): Promise<PortalConfig> {
+  const { targetVersion, reason, ...context } = params;
+  return requestJson<PortalConfig>(
+    "/api/v1/portal/config:rollback",
+    undefined,
+    context,
+    { method: "POST", body: { targetVersion, reason } },
   );
 }
 

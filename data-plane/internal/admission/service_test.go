@@ -249,7 +249,7 @@ func TestAdmissionEventsSupportDot1XMabPortalAndIdempotency(t *testing.T) {
 func TestAdmissionAuthFailureRaisesAlertAuditAndReject(t *testing.T) {
 	service, audit, alerts := newTestService(t)
 	device := deviceHash("d")
-	service.nac.InjectFault(device, simFaultAuthFailed, 1)
+	service.nac.(*NACSimulator).InjectFault(device, simFaultAuthFailed, 1)
 	result, err := service.IngestEvent(context.Background(), testScope, admissionEvent("evt-fail", MethodDot1X, device))
 	if err != nil {
 		t.Fatalf("ingest rejected event should return result: %v", err)
@@ -385,7 +385,7 @@ func TestAdmissionReadbackMismatchTriggersCompensationAndAlert(t *testing.T) {
 	if _, err := orchestrator.Submit(action); err != nil {
 		t.Fatalf("submit: %v", err)
 	}
-	service.nac.SetReadbackDrift(device, true)
+	service.nac.(*NACSimulator).SetReadbackDrift(device, true)
 	command, err := orchestrator.Process(context.Background(), action.CommandID)
 	if err != nil || command.State != enforcement.StateRolledBack {
 		t.Fatalf("mismatch command=%+v err=%v want ROLLED_BACK", command, err)

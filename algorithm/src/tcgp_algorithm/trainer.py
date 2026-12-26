@@ -19,7 +19,7 @@ from tcgp_algorithm.features import (
     extract_feature_vector,
     group_key,
 )
-from tcgp_algorithm.registry import ModelRegistry
+from tcgp_algorithm.registry import ModelRegistry, RegistryError
 
 
 def _extract_samples(samples: list[dict[str, Any]]) -> tuple[list[tuple[float, ...]], list[bool]]:
@@ -42,14 +42,23 @@ def train_model(
     *,
     registry_dir: str | Path,
     signing_key: str,
+    skip_existing: bool = False,
 ) -> dict[str, Any]:
-    """按配置训练并注册行为基线模型，返回注册元数据。"""
+    """按配置训练并注册行为基线模型，返回注册元数据。
+
+    ``version`` 缺省或为 0 时自动取注册表下一个版本号（供每日离线训练持续追加）；
+    显式版本仍不可覆盖。``skip_existing`` 在版本已存在时校验签名后复用既有元数据，
+    便于一次性任务/Compose 初始化重跑幂等。
+    """
     model_name = str(config.get("modelName") or "").strip()
     if not model_name:
         raise ValueError("modelName 不能为空")
-    version = int(config.get("version") or 0)
-    if version <= 0:
-        raise ValueError("version 必须为正整数")
+    try:
+        requested_version = int(config.get("version") or 0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("version 必须为非负整数") from exc
+    if requested_version < 0:
+        raise ValueError("version 必须为非负整数")
     samples = config.get("samples")
     if not isinstance(samples, list) or len(samples) < 8:
         raise ValueError("训练样本不足（至少 8 个窗口）")
@@ -61,6 +70,17 @@ def train_model(
     )
     if not group:
         raise ValueError("groupKey 不能为空")
+    registry = ModelRegistry(registry_dir)
+    if skip_existing and requested_version > 0:
+        try:
+            existing = registry.get_version(model_name, requested_version)
+        except RegistryError:
+            existing = None
+        if existing is not None:
+            # 复用前校验产物签名，损坏或密钥不匹配必须 fail-closed。
+            registry.load_model(model_name, requested_version, signing_key=signing_key)
+            return {**existing, "skipped": True}
+    version = requested_version or registry.next_version(model_name)
     rows, labels = _extract_samples(samples)
     validation = config.get("validationSamples")
     if isinstance(validation, list) and validation:
@@ -105,7 +125,6 @@ def train_model(
         owner=str(config.get("owner") or "system"),
         model_card=dict(config.get("modelCard") or {}),
     )
-    registry = ModelRegistry(registry_dir)
     return registry.register(
         model,
         signing_key=signing_key,
@@ -128,6 +147,16 @@ def main() -> None:
         default=os.environ.get("BEHAVIOR_SIGNING_KEY", ""),
         help="模型产物 HMAC 签名密钥（默认读取 BEHAVIOR_SIGNING_KEY）",
     )
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="显式版本已存在时校验签名并复用既有注册元数据（幂等重跑）",
+    )
+    parser.add_argument(
+        "--publish",
+        action="store_true",
+        help="注册后立即发布为 PRODUCTION（仅用于显式初始化/发布步骤）",
+    )
     args = parser.parse_args()
     if not args.registry_dir:
         raise SystemExit("缺少 --registry-dir 或 BEHAVIOR_REGISTRY_DIR")
@@ -139,23 +168,36 @@ def main() -> None:
             config,
             registry_dir=args.registry_dir,
             signing_key=args.signing_key,
+            skip_existing=args.skip_existing,
         )
-    except (OSError, json.JSONDecodeError, FeatureExtractionError, ValueError) as exc:
+        result: dict[str, Any] = {
+            "name": metadata["name"],
+            "version": metadata["version"],
+            "checksum": metadata["checksum"],
+            "signature": metadata["signature"],
+            "status": metadata["status"],
+            "metrics": metadata["metrics"],
+        }
+        if metadata.get("skipped"):
+            result["skipped"] = True
+        if args.publish:
+            published = ModelRegistry(args.registry_dir).publish(
+                str(metadata["name"]),
+                int(metadata["version"]),
+                mode="PRODUCTION",
+                actor="trainer-cli",
+            )
+            result["published"] = True
+            result["routing"] = published["routing"]
+    except (
+        OSError,
+        TypeError,
+        json.JSONDecodeError,
+        FeatureExtractionError,
+        ValueError,
+    ) as exc:
         raise SystemExit(f"训练失败: {exc}") from exc
-    print(
-        json.dumps(
-            {
-                "name": metadata["name"],
-                "version": metadata["version"],
-                "checksum": metadata["checksum"],
-                "signature": metadata["signature"],
-                "status": metadata["status"],
-                "metrics": metadata["metrics"],
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-        )
-    )
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,8 @@ import org.springframework.stereotype.Component;
 public class GroupRoleMapper {
 
     private static final int MAX_SUBJECT_LENGTH = 128;
+    private static final java.util.regex.Pattern DEVICE_GROUP_PATTERN =
+            java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
 
     private final OidcAuthProperties properties;
 
@@ -84,8 +86,24 @@ public class GroupRoleMapper {
             }
             regionIds.add(regionId);
         }
+        Set<String> deviceGroups = new LinkedHashSet<>();
+        for (String raw : claims.stringList(properties.getDeviceGroupClaim())) {
+            String group = raw == null ? "" : raw.trim();
+            if (group.isEmpty()) {
+                continue;
+            }
+            if (!"*".equals(group) && !DEVICE_GROUP_PATTERN.matcher(group).matches()) {
+                return new OidcAuthenticationResult.Denied(
+                        "OIDC_DEVICE_GROUP_CLAIM_INVALID",
+                        "device_groups 声明格式非法",
+                        tenantId,
+                        null,
+                        actor);
+            }
+            deviceGroups.add(group);
+        }
         return new OidcAuthenticationResult.Allowed(new AuthenticatedIdentity(
-                subject, tenantId, regionIds, roles, mfaVerified));
+                subject, tenantId, regionIds, roles, mfaVerified, false, deviceGroups));
     }
 
     private boolean hasMfa(OidcClaims claims) {

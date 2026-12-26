@@ -1,5 +1,7 @@
 package com.tcgp.controlplane.api;
 
+import com.tcgp.controlplane.configversion.ConfigAckRequest;
+import com.tcgp.controlplane.configversion.ConfigDiff;
 import com.tcgp.controlplane.configversion.ConfigVersion;
 import com.tcgp.controlplane.configversion.ConfigVersionCreateRequest;
 import com.tcgp.controlplane.configversion.ConfigVersionPage;
@@ -9,6 +11,8 @@ import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -78,5 +82,23 @@ public class ConfigVersionController {
         authorizationService.require(
                 context, Permission.CONFIG_WRITE, context.tenantId(), context.regionId());
         return configVersionService.rollback(context, configId);
+    }
+
+    @PostMapping("/api/v1/configs:ack")
+    public Map<String, Object> ackConfigs(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestBody(required = false) ConfigAckRequest request) {
+        authorizationService.require(
+                context, Permission.CONFIG_WRITE, context.tenantId(), context.regionId());
+        int accepted = configVersionService.ack(context, request);
+        return Map.of("accepted", accepted);
+    }
+
+    @GetMapping("/api/v1/configs:diff")
+    public List<ConfigDiff> diffConfigs(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context) {
+        authorizationService.require(
+                context, Permission.CONFIG_READ, context.tenantId(), context.regionId());
+        return configVersionService.diff(context);
     }
 }
