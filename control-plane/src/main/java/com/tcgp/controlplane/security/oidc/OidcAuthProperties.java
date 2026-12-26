@@ -26,6 +26,11 @@ public class OidcAuthProperties {
 
     private boolean enabled;
     private String issuer = "";
+    /**
+     * 可选：控制面服务端访问 IdP 发现/令牌/JWKS 的内部地址（例如容器内网地址）；
+     * 未配置时与 issuer 相同。浏览器跳转的授权/登出端点仍使用对外 issuer。
+     */
+    private String internalIssuer = "";
     private String clientId = "";
     private String clientSecret = "";
     private String audience = "";
@@ -92,6 +97,10 @@ public class OidcAuthProperties {
         return stripTrailingSlash(issuer);
     }
 
+    public String normalizedInternalIssuer() {
+        return isBlank(internalIssuer) ? null : stripTrailingSlash(internalIssuer);
+    }
+
     public Set<String> effectiveAlgorithms() {
         Set<String> result = new java.util.LinkedHashSet<>();
         for (String algorithm : allowedAlgorithms) {
@@ -123,9 +132,15 @@ public class OidcAuthProperties {
         requireText(redirectUri, "AUTH_OIDC_REDIRECT_URI");
         validateUrl(issuer, "AUTH_OIDC_ISSUER");
         validateUrl(redirectUri, "AUTH_OIDC_REDIRECT_URI");
+        if (!isBlank(internalIssuer)) {
+            validateUrl(internalIssuer, "AUTH_OIDC_INTERNAL_ISSUER");
+        }
         if (!allowInsecureCookies) {
             requireHttps(issuer, "AUTH_OIDC_ISSUER");
             requireHttps(redirectUri, "AUTH_OIDC_REDIRECT_URI");
+            if (!isBlank(internalIssuer)) {
+                requireHttps(internalIssuer, "AUTH_OIDC_INTERNAL_ISSUER");
+            }
         }
         requireText(groupClaim, "tcgp.auth.oidc.group-claim");
         requireText(tenantClaim, "tcgp.auth.oidc.tenant-claim");
@@ -231,6 +246,14 @@ public class OidcAuthProperties {
 
     public void setIssuer(String issuer) {
         this.issuer = issuer;
+    }
+
+    public String getInternalIssuer() {
+        return internalIssuer;
+    }
+
+    public void setInternalIssuer(String internalIssuer) {
+        this.internalIssuer = internalIssuer;
     }
 
     public String getClientId() {

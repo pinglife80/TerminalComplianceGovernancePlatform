@@ -357,6 +357,34 @@ jobs:
             frontend/.artifacts/web/
           if-no-files-found: ignore
 
+  oidc-login-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run real OIDC login E2E
+        run: bash tests/e2e/oidc-login.sh
+      - name: Upload OIDC E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oidc-login-e2e-evidence
+          path: |
+            .artifacts/oidc-e2e/
+            frontend/.artifacts/web/oidc/
+          if-no-files-found: ignore
+
   secret-scan:
     runs-on: ubuntu-latest
     permissions:

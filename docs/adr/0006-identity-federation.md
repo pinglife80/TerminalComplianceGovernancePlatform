@@ -84,6 +84,12 @@ sequenceDiagram
 | 审计 | 登录、登出、拒绝授权、break-glass 启用与角色变更均写审计 |
 | 测试 | M1 桩账号保留在测试 profile；新增组映射与越权拒绝的集成测试 |
 
+## 开发/演示环境补充（2026-12-26）
+
+- 生产人员登录决策不变：仍仅企业 OIDC IdP + AD/LDAP 联邦，不新增平台本地自建账户体系。
+- 为本地开发/演示与 E2E 能真实执行 OIDC 登录，`deploy/compose/docker-compose.dev.yml` 内置 Keycloak 测试 IdP（`deploy/compose/keycloak/tcgp-realm.json`，演示账号与组映射见 runbook §1；固定 `amr=["pwd","otp"]` 仅用于覆盖 MFA 断言）。测试 IdP、演示账号与本地客户端密钥仅限开发/演示，禁止进入生产 profile、生产配置与发布流水线。
+- 控制面新增可选 `AUTH_OIDC_INTERNAL_ISSUER`，仅用于服务端回连内网 IdP 的发现/令牌/JWKS 调用；浏览器授权与登出端点仍使用对外 `AUTH_OIDC_ISSUER`，未配置时与原 issuer 相同。
+
 ## 待确认
 
 - 企业 IdP 厂商与租户域名（采购/对接阶段确认）。

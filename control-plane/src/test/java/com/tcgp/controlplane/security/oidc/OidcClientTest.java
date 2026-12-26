@@ -37,6 +37,29 @@ class OidcClientTest {
     }
 
     @Test
+    void internalIssuerIsUsedForDiscoveryJwksAndTokenBackchannelOnly() {
+        try (LocalOidcTestIdP idp = LocalOidcTestIdP.start("tcgp-bff", "test-secret", "tcgp-control-plane")) {
+            String publicIssuer = "https://idp.example.test/realms/tcgp";
+            idp.setAdvertisedIssuer(publicIssuer);
+            OidcAuthProperties properties = properties(publicIssuer, "test-secret");
+            properties.setInternalIssuer(idp.issuer());
+            OidcClient client = new OidcClient(properties, new ObjectMapper(), Clock.systemUTC());
+
+            OidcProviderMetadata metadata = client.discover();
+            assertThat(metadata.issuer()).isEqualTo(publicIssuer);
+            assertThat(metadata.authorizationEndpoint()).isEqualTo(publicIssuer + "/authorize");
+            assertThat(metadata.endSessionEndpoint()).isEqualTo(publicIssuer + "/end_session");
+            assertThat(metadata.tokenEndpoint()).isEqualTo(idp.issuer() + "/token");
+            assertThat(metadata.jwksUri()).isEqualTo(idp.issuer() + "/jwks");
+            assertThat(client.authorizationUrl("state-1", "nonce-1", "challenge-1"))
+                    .startsWith(publicIssuer + "/authorize?");
+            assertThat(client.fetchJwks()).isNotEmpty();
+            assertThatThrownBy(() -> client.exchangeCode("any-code", "any-verifier"))
+                    .isInstanceOf(OidcTokenExchangeException.class);
+        }
+    }
+
+    @Test
     void endSessionUrlIsNullWhenIdpDoesNotAdvertiseEndpoint() {
         try (LocalOidcTestIdP idp = LocalOidcTestIdP.start("tcgp-bff", "test-secret", "tcgp-control-plane")) {
             OidcAuthProperties properties = properties(idp.issuer(), "test-secret");

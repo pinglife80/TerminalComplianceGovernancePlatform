@@ -53,7 +53,11 @@ public class OidcClient {
             if (cached != null && now.isBefore(cached.expiresAt())) {
                 return cached.metadata();
             }
-            String url = properties.normalizedIssuer() + "/.well-known/openid-configuration";
+            String discoveryBase = properties.normalizedInternalIssuer();
+            if (discoveryBase == null) {
+                discoveryBase = properties.normalizedIssuer();
+            }
+            String url = discoveryBase + "/.well-known/openid-configuration";
             JsonNode document = getJson(url, "获取 OIDC 发现文档失败");
             String issuer = requiredText(document, "issuer", "发现文档缺少 issuer");
             if (!OidcAuthProperties.stripTrailingSlash(issuer).equals(properties.normalizedIssuer())) {
@@ -62,8 +66,8 @@ public class OidcClient {
             OidcProviderMetadata metadata = new OidcProviderMetadata(
                     issuer,
                     requiredText(document, "authorization_endpoint", "发现文档缺少 authorization_endpoint"),
-                    requiredText(document, "token_endpoint", "发现文档缺少 token_endpoint"),
-                    requiredText(document, "jwks_uri", "发现文档缺少 jwks_uri"),
+                    internalEndpoint(requiredText(document, "token_endpoint", "发现文档缺少 token_endpoint")),
+                    internalEndpoint(requiredText(document, "jwks_uri", "发现文档缺少 jwks_uri")),
                     optionalText(document, "end_session_endpoint"));
             requireSecureEndpoint(metadata.authorizationEndpoint(), "authorization_endpoint");
             requireSecureEndpoint(metadata.tokenEndpoint(), "token_endpoint");
@@ -242,6 +246,21 @@ public class OidcClient {
             }
         }
         return "token_exchange_failed";
+    }
+
+    /**
+     * 服务端回连端点改写到内部 issuer；浏览器使用的授权/登出端点保持对外地址。
+     */
+    private String internalEndpoint(String endpoint) {
+        String internalIssuer = properties.normalizedInternalIssuer();
+        if (internalIssuer == null || endpoint == null) {
+            return endpoint;
+        }
+        String publicIssuer = properties.normalizedIssuer();
+        if (endpoint.startsWith(publicIssuer)) {
+            return internalIssuer + endpoint.substring(publicIssuer.length());
+        }
+        return endpoint;
     }
 
     private void requireSecureEndpoint(String endpoint, String field) {

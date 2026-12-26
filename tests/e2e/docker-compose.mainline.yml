@@ -8,6 +8,11 @@ services:
   control-plane:
     ports: !override
       - "${E2E_CONTROL_PORT:-28080}:8080"
+    environment:
+      # 非浏览器主链/性能/混沌/恢复测试使用受信任测试身份头，关闭开发 Compose 默认 OIDC。
+      SPRING_PROFILES_ACTIVE: demo
+      TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "true"
+      AUTH_OIDC_ENABLED: "false"
 
   data-plane:
     environment:

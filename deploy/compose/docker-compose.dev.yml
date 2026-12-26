@@ -114,13 +114,48 @@ services:
       - ../../algorithm/examples/behavior-training.json:/etc/tcgp/training/behavior-training.json:ro
     restart: "no"
 
+  # 本地开发测试身份源：仅用于开发/演示验证真实 OIDC 登录与组映射，禁止用于生产。
+  # 预置 4 个演示账号（operator/admin/auditor/viewer）与组映射，口令见 runbook §1。
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: local-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: local-demo-keycloak-admin
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:${DEV_KEYCLOAK_PORT:-18083}
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/tcgp-realm.json:/opt/keycloak/data/import/tcgp-realm.json:ro
+    ports:
+      - "${DEV_KEYCLOAK_PORT:-18083}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
   control-plane:
     build:
       context: ../..
       dockerfile: control-plane/Dockerfile
     environment:
-      # 仅本地演示启用 demo Profile，提供审计写入端点给 E2E 旅程使用。
+      # 本地 Compose 保留 demo Profile 的内存仓储与审计写入端点，但关闭测试身份请求头，
+      # 默认通过内置 Keycloak 测试 IdP 走真实 OIDC 登录（仅开发/演示，生产仍用企业 IdP）。
       SPRING_PROFILES_ACTIVE: demo
+      TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"
+      AUTH_OIDC_ENABLED: "true"
+      # 浏览器使用 localhost 对外地址；控制面容器内经内部地址访问 Keycloak 令牌/JWKS。
+      AUTH_OIDC_ISSUER: http://localhost:${DEV_KEYCLOAK_PORT:-18083}/realms/tcgp
+      AUTH_OIDC_INTERNAL_ISSUER: http://keycloak:8080/realms/tcgp
+      AUTH_OIDC_CLIENT_ID: tcgp-portal
+      AUTH_OIDC_CLIENT_SECRET: local-demo-oidc-client-secret
+      AUTH_OIDC_AUDIENCE: tcgp-portal
+      AUTH_OIDC_REDIRECT_URI: http://localhost:${DEV_FRONTEND_PORT:-15173}/api/v1/auth/callback
+      AUTH_OIDC_POST_LOGIN_REDIRECT: /
+      AUTH_OIDC_POST_LOGOUT_REDIRECT: /
+      AUTH_OIDC_COOKIE_SECURE: "false"
+      AUTH_OIDC_ALLOW_INSECURE_COOKIES: "true"
       # 控制面 BFF 聚合区域数据面的只读查询接口。
       DATA_PLANE_URL: http://data-plane:8081
       # M3-07 审计导出签名密钥（仅本地开发演示使用，禁止用于任何共享或生产环境）。
@@ -132,7 +167,7 @@ services:
       # FR-GOV-04 节点注册 bootstrap 令牌（仅本地 demo；生产使用 ADMIN 签发的一次性注册令牌 + mTLS）。
       TCGP_NODE_BOOTSTRAP_TOKEN: local-demo-node-registration-token-0123456789abcdef
     ports:
-      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:${DEV_CONTROL_PORT:-18080}:8080"
 
   data-plane:
     build:
@@ -280,12 +315,13 @@ services:
       context: ../..
       dockerfile: frontend/Dockerfile
       args:
-        # 仅本地开发 Compose 显式启用测试身份选择器；生产发布构建默认不传该参数。
-        VITE_AUTH_MODE: dev-headers
+        # 本地开发默认走真实 OIDC 登录（连接内置 Keycloak 测试 IdP）；生产发布构建不传该参数，
+        # 但同样不会启用测试身份选择器。仅需要测试头联调时由测试覆盖层/本地显式指定。
+        VITE_AUTH_MODE: oidc
     environment:
       CONTROL_PLANE_URL: http://control-plane:8080
     ports:
-      - "15173:8080"
+      - "${DEV_FRONTEND_PORT:-15173}:8080"
     depends_on:
       - control-plane
     healthcheck:
