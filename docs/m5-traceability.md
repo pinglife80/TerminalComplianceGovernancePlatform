@@ -4,7 +4,7 @@
 |---|---|
 | 需求来源 | 系统设计 V1.4 §3.2 功能需求（60 条）+ §3.3 非功能需求（21 条），共 81 条，逐条覆盖 |
 | 验收范围 | 开发/测试环境可复现证据（本地 Compose、单节点 K3s staging、临时 PostgreSQL 16、协议模拟器/测试替身、自动化测试与门禁）；不含目标生产环境/外部资源验证 |
-| 代码基线 | `main@8596d5d`（M4 开发态收口后；M4 代码基线 `main@98acf2f`，M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新，未改业务代码/契约/迁移）；2026-12-26 M5-05/M5-06 逐条符合性复核补齐分支 `feat/m5-requirements-closure`（FR-POL-05/FR-ALT-03/FR-DET-03/FR-GOV-05/FR-AUD-01/#306 边缘，ADR-0013、runbook §4.64） |
+| 代码基线 | `main@8596d5d`（M4 开发态收口后；M4 代码基线 `main@98acf2f`，M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新，未改业务代码/契约/迁移）；2026-12-26 M5-05/M5-06 逐条符合性复核补齐分支 `feat/m5-requirements-closure`（FR-POL-05/FR-ALT-03/FR-DET-03/FR-GOV-05/FR-AUD-01/#306 边缘，ADR-0013、runbook §4.64）；2026-12-26 开发态收尾应用代码基线 `main@8a2c383`（#335 G-01～G-17、#337 依赖/基础镜像、Release v0.9.0；本地 staging 复验见 [staging-k3s.md](staging-k3s.md) §13、runbook §4.66），追溯结论按 M5 验收口径保留不变 |
 | 结论口径 | 符合（开发态）：实现与自动化证据满足 FR/NFR 的开发/测试环境部分；部分符合（开发态缺口）：存在开发态缺口 Issue 或需 M5-05 复核/补验；目标达标移交 M6：开发态代码路径/证据已具备但目标环境硬指标按设计边界归 M6；正式豁免：按 ADR 记录的受控替代 |
 | 关联 | [m5-acceptance.md](m5-acceptance.md)、[milestone-5-issues.md](milestone-5-issues.md)、开发态缺口 Issue #307/#319（#306 业务明细双语与 FR-POR-03 SSE 等价性已于 2026-12-25 复核并关闭，见 runbook §4.63、ADR-0012；#317 已通过 `/overview`、`/models` 页面补齐并关闭，见 runbook §4.62；#318 已完成本地 K3s staging 复验并关闭） |
 

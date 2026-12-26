@@ -5,9 +5,9 @@
 | 里程碑 | M5：开发测试环境系统设计符合性验收（全量重审 M1–M4 功能实现与系统设计 V1.4 FR/NFR 的满足程度） |
 | 报告性质 | **开发/测试环境符合性验收（已收口，非生产验收）**；验收证据限定在本地 Compose、本地单节点 K3s staging 基线、临时 PostgreSQL 16、协议模拟器与测试替身、自动化测试/门禁；不纳入目标生产环境、外部资源与长时硬指标（统一归 M6） |
 | 日期 | 2026-12-25（Asia/Shanghai） |
-| 代码基线 | `main@8596d5d`（M4 开发态收口合并后；M4 代码基线 `main@98acf2f`、M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新）；本报告与追溯矩阵为文档归档，不改变代码路径 |
+| 代码基线 | `main@8596d5d`（M4 开发态收口合并后；M4 代码基线 `main@98acf2f`、M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新）；2026-12-26 开发态收尾应用代码基线 `main@8a2c383`（#335 G-01～G-17 内部缺口合并、#337 依赖与基础镜像批处理、Release v0.9.0；本地 staging 复验见 [staging-k3s.md](staging-k3s.md) §13、runbook §4.66），历史验收结论按原基线保留，不改变代码路径 |
 | 需求事实源 | 系统设计 V1.4 §3.2 功能需求 60 条 + §3.3 非功能需求 21 条（共 81 条）逐条追溯，见 [m5-traceability.md](m5-traceability.md) |
-| 验收结论 | **M5 开发/测试环境符合性验收收口**：81 条需求全部有实现/契约/迁移/测试/命令证据与结论（76 条符合（含 ADR 豁免/本地代码路径与目标环境移交 M6 边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合但均有 Gap Issue 分类跟踪；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞）；开发态缺口 #307/#319 分类跟踪；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已实现并关闭（runbook §4.63、ADR-0012）；#317（门户 `/overview` 态势总览与 `/models` 模型治理页面）已实现并关闭（runbook §4.62）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；`make verify-strict`、`python3 scripts/check_docs.py` 等全量门禁 PASS；M6 输入清单已归档，M6 仍受外部依赖阻塞。**本报告不胜任生产验收通过声明或单区域试点 Go/No-Go 结论。** |
+| 验收结论 | **M5 开发/测试环境符合性验收收口**：81 条需求全部有实现/契约/迁移/测试/命令证据与结论（76 条符合（含 ADR 豁免/本地代码路径与目标环境移交 M6 边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合但均有 Gap Issue 分类跟踪；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞）；开发态缺口 #307/#319 分类跟踪；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已实现并关闭（runbook §4.63、ADR-0012）；#317（门户 `/overview` 态势总览与 `/models` 模型治理页面）已实现并关闭（runbook §4.62）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；`make verify-strict`、`python3 scripts/check_docs.py` 等全量门禁 PASS；M6 输入清单已归档，M6 仍受外部依赖阻塞；2026-12-26 开发态收尾完成 G-01～G-17 内部缺口合并、v0.9.0 发布（`verify-release` PASS）与本地 staging 在当前基线升级至控制面 23 / 数据面 38 并四类 smoke PASS（Issue #338）。**本报告不胜任生产验收通过声明或单区域试点 Go/No-Go 结论。** |
 
 ## 1. M5 工作包完成情况
 
@@ -131,3 +131,47 @@ M5-05/M5-06 逐条符合性复核发现原矩阵中 FR-POL-05、FR-ALT-03、FR-D
 | D-01~D-03 | FR-GOV-03/FR-ING-01 | 保持 ADR-0006/0011/0012 受控偏差口径；新增 ADR-0014 角色口径收敛 | 追溯矩阵保持受控偏差标注 | 受控偏差（外部现场 M6-03/M6-08） |
 
 **本轮门禁证据（本地重放，分支工作区）**：`make verify-strict`、`make contract-check STRICT=1`（26 OpenAPI/3 Proto/2 Event）、`python3 scripts/check_docs.py`、`helm lint deploy/helm/tcgp`、`python3 -m unittest scripts/release/test_helm.py scripts/release/test_algorithm_deploy.py`（28+3 tests）、`bash scripts/release/test-migrations.sh`（如 Docker 可用；控制面 23 / 数据面 38 迁移断言）、`cd algorithm && uv run ruff check . && uv run pytest`（26 tests，覆盖率 ≥70%）、`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（160 tests）、`cd control-plane && mvn -B verify`、`cd data-plane && go vet ./... && go test -race ./... && go build ./...`。完整命令输出见 PR 证据与 CI 结果；本报告不将开发态证据外推为目标环境/生产验收结论，强依赖外部条件项统一由 M6（`docs/milestone-6-issues.md` §8）承接。
+
+## 9. 2026-12-26 开发态收尾：v0.9.0 发布与本地 staging 复验（Issue #338）
+
+> 本节只记录 M5 收口后的开发态收尾证据：文档基线同步、v0.9.0 制品发布与当前应用代码基线 `main@8a2c383` 的本地 K3s staging 复验；不改变 M5 验收口径、76 条符合 / 5 条部分符合结论与 M6 外部依赖阻塞边界。
+
+### 9.1 代码与依赖收尾
+
+- **G-01～G-17 内部缺口**：随 PR #335（Issue #334）合入 `main@1e2a080`，补齐数据域/设备组授权、规则停用、配置灰度与对账、检测审计链、审计查询过滤、联邦设备级下钻、VRP/NAC 适配、算法部署与训练、标准库扩充、TLS/mTLS 加固、门户配置版本流、漏洞 SLA、回滚门禁与 WORM 默认收紧；详细证据见本报告 §8 与 runbook §4.65。
+- **依赖与基础镜像批处理**：PR #337（Issue #336）将 7 个 Dependabot PR 整合为一次验证（Spring Boot 4.2.1、JaCoCo 0.8.16、Go compress/crypto 更新、前端 minor/patch、control-plane 运行镜像 eclipse-temurin 26、data-plane 构建镜像 golang 1.27），并修复 `scripts/check_pr.py` 的 Dockerfile 白名单与单测；合并提交 `d78c199`。
+- **当前应用代码基线**：`main@8a2c383`（`chore(main): release 0.9.0`）；M5 验收历史基线 `main@8596d5d` 与 #318 staging 基线 `main@6e3ca36` 仅作为历史证据保留。
+
+### 9.2 Release v0.9.0 发布记录
+
+- **发布流水线**：[run 51898805896](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51898805896) `success`（2026-12-26 13:12:53 CST）；`release-please`、`release-meta`、`prod` 审批、4 个镜像构建、前端包、Chart 与 `finalize-release` 全部成功。
+- **prod 审批**：Environment `prod`，审批人 `pinglife80`，审批通过时间 2026-12-26 13:01:32 CST（`approval` job 05:01:29–05:01:32Z）。
+- **Release 资产**：[v0.9.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.9.0) 共 7 项：`release-digests.txt`、4 份 SPDX-2.3 SBOM（algorithm/control-plane/data-plane/frontend）、Chart `tcgp-0.9.0.tgz`、前端包 `tcgp-frontend-v0.9.0.tar.gz`。
+- **发布后校验**：`verify-release.sh v0.9.0` PASS（7 个资产齐全、4 份 SBOM SPDX-2.3、Chart version/appVersion 均为 0.9.0、前端包含 `index.html`、4 个镜像 digest 固定且与 Release Notes 一致、cosign 签名与 SBOM 证明有效、4 个多架构镜像校验通过）。
+- **固定 digest（禁止 `latest`）**：
+  ```text
+  algorithm=ghcr.io/pinglife80/tcgp-algorithm@sha256:2258dcf1bc92bd35378653acc587ae50ef4d50178b31487a4758da92dd65be88
+  control-plane=ghcr.io/pinglife80/tcgp-control-plane@sha256:e6e89ad7fec2940967a4ba72c8b12ee74dbed27da413488238eb026b34ba5b45
+  data-plane=ghcr.io/pinglife80/tcgp-data-plane@sha256:dbf38be0e4cef1f06af82e35fbff50804e222b758acb233bbe95decbc15b523b
+  frontend=ghcr.io/pinglife80/tcgp-frontend@sha256:047875bc82ac8528e2a6de8d982afdc9647ff39c4d6a09be903c2cb03c646298
+  ```
+
+### 9.3 本地 K3s staging 当前基线复验
+
+- **环境与不可变制品**：沿用本地单节点 k3d/K3s `tcgp-staging`；当前应用代码 `main@8a2c383` 本地构建并推送的 staging 镜像 digest：control-plane `sha256:22cf4e97b71b0b41d8de86f3290ec031804553d663a2de12841c76c71b780df0`、data-plane `sha256:d6d4dbdd9d6f4e905f8e034bf7bf96f90a31f3763fef46d6cfea15bc85809971`、frontend 本地 staging `VITE_AUTH_MODE=dev-headers` 构建 `sha256:e432e98646b01e0118148f9967521aeceeb4b998ffca5d81f135f9875451eaa0`；基础设施沿用 §12 既有 digest。
+- **升级与幂等**：升级前控制面 17 / 数据面 35 迁移；升级后控制面应用 V18–V23（6 条，`installed_on` 2026-12-26 05:59:43–05:59:45Z）、数据面应用 V36–V38（3 条，06:00:27Z），达到 **23/38**；同一 digest 后续 Helm revision 7–9 迁移 Job 输出 `Successfully validated 23 migrations` / `38 migrations` 且 `Schema "public" is up to date. No migration necessary.`；最终 Helm revision 9，Chart `tcgp-0.9.0` / appVersion `0.9.0`；`tcgp_control` 37 张表、`tcgp_data` 39 张表，`tcgp_migrate`/`tcgp_app` 均 `rolsuper=f`、`rolbypassrls=f`。
+- **四类真实 staging smoke**：`scripts/release/deploy-staging.sh` 全流程 `DEPLOY_RC=0`（本地 `tcgp-dev` Compose 占用 18080–18082，复验使用空闲端口 28080–28082 传入 `CONTROL_BASE/DATA_BASE/WEB_BASE_URL`；不改变仓库脚本与镜像）：
+  1. **真实主链**：规则发布 `R-STAGING-001`（`desiredVersion=1`）、Syslog UDP 重复投递 + HTTP Pull fixture 双入口幂等、Outbox/Kafka 3 条唯一结果、审批 `APPROVED` 后回读 `EFFECTIVE`、设备身份加密持久化 3、成功终态与审批审计通过；真实入口指标 `ingest received=536 emitted=4 duplicates=532 dead_lettered=0 syslog_enqueued=2 syslog_processed=2 syslog_dropped=0`，检测 `events_evaluated=4 results_produced=3 results_deduplicated=1 outbox_published=3 p95_ms=0.231 within_budget=true`；设备拒绝 `FAILED`+告警、回读不一致 `ROLLED_BACK` + `reconciliation_differences=2`、超时删除数据面 Pod 后 `RecoverPending` 重试耗尽 `FAILED`（attempts=2）与终态审计均通过。
+  2. **授权**：`staging-auth.sh` 全部通过（缺失上下文/非法角色/无权限/只读/L3 403/合法字段查看明文并审计/双链校验）。
+  3. **Web**：已部署前端真实旅程 `6 passed`；六页五态/axe/安全回归（本地 dev 服务，含 OIDC 会话 mock）`101 passed`（1.3m）。
+  4. **恢复**：重启前双链 `lengths=[71, 221]`、数据库计数 `events/results/actions/audits/outbox_pending=39|39|31|221|0`、规则发布记录 `count=1`、`dataPlaneReachable=true partial=false rulesTotal=1`；重启控制面后规则发布与双链保持；重启数据面后持久计数 `39|39|31|222|0`、双链 `[71, 222]` 均有效。
+- **迁移空库/重复测试**：`bash scripts/release/test-migrations.sh` PASS（空库与重复迁移两次、角色表隔离，迁移数保持 23/38）。
+
+### 9.4 门禁与证据
+
+- 本地重放：`make verify-strict` PASS、`python3 scripts/check_docs.py` PASS、`helm lint deploy/helm/*` PASS、`python3 -m unittest scripts/release/test_*.py`（61 tests OK）、`bash scripts/release/test-migrations.sh` PASS（23/38）。
+- 原始证据（仓库忽略）：`.artifacts/staging-wrapup/deploy-staging.log`、`build-images-2.log`、`test-migrations.log`、`journey.env`、`recovery-enforcement-stats.json`、`pf-control.log`/`pf-data.log`/`pf-frontend.log`；历史 #318 证据仍在 `.artifacts/staging-318/`。
+
+### 9.5 边界
+
+- 本节为开发/测试环境与发布流水线收尾证据，不等同于目标生产环境、外部真实资源（企业 IdP/KMS/WORM/APM/NAC/多厂商设备）、多节点 K8s 或容量/SLO 达标结论；这些仍按 [milestone-6-issues.md](milestone-6-issues.md) §8 由 M6 验收，M6 保持 planned 且受外部依赖阻塞。
