@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.9.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.8.0...v0.9.0) (2026-12-26)
+
+
+### 新功能
+
+* **behavior:** 落地 M4-02 行为基线与模型治理 ([#291](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/291)) ([#301](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/301)) ([41fb8c8](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/41fb8c82dd49738b997a9f52bb61407f7f96589c))
+* **compliance:** 落地 M4-03 合规标准库 ([#290](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/290)) ([#300](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/300)) ([d7111a8](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/d7111a8c2a4349bad7ba307b3ea62eeb8173cde8))
+* **cost:** 落地 M4-06 成本模型与优化清单 ([#294](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/294)) ([#304](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/304)) ([f2f6039](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/f2f60396e049b16045cb037e53f53044a0a61ca2))
+* **ingest:** 补齐 M4-09 接入协议与采集增强 ([#298](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/298)) ([1998e54](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/1998e54509f1ea6fad09161c0c7697f76195dc14))
+* **m5:** 补齐设计符合性审计缺口并移交外部依赖至 M6 ([#334](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/334)) ([#335](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/335)) ([1e2a080](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/1e2a080c5f5a00b4eafa7de96434d323cea7d3b0))
+* **m5:** 补齐逐条符合性缺口并同步文档 ([#326](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/326)) ([481a995](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/481a9951d11962a4bbb87d6db6dd7e3e1cc182a1)), refs [#324](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/324)
+* **observability:** 落地 M4-04 SLO 错误预算与灾备演练 ([#292](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/292)) ([#302](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/302)) ([42f550a](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/42f550a43b643646ae2c527bd34c9851374705be))
+* **perf:** 落地 M4-01 容量模型与可配置合成负载基线 ([#305](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/305)) ([98acf2f](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/98acf2f6bed7495d5a5c6b838363e5edb46f3324))
+* **portal:** 落地 M4-05 门户定制、实时推送与国际化 ([#293](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/293)) ([#303](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/303)) ([8c1fb14](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/8c1fb1458a1cbe3fcaeb57e5bfd63a5cabd9923f))
+* **portal:** 补齐业务明细中英双语与 SSE 等价性复核 ([#306](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/306)) ([#323](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/323)) ([9a25724](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/9a25724abd9dfdff0ec5af2463ff1ecaf04e35a2))
+* **portal:** 补齐态势总览与模型治理页面 ([#317](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/317)) ([#322](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/322)) ([a892e8a](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/a892e8aca3ab20782c409c8eeeb3fbc5e505adab))
+
 ## [0.8.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.7.0...v0.8.0) (2026-12-25)
 
 
