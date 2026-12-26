@@ -95,6 +95,10 @@ public class InMemoryAuditSink implements AuditSink, AuditQueryPort {
                 .filter(record -> matches(record.actor(), query.actor()))
                 .filter(record -> matches(record.action(), query.action()))
                 .filter(record -> matches(record.resource(), query.resource()))
+                .filter(record -> query.decision() == null || query.decision().isBlank()
+                        || (record.decision() != null
+                                && query.decision().trim().equalsIgnoreCase(record.decision().trim())))
+                .filter(record -> matchesKeyword(record, query.keyword()))
                 .sorted(Comparator.comparing(AuditRecord::at)
                         .reversed()
                         .thenComparing(AuditRecord::seqNo, Comparator.reverseOrder()))
@@ -130,6 +134,28 @@ public class InMemoryAuditSink implements AuditSink, AuditQueryPort {
 
     private static boolean matches(String value, String expected) {
         return expected == null || expected.isBlank() || expected.equals(value);
+    }
+
+    private static boolean matchesKeyword(AuditRecord record, String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return true;
+        }
+        String term = keyword.trim().toLowerCase();
+        for (String part : new String[] {
+            record.actor(),
+            record.action(),
+            record.resource(),
+            record.decision(),
+            record.reason(),
+            record.beforeState(),
+            record.afterState(),
+            record.requestId()
+        }) {
+            if (part != null && part.toLowerCase().contains(term)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String chainKey(UUID tenantId, String chainScope) {

@@ -44,6 +44,7 @@ func (s *PostgresStore) SetAggregationWindow(window time.Duration) {
 
 const alertSelectColumns = `id, alert_id, tenant_id::text, region_id::text, source, kind,
 	level, state, title, message, COALESCE(encode(device_id_hash, 'hex'), ''),
+	COALESCE(device_group, 'default'),
 	COALESCE(rule_id, ''), COALESCE(command_id, ''), COALESCE(action_type, ''),
 	dedup_key, occurrences,
 	COALESCE(owner, ''), COALESCE(acknowledged_by, ''), acknowledged_at,
@@ -57,7 +58,7 @@ func scanAlert(row pgx.Row) (Alert, error) {
 	var acknowledgedAt, escalatedAt, resolvedAt, closedAt *time.Time
 	if err := row.Scan(
 		&alert.ID, &alert.AlertID, &alert.TenantID, &alert.RegionID, &source, &alert.Kind,
-		&level, &state, &alert.Title, &alert.Message, &alert.DeviceIDHash,
+		&level, &state, &alert.Title, &alert.Message, &alert.DeviceIDHash, &alert.DeviceGroup,
 		&alert.RuleID, &alert.CommandID, &alert.ActionType, &alert.DedupKey, &alert.Occurrences,
 		&alert.Owner, &alert.AcknowledgedBy, &acknowledgedAt,
 		&alert.EscalatedBy, &escalatedAt, &alert.EscalationCount,
@@ -118,6 +119,17 @@ func (s *PostgresStore) scopedTx(ctx context.Context, scope Scope, mode pgx.TxAc
 		return nil, err
 	}
 	return tx, nil
+}
+
+func normalizeAlertDeviceGroup(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "default"
+	}
+	if len(trimmed) > 64 {
+		return trimmed[:64]
+	}
+	return trimmed
 }
 
 // Record 创建或聚合告警；AlertID 非空时按 alert_id 幂等创建，不聚合计数。
@@ -222,16 +234,17 @@ func (s *PostgresStore) Record(
 	row := tx.QueryRow(ctx, `
 		INSERT INTO alert (
 			alert_id, tenant_id, region_id, source, kind, level, state,
-			title, message, device_id_hash, rule_id, command_id, action_type,
+			title, message, device_id_hash, device_group, rule_id, command_id, action_type,
 			dedup_key, occurrences, first_seen_at, last_seen_at, created_at, updated_at,
 			created_by, updated_by
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, 'NEW', $7, $8, $9, NULLIF($10, ''),
+			$1, $2, $3, $4, $5, $6, 'NEW', $7, $8, $9, $16, NULLIF($10, ''),
 			NULLIF($11, ''), $12, $13, 1, $14, $14, $14, $14, $15, $15
 		) RETURNING `+alertSelectColumns,
 		alertID, scope.TenantID, scope.RegionID, string(input.Source), input.Kind,
 		string(input.Level), input.Title, input.Message, deviceHash, input.RuleID,
-		input.CommandID, input.ActionType, input.DedupKey, occurred, input.Actor)
+		input.CommandID, input.ActionType, input.DedupKey, occurred, input.Actor,
+		normalizeAlertDeviceGroup(input.DeviceGroup))
 	created, err := scanAlert(row)
 	if err != nil {
 		return Alert{}, AlertEvent{}, false, fmt.Errorf("alerting: insert alert: %w", err)
@@ -482,6 +495,9 @@ func (s *PostgresStore) Transition(
 	if !found {
 		return Alert{}, AlertEvent{}, fmt.Errorf("%w: %s", ErrAlertNotFound, alertID)
 	}
+	if !scope.AllowsDeviceGroup(current.DeviceGroup) {
+		return Alert{}, AlertEvent{}, fmt.Errorf("%w: deviceGroup=%s", ErrAlertForbidden, current.DeviceGroup)
+	}
 	target, eventType, err := TransitionState(current.State, action)
 	if err != nil {
 		return Alert{}, AlertEvent{}, err
@@ -726,6 +742,17 @@ func (s *PostgresStore) ListAlerts(
 		args = append(args, string(filter.Source))
 		conditions = append(conditions, fmt.Sprintf("source = $%d", len(args)))
 	}
+	if len(scope.DeviceGroups) > 0 {
+		args = append(args, scope.DeviceGroups)
+		conditions = append(conditions, fmt.Sprintf("device_group::text = ANY($%d::text[])", len(args)))
+	}
+	if explicit := strings.TrimSpace(filter.DeviceGroup); explicit != "" {
+		if !scope.AllowsDeviceGroup(explicit) {
+			return AlertPage{}, fmt.Errorf("%w: deviceGroup=%s", ErrAlertForbidden, explicit)
+		}
+		args = append(args, explicit)
+		conditions = append(conditions, fmt.Sprintf("device_group = $%d", len(args)))
+	}
 	where := strings.Join(conditions, " AND ")
 	var total int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM alert WHERE `+where, args...).Scan(&total); err != nil {
@@ -771,6 +798,9 @@ func (s *PostgresStore) GetAlert(ctx context.Context, scope Scope, alertID strin
 	}
 	if !found {
 		return Alert{}, fmt.Errorf("%w: %s", ErrAlertNotFound, alertID)
+	}
+	if !scope.AllowsDeviceGroup(alert.DeviceGroup) {
+		return Alert{}, fmt.Errorf("%w: deviceGroup=%s", ErrAlertForbidden, alert.DeviceGroup)
 	}
 	rows, err := tx.Query(ctx, `SELECT `+alertEventSelectColumns+` FROM alert_event
 		WHERE tenant_id = $1 AND region_id = $2 AND alert_id = $3

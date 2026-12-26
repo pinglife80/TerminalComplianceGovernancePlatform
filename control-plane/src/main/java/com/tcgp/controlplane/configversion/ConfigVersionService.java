@@ -9,8 +9,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,6 +38,7 @@ public class ConfigVersionService {
 
     private static final Pattern TYPE_PATTERN = Pattern.compile("^[A-Za-z][A-Za-z0-9_.-]{0,63}$");
     private static final Pattern SCOPE_PATTERN = Pattern.compile("^[A-Za-z][A-Za-z0-9_.:-]{0,127}$");
+    private static final Pattern CHECKSUM_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
     private static final Set<String> ROLLOUT_MODES =
             Set.of("FULL", "INCREMENTAL", "CANARY", "SCHEDULED");
     private static final Set<String> STATUSES = Set.of("DRAFT", "PUBLISHED", "ARCHIVED");
@@ -224,6 +228,103 @@ public class ConfigVersionService {
         return store.latestPublished(tenantId, regionId);
     }
 
+    /**
+     * 区域数据面上报实际生效配置版本与灰度摘要（FR-GOV-05 对账），写 config.ack 审计。
+     */
+    public int ack(TenantContext context, ConfigAckRequest request) {
+        if (request == null || request.items() == null || request.items().isEmpty()) {
+            throw new IllegalArgumentException("items 不能为空");
+        }
+        if (request.items().size() > 200) {
+            throw new IllegalArgumentException("items 不能超过 200 项");
+        }
+        Instant now = clock.instant();
+        int accepted = 0;
+        for (ConfigAckRequest.Item item : request.items()) {
+            if (item == null || item.configId() == null || item.version() == null || item.version() < 1) {
+                throw new IllegalArgumentException("ack 项必须包含 configId 与正数 version");
+            }
+            ConfigVersion config = store.find(context.tenantId(), context.regionId(), item.configId())
+                    .orElseThrow(() -> new ConfigVersionNotFoundException("配置版本不存在"));
+            String type = normalizeType(item.type() == null || item.type().isBlank()
+                    ? config.type()
+                    : item.type());
+            String scope = normalizeScope(item.scope() == null || item.scope().isBlank()
+                    ? config.scope()
+                    : item.scope());
+            String checksum = item.checksum() == null
+                    ? ""
+                    : item.checksum().trim().toLowerCase(Locale.ROOT);
+            if (!config.type().equals(type)
+                    || !config.scope().equals(scope)
+                    || config.version() != item.version()
+                    || !CHECKSUM_PATTERN.matcher(checksum).matches()
+                    || !config.checksum().equalsIgnoreCase(checksum)) {
+                throw new IllegalArgumentException("ack 与配置版本的类型/范围/版本/校验和不一致");
+            }
+            String rolloutMode = item.rolloutMode() == null || item.rolloutMode().isBlank()
+                    ? config.rolloutMode()
+                    : normalizeRolloutMode(item.rolloutMode());
+            Integer requestedPercent = item.canaryPercent() != null
+                    ? item.canaryPercent()
+                    : config.canaryPercent();
+            Integer canaryPercent = normalizeCanaryPercent(rolloutMode, requestedPercent);
+            String summary = item.rolloutSummary() == null ? "" : item.rolloutSummary().trim();
+            if (summary.length() > 256) {
+                summary = summary.substring(0, 256);
+            }
+            store.saveRegionState(new ConfigRegionState(
+                    context.tenantId(),
+                    context.regionId(),
+                    config.configId(),
+                    type,
+                    scope,
+                    config.version(),
+                    config.checksum(),
+                    rolloutMode,
+                    canaryPercent,
+                    summary,
+                    now));
+            accepted++;
+        }
+        audit(context, "config.ack", "config:region-state", null,
+                "items=" + accepted + ";region=" + context.regionId());
+        return accepted;
+    }
+
+    /** 配置期望版本与区域实际版本/灰度摘要对账（FR-GOV-05）。 */
+    public List<ConfigDiff> diff(TenantContext context) {
+        Map<String, ConfigRegionState> actual = new LinkedHashMap<>();
+        for (ConfigRegionState state : store.listRegionStates(context.tenantId(), context.regionId())) {
+            actual.put(state.type() + "|" + state.scope(), state);
+        }
+        List<ConfigDiff> diffs = new ArrayList<>();
+        for (ConfigVersion desired : store.latestPublished(context.tenantId(), context.regionId())) {
+            ConfigRegionState state = actual.get(desired.type() + "|" + desired.scope());
+            Integer actualVersion = state == null ? null : state.version();
+            boolean inSync = state != null
+                    && state.configId().equals(desired.configId())
+                    && actualVersion != null
+                    && actualVersion == desired.version()
+                    && desired.checksum().equalsIgnoreCase(state.checksum());
+            diffs.add(new ConfigDiff(
+                    desired.configId(),
+                    desired.type(),
+                    desired.scope(),
+                    desired.version(),
+                    actualVersion,
+                    desired.checksum(),
+                    state == null ? null : state.checksum(),
+                    inSync,
+                    desired.rolloutMode(),
+                    desired.canaryPercent(),
+                    state == null ? null : state.rolloutSummary(),
+                    state == null ? null : state.reportedAt()));
+        }
+        diffs.sort(Comparator.comparing(ConfigDiff::type).thenComparing(ConfigDiff::scope));
+        return List.copyOf(diffs);
+    }
+
     private JsonNode validateContent(JsonNode content) {
         if (content == null || content.isNull()) {
             throw new IllegalArgumentException("content 不能为空");
@@ -328,14 +429,15 @@ public class ConfigVersionService {
     }
 
     private static Integer normalizeCanaryPercent(String rolloutMode, Integer canaryPercent) {
-        if ("CANARY".equals(rolloutMode)) {
+        if ("CANARY".equals(rolloutMode) || "INCREMENTAL".equals(rolloutMode)) {
             if (canaryPercent == null || canaryPercent < 1 || canaryPercent > 100) {
-                throw new IllegalArgumentException("CANARY 模式必须提供 1-100 的 canaryPercent");
+                throw new IllegalArgumentException(
+                        rolloutMode + " 模式必须提供 1-100 的 canaryPercent");
             }
             return canaryPercent;
         }
         if (canaryPercent != null) {
-            throw new IllegalArgumentException("仅 CANARY 模式允许设置 canaryPercent");
+            throw new IllegalArgumentException("仅 CANARY 或 INCREMENTAL 模式允许设置 canaryPercent");
         }
         return null;
     }

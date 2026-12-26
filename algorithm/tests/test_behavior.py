@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from threading import Thread
 
 import pytest
 
-from tcgp_algorithm import service
+from tcgp_algorithm import service, trainer
 from tcgp_algorithm.behavior_model import (
     BehaviorBaselineModel,
     ModelArtifactError,
@@ -511,3 +512,113 @@ def test_drift_endpoint_and_registry_failures(behavior_server):
     )
     assert status == 503
     assert drift_unavailable["code"] == "DEP_503"
+
+
+def _small_trainer_config(version: int | None = None) -> dict:
+    rng = random.Random(5)
+    samples = [
+        {"events": _normal_events(index, rng), "label": False} for index in range(20)
+    ]
+    samples.extend(
+        {"events": _anomaly_events(index, rng), "label": True} for index in range(4)
+    )
+    config: dict = {
+        "modelName": "behavior-baseline",
+        "groupKey": "laptop|employee|cn-east",
+        "owner": "ai-owner",
+        "samples": samples,
+        "seed": 5,
+        "epochs": 30,
+        "trees": 8,
+    }
+    if version is not None:
+        config["version"] = version
+    return config
+
+
+def test_trainer_auto_version_skip_existing_publish_and_cli(
+    tmp_path, monkeypatch, capsys
+):
+    """G-09/FR-AI-02：离线训练支持自动递增版本、幂等重跑、显式发布与签名 fail-closed。"""
+    config = _small_trainer_config()
+    registry_dir = tmp_path / "registry"
+    first = trainer.train_model(config, registry_dir=registry_dir, signing_key=SIGNING_KEY)
+    assert first["version"] == 1
+    assert first["status"] == "CANDIDATE"
+    second = trainer.train_model(config, registry_dir=registry_dir, signing_key=SIGNING_KEY)
+    assert second["version"] == 2
+    skipped = trainer.train_model(
+        {**config, "version": 1},
+        registry_dir=registry_dir,
+        signing_key=SIGNING_KEY,
+        skip_existing=True,
+    )
+    assert skipped["version"] == 1
+    assert skipped["skipped"] is True
+    with pytest.raises(RegistryError):
+        trainer.train_model(
+            {**config, "version": 1},
+            registry_dir=registry_dir,
+            signing_key="wrong-key",
+            skip_existing=True,
+        )
+    with pytest.raises(ValueError):
+        trainer.train_model(
+            {**config, "version": -1},
+            registry_dir=registry_dir,
+            signing_key=SIGNING_KEY,
+        )
+
+    input_file = tmp_path / "training.json"
+    input_file.write_text(json.dumps({**config, "version": 3}), encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "trainer",
+            "--input",
+            str(input_file),
+            "--registry-dir",
+            str(registry_dir),
+            "--signing-key",
+            SIGNING_KEY,
+            "--publish",
+        ],
+    )
+    trainer.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["version"] == 3
+    assert payload["published"] is True
+    assert payload["routing"]["productionVersion"] == 3
+    assert payload["metrics"]["samples"] >= 1
+    loaded = ModelRegistry(registry_dir).load_model(
+        "behavior-baseline", 3, signing_key=SIGNING_KEY
+    )
+    assert loaded.model_version == 3
+
+
+def test_behavior_score_fails_closed_on_signature_mismatch(behavior_server):
+    """G-09/FR-AI-02：算法服务验签失败必须 fail-closed 返回 422，不返回伪造分数。"""
+    port, _ = behavior_server
+    original_key = service._Handler.verify_key
+    service._Handler.verify_key = "wrong-key"
+    service._Handler._model_cache.clear()
+    try:
+        rng = random.Random(9)
+        status, body = _request(
+            port,
+            "POST",
+            "/api/v1/behavior/score",
+            {
+                "deviceGroup": "laptop|employee|cn-east",
+                "deviceIdHash": "b" * 64,
+                "events": _normal_events(1, rng),
+            },
+        )
+    finally:
+        service._Handler.verify_key = original_key
+        service._Handler._model_cache.clear()
+    assert status == 422
+    assert body["code"] == "VAL_422"
+    assert "score" not in body
+    assert "anomaly" not in body

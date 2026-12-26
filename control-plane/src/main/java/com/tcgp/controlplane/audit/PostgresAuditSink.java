@@ -176,6 +176,24 @@ public class PostgresAuditSink implements AuditSink, AuditQueryPort {
         addFilter(where, arguments, "actor = ?", query.actor());
         addFilter(where, arguments, "action = ?", query.action());
         addFilter(where, arguments, "resource = ?", query.resource());
+        if (query.decision() != null && !query.decision().isBlank()) {
+            where.append(" AND LOWER(decision) = LOWER(?)");
+            arguments.add(query.decision().trim());
+        }
+        if (query.keyword() != null && !query.keyword().isBlank()) {
+            String pattern = "%" + escapeLike(query.keyword().trim().toLowerCase()) + "%";
+            where.append(" AND (LOWER(COALESCE(actor, '')) LIKE ? ESCAPE '\\'"
+                    + " OR LOWER(COALESCE(action, '')) LIKE ? ESCAPE '\\'"
+                    + " OR LOWER(COALESCE(resource, '')) LIKE ? ESCAPE '\\'"
+                    + " OR LOWER(COALESCE(decision, '')) LIKE ? ESCAPE '\\'"
+                    + " OR LOWER(COALESCE(reason, '')) LIKE ? ESCAPE '\\'"
+                    + " OR LOWER(COALESCE(before_state, '')) LIKE ? ESCAPE '\\'"
+                    + " OR LOWER(COALESCE(after_state, '')) LIKE ? ESCAPE '\\'"
+                    + " OR LOWER(COALESCE(request_id, '')) LIKE ? ESCAPE '\\')");
+            for (int index = 0; index < 8; index++) {
+                arguments.add(pattern);
+            }
+        }
 
         Long total = jdbc.queryForObject(
                 "SELECT count(*) FROM audit_record" + where, Long.class, arguments.toArray());
@@ -205,6 +223,10 @@ public class PostgresAuditSink implements AuditSink, AuditQueryPort {
     public Set<UUID> tenantIds() {
         return new LinkedHashSet<>(jdbc.queryForList(
                 "SELECT DISTINCT tenant_id FROM audit_record ORDER BY tenant_id", UUID.class));
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static void addFilter(

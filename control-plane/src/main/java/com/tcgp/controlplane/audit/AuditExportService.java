@@ -69,7 +69,9 @@ public class AuditExportService {
                 request.to(),
                 request.actor(),
                 request.action(),
-                request.resource());
+                request.resource(),
+                request.decision(),
+                request.keyword());
         if (records.size() > maxRecords) {
             throw new IllegalArgumentException("导出记录数超过上限 " + maxRecords + "，请缩小范围");
         }

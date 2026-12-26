@@ -28,7 +28,7 @@ func TestAdmissionStatePersistsAcrossRestart(t *testing.T) {
 	}
 
 	rejectedDevice := deviceHash("b")
-	service1.nac.InjectFault(rejectedDevice, simFaultAuthFailed, 1)
+	service1.nac.(*NACSimulator).InjectFault(rejectedDevice, simFaultAuthFailed, 1)
 	if result, err := service1.IngestEvent(ctx, testScope,
 		admissionEvent("evt-persist-reject", MethodDot1X, rejectedDevice)); err != nil || result.Accepted {
 		t.Fatalf("ingest rejected=%+v err=%v", result, err)

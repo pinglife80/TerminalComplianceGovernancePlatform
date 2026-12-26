@@ -96,6 +96,23 @@ type PolicyAckRequest struct {
 	Items []PolicyAckItem `json:"items"`
 }
 
+// ConfigAckItem 是区域实际生效配置版本与灰度摘要上报项（FR-GOV-05 配置对账）。
+type ConfigAckItem struct {
+	ConfigID       string `json:"configId"`
+	Type           string `json:"type"`
+	Scope          string `json:"scope"`
+	Version        int    `json:"version"`
+	Checksum       string `json:"checksum"`
+	RolloutMode    string `json:"rolloutMode,omitempty"`
+	CanaryPercent  *int   `json:"canaryPercent,omitempty"`
+	RolloutSummary string `json:"rolloutSummary,omitempty"`
+}
+
+// ConfigAckRequest 是区域上报实际生效配置版本集合的请求体。
+type ConfigAckRequest struct {
+	Items []ConfigAckItem `json:"items"`
+}
+
 // Client 访问中心规则期望状态与 ACK 接口。
 type Client struct {
 	BaseURL  string
@@ -170,6 +187,9 @@ func (c *Client) Fetch(ctx context.Context) (DesiredState, error) {
 	if state.Policies == nil {
 		state.Policies = []DesiredPolicy{}
 	}
+	if state.Configs == nil {
+		state.Configs = []DesiredConfig{}
+	}
 	return state, nil
 }
 
@@ -219,6 +239,31 @@ func (c *Client) AckPolicies(ctx context.Context, ack PolicyAckRequest, idempote
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("rulesync: ack policies returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+// AckConfigs 上报当前区域实际生效配置版本与灰度摘要用于中心对账；同 key 幂等重试。
+func (c *Client) AckConfigs(ctx context.Context, ack ConfigAckRequest, idempotencyKey string) error {
+	body, err := json.Marshal(ack)
+	if err != nil {
+		return fmt.Errorf("rulesync: encode config ack: %w", err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/configs:ack",
+		strings.NewReader(string(body)))
+	if err != nil {
+		return fmt.Errorf("rulesync: build config ack request: %w", err)
+	}
+	c.headers(request)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", idempotencyKey)
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		return fmt.Errorf("rulesync: ack configs: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("rulesync: ack configs returned HTTP %d", response.StatusCode)
 	}
 	return nil
 }

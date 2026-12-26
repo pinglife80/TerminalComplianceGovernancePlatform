@@ -94,12 +94,15 @@ func TestAdmissionLiveModeUsesExternalCoAAndDHCPGateway(t *testing.T) {
 	}))
 	t.Cleanup(gateway.Close)
 
+	nac := newFakeLiveNAC(t)
 	service, _, alerts := newTestService(t, func(options *Options) {
 		options.Mode = "live"
 		options.RadiusSecret = secret
 		options.CoATarget = nas.Addr()
 		options.DHCPGatewayURL = gateway.URL
 		options.GatewaySecret = gatewaySecret
+		options.NACURL = nac.URL
+		options.NACToken = "live-nac-token"
 	})
 	ctx := context.Background()
 	device := deviceHash("b")
@@ -183,6 +186,7 @@ func TestAdmissionLiveModeValidatesExternalTargets(t *testing.T) {
 		Scope: testScope, Mode: "live",
 		AuthorizedVLAN: "100", QuarantineVLAN: "999", NASID: "nas-live",
 		RadiusSecret: []byte("unit-test-radius-secret-0123456789"),
+		NACURL:       "http://127.0.0.1:1",
 		Timeout:      100 * time.Millisecond, Attempts: 1,
 	}
 	cases := []struct {
@@ -208,6 +212,18 @@ func TestAdmissionLiveModeValidatesExternalTargets(t *testing.T) {
 			o.DHCPGatewayURL = "http://gateway.internal:8080"
 			o.GatewaySecret = []byte("secret")
 		}},
+		{"missing nac url", func(o *Options) {
+			o.CoATarget = "127.0.0.1:3799"
+			o.DHCPGatewayURL = "http://127.0.0.1:1"
+			o.GatewaySecret = []byte("secret")
+			o.NACURL = ""
+		}},
+		{"plaintext non-loopback nac", func(o *Options) {
+			o.CoATarget = "127.0.0.1:3799"
+			o.DHCPGatewayURL = "http://127.0.0.1:1"
+			o.GatewaySecret = []byte("secret")
+			o.NACURL = "http://nac.internal:8443"
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -218,4 +234,155 @@ func TestAdmissionLiveModeValidatesExternalTargets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// G-08 / FR-ENF-06：live 模式外部 NAC 不可达时必须 fail-closed，不得回退模拟器假成功。
+func TestAdmissionLiveModeFailsClosedWhenExternalNACUnavailable(t *testing.T) {
+	unavailable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "nac unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(unavailable.Close)
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"enforced":true,"state":"ACTIVE","blocked":false}`))
+	}))
+	t.Cleanup(gateway.Close)
+	service, _, alerts := newTestService(t, func(options *Options) {
+		options.Mode = "live"
+		options.RadiusSecret = []byte("unit-test-radius-secret-0123456789")
+		options.CoATarget = "127.0.0.1:3799"
+		options.DHCPGatewayURL = gateway.URL
+		options.GatewaySecret = []byte("unit-test-gateway-secret-0123456789")
+		options.NACURL = unavailable.URL
+		options.Timeout = 100 * time.Millisecond
+		options.Attempts = 1
+	})
+	device := deviceHash("c")
+	result, err := service.IngestEvent(context.Background(), testScope, admissionEvent("live-down-1", MethodMAB, device))
+	if err != nil {
+		t.Fatalf("ingest event should return fail-closed result, got error: %v", err)
+	}
+	if result.Accepted || result.Reason == "" {
+		t.Fatalf("expected fail-closed denied result, got %+v", result)
+	}
+	if _, err := service.GetSession(context.Background(), testScope, device); err == nil {
+		t.Fatal("live mode must not fabricate local simulator session when NAC is unavailable")
+	}
+	if len(alerts.list()) == 0 || alerts.list()[0].Code != "ADMISSION_AUTH_FAILED" {
+		t.Fatalf("expected ADMISSION_AUTH_FAILED alert, got %+v", alerts.list())
+	}
+	if service.Status().ActiveSessions != 0 {
+		t.Fatalf("active sessions should be 0 when external NAC unavailable, got %d",
+			service.Status().ActiveSessions)
+	}
+}
+
+type fakeLiveNACServer struct {
+	URL   string
+	mu    sync.Mutex
+	seen  []string
+	state map[string]Session
+}
+
+func newFakeLiveNAC(t *testing.T) *fakeLiveNACServer {
+	t.Helper()
+	fake := &fakeLiveNACServer{state: map[string]Session{}}
+	server := httptest.NewServer(http.HandlerFunc(fake.handle))
+	t.Cleanup(server.Close)
+	fake.URL = server.URL
+	return fake
+}
+
+func (f *fakeLiveNACServer) handle(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seen = append(f.seen, r.Method+" "+r.URL.Path)
+	if r.URL.Path == "/api/v1/nac/sessions:count" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"count": len(f.state)})
+		return
+	}
+	if r.URL.Path == "/api/v1/nac/sessions" {
+		sessionID := r.URL.Query().Get("sessionId")
+		for _, session := range f.state {
+			if session.SessionID == sessionID {
+				_ = json.NewEncoder(w).Encode(map[string]any{"found": true, "session": session})
+				return
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"found": false})
+		return
+	}
+	if r.URL.Path == "/api/v1/nac/sessions:authenticate" {
+		var request struct {
+			TenantID     string `json:"tenantId"`
+			RegionID     string `json:"regionId"`
+			Method       string `json:"method"`
+			DeviceIDHash string `json:"deviceIdHash"`
+			NASID        string `json:"nasId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		session := Session{
+			SessionID: "live-" + request.DeviceIDHash[:12], TenantID: request.TenantID,
+			RegionID: request.RegionID, DeviceIDHash: request.DeviceIDHash,
+			Method: AccessMethod(request.Method), NASID: request.NASID,
+			State: StateAuthorized, VLAN: "100", Revision: 1, UpdatedAt: time.Now().UTC(),
+		}
+		f.state[request.DeviceIDHash] = session
+		_ = json.NewEncoder(w).Encode(session)
+		return
+	}
+	prefix := "/api/v1/nac/sessions/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		http.NotFound(w, r)
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, prefix)
+	deviceHash, action, _ := strings.Cut(rest, ":")
+	session, exists := f.state[deviceHash]
+	if !exists {
+		http.NotFound(w, r)
+		return
+	}
+	switch action {
+	case "move-vlan":
+		if r.Method == http.MethodPost {
+			var request struct {
+				VLAN string `json:"vlan"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&request)
+			session.VLAN = request.VLAN
+			if request.VLAN == "100" {
+				session.State = StateAuthorized
+			} else {
+				session.State = StateQuarantined
+			}
+			session.Revision++
+			session.UpdatedAt = time.Now().UTC()
+			f.state[deviceHash] = session
+			_ = json.NewEncoder(w).Encode(session)
+			return
+		}
+	case "disconnect":
+		session.State = StateDisconnected
+		session.Revision++
+		session.UpdatedAt = time.Now().UTC()
+		f.state[deviceHash] = session
+		_ = json.NewEncoder(w).Encode(session)
+		return
+	case "restore":
+		var request struct {
+			Session Session `json:"session"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		f.state[deviceHash] = request.Session
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case "":
+		_ = json.NewEncoder(w).Encode(map[string]any{"found": true, "session": session})
+		return
+	}
+	http.Error(w, "unsupported nac operation", http.StatusBadRequest)
 }

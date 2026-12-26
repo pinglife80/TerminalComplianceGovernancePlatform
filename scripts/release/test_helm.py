@@ -23,11 +23,13 @@ ROLE_VALUES = {
     "control-plane": "center-control-plane.yaml",
     "data-plane": "region-data-plane.yaml",
     "frontend": "center-frontend.yaml",
+    "algorithm": "region-algorithm.yaml",
 }
 DIGESTS = {
     "control-plane": "sha256:" + "a" * 64,
     "data-plane": "sha256:" + "c" * 64,
     "frontend": "sha256:" + "d" * 64,
+    "algorithm": "sha256:" + "e" * 64,
 }
 FLYWAY_DIGEST = "sha256:" + "b" * 64
 EXTERNAL_DATA_PLANE_URL = "https://region-gateway.example.com"
@@ -74,7 +76,7 @@ def run_helm(
 
 def valid_settings(role: str, *, include_url: bool = True) -> tuple[tuple[str, str], ...]:
     settings = [("image.digest", DIGESTS[role])]
-    if role != "frontend":
+    if role in ("control-plane", "data-plane"):
         settings.append(("migrations.image.digest", FLYWAY_DIGEST))
     if role == "control-plane" and include_url:
         settings.append(("config.DATA_PLANE_URL", EXTERNAL_DATA_PLANE_URL))
@@ -228,12 +230,15 @@ class HelmReleaseTest(unittest.TestCase):
             "ConfigMap",
             "tcgp-data-plane-migrations",
         )["data"]
-        self.assertEqual(len(control), 17)
+        self.assertEqual(len(control), 23)
         self.assertIn("V14__compliance_standard_library.sql", control)
         self.assertIn("V15__model_governance.sql", control)
         self.assertIn("V16__slo_release_freeze.sql", control)
         self.assertIn("V17__portal_config.sql", control)
-        self.assertEqual(len(data), 35)
+        self.assertIn("V20__rule_release_disable.sql", control)
+        self.assertIn("V22__config_region_state.sql", control)
+        self.assertIn("V23__portal_config_versions.sql", control)
+        self.assertEqual(len(data), 38)
         self.assertIn("V8__task4_persistence_and_rls.sql", data)
         self.assertIn("V9__action_approval.sql", data)
         self.assertIn("V10__alert_lifecycle.sql", data)
@@ -300,6 +305,44 @@ class HelmReleaseTest(unittest.TestCase):
         )
         self.assertEqual(
             staging["data"].get("TCGP_SECURITY_TRUSTED_HEADERS_ENABLED"), "true"
+        )
+
+    def test_production_requires_ingress_tls_and_mtls_guards(self) -> None:
+        # NFR-SEC-01 / G-11：生产渲染缺少入口 TLS 或关闭 mTLS 必须失败。
+        self.expect_failure(
+            "frontend",
+            "生产 frontend 必须启用 Ingress 并配置 TLS",
+            settings=valid_settings("frontend") + (("ingress.enabled", "false"),),
+        )
+        self.expect_failure(
+            "control-plane",
+            "必须配置 ingress.tls",
+            settings=valid_settings("control-plane")
+            + (
+                ("ingress.enabled", "true"),
+                ("ingress.hosts[0].host", "cp.example.com"),
+                ("ingress.hosts[0].paths[0].path", "/"),
+                ("ingress.hosts[0].paths[0].pathType", "Prefix"),
+            ),
+        )
+        self.expect_failure(
+            "control-plane",
+            "禁止启用测试身份请求头",
+            settings=valid_settings("control-plane")
+            + (("config.TCGP_SECURITY_TRUSTED_HEADERS_ENABLED", "true"),),
+        )
+        self.expect_failure(
+            "data-plane",
+            "禁止关闭 API Key mTLS 校验",
+            settings=valid_settings("data-plane")
+            + (("config.TCGP_SECURITY_API_KEY_REQUIRE_MTLS", "false"),),
+        )
+        # 开发 profile 允许显式关闭 mTLS 并保持明文入口，不阻断本地联调。
+        render(
+            "data-plane",
+            overlays=("staging-data-plane.yaml",),
+            settings=valid_settings("data-plane")
+            + (("config.TCGP_SECURITY_API_KEY_REQUIRE_MTLS", "false"),),
         )
 
     def test_staging_uses_same_namespace_service_discovery(self) -> None:
@@ -856,6 +899,123 @@ esac
             )
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("缺少键：FLYWAY_USER", failed.stderr)
+
+    def test_algorithm_role_renders_service_probes_registry_and_training_cronjob(self) -> None:
+        """G-09/FR-AI-01~03：algorithm 角色默认部署、探针、持久注册表与每日离线训练 CronJob。"""
+        documents = render("algorithm", settings=valid_settings("algorithm"))
+        deployment = document(documents, "Deployment", "tcgp-algorithm")
+        pod_spec = deployment["spec"]["template"]["spec"]
+        self.assertEqual(deployment["spec"]["replicas"], 2)
+        self.assertEqual(deployment["spec"]["template"]["metadata"]["labels"]["tcgp.io/role"], "algorithm")
+        container = pod_spec["containers"][0]
+        self.assertEqual(container["image"], f"ghcr.io/pinglife80/tcgp-algorithm@{DIGESTS['algorithm']}")
+        self.assertEqual(container["readinessProbe"]["httpGet"]["path"], "/api/v1/health")
+        self.assertEqual(container["livenessProbe"]["httpGet"]["path"], "/api/v1/health")
+        self.assertEqual(container["readinessProbe"]["httpGet"]["port"], "http")
+        self.assertTrue(pod_spec["securityContext"]["runAsNonRoot"])
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
+        env_from = container["envFrom"]
+        self.assertIn(
+            {"configMapRef": {"name": "tcgp-algorithm-config"}},
+            env_from,
+        )
+        self.assertIn({"secretRef": {"name": "tcgp-algorithm-secrets"}}, env_from)
+        config = document(documents, "ConfigMap", "tcgp-algorithm-config")["data"]
+        self.assertEqual(config["BEHAVIOR_REGISTRY_DIR"], "/var/lib/tcgp/algorithm/registry")
+        self.assertEqual(config["BEHAVIOR_MODEL_NAME"], "behavior-baseline")
+        self.assertEqual(config["BEHAVIOR_TIMEOUT_MS"], "100")
+        self.assertIn(
+            {"name": "algorithm-registry", "mountPath": "/var/lib/tcgp/algorithm"},
+            container["volumeMounts"],
+        )
+        registry_volume = next(
+            volume for volume in pod_spec["volumes"] if volume["name"] == "algorithm-registry"
+        )
+        self.assertEqual(
+            registry_volume["persistentVolumeClaim"]["claimName"], "tcgp-algorithm-registry"
+        )
+        service = document(documents, "Service", "tcgp-algorithm")
+        self.assertEqual(service["spec"]["ports"][0]["port"], 8082)
+
+        cronjob = document(documents, "CronJob", "tcgp-algorithm-training")
+        self.assertEqual(cronjob["spec"]["schedule"], "0 2 * * *")
+        self.assertEqual(cronjob["spec"]["concurrencyPolicy"], "Forbid")
+        job_spec = cronjob["spec"]["jobTemplate"]["spec"]
+        self.assertEqual(job_spec["backoffLimit"], 1)
+        job_pod = job_spec["template"]["spec"]
+        self.assertEqual(job_pod["restartPolicy"], "OnFailure")
+        training_container = job_pod["containers"][0]
+        self.assertEqual(
+            training_container["image"], f"ghcr.io/pinglife80/tcgp-algorithm@{DIGESTS['algorithm']}"
+        )
+        self.assertEqual(
+            training_container["command"],
+            [
+                "python",
+                "-m",
+                "tcgp_algorithm.trainer",
+                "--input",
+                "/etc/tcgp/training/training-config.json",
+            ],
+        )
+        self.assertTrue(training_container["securityContext"]["readOnlyRootFilesystem"])
+        training_env = {
+            item["name"]: item["value"] for item in training_container.get("env", [])
+        }
+        self.assertEqual(
+            training_env["BEHAVIOR_REGISTRY_DIR"], "/var/lib/tcgp/algorithm/registry"
+        )
+        self.assertIn({"secretRef": {"name": "tcgp-algorithm-secrets"}}, training_container["envFrom"])
+        config_volume = next(
+            volume for volume in job_pod["volumes"] if volume["name"] == "training-config"
+        )
+        self.assertEqual(config_volume["configMap"]["name"], "tcgp-algorithm-training")
+
+        # 数据面生产基线默认启用行为模型，并保持 100ms 超时与默认仅告警。
+        data_config = document(
+            self.production["data-plane"], "ConfigMap", "tcgp-data-plane-config"
+        )["data"]
+        self.assertEqual(data_config["BEHAVIOR_BASELINE_URL"], "http://tcgp-algorithm:8082")
+        self.assertEqual(data_config["BEHAVIOR_TIMEOUT"], "100ms")
+        self.assertEqual(data_config["AUTO_BLOCK_BEHAVIOR_ANOMALY"], "false")
+
+    def test_algorithm_role_guards_production_requirements(self) -> None:
+        """G-09：algorithm 缺失签名密钥/持久卷/非法迁移或指标配置必须渲染失败。"""
+        base = valid_settings("algorithm")
+        self.expect_failure(
+            "algorithm",
+            "必须配置 existingSecret",
+            settings=base + (("existingSecret", ""),),
+        )
+        self.expect_failure(
+            "algorithm",
+            "必须配置 registry.existingClaim",
+            settings=base + (("registry.existingClaim", ""),),
+        )
+        self.expect_failure(
+            "algorithm",
+            "不得启用数据库迁移",
+            settings=base
+            + (
+                ("migrations.enabled", "true"),
+                ("migrations.image.digest", FLYWAY_DIGEST),
+            ),
+        )
+        self.expect_failure(
+            "algorithm",
+            "不提供指标端点",
+            settings=base + (("serviceMonitor.enabled", "true"),),
+        )
+        self.expect_failure(
+            "algorithm",
+            "启用 training 必须配置 training.existingConfigMap",
+            settings=base + (("training.existingConfigMap", ""),),
+        )
+        self.expect_failure(
+            "data-plane",
+            "training 仅适用于 algorithm",
+            settings=valid_settings("data-plane") + (("training.enabled", "true"),),
+        )
 
     def test_release_entrypoints_use_roles_and_complete_smoke(self) -> None:
         deploy = (ROOT / "scripts/release/deploy-staging.sh").read_text()

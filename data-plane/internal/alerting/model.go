@@ -15,6 +15,7 @@ import (
 
 var (
 	ErrAlertNotFound     = errors.New("alerting: alert not found")
+	ErrAlertForbidden    = errors.New("alerting: alert device group forbidden")
 	ErrInvalidTransition = errors.New("alerting: invalid state transition")
 	ErrInvalidAlert      = errors.New("alerting: invalid alert input")
 	ErrScopeRequired     = errors.New("alerting: tenant and region scope required")
@@ -155,10 +156,25 @@ func invalidTransition(current State, action Action) error {
 		errors.New("state "+string(current)+" cannot apply "+string(action)))
 }
 
-// Scope 限制告警操作仅访问一个租户与区域。
+// Scope 限制告警操作仅访问一个租户与区域；DeviceGroups 非空时进一步限制设备组数据域（FR-GOV-01）。
 type Scope struct {
-	TenantID string
-	RegionID string
+	TenantID     string
+	RegionID     string
+	DeviceGroups []string
+}
+
+// AllowsDeviceGroup 判断设备组是否在授权数据域内；无限制时恒为 true。
+func (s Scope) AllowsDeviceGroup(deviceGroup string) bool {
+	if len(s.DeviceGroups) == 0 {
+		return true
+	}
+	normalized := strings.TrimSpace(deviceGroup)
+	for _, allowed := range s.DeviceGroups {
+		if allowed == normalized {
+			return true
+		}
+	}
+	return false
 }
 
 type Alert struct {
@@ -173,6 +189,7 @@ type Alert struct {
 	Title           string       `json:"title"`
 	Message         string       `json:"message"`
 	DeviceIDHash    string       `json:"deviceIdHash,omitempty"`
+	DeviceGroup     string       `json:"deviceGroup,omitempty"`
 	RuleID          string       `json:"ruleId,omitempty"`
 	CommandID       string       `json:"commandId,omitempty"`
 	ActionType      string       `json:"actionType,omitempty"`
@@ -218,6 +235,7 @@ type AlertInput struct {
 	Title        string
 	Message      string
 	DeviceIDHash string
+	DeviceGroup  string
 	RuleID       string
 	CommandID    string
 	ActionType   string
@@ -420,9 +438,10 @@ func (p NotificationPolicy) Backoff(attempt int) time.Duration {
 }
 
 type AlertFilter struct {
-	State  State
-	Level  Level
-	Source Source
+	State       State
+	Level       Level
+	Source      Source
+	DeviceGroup string
 }
 
 type Paging struct {

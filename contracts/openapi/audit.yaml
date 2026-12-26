@@ -22,6 +22,8 @@ paths:
         - {name: actor, in: query, required: false, schema: {type: string}}
         - {name: action, in: query, required: false, schema: {type: string}}
         - {name: resource, in: query, required: false, schema: {type: string}}
+        - {name: decision, in: query, required: false, schema: {type: string, maxLength: 64}, description: 决策/结果过滤（大小写不敏感，如 ALLOW/DENY/FAIL/APPROVE），可与时间、用户、动作、资源、traceId、deviceIdHash 组合}
+        - {name: keyword, in: query, required: false, schema: {type: string, maxLength: 128}, description: 跨用户/动作/资源/决策/状态/追踪字段的模糊关键字过滤（大小写不敏感）}
         - {name: traceId, in: query, required: false, schema: {type: string, maxLength: 128}}
         - {name: deviceIdHash, in: query, required: false, schema: {type: string, maxLength: 128}, description: 按设备 HMAC 摘要关联真实区域处置审计}
         - {name: cursor, in: query, required: false, schema: {type: string, maxLength: 512}}
@@ -529,6 +531,8 @@ components:
         actor: {type: string, nullable: true}
         action: {type: string, nullable: true}
         resource: {type: string, nullable: true}
+        decision: {type: string, maxLength: 64, nullable: true}
+        keyword: {type: string, maxLength: 128, nullable: true}
         approvalId: {type: string, minLength: 1, maxLength: 128}
         purpose: {type: string, minLength: 1, maxLength: 200}
       additionalProperties: false

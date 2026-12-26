@@ -149,6 +149,62 @@ public class PostgresConfigVersionStore implements ConfigVersionStore {
                 regionId);
     }
 
+    @Override
+    public void saveRegionState(ConfigRegionState state) {
+        jdbc.update(
+                """
+                INSERT INTO config_region_state (
+                    tenant_id, region_id, config_id, type, scope, version, checksum,
+                    rollout_mode, canary_percent, rollout_summary, reported_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (tenant_id, region_id, type, scope) DO UPDATE SET
+                    config_id = EXCLUDED.config_id,
+                    version = EXCLUDED.version,
+                    checksum = EXCLUDED.checksum,
+                    rollout_mode = EXCLUDED.rollout_mode,
+                    canary_percent = EXCLUDED.canary_percent,
+                    rollout_summary = EXCLUDED.rollout_summary,
+                    reported_at = EXCLUDED.reported_at
+                """,
+                state.tenantId(),
+                state.regionId(),
+                state.configId(),
+                state.type(),
+                state.scope(),
+                state.version(),
+                state.checksum(),
+                state.rolloutMode(),
+                state.canaryPercent(),
+                state.rolloutSummary(),
+                timestampOf(state.reportedAt()));
+    }
+
+    @Override
+    public List<ConfigRegionState> listRegionStates(UUID tenantId, UUID regionId) {
+        return jdbc.query(
+                """
+                SELECT tenant_id, region_id, config_id, type, scope, version, checksum,
+                       rollout_mode, canary_percent, rollout_summary, reported_at
+                FROM config_region_state
+                WHERE tenant_id = ? AND region_id = ?
+                ORDER BY type ASC, scope ASC
+                """,
+                (rs, rowNum) -> new ConfigRegionState(
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getObject("region_id", UUID.class),
+                        rs.getObject("config_id", UUID.class),
+                        rs.getString("type"),
+                        rs.getString("scope"),
+                        rs.getInt("version"),
+                        rs.getString("checksum"),
+                        rs.getString("rollout_mode"),
+                        (Integer) rs.getObject("canary_percent"),
+                        rs.getString("rollout_summary"),
+                        instantOf(rs.getTimestamp("reported_at"))),
+                tenantId,
+                regionId);
+    }
+
     private static String whereClause(
             UUID tenantId,
             UUID regionId,

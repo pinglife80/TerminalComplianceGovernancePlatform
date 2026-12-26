@@ -64,12 +64,14 @@ class ComplianceControllerIntegrationTest {
         assertThat(detail.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode standard = read(detail);
         assertThat(standard.path("standard").path("name").asText()).contains("等保");
-        assertThat(standard.path("clauses").size()).isEqualTo(4);
+        assertThat(standard.path("clauses").size()).isEqualTo(12);
         assertThat(texts(standard.path("templates"), "clauseId"))
-                .contains("8.1.3.2", "8.1.3.3", "8.1.3.4", "8.1.4.2");
+                .contains("8.1.3.2", "8.1.3.3", "8.1.3.4", "8.1.4.2",
+                        "8.1.2.1", "8.1.2.2", "8.1.4.4", "8.1.4.8");
         assertThat(texts(standard.path("templates"), "templateKey"))
                 .contains("djbh-malware-protection", "djbh-unauthorized-usb",
-                        "djbh-patch-baseline", "djbh-weak-account-login");
+                        "djbh-patch-baseline", "djbh-weak-account-login",
+                        "djbh-unauthorized-egress", "djbh-data-exfiltration");
         assertThat(texts(standard.path("templates"), "riskLevel"))
                 .allMatch(level -> List.of("LOW", "MEDIUM", "HIGH", "CRITICAL").contains(level));
 
@@ -77,7 +79,7 @@ class ComplianceControllerIntegrationTest {
                 HttpMethod.GET, "/api/v1/compliance/templates?standardCode=ISO27001-2022",
                 null, "VIEWER", TENANT_A, REGION_A);
         assertThat(templates.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(read(templates).size()).isEqualTo(3);
+        assertThat(read(templates).size()).isEqualTo(12);
 
         ResponseEntity<String> templateDetail = exchange(
                 HttpMethod.GET, "/api/v1/compliance/templates/DJBH-2.0/djbh-malware-protection",
@@ -99,7 +101,7 @@ class ComplianceControllerIntegrationTest {
     void templateVersionsAreImmutableIdempotentAndValidatedByRuleDsl() {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String templateKey = "extra-" + suffix;
-        String ruleId = "R-CMP-011";
+        String ruleId = "R-CMP-901";
         ObjectNode request = templateRequest(templateKey, ruleId, "10m");
 
         ResponseEntity<String> forbidden = exchange(
@@ -135,7 +137,7 @@ class ComplianceControllerIntegrationTest {
         assertThat(read(versions).path("versions").size()).isEqualTo(2);
         assertThat(read(versions).path("latest").path("version").asInt()).isEqualTo(2);
 
-        ObjectNode invalid = templateRequest("invalid-" + suffix, "R-CMP-012", "10m");
+        ObjectNode invalid = templateRequest("invalid-" + suffix, "R-CMP-902", "10m");
         ((ObjectNode) invalid.path("ruleDsl")).remove("action");
         ResponseEntity<String> invalidResponse = exchange(
                 HttpMethod.POST, "/api/v1/compliance/templates", invalid, "ADMIN", TENANT_A, REGION_A);
@@ -171,7 +173,7 @@ class ComplianceControllerIntegrationTest {
         String profileId = created.path("profileId").asText();
         assertThat(created.path("version").asInt()).isEqualTo(1);
         assertThat(created.path("status").asText()).isEqualTo("DRAFT");
-        assertThat(created.path("tailoring").size()).isEqualTo(4);
+        assertThat(created.path("tailoring").size()).isEqualTo(12);
         assertThat(created.path("renderedRules").size()).isZero();
         assertThat(texts(created.path("tailoring"), "templateVersion"))
                 .containsOnly("1");
@@ -187,7 +189,7 @@ class ComplianceControllerIntegrationTest {
         assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode pendingBody = read(pending);
         assertThat(pendingBody.path("status").asText()).isEqualTo("PENDING_APPROVAL");
-        assertThat(pendingBody.path("renderedRules").size()).isEqualTo(4);
+        assertThat(pendingBody.path("renderedRules").size()).isEqualTo(12);
         assertThat(texts(pendingBody.path("renderedRules"), "releaseStatus"))
                 .containsOnly("VALIDATED");
         assertThat(texts(pendingBody.path("renderedRules"), "ruleVersion"))
@@ -230,7 +232,7 @@ class ComplianceControllerIntegrationTest {
         JsonNode v2 = read(publishedV2);
         assertThat(v2.path("version").asInt()).isEqualTo(2);
         assertThat(v2.path("status").asText()).isEqualTo("PUBLISHED");
-        assertThat(v2.path("renderedRules").size()).isEqualTo(3);
+        assertThat(v2.path("renderedRules").size()).isEqualTo(11);
         JsonNode malwareRule = findRule(v2.path("renderedRules"), "R-CMP-001");
         assertThat(malwareRule.path("ruleVersion").asInt()).isEqualTo(2);
         assertThat(malwareRule.path("releaseStatus").asText()).isEqualTo("DISTRIBUTING");
@@ -242,8 +244,8 @@ class ComplianceControllerIntegrationTest {
                 null, "AUDITOR", TENANT_A, REGION_A);
         assertThat(trace.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode traceBody = read(trace);
-        assertThat(traceBody.path("coverage").path("totalClauses").asInt()).isEqualTo(4);
-        assertThat(traceBody.path("coverage").path("includedClauses").asInt()).isEqualTo(3);
+        assertThat(traceBody.path("coverage").path("totalClauses").asInt()).isEqualTo(12);
+        assertThat(traceBody.path("coverage").path("includedClauses").asInt()).isEqualTo(11);
         assertThat(traceBody.path("coverage").path("excludedClauses").asInt()).isEqualTo(1);
         assertThat(traceBody.path("coverage").path("uncoveredClauses").get(0).asText())
                 .isEqualTo("8.1.4.2");
@@ -264,7 +266,7 @@ class ComplianceControllerIntegrationTest {
         JsonNode v3 = read(rolledBack);
         assertThat(v3.path("version").asInt()).isEqualTo(3);
         assertThat(v3.path("status").asText()).isEqualTo("PUBLISHED");
-        assertThat(v3.path("renderedRules").size()).isEqualTo(4);
+        assertThat(v3.path("renderedRules").size()).isEqualTo(12);
         assertThat(findRule(v3.path("renderedRules"), "R-CMP-001").path("ruleVersion").asInt())
                 .isEqualTo(1);
 
@@ -341,6 +343,14 @@ class ComplianceControllerIntegrationTest {
         mapping.put("8.1.3.3", "djbh-unauthorized-usb");
         mapping.put("8.1.3.4", "djbh-patch-baseline");
         mapping.put("8.1.4.2", "djbh-weak-account-login");
+        mapping.put("8.1.2.1", "djbh-unauthorized-egress");
+        mapping.put("8.1.2.2", "djbh-plaintext-transfer");
+        mapping.put("8.1.3.1", "djbh-unauthorized-attach");
+        mapping.put("8.1.3.5", "djbh-audit-agent-stop");
+        mapping.put("8.1.3.6", "djbh-attestation-failed");
+        mapping.put("8.1.4.4", "djbh-high-risk-service-port");
+        mapping.put("8.1.4.7", "djbh-sensitive-file-upload");
+        mapping.put("8.1.4.8", "djbh-data-exfiltration");
         List<ObjectNode> items = new java.util.ArrayList<>();
         mapping.forEach((clauseId, templateKey) -> {
             ObjectNode item = MAPPER.createObjectNode();

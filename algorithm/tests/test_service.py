@@ -47,6 +47,33 @@ def test_unknown_path_returns_404(server_port):
     assert status == 404
 
 
+def test_configure_from_env_loads_behavior_registry(tmp_path, monkeypatch):
+    original = (
+        service._Handler.registry,
+        service._Handler.model_name,
+        service._Handler.verify_key,
+        service._Handler.timeout_ms,
+    )
+    monkeypatch.setenv("BEHAVIOR_REGISTRY_DIR", str(tmp_path / "registry"))
+    monkeypatch.setenv("BEHAVIOR_MODEL_NAME", "behavior-baseline")
+    monkeypatch.setenv("BEHAVIOR_SIGNING_KEY", "k" * 32)
+    monkeypatch.setenv("BEHAVIOR_TIMEOUT_MS", "100")
+    try:
+        service.configure_from_env()
+        assert service._Handler.registry is not None
+        assert service._Handler.model_name == "behavior-baseline"
+        assert service._Handler.verify_key == "k" * 32
+        assert service._Handler.timeout_ms == 100.0
+    finally:
+        (
+            service._Handler.registry,
+            service._Handler.model_name,
+            service._Handler.verify_key,
+            service._Handler.timeout_ms,
+        ) = original
+        service._Handler._model_cache.clear()
+
+
 @pytest.mark.parametrize(("port", "expected"), [(None, 8082), ("18082", 18082)])
 def test_main_uses_port_environment(monkeypatch, port, expected):
     calls = []

@@ -67,10 +67,12 @@ class PostgresComplianceStoreIntegrationTest {
     void seedsCatalogAndReadsTemplatesAndClauses() {
         assertThat(store.listStandards()).extracting(ComplianceModels.Standard::code)
                 .containsExactly("CIS-V8", "DJBH-2.0", "ISO27001-2022");
-        assertThat(store.listClauses("DJBH-2.0")).hasSize(4);
+        assertThat(store.listClauses("DJBH-2.0")).hasSize(12);
+        assertThat(store.listClauses("CIS-V8")).hasSize(12);
+        assertThat(store.listClauses("ISO27001-2022")).hasSize(12);
         assertThat(store.findClause("DJBH-2.0", "8.1.3.2")).isPresent();
         List<RuleTemplate> latest = store.listLatestTemplates("DJBH-2.0", null);
-        assertThat(latest).hasSize(4);
+        assertThat(latest).hasSize(12);
         assertThat(latest).extracting(RuleTemplate::templateKey)
                 .contains("djbh-malware-protection", "djbh-unauthorized-usb");
         RuleTemplate template = store.findLatestTemplate("DJBH-2.0", "djbh-malware-protection").orElseThrow();

@@ -3,6 +3,7 @@ package rulesync
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ const (
 	statusActive       = "ACTIVE"
 	statusPaused       = "PAUSED"
 	statusFailed       = "FAILED"
+	statusDisabled     = "DISABLED"
 )
 
 // RuleApplier 是规则热更新目标（由 detection.Engine 实现）。
@@ -116,6 +118,7 @@ type appliedConfigState struct {
 	ContentRef     string          `json:"contentRef"`
 	RolloutMode    string          `json:"rolloutMode,omitempty"`
 	CanaryPercent  *int            `json:"canaryPercent,omitempty"`
+	RolloutSummary string          `json:"rolloutSummary,omitempty"`
 	EffectiveFrom  *time.Time      `json:"effectiveFrom,omitempty"`
 	EffectiveUntil *time.Time      `json:"effectiveUntil,omitempty"`
 	RawContent     json.RawMessage `json:"content"`
@@ -123,12 +126,13 @@ type appliedConfigState struct {
 }
 
 type persistedState struct {
-	Version  int                           `json:"version"`
-	Applied  map[string]appliedRuleState   `json:"applied"`
-	Previous map[string]appliedRuleState   `json:"previous,omitempty"`
-	Acked    map[string]ackState           `json:"acked"`
-	Policies map[string]appliedPolicyState `json:"policies,omitempty"`
-	Configs  map[string]appliedConfigState `json:"configs,omitempty"`
+	Version   int                           `json:"version"`
+	Applied   map[string]appliedRuleState   `json:"applied"`
+	Previous  map[string]appliedRuleState   `json:"previous,omitempty"`
+	Acked     map[string]ackState           `json:"acked"`
+	Policies  map[string]appliedPolicyState `json:"policies,omitempty"`
+	Configs   map[string]appliedConfigState `json:"configs,omitempty"`
+	ConfigAck string                        `json:"configAck,omitempty"`
 }
 
 type actualRuleSnapshot struct {
@@ -138,13 +142,15 @@ type actualRuleSnapshot struct {
 }
 
 type actualConfigSnapshot struct {
-	ConfigID    string `json:"configId"`
-	Type        string `json:"type"`
-	Scope       string `json:"scope"`
-	Version     int    `json:"version"`
-	Checksum    string `json:"checksum"`
-	ContentRef  string `json:"contentRef"`
-	RolloutMode string `json:"rolloutMode,omitempty"`
+	ConfigID       string `json:"configId"`
+	Type           string `json:"type"`
+	Scope          string `json:"scope"`
+	Version        int    `json:"version"`
+	Checksum       string `json:"checksum"`
+	ContentRef     string `json:"contentRef"`
+	RolloutMode    string `json:"rolloutMode,omitempty"`
+	CanaryPercent  *int   `json:"canaryPercent,omitempty"`
+	RolloutSummary string `json:"rolloutSummary,omitempty"`
 }
 
 type actualPolicySnapshot struct {
@@ -181,6 +187,7 @@ type Worker struct {
 	alerts     AlertSink
 	mappings   MappingApplier
 	policyAck  string
+	configAck  string
 }
 
 // NewWorker 加载并校验本地规则同步状态，立即把“基础规则 + 上次已生效下发规则”装入引擎，
@@ -251,7 +258,7 @@ func (w *Worker) applyMappings(configs map[string]appliedConfigState) error {
 	}
 	keys := make([]string, 0, len(configs))
 	for key, item := range configs {
-		if strings.ToUpper(strings.TrimSpace(item.Type)) == "NORMALIZATION" {
+		if strings.ToUpper(strings.TrimSpace(item.Type)) == "NORMALIZATION" && configGloballyEffective(item) {
 			keys = append(keys, key)
 		}
 	}
@@ -342,6 +349,21 @@ func (w *Worker) SyncOnce(ctx context.Context) error {
 		existing, hasExisting := newApplied[ruleID]
 
 		switch status {
+		case statusDisabled:
+			// FR-DET-02 显式停用：卸载本地下发规则并回退到基础规则（若存在），回报 DISABLED ACK。
+			delete(newApplied, ruleID)
+			delete(newPrevious, ruleID)
+			actualVersion := 0
+			if base, ok := w.baseRules[ruleID]; ok {
+				actualVersion = base.Version
+			}
+			pendingAcks[ruleID] = ackState{
+				DesiredVersion: release.DesiredVersion,
+				ActualVersion:  actualVersion,
+				Outcome:        statusDisabled,
+				Checksum:       release.Checksum,
+			}
+			continue
 		case statusPaused, statusFailed:
 			// 暂停/失败发布保持上一已生效版本（若存在），不回退检测能力；ACK 状态由控制面维护。
 			continue
@@ -496,6 +518,7 @@ func (w *Worker) SyncOnce(ctx context.Context) error {
 		return err
 	}
 	w.ackAppliedPolicies(ctx)
+	w.ackAppliedConfigs(ctx)
 	return errors.Join(ackErrors...)
 }
 
@@ -534,6 +557,174 @@ func (w *Worker) ackAppliedPolicies(ctx context.Context) {
 		return
 	}
 	w.policyAck = signature.String()
+}
+
+// ackAppliedConfigs 向中心上报当前区域实际生效配置版本与灰度摘要（FR-GOV-05 对账）；
+// 上报失败不阻塞规则同步，下一周期会按幂等键重试。
+func (w *Worker) ackAppliedConfigs(ctx context.Context) {
+	if len(w.configs) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(w.configs))
+	for key := range w.configs {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	items := make([]ConfigAckItem, 0, len(keys))
+	var signature strings.Builder
+	for _, key := range keys {
+		item := w.configs[key]
+		items = append(items, ConfigAckItem{
+			ConfigID: item.ConfigID, Type: item.Type, Scope: item.Scope,
+			Version: item.Version, Checksum: item.Checksum,
+			RolloutMode: item.RolloutMode, CanaryPercent: cloneInt(item.CanaryPercent),
+			RolloutSummary: item.RolloutSummary,
+		})
+		signature.WriteString(item.Type + "|" + item.Scope + "|" + strconv.Itoa(item.Version) +
+			"|" + item.Checksum + "|" + item.RolloutMode + "|" + item.RolloutSummary + "\n")
+	}
+	if signature.String() == w.configAck {
+		return
+	}
+	sum := sha256.Sum256([]byte("config-ack|" + w.client.RegionID + "|" + signature.String()))
+	key := "config-ack-" + hex.EncodeToString(sum[:12])
+	if err := w.client.AckConfigs(ctx, ConfigAckRequest{Items: items}, key); err != nil {
+		w.logger.Printf("config ack failed: %v", err)
+		return
+	}
+	w.configAck = signature.String()
+	if err := w.persistState(w.acked); err != nil {
+		w.logger.Printf("persist config ack state failed: %v", err)
+	}
+}
+
+func cloneInt(value *int) *int {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
+}
+
+// StableConfigBucket 以配置 ID 与设备/设备组摘要做稳定分桶（0-99），重复同步结果一致。
+func StableConfigBucket(configID, subject string) int {
+	digest := sha256.Sum256([]byte(strings.TrimSpace(configID) + "|" + strings.TrimSpace(subject)))
+	return int(binary.BigEndian.Uint64(digest[:8]) % 100)
+}
+
+// ConfigRolloutAllows 判断配置灰度/增量比例是否覆盖给定设备或设备组摘要（FR-GOV-05）。
+func ConfigRolloutAllows(mode string, percent *int, configID, subject string) bool {
+	normalized := strings.ToUpper(strings.TrimSpace(mode))
+	if normalized != "CANARY" && normalized != "INCREMENTAL" {
+		return true
+	}
+	if percent == nil || *percent <= 0 {
+		return false
+	}
+	if *percent >= 100 {
+		return true
+	}
+	if strings.TrimSpace(subject) == "" {
+		return false
+	}
+	return StableConfigBucket(configID, subject) < *percent
+}
+
+func configScopeGroup(scope string) (string, bool) {
+	const prefix = "device-group:"
+	trimmed := strings.TrimSpace(scope)
+	if len(trimmed) <= len(prefix) || !strings.EqualFold(trimmed[:len(prefix)], prefix) {
+		return "", false
+	}
+	group := strings.TrimSpace(trimmed[len(prefix):])
+	if group == "" || group == "*" {
+		return "", false
+	}
+	return group, true
+}
+
+func configRolloutSummary(mode string, percent *int, configID, scope string) string {
+	normalized := strings.ToUpper(strings.TrimSpace(mode))
+	if normalized != "CANARY" && normalized != "INCREMENTAL" {
+		return normalized
+	}
+	pct := 0
+	if percent != nil {
+		pct = *percent
+	}
+	if group, ok := configScopeGroup(scope); ok {
+		bucket := StableConfigBucket(configID, "group:"+group)
+		selected := pct >= 100 || (pct > 0 && bucket < pct)
+		return fmt.Sprintf("%s:%d%%;scope=device-group:%s;bucket=%d;selected=%t",
+			normalized, pct, group, bucket, selected)
+	}
+	return fmt.Sprintf("%s:%d%%;bucketing=device", normalized, pct)
+}
+
+func configGloballyEffective(item appliedConfigState) bool {
+	mode := strings.ToUpper(strings.TrimSpace(item.RolloutMode))
+	if mode != "CANARY" && mode != "INCREMENTAL" {
+		return true
+	}
+	if item.CanaryPercent == nil {
+		return false
+	}
+	if *item.CanaryPercent >= 100 {
+		return true
+	}
+	_, groupScoped := configScopeGroup(item.Scope)
+	return groupScoped
+}
+
+// EffectiveConfigState 是面向设备解析的配置视图（FR-GOV-05）。仅包含作用域匹配且稳定分桶命中的配置。
+type EffectiveConfigState struct {
+	ConfigID       string          `json:"configId"`
+	Type           string          `json:"type"`
+	Scope          string          `json:"scope"`
+	Version        int             `json:"version"`
+	Checksum       string          `json:"checksum"`
+	ContentRef     string          `json:"contentRef"`
+	RolloutMode    string          `json:"rolloutMode,omitempty"`
+	CanaryPercent  *int            `json:"canaryPercent,omitempty"`
+	RolloutSummary string          `json:"rolloutSummary,omitempty"`
+	Content        json.RawMessage `json:"content"`
+	AppliedAt      time.Time       `json:"appliedAt"`
+}
+
+// EffectiveConfigsForDevice 按设备/设备组解析当前实际生效的配置版本；灰度/增量按稳定分桶判定。
+func (w *Worker) EffectiveConfigsForDevice(deviceIDHash, deviceGroup string) []EffectiveConfigState {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	keys := make([]string, 0, len(w.configs))
+	for key := range w.configs {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	deviceIDHash = strings.TrimSpace(deviceIDHash)
+	deviceGroup = strings.TrimSpace(deviceGroup)
+	items := make([]EffectiveConfigState, 0, len(keys))
+	for _, key := range keys {
+		item := w.configs[key]
+		subject := "device:" + deviceIDHash
+		if group, groupScoped := configScopeGroup(item.Scope); groupScoped {
+			if deviceGroup != "" && !strings.EqualFold(group, deviceGroup) {
+				continue
+			}
+			subject = "group:" + group
+		}
+		if !ConfigRolloutAllows(item.RolloutMode, item.CanaryPercent, item.ConfigID, subject) {
+			continue
+		}
+		items = append(items, EffectiveConfigState{
+			ConfigID: item.ConfigID, Type: item.Type, Scope: item.Scope,
+			Version: item.Version, Checksum: item.Checksum, ContentRef: item.ContentRef,
+			RolloutMode: item.RolloutMode, CanaryPercent: cloneInt(item.CanaryPercent),
+			RolloutSummary: item.RolloutSummary,
+			Content:        append(json.RawMessage(nil), item.RawContent...),
+			AppliedAt:      item.AppliedAt,
+		})
+	}
+	return items
 }
 
 func (w *Worker) reportRejection(ctx context.Context, rejection Rejection) {
@@ -673,7 +864,8 @@ func (w *Worker) persistActual(now time.Time) error {
 		snapshot.Configs = append(snapshot.Configs, actualConfigSnapshot{
 			ConfigID: item.ConfigID, Type: item.Type, Scope: item.Scope,
 			Version: item.Version, Checksum: item.Checksum, ContentRef: item.ContentRef,
-			RolloutMode: item.RolloutMode,
+			RolloutMode: item.RolloutMode, CanaryPercent: cloneInt(item.CanaryPercent),
+			RolloutSummary: item.RolloutSummary,
 		})
 	}
 	var checksumBuilder strings.Builder
@@ -731,6 +923,7 @@ func (w *Worker) loadState() error {
 	if state.Configs != nil {
 		w.configs = state.Configs
 	}
+	w.configAck = state.ConfigAck
 	return nil
 }
 
@@ -812,20 +1005,51 @@ func (w *Worker) resolveConfigs(
 		if rolloutMode == "" {
 			rolloutMode = "FULL"
 		}
+		canary := cloneInt(item.CanaryPercent)
+		if rolloutMode == "CANARY" || rolloutMode == "INCREMENTAL" {
+			if canary == nil || *canary < 1 || *canary > 100 {
+				w.logger.Printf("config sync reject type=%s scope=%s version=%d reason=canaryPercent invalid",
+					item.Type, item.Scope, item.Version)
+				w.reportRejection(ctx, Rejection{
+					Kind: RejectionKindConfigSync, ResourceID: key,
+					Version: int64(item.Version), Reason: "canaryPercent 必须在 1-100 之间", At: now,
+				})
+				if hasExisting {
+					next[key] = existing
+				}
+				continue
+			}
+		} else if canary != nil {
+			w.logger.Printf("config sync reject type=%s scope=%s version=%d reason=canaryPercent not applicable",
+				item.Type, item.Scope, item.Version)
+			w.reportRejection(ctx, Rejection{
+				Kind: RejectionKindConfigSync, ResourceID: key,
+				Version: int64(item.Version), Reason: "canaryPercent 仅适用于 CANARY 或 INCREMENTAL", At: now,
+			})
+			if hasExisting {
+				next[key] = existing
+			}
+			continue
+		}
+		if group, groupScoped := configScopeGroup(item.Scope); groupScoped {
+			if !ConfigRolloutAllows(rolloutMode, canary, item.ConfigID, "group:"+group) {
+				// 设备组级灰度未命中：保留原已生效版本，灰度摘要留待选中后回报。
+				if hasExisting {
+					next[key] = existing
+				}
+				continue
+			}
+		}
 		appliedAt := now
 		if hasExisting && existing.Version == item.Version && existing.Checksum == item.Checksum {
 			appliedAt = existing.AppliedAt
-		}
-		var canary *int
-		if item.CanaryPercent != nil {
-			value := *item.CanaryPercent
-			canary = &value
 		}
 		next[key] = appliedConfigState{
 			ConfigID: item.ConfigID, Type: item.Type, Scope: item.Scope,
 			Version: item.Version, Checksum: strings.ToLower(strings.TrimSpace(item.Checksum)),
 			ContentRef: item.ContentRef, RolloutMode: rolloutMode, CanaryPercent: canary,
-			EffectiveFrom: cloneTime(item.EffectiveFrom), EffectiveUntil: cloneTime(item.EffectiveUntil),
+			RolloutSummary: configRolloutSummary(rolloutMode, canary, item.ConfigID, item.Scope),
+			EffectiveFrom:  cloneTime(item.EffectiveFrom), EffectiveUntil: cloneTime(item.EffectiveUntil),
 			RawContent: rawContent, AppliedAt: appliedAt,
 		}
 	}
@@ -931,7 +1155,7 @@ func toDetectionPolicy(desired DesiredPolicy) detection.Policy {
 func (w *Worker) persistState(acked map[string]ackState) error {
 	state := persistedState{
 		Version: stateVersion, Applied: w.applied, Previous: w.previous, Acked: acked,
-		Policies: w.policies, Configs: w.configs,
+		Policies: w.policies, Configs: w.configs, ConfigAck: w.configAck,
 	}
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {

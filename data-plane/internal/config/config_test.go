@@ -565,6 +565,21 @@ func TestLoadAuditArchiveS3Config(t *testing.T) {
 	}
 }
 
+func TestLoadAuditArchiveS3SecureDefaults(t *testing.T) {
+	for _, key := range []string{
+		"AUDIT_ARCHIVE_S3_OBJECT_LOCK_MODE",
+		"AUDIT_ARCHIVE_S3_BYPASS_GOVERNANCE",
+	} {
+		t.Setenv(key, "")
+	}
+	archive := Load().AuditArchive
+	// NFR-SEC-03 / G-17：默认不得降级为可绕过的 GOVERNANCE 锁定。
+	if archive.S3ObjectLockMode != "COMPLIANCE" || archive.S3BypassGovernance {
+		t.Fatalf("unexpected insecure WORM defaults: mode=%q bypass=%v",
+			archive.S3ObjectLockMode, archive.S3BypassGovernance)
+	}
+}
+
 func TestLoadListsCacheConfig(t *testing.T) {
 	t.Setenv("LISTS_CACHE_SIZE", "32")
 	t.Setenv("LISTS_REDIS_ADDR", "redis:6379")
@@ -622,6 +637,9 @@ func TestLoadAdmissionLiveConfig(t *testing.T) {
 	t.Setenv("ADMISSION_DHCP_GATEWAY_URL", "https://dhcp-gw.internal")
 	t.Setenv("ADMISSION_GATEWAY_SECRET", "")
 	t.Setenv("ADMISSION_GATEWAY_SECRET_FILE", "/run/secrets/admission_gateway")
+	t.Setenv("ADMISSION_NAC_URL", "https://nac.internal")
+	t.Setenv("ADMISSION_NAC_TOKEN", "")
+	t.Setenv("ADMISSION_NAC_TOKEN_FILE", "/run/secrets/admission_nac_token")
 	t.Setenv("ADMISSION_RADIUS_SECRET", "radius-secret")
 	t.Setenv("ADMISSION_TIMEOUT", "3s")
 	t.Setenv("ADMISSION_ATTEMPTS", "5")
@@ -632,6 +650,8 @@ func TestLoadAdmissionLiveConfig(t *testing.T) {
 		admission.CoATarget != "nas.internal:3799" ||
 		admission.DHCPGatewayURL != "https://dhcp-gw.internal" ||
 		admission.GatewaySecretFile != "/run/secrets/admission_gateway" ||
+		admission.NACURL != "https://nac.internal" ||
+		admission.NACTokenFile != "/run/secrets/admission_nac_token" ||
 		admission.RadiusSecret != "radius-secret" ||
 		admission.Timeout != 3*time.Second || admission.Attempts != 5 {
 		t.Fatalf("unexpected admission live config: %+v", admission)
@@ -664,6 +684,34 @@ func TestLoadEnforcementCircuitConfig(t *testing.T) {
 	if cfg.Enforcement.CircuitFailureThreshold != 3 ||
 		cfg.Enforcement.CircuitOpenTimeout != 45*time.Second {
 		t.Fatalf("unexpected enforcement circuit config: %+v", cfg.Enforcement)
+	}
+}
+
+func TestLoadBehaviorBaselineDefaultsAndTimeoutFR_AI_03(t *testing.T) {
+	for _, key := range []string{
+		"BEHAVIOR_BASELINE_URL", "BEHAVIOR_MODEL_NAME", "BEHAVIOR_TIMEOUT",
+		"BEHAVIOR_BATCH_SIZE", "BEHAVIOR_FLUSH_INTERVAL", "BEHAVIOR_MAX_BUFFERED_EVENTS",
+		"AUTO_BLOCK_BEHAVIOR_ANOMALY",
+	} {
+		t.Setenv(key, "")
+	}
+	defaults := Load()
+	if defaults.Behavior.URL != "" || defaults.Behavior.ModelName != "behavior-baseline" ||
+		defaults.Behavior.Timeout != 100*time.Millisecond {
+		t.Fatalf("unexpected behavior defaults: %+v", defaults.Behavior)
+	}
+	if defaults.AutoBlock.BehaviorAnomaly {
+		t.Fatalf("行为异常自动拉黑必须默认关闭（FR-AI-04）")
+	}
+
+	// G-09/FR-AI-03：部署清单启用行为模型后仍须保持 100ms 超时与默认仅告警。
+	t.Setenv("BEHAVIOR_BASELINE_URL", "http://tcgp-algorithm:8082")
+	t.Setenv("BEHAVIOR_TIMEOUT", "100ms")
+	configured := Load()
+	if configured.Behavior.URL != "http://tcgp-algorithm:8082" ||
+		configured.Behavior.Timeout != 100*time.Millisecond ||
+		configured.AutoBlock.BehaviorAnomaly {
+		t.Fatalf("unexpected configured behavior: %+v autoBlock=%v", configured.Behavior, configured.AutoBlock.BehaviorAnomaly)
 	}
 }
 

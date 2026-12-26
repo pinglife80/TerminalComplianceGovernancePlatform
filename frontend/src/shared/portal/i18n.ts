@@ -111,6 +111,21 @@ const ZH_CN: Record<string, string> = {
   "portal.copyKey.login.subtitle": "登录页说明",
   "portal.copyKey.login.button": "登录按钮",
   "portal.copyKey.notice.banner": "顶部提示条",
+  "portal.notificationTemplates": "通知模板覆盖（留空使用内置模板）",
+  "portal.glossary": "术语表覆盖（留空使用内置术语）",
+  "portal.saveDraft": "保存草稿",
+  "portal.preview": "预览修改",
+  "portal.draftSaved": "草稿已保存并写入 portal.config.draft 审计。",
+  "portal.previewResult": "预览变更字段：",
+  "portal.previewEmpty": "与当前生效配置无差异。",
+  "portal.versions": "配置版本历史",
+  "portal.publish": "发布",
+  "portal.rollback": "回滚",
+  "portal.published": "草稿已发布并写入 portal.config.publish 审计。",
+  "portal.rolledBack": "已回滚并写入 portal.config.rollback 审计。",
+  "portal.versionStatus.DRAFT": "草稿",
+  "portal.versionStatus.PUBLISHED": "已发布",
+  "portal.versionStatus.SUPERSEDED": "历史版本",
 };
 
 const EN_US: Record<string, string> = {
@@ -205,6 +220,21 @@ const EN_US: Record<string, string> = {
   "portal.copyKey.login.subtitle": "Login subtitle",
   "portal.copyKey.login.button": "Login button",
   "portal.copyKey.notice.banner": "Top notice",
+  "portal.notificationTemplates": "Notification template overrides (empty uses built-in)",
+  "portal.glossary": "Glossary overrides (empty uses built-in)",
+  "portal.saveDraft": "Save draft",
+  "portal.preview": "Preview changes",
+  "portal.draftSaved": "Draft saved with portal.config.draft audit.",
+  "portal.previewResult": "Preview changed fields:",
+  "portal.previewEmpty": "No differences from the active config.",
+  "portal.versions": "Config version history",
+  "portal.publish": "Publish",
+  "portal.rollback": "Rollback",
+  "portal.published": "Draft published with portal.config.publish audit.",
+  "portal.rolledBack": "Rolled back with portal.config.rollback audit.",
+  "portal.versionStatus.DRAFT": "Draft",
+  "portal.versionStatus.PUBLISHED": "Published",
+  "portal.versionStatus.SUPERSEDED": "History",
 };
 
 export const MESSAGES: Record<PortalLocale, Record<string, string>> = {

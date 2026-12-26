@@ -6,7 +6,7 @@ import java.util.Base64;
 import java.util.UUID;
 
 /**
- * 审计组合查询条件：数据域 + 时间 + 用户 + 动作 + 资源，分页返回。
+ * 审计组合查询条件：数据域 + 时间 + 用户 + 动作 + 资源 + 决策结果 + 模糊关键字，分页返回。
  */
 public record AuditQuery(
         UUID tenantId,
@@ -16,6 +16,8 @@ public record AuditQuery(
         String actor,
         String action,
         String resource,
+        String decision,
+        String keyword,
         int page,
         int pageSize,
         String cursor,
@@ -33,7 +35,22 @@ public record AuditQuery(
             String resource,
             int page,
             int pageSize) {
-        this(tenantId, regionId, from, to, actor, action, resource, page, pageSize, null, 0);
+        this(tenantId, regionId, from, to, actor, action, resource, null, null, page, pageSize, null, 0);
+    }
+
+    public AuditQuery(
+            UUID tenantId,
+            UUID regionId,
+            Instant from,
+            Instant to,
+            String actor,
+            String action,
+            String resource,
+            int page,
+            int pageSize,
+            String cursor,
+            int limit) {
+        this(tenantId, regionId, from, to, actor, action, resource, null, null, page, pageSize, cursor, limit);
     }
 
     public AuditQuery {

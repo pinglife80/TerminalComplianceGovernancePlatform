@@ -18,6 +18,24 @@ const (
 	simFaultCmdRejected = "COMMAND_REJECTED"
 )
 
+// NAC 抽象 802.1X/MAB/Portal 认证器（NAC/交换机）会话操作；
+// simulator 模式使用本地替身，live 模式必须由外部 NAC 适配实现，不允许回退模拟器。
+type NAC interface {
+	Authenticate(ctx context.Context, scope Scope, method AccessMethod, deviceHash, nasID string) (Session, error)
+	MoveVLAN(ctx context.Context, scope Scope, deviceHash, vlan string) (Session, error)
+	Disconnect(ctx context.Context, scope Scope, deviceHash string) (Session, error)
+	Restore(scope Scope, snapshot Session) error
+	GetActual(scope Scope, deviceHash string) (Session, bool, error)
+	GetReadback(scope Scope, deviceHash string) (Session, bool, error)
+	FindBySessionID(scope Scope, sessionID string) (Session, bool)
+	ActiveCount(scope Scope) int
+	SetReadbackDrift(deviceHash string, enabled bool)
+	ExportState() nacPersistedState
+	ImportState(state nacPersistedState)
+}
+
+var _ NAC = (*NACSimulator)(nil)
+
 // NACSimulator 是 802.1X/MAB/Portal 认证器（NAC/交换机）测试替身：
 // 维护会话认证方式、VLAN 与状态，支持故障注入、回读漂移与回读查询。
 type NACSimulator struct {

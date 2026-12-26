@@ -245,6 +245,17 @@ func TestS3WORMConfigValidation(t *testing.T) {
 	if store.bypass {
 		t.Fatal("COMPLIANCE mode must not send bypass governance header")
 	}
+	// NFR-SEC-03 / G-17：默认配置必须为 COMPLIANCE 且不允许绕过锁定。
+	config = valid
+	config.BypassGovernanceRetention = true
+	store, err = NewS3WORMStore(config)
+	if err != nil {
+		t.Fatalf("NewS3WORMStore default: %v", err)
+	}
+	if store.lockMode != S3ObjectLockModeCompliance || store.bypass {
+		t.Fatalf("default WORM config must be COMPLIANCE without bypass, got mode=%q bypass=%v",
+			store.lockMode, store.bypass)
+	}
 }
 
 func TestS3WORMPutGetIdempotentAndDelete(t *testing.T) {

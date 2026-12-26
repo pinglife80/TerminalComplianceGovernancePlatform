@@ -78,6 +78,30 @@ class DataPlaneClientTest {
     }
 
     @Test
+    void forwardsDeviceGroupsHeaderAndExplicitFilter_FR_GOV_01() {
+        server.expect(requestTo(
+                        "http://data-plane/api/v1/devices?page=1&pageSize=20&deviceGroup=office"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Device-Groups", "lab,office"))
+                .andRespond(withSuccess(
+                        "{\"items\":[],\"page\":1,\"pageSize\":20,\"total\":0}",
+                        MediaType.APPLICATION_JSON));
+        TenantContext restricted = new TenantContext(
+                TENANT_ID,
+                REGION_ID,
+                "alice",
+                Set.of(Role.VIEWER),
+                "req-1",
+                null,
+                null,
+                Set.of("office", "lab"));
+
+        client.listDevices(restricted, TENANT_ID, REGION_ID, 1, 20, null, null, "office");
+
+        server.verify();
+    }
+
+    @Test
     void mapsUpstreamFailureToBadGateway() {
         server.expect(requestTo(
                         "http://data-plane/api/v1/actions?page=1&pageSize=20"))

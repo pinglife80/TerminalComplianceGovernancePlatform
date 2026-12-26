@@ -87,7 +87,8 @@ func NewS3WORMStore(config S3Config) (*S3WORMStore, error) {
 	}
 	lockMode := strings.ToUpper(strings.TrimSpace(config.ObjectLockMode))
 	if lockMode == "" {
-		lockMode = S3ObjectLockModeGovernance
+		// 默认 COMPLIANCE，避免默认配置可绕过 WORM 保留期。
+		lockMode = S3ObjectLockModeCompliance
 	}
 	if lockMode != S3ObjectLockModeGovernance && lockMode != S3ObjectLockModeCompliance {
 		return nil, fmt.Errorf("%w: unsupported s3 object lock mode %q", ErrInvalidConfig, config.ObjectLockMode)

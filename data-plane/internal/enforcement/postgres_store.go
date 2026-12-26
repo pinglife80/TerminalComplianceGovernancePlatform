@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -72,13 +73,13 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 			require_approval, approval_state, required_approvals,
 			approval_expires_at, approval_requested_at, approved_by, approved_at,
 			approval_note, effective_from, effective_until, expired_at,
-			device_id_hash_previous, rule_id
+			device_id_hash_previous, rule_id, device_group
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $1, $9, 'orchestrator',
 			$10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, NULLIF($18, ''),
 			$19, $20, $21,
 			$22, $23, $24, $25, $26, NULLIF($27, ''), $28, NULLIF($29, ''),
-			$30, $31, $32, $33, NULLIF($34, '')
+			$30, $31, $32, $33, NULLIF($34, ''), $35
 		)
 		ON CONFLICT (tenant_id, region_id, command_id) DO NOTHING
 		RETURNING `+commandSelectColumns,
@@ -92,7 +93,8 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 		timePointer(approval.ExpiresAt), timePointer(approval.RequestedAt),
 		approval.ApprovedBy, timePointer(approval.ApprovedAt), approval.Note,
 		timePointer(approval.EffectiveFrom), timePointer(approval.EffectiveUntil),
-		timePointer(approval.ExpiredAt), previousDeviceHash, command.Action.RuleID)
+		timePointer(approval.ExpiredAt), previousDeviceHash, command.Action.RuleID,
+		normalizeActionDeviceGroup(command.Action.DeviceGroup))
 	created, err := scanCommand(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, getErr := getCommandTx(ctx, tx, CommandScope{TenantID: command.Action.TenantID, RegionID: command.Action.RegionID}, command.Action.CommandID)
@@ -111,6 +113,17 @@ func (s *PostgresCommandStore) Create(ctx context.Context, command Command) (Com
 		return Command{}, false, fmt.Errorf("enforcement: commit command: %w", err)
 	}
 	return created, true, nil
+}
+
+func normalizeActionDeviceGroup(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "default"
+	}
+	if len(trimmed) > 64 {
+		return trimmed[:64]
+	}
+	return trimmed
 }
 
 // HasRecentAction 查询同租户/区域、同设备与规则在冷却窗口内是否存在其他动作。
@@ -545,7 +558,7 @@ const commandSelectColumns = `id, action_id, tenant_id, region_id, encode(device
 	COALESCE(lease_owner, ''), lease_until, attempt_started_at, attempt_finished_at,
 	require_approval, approval_state, required_approvals, approval_expires_at,
 	approval_requested_at, COALESCE(approved_by, ''), approved_at, COALESCE(approval_note, ''),
-	effective_from, effective_until, expired_at, version, COALESCE(rule_id, '')`
+	effective_from, effective_until, expired_at, version, COALESCE(rule_id, ''), COALESCE(device_group, 'default')`
 
 func qualifiedCommandColumns(alias string) string {
 	return `target.id, target.action_id, target.tenant_id, target.region_id, encode(target.device_id_hash, 'hex'),
@@ -555,7 +568,8 @@ func qualifiedCommandColumns(alias string) string {
 	COALESCE(target.lease_owner, ''), target.lease_until, target.attempt_started_at, target.attempt_finished_at,
 	target.require_approval, target.approval_state, target.required_approvals, target.approval_expires_at,
 	target.approval_requested_at, COALESCE(target.approved_by, ''), target.approved_at, COALESCE(target.approval_note, ''),
-	target.effective_from, target.effective_until, target.expired_at, target.version, COALESCE(target.rule_id, '')`
+	target.effective_from, target.effective_until, target.expired_at, target.version, COALESCE(target.rule_id, ''),
+	COALESCE(target.device_group, 'default')`
 }
 
 func getCommandTx(ctx context.Context, tx pgx.Tx, scope CommandScope, commandID string) (Command, error) {
@@ -584,7 +598,8 @@ func scanCommand(row pgx.Row) (Command, error) {
 		&nextAttempt, &command.LeaseOwner, &leaseUntil, &started, &finished,
 		&command.Approval.Required, &approvalState, &requiredApprovals, &approvalExpiresAt,
 		&approvalRequestedAt, &command.Approval.ApprovedBy, &approvedAt, &command.Approval.Note,
-		&effectiveFrom, &effectiveUntil, &expiredAt, &command.Version, &command.Action.RuleID)
+		&effectiveFrom, &effectiveUntil, &expiredAt, &command.Version, &command.Action.RuleID,
+		&command.DeviceGroup)
 	if err != nil {
 		return Command{}, err
 	}

@@ -146,6 +146,8 @@ export default function AuditQueryPage() {
   const actor = searchParams.get("actor") ?? undefined;
   const action = searchParams.get("action") ?? undefined;
   const resource = searchParams.get("resource") ?? undefined;
+  const decision = searchParams.get("decision") ?? undefined;
+  const keyword = searchParams.get("keyword") ?? undefined;
   const traceId = searchParams.get("traceId") ?? undefined;
   const deviceIdHash = searchParams.get("deviceIdHash") ?? undefined;
   const page = Number(searchParams.get("page") ?? "1") || 1;
@@ -206,6 +208,8 @@ export default function AuditQueryPage() {
       actor,
       action,
       resource,
+      decision,
+      keyword,
       traceId,
       deviceIdHash,
       page,
@@ -220,6 +224,8 @@ export default function AuditQueryPage() {
         actor,
         action,
         resource,
+        decision,
+        keyword,
         traceId,
         deviceIdHash,
         page,
@@ -323,6 +329,8 @@ export default function AuditQueryPage() {
         actor,
         action,
         resource,
+        decision,
+        keyword,
       }),
     onSuccess: (outcome) => {
       setArchiveError(null);
@@ -423,7 +431,9 @@ export default function AuditQueryPage() {
     },
   ];
 
-  const hasFilter = Boolean(from || to || actor || action || resource || traceId || deviceIdHash);
+  const hasFilter = Boolean(
+    from || to || actor || action || resource || decision || keyword || traceId || deviceIdHash,
+  );
   const chain = chainQuery.data;
   const archiveVerify: AuditArchiveVerifyResult | undefined = archiveVerifyQuery.data;
   const archives = archivesQuery.data?.items ?? [];
@@ -648,6 +658,28 @@ export default function AuditQueryPage() {
               style={{ width: 200 }}
               value={resource ?? ""}
               onChange={(event) => updateParam("resource", event.target.value || undefined)}
+            />,
+          )}
+          {filterField(
+            tr("决策 / 结果"),
+            <Input
+              aria-label={tr("按决策筛选")}
+              placeholder={tr("如 FAIL / ALLOW / DENY")}
+              allowClear
+              style={{ width: 160 }}
+              value={decision ?? ""}
+              onChange={(event) => updateParam("decision", event.target.value || undefined)}
+            />,
+          )}
+          {filterField(
+            tr("模糊关键字"),
+            <Input
+              aria-label={tr("按模糊关键字筛选")}
+              placeholder={tr("用户、动作、资源或摘要关键字")}
+              allowClear
+              style={{ width: 210 }}
+              value={keyword ?? ""}
+              onChange={(event) => updateParam("keyword", event.target.value || undefined)}
             />,
           )}
           {filterField(

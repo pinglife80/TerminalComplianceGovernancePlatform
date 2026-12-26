@@ -76,7 +76,8 @@ func buildTLSConfig(options TLSOptions) (*tls.Config, error) {
 	if options.CAFile == "" && options.ClientCertFile == "" && options.ClientKeyFile == "" {
 		return nil, nil
 	}
-	config := &tls.Config{MinVersion: tls.VersionTLS12}
+	// NFR-SEC-01 / G-11：外部链路最低 TLS 1.3，不再默认允许 TLS 1.2 降级。
+	config := &tls.Config{MinVersion: tls.VersionTLS13}
 	if options.CAFile != "" {
 		// lgtm[go/path-injection] CA 路径来自受信任的运维配置，不来自请求输入。
 		caPEM, err := os.ReadFile(options.CAFile)

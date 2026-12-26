@@ -122,6 +122,48 @@ describe("审计查询页", () => {
     ).toBe(true);
   });
 
+  it("支持按决策结果与模糊关键字组合筛选并透传导出", async () => {
+    const requested: string[] = [];
+    let exportBody: Record<string, unknown> | null = null;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/audit") {
+        requested.push(url.search);
+      }
+      if (url.pathname === "/api/v1/audit:export") {
+        exportBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      }
+      return defaultFetch(input, init);
+    });
+    renderPortal(["/audit"], "auditor");
+    await screen.findByText("哈希链校验");
+
+    fireEvent.change(screen.getByLabelText("按决策筛选"), {
+      target: { value: "FAIL" },
+    });
+    fireEvent.change(screen.getByLabelText("按模糊关键字筛选"), {
+      target: { value: "rule:R-K1" },
+    });
+
+    await vi.waitFor(() => {
+      expect(
+        requested.some(
+          (search) => search.includes("decision=FAIL") && search.includes("keyword=rule%3AR-K1"),
+        ),
+      ).toBe(true);
+    });
+
+    fireEvent.change(screen.getByLabelText("导出审批编号"), {
+      target: { value: "CHG-2026-099" },
+    });
+    fireEvent.change(screen.getByLabelText("导出用途"), {
+      target: { value: "监管核查" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "导出审计" }));
+    expect(await screen.findByText(/审计已导出：exportId exp-audit-001/)).toBeInTheDocument();
+    expect(exportBody).toMatchObject({ decision: "FAIL", keyword: "rule:R-K1" });
+  });
+
   it("审计员可查看归档与删除证明，并经审批导出审计记录", async () => {
     renderPortal(["/audit"], "auditor");
 

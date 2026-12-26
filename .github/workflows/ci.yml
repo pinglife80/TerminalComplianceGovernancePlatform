@@ -153,6 +153,9 @@ jobs:
           helm template tcgp-frontend deploy/helm/tcgp \
             -f deploy/helm/tcgp/values/center-frontend.yaml \
             --set image.digest="${digest}" > /dev/null
+          helm template tcgp-algorithm deploy/helm/tcgp \
+            -f deploy/helm/tcgp/values/region-algorithm.yaml \
+            --set image.digest="${digest}" > /dev/null
           helm template tcgp-staging-control deploy/helm/tcgp \
             -f deploy/helm/tcgp/values/center-control-plane.yaml \
             -f deploy/helm/tcgp/values/staging-control-plane.yaml \
@@ -177,6 +180,8 @@ jobs:
             CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
           python3 -m unittest scripts/release/test_release_scripts.py
           python3 -m unittest scripts/release/test_release_workflow.py
+          python3 -m unittest scripts/release/test_helm.py
+          python3 -m unittest scripts/release/test_algorithm_deploy.py
           python3 -m unittest scripts/release/test_compose_prod.py
           python3 -m unittest scripts/release/test_k3s_single.py
           python3 -m unittest scripts/release/test_observability.py

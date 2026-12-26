@@ -48,6 +48,7 @@ let alertMaintenanceWindows: Record<string, unknown>[] | null = null;
 let alertSuppressionRules: Record<string, unknown>[] | null = null;
 let ipPools: Record<string, unknown>[] | null = null;
 let portalConfigs: Map<string, Record<string, unknown>> | null = null;
+let portalVersions: Map<string, Record<string, unknown>[]> | null = null;
 
 afterEach(async () => {
   emergencyStopStatus = null;
@@ -55,6 +56,7 @@ afterEach(async () => {
   alertSuppressionRules = null;
   ipPools = null;
   portalConfigs = null;
+  portalVersions = null;
   try {
     window.localStorage.removeItem("tcgp.portal.locale");
     window.localStorage.removeItem("tcgp.portal.timezone");
@@ -1079,11 +1081,24 @@ function portalConfigFixture(
     defaultLocale: "zh-CN",
     timezone: "Asia/Shanghai",
     copy: {},
+    notificationTemplates: {},
+    glossary: {},
     version: 0,
     updatedBy: null,
     updatedAt: null,
     ...overrides,
   };
+}
+
+function portalVersionsFor(tenantId: string, regionId: string): Record<string, unknown>[] {
+  portalVersions ??= new Map<string, Record<string, unknown>[]>();
+  const key = `${tenantId}:${regionId}`;
+  let versions = portalVersions.get(key);
+  if (!versions) {
+    versions = [];
+    portalVersions.set(key, versions);
+  }
+  return versions;
 }
 
 function portalConfigFor(tenantId: string, regionId: string) {
@@ -1186,10 +1201,181 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       defaultLocale: body.defaultLocale,
       timezone: String(body.timezone ?? current.timezone),
       copy: (body.copy ?? {}) as Record<string, Record<string, string>>,
+      notificationTemplates: (body.notificationTemplates ?? {}) as Record<string, string>,
+      glossary: (body.glossary ?? {}) as Record<string, string>,
       version: Number(current.version ?? 0) + 1,
       updatedBy: "portal-demo",
       updatedAt: new Date().toISOString(),
     };
+    portalConfigs ??= new Map();
+    portalConfigs.set(`${tenantId}:${regionId}`, saved);
+    const versions = portalVersionsFor(tenantId, regionId);
+    versions.forEach((item) => {
+      if (item.status === "PUBLISHED") {
+        item.status = "SUPERSEDED";
+      }
+    });
+    versions.unshift({
+      tenantId,
+      regionId,
+      version: saved.version,
+      status: "PUBLISHED",
+      config: saved,
+      sourceVersion: null,
+      createdBy: "portal-demo",
+      createdAt: saved.updatedAt,
+      publishedBy: "portal-demo",
+      publishedAt: saved.updatedAt,
+    });
+    return json(saved);
+  }
+  if (url.pathname === "/api/v1/portal/config/versions" && method === "GET") {
+    return json(portalVersionsFor(tenantId, regionId));
+  }
+  if (url.pathname === "/api/v1/portal/config:draft" && method === "POST") {
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+      string,
+      unknown
+    >;
+    const current = portalConfigFor(tenantId, regionId);
+    const versions = portalVersionsFor(tenantId, regionId);
+    const nextVersion =
+      Math.max(
+        versions.reduce((max, item) => Math.max(max, Number(item.version ?? 0)), 0),
+        Number(current.version ?? 0),
+      ) + 1;
+    const configVersion = portalConfigFixture(tenantId, regionId, {
+      brandName: String(body.brandName ?? current.brandName),
+      logoText: String(body.logoText ?? current.logoText),
+      themePrimaryColor: String(body.themePrimaryColor ?? current.themePrimaryColor).toLowerCase(),
+      themeHeaderBg: String(body.themeHeaderBg ?? current.themeHeaderBg).toLowerCase(),
+      themeSiderBg: String(body.themeSiderBg ?? current.themeSiderBg).toLowerCase(),
+      defaultLocale: body.defaultLocale ?? current.defaultLocale,
+      timezone: String(body.timezone ?? current.timezone),
+      copy: (body.copy ?? {}) as Record<string, Record<string, string>>,
+      notificationTemplates: (body.notificationTemplates ?? {}) as Record<string, string>,
+      glossary: (body.glossary ?? {}) as Record<string, string>,
+      version: nextVersion,
+      updatedBy: "portal-demo",
+      updatedAt: new Date().toISOString(),
+    });
+    const draft = {
+      tenantId,
+      regionId,
+      version: nextVersion,
+      status: "DRAFT",
+      config: configVersion,
+      sourceVersion: null,
+      createdBy: "portal-demo",
+      createdAt: new Date().toISOString(),
+      publishedBy: null,
+      publishedAt: null,
+    };
+    versions.unshift(draft);
+    return json(draft);
+  }
+  if (url.pathname === "/api/v1/portal/config:preview" && method === "POST") {
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+      string,
+      unknown
+    >;
+    const current = portalConfigFor(tenantId, regionId);
+    const changedFields = ["brandName", "logoText", "themePrimaryColor", "themeHeaderBg", "themeSiderBg", "defaultLocale", "timezone", "copy", "notificationTemplates", "glossary"].filter(
+      (field) => JSON.stringify(body[field] ?? "") !== JSON.stringify(current[field] ?? {}),
+    );
+    return json({
+      config: portalConfigFixture(tenantId, regionId, {
+        ...current,
+        ...body,
+        version: Number(current.version ?? 0),
+      }),
+      changedFields,
+    });
+  }
+  const publishMatch = url.pathname.match(/^\/api\/v1\/portal\/config\/versions\/(\d+):publish$/);
+  if (publishMatch && method === "POST") {
+    const version = Number(publishMatch[1]);
+    const versions = portalVersionsFor(tenantId, regionId);
+    const draft = versions.find((item) => Number(item.version) === version);
+    if (!draft) {
+      return json(
+        {
+          code: "VAL_422",
+          message: "门户配置版本不存在",
+          details: [],
+          traceId: "mock-trace-val",
+          retryable: false,
+        },
+        422,
+      );
+    }
+    const saved = {
+      ...(draft.config as Record<string, unknown>),
+      version,
+      updatedBy: "portal-demo",
+      updatedAt: new Date().toISOString(),
+    };
+    draft.status = "PUBLISHED";
+    draft.publishedBy = "portal-demo";
+    draft.publishedAt = saved.updatedAt;
+    versions.forEach((item) => {
+      if (item !== draft && item.status === "PUBLISHED") {
+        item.status = "SUPERSEDED";
+      }
+    });
+    portalConfigs ??= new Map();
+    portalConfigs.set(`${tenantId}:${regionId}`, saved);
+    return json(saved);
+  }
+  if (url.pathname === "/api/v1/portal/config:rollback" && method === "POST") {
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+      string,
+      unknown
+    >;
+    const targetVersion = Number(body.targetVersion ?? 0);
+    const versions = portalVersionsFor(tenantId, regionId);
+    const target = versions.find((item) => Number(item.version) === targetVersion);
+    if (!target) {
+      return json(
+        {
+          code: "VAL_422",
+          message: "回滚目标版本不存在",
+          details: [],
+          traceId: "mock-trace-val",
+          retryable: false,
+        },
+        422,
+      );
+    }
+    const current = portalConfigFor(tenantId, regionId);
+    const nextVersion =
+      Math.max(
+        versions.reduce((max, item) => Math.max(max, Number(item.version ?? 0)), 0),
+        Number(current.version ?? 0),
+      ) + 1;
+    const saved = {
+      ...(target.config as Record<string, unknown>),
+      version: nextVersion,
+      updatedBy: "portal-demo",
+      updatedAt: new Date().toISOString(),
+    };
+    versions.forEach((item) => {
+      if (item.status === "PUBLISHED") {
+        item.status = "SUPERSEDED";
+      }
+    });
+    versions.unshift({
+      tenantId,
+      regionId,
+      version: nextVersion,
+      status: "PUBLISHED",
+      config: saved,
+      sourceVersion: targetVersion,
+      createdBy: "portal-demo",
+      createdAt: saved.updatedAt,
+      publishedBy: "portal-demo",
+      publishedAt: saved.updatedAt,
+    });
     portalConfigs ??= new Map();
     portalConfigs.set(`${tenantId}:${regionId}`, saved);
     return json(saved);

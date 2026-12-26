@@ -269,6 +269,10 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 		})
 	}
 	deviceType := truncateText(stringifyField(event.Fields["device.type"]), 32)
+	deviceGroup := truncateText(strings.TrimSpace(stringifyField(event.Fields["device.group"])), 64)
+	if deviceGroup == "" {
+		deviceGroup = "default"
+	}
 	confidence := event.Quality.Score
 	if classification != nil {
 		if classification.DeviceType != "" {
@@ -295,18 +299,20 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 				os_type = COALESCE(NULLIF($9, ''), os_type),
 				os_version = COALESCE(NULLIF($10, ''), os_version),
 				open_ports = COALESCE(NULLIF($11, '')::jsonb, open_ports),
+				device_group = COALESCE(NULLIF($12, ''), device_group),
 				status = 'ACTIVE', last_seen = $5,
 				updated_at = now(), updated_by = 'ingest-pipeline', version = version + 1
 			WHERE tenant_id = $1 AND region_id = $2 AND id = $6`,
 			s.tenantID, s.regionID, deviceType, confidence, seen, existingID,
-			profile.Vendor, profile.Model, profile.OSType, profile.OSVersion, profile.OpenPorts); err != nil {
+			profile.Vendor, profile.Model, profile.OSType, profile.OSVersion, profile.OpenPorts,
+			deviceGroup); err != nil {
 			return "", nil, fmt.Errorf("pipeline: refresh merged alias device: %w", err)
 		}
 		return existingID, bindings, nil
 	}
 	if found {
 		if err := s.updateFusedDevice(
-			ctx, tx, existingID, bindings, observation, deviceType, confidence, profile, seen); err != nil {
+			ctx, tx, existingID, bindings, observation, deviceType, confidence, profile, seen, deviceGroup); err != nil {
 			return "", nil, err
 		}
 		return existingID, bindings, nil
@@ -334,14 +340,14 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 			ip_cipher, ip_hmac, ip_hmac_previous, ip_score, ip_observed_at,
 			hostname_cipher, hostname_hmac, hostname_hmac_previous, hostname_score, hostname_observed_at,
 			device_type, confidence, vendor, model, os_type, os_version, open_ports,
-			status, first_seen, last_seen, created_by, updated_by
+			status, first_seen, last_seen, created_by, updated_by, device_group
 		) VALUES ($1, $2,
 			$3, $4, $5, $6, $7::timestamptz,
 			$8, $9, $10, $11, $12::timestamptz,
 			$13, $14, $15, $16, $17::timestamptz,
 			NULLIF($18, ''), $19, NULLIF($20, ''), NULLIF($21, ''), NULLIF($22, ''),
 			NULLIF($23, ''), NULLIF($24, '')::jsonb,
-			'ACTIVE', $25, $25, 'ingest-pipeline', 'ingest-pipeline')
+			'ACTIVE', $25, $25, 'ingest-pipeline', 'ingest-pipeline', $26)
 		ON CONFLICT (tenant_id, region_id, mac_hmac)
 			WHERE mac_hmac IS NOT NULL AND deleted_at IS NULL
 		DO NOTHING
@@ -351,13 +357,13 @@ func (s *PostgresEventSink) upsertDevice(ctx context.Context, tx pgx.Tx,
 		hostnameCipher, hostnameIndex.Active, nullableBytes(hostnameIndex.Previous),
 		hostnameScore, hostnameObserved,
 		deviceType, confidence, profile.Vendor, profile.Model, profile.OSType,
-		profile.OSVersion, profile.OpenPorts, seen).Scan(&deviceID)
+		profile.OSVersion, profile.OpenPorts, seen, deviceGroup).Scan(&deviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existingID, found, _, findErr := s.findDevice(ctx, tx, macHashes, deviceHashes,
 			derived.KeyType, ipIndex, hostnameIndex)
 		if findErr == nil && found {
 			if updateErr := s.updateFusedDevice(
-				ctx, tx, existingID, bindings, observation, deviceType, confidence, profile, seen); updateErr != nil {
+				ctx, tx, existingID, bindings, observation, deviceType, confidence, profile, seen, deviceGroup); updateErr != nil {
 				return "", nil, updateErr
 			}
 			return existingID, bindings, nil
@@ -389,6 +395,7 @@ func (s *PostgresEventSink) updateFusedDevice(
 	confidence float64,
 	profile deviceProfile,
 	seen time.Time,
+	deviceGroup string,
 ) error {
 	var current [3]currentBinding
 	if err := tx.QueryRow(ctx, `
@@ -452,6 +459,7 @@ func (s *PostgresEventSink) updateFusedDevice(
 			os_type = COALESCE(NULLIF($24, ''), os_type),
 			os_version = COALESCE(NULLIF($25, ''), os_version),
 			open_ports = COALESCE(NULLIF($26, '')::jsonb, open_ports),
+			device_group = COALESCE(NULLIF($27, ''), device_group),
 			status = 'ACTIVE', last_seen = $21,
 			updated_at = now(), updated_by = 'ingest-pipeline', version = device.version + 1
 		WHERE tenant_id = $1 AND region_id = $2 AND id = $3::uuid`,
@@ -460,7 +468,8 @@ func (s *PostgresEventSink) updateFusedDevice(
 		args[5], args[6], args[7], args[8], args[9],
 		args[10], args[11], args[12], args[13], args[14],
 		deviceType, confidence, seen,
-		profile.Vendor, profile.Model, profile.OSType, profile.OSVersion, profile.OpenPorts); err != nil {
+		profile.Vendor, profile.Model, profile.OSType, profile.OSVersion, profile.OpenPorts,
+		deviceGroup); err != nil {
 		return fmt.Errorf("pipeline: update fused existing device: %w", err)
 	}
 	return nil

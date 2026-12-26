@@ -308,7 +308,8 @@ func (a *EmailAdapter) Send(ctx context.Context, notification Notification) erro
 	}
 	defer func() { _ = client.Close() }()
 	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+		// NFR-SEC-01 / G-11：SMTP STARTTLS 最低 TLS 1.3。
+		if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS13}); err != nil {
 			return fmt.Errorf("alerting: email starttls failed: %w", err)
 		}
 	}

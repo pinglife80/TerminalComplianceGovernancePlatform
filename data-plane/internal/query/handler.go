@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -13,18 +14,71 @@ import (
 )
 
 const (
-	headerTenant = "X-Tenant-Id"
-	headerRegion = "X-Region-Id"
+	headerTenant       = "X-Tenant-Id"
+	headerRegion       = "X-Region-Id"
+	headerDeviceGroups = "X-Device-Groups"
 
 	codeContextRequired = "TENANT_CONTEXT_REQUIRED"
 	codeContextInvalid  = "TENANT_CONTEXT_INVALID"
 	codeInvalidArgument = "VAL_422"
+	codeForbidden       = "AUTHZ_403"
 	codeNotFound        = "RES_404"
 	codeInternal        = "DEP_503"
 	codeTimeout         = "TIMEOUT_504"
 
 	requestTimeout = 5 * time.Second
 )
+
+var deviceGroupPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func normalizeDeviceGroupFilter(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if trimmed == "*" || !deviceGroupPattern.MatchString(trimmed) {
+		return "", errors.New("deviceGroup 仅允许字母、数字、下划线、连字符（1-64 字符）")
+	}
+	return trimmed, nil
+}
+
+func parseDeviceGroupsHeader(raw string) ([]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	groups := make([]string, 0)
+	for _, item := range strings.Split(trimmed, ",") {
+		group := strings.TrimSpace(item)
+		if group == "" {
+			continue
+		}
+		if group == "*" {
+			return nil, nil
+		}
+		if !deviceGroupPattern.MatchString(group) {
+			return nil, errContextInvalid
+		}
+		groups = append(groups, group)
+	}
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	return groups, nil
+}
+
+func deviceGroupFilter(w http.ResponseWriter, r *http.Request, scope Scope) (string, bool) {
+	group, err := normalizeDeviceGroupFilter(r.URL.Query().Get("deviceGroup"))
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, err.Error())
+		return "", false
+	}
+	if group != "" && !scope.AllowsDeviceGroup(group) {
+		writeError(w, http.StatusForbidden, codeForbidden, "无权访问该设备组数据域")
+		return "", false
+	}
+	return group, true
+}
 
 // SensitiveReader 是授权后 L3 明文读取依赖。
 type SensitiveReader interface {
@@ -51,11 +105,16 @@ func NewDevicesHandler(lister Lister) http.Handler {
 			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "status 取值非法")
 			return
 		}
+		deviceGroup, ok := deviceGroupFilter(w, r, scope)
+		if !ok {
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 		page, err := lister.ListDevices(ctx, scope, paging, DeviceFilter{
-			Status:  status,
-			Keyword: r.URL.Query().Get("keyword"),
+			Status:      status,
+			Keyword:     r.URL.Query().Get("keyword"),
+			DeviceGroup: deviceGroup,
 		})
 		writePage(w, page, err)
 	})
@@ -106,6 +165,10 @@ func NewComplianceResultsHandler(lister Lister) http.Handler {
 				return
 			}
 		}
+		deviceGroup, ok := deviceGroupFilter(w, r, scope)
+		if !ok {
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 		page, err := lister.ListComplianceResults(ctx, scope, paging, ComplianceFilter{
@@ -113,6 +176,7 @@ func NewComplianceResultsHandler(lister Lister) http.Handler {
 			RiskLevel:     riskLevel,
 			DeviceIDHash:  r.URL.Query().Get("deviceIdHash"),
 			RuleID:        r.URL.Query().Get("ruleId"),
+			DeviceGroup:   deviceGroup,
 			StartTime:     startTime,
 			EndTime:       endTime,
 			FalsePositive: falsePositive,
@@ -143,6 +207,10 @@ func NewComplianceResultHandler(lister Lister) http.Handler {
 		result, err := lister.GetComplianceResult(ctx, scope, resultID)
 		if errors.Is(err, ErrNotFound) {
 			writeError(w, http.StatusNotFound, codeNotFound, "检测结果不存在")
+			return
+		}
+		if errors.Is(err, ErrForbidden) {
+			writeError(w, http.StatusForbidden, codeForbidden, "无权访问该设备组数据域")
 			return
 		}
 		if err != nil {
@@ -181,9 +249,16 @@ func NewActionsHandler(lister Lister) http.Handler {
 			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "state 取值非法")
 			return
 		}
+		deviceGroup, ok := deviceGroupFilter(w, r, scope)
+		if !ok {
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		page, err := lister.ListActions(ctx, scope, paging, ActionFilter{State: state})
+		page, err := lister.ListActions(ctx, scope, paging, ActionFilter{
+			State:       state,
+			DeviceGroup: deviceGroup,
+		})
 		writePage(w, page, err)
 	})
 }
@@ -215,6 +290,10 @@ func NewDeviceSensitiveHandler(reader SensitiveReader) http.Handler {
 		defer cancel()
 		sensitive, err := reader.DeviceSensitive(ctx, scope, deviceIDHash)
 		if err != nil {
+			if errors.Is(err, ErrForbidden) {
+				writeError(w, http.StatusForbidden, codeForbidden, "无权访问该设备组数据域")
+				return
+			}
 			if errors.Is(err, ErrNotFound) {
 				writeError(w, http.StatusNotFound, codeNotFound, "设备不存在")
 				return
@@ -277,6 +356,10 @@ func writePage[T any](w http.ResponseWriter, page Page[T], err error) {
 			writeError(w, http.StatusUnprocessableEntity, codeInvalidArgument, err.Error())
 			return
 		}
+		if errors.Is(err, ErrForbidden) {
+			writeError(w, http.StatusForbidden, codeForbidden, "无权访问该设备组数据域")
+			return
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			writeError(w, http.StatusGatewayTimeout, codeTimeout, "区域查询超时")
 			return
@@ -302,7 +385,11 @@ func scopeFromRequest(r *http.Request) (Scope, error) {
 	if !validUUID(tenantID) || !validUUID(regionID) {
 		return Scope{}, errContextInvalid
 	}
-	return Scope{TenantID: tenantID, RegionID: regionID}, nil
+	deviceGroups, err := parseDeviceGroupsHeader(r.Header.Get(headerDeviceGroups))
+	if err != nil {
+		return Scope{}, err
+	}
+	return Scope{TenantID: tenantID, RegionID: regionID, DeviceGroups: deviceGroups}, nil
 }
 
 func pagingFromRequest(r *http.Request) (Paging, error) {

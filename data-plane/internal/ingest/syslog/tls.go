@@ -34,7 +34,8 @@ func NewTLSConfig(certFile, keyFile, clientCAFile string) (*tls.Config, error) {
 		return nil, fmt.Errorf("syslog tls: load server certificate: %w", err)
 	}
 	config := &tls.Config{
-		MinVersion:   tls.VersionTLS12,
+		// NFR-SEC-01 / G-11：Syslog TLS 输入最低 TLS 1.3。
+		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{certificate},
 	}
 	if clientCAFile != "" {

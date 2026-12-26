@@ -63,7 +63,9 @@ type Action struct {
 	Target               string     `json:"target"`
 	RuleVersion          string     `json:"rule_version"`
 	// RuleID 仅用于区域内部处置持久化与报表规则维度聚合，不进入 action.command.v1 对外事件契约。
-	RuleID         string    `json:"-"`
+	RuleID string `json:"-"`
+	// DeviceGroup 仅用于区域内部 FR-GOV-01 设备组数据域归属，不进入 action.command.v1 对外事件契约。
+	DeviceGroup    string    `json:"-"`
 	RequestedAt    time.Time `json:"requested_at"`
 	IdempotencyKey string    `json:"idempotency_key"`
 	TraceID        string    `json:"trace_id,omitempty"`

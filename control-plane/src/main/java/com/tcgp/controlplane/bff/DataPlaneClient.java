@@ -171,6 +171,18 @@ public class DataPlaneClient {
             int pageSize,
             String status,
             String keyword) {
+        return listDevices(context, tenantId, regionId, page, pageSize, status, keyword, null);
+    }
+
+    public DataPlanePage<DeviceSummary> listDevices(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String status,
+            String keyword,
+            String deviceGroup) {
         return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/devices")
@@ -182,6 +194,7 @@ public class DataPlaneClient {
                     if (StringUtils.hasText(keyword)) {
                         builder.queryParam("keyword", keyword.trim());
                     }
+                    queryParam(builder, "deviceGroup", deviceGroup);
                     return builder.build();
                 })
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
@@ -213,6 +226,34 @@ public class DataPlaneClient {
             String ruleId,
             Instant startTime,
             Instant endTime) {
+        return listComplianceResults(
+                context,
+                tenantId,
+                regionId,
+                page,
+                pageSize,
+                verdict,
+                riskLevel,
+                deviceIdHash,
+                ruleId,
+                startTime,
+                endTime,
+                null);
+    }
+
+    public DataPlanePage<ComplianceResult> listComplianceResults(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String verdict,
+            String riskLevel,
+            String deviceIdHash,
+            String ruleId,
+            Instant startTime,
+            Instant endTime,
+            String deviceGroup) {
         return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/compliance-results")
@@ -222,6 +263,7 @@ public class DataPlaneClient {
                     queryParam(builder, "riskLevel", riskLevel);
                     queryParam(builder, "deviceIdHash", deviceIdHash);
                     queryParam(builder, "ruleId", ruleId);
+                    queryParam(builder, "deviceGroup", deviceGroup);
                     if (startTime != null) {
                         builder.queryParam("startTime", startTime);
                     }
@@ -364,6 +406,26 @@ public class DataPlaneClient {
                 .body(body)
                 .retrieve()
                 .body(FederationAggregate.class));
+    }
+
+    /**
+     * 区域联邦设备级脱敏下钻：查询下推到目标区域，仅返回脱敏字段，中心不落明细（FR-GOV-07）。
+     */
+    public FederationDevicePage queryFederationDevices(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Map<String, Object> body) {
+        Map<String, Object> payload = new LinkedHashMap<>(body);
+        payload.put("tenantId", tenantId.toString());
+        payload.put("regionId", regionId.toString());
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/federation/devices")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(payload)
+                .retrieve()
+                .body(FederationDevicePage.class));
     }
 
     public Map<String, Object> listLists(
@@ -604,6 +666,17 @@ public class DataPlaneClient {
             int page,
             int pageSize,
             String state) {
+        return listActions(context, tenantId, regionId, page, pageSize, state, null);
+    }
+
+    public DataPlanePage<ActionItem> listActions(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String state,
+            String deviceGroup) {
         return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/actions")
@@ -612,6 +685,7 @@ public class DataPlaneClient {
                     if (StringUtils.hasText(state)) {
                         builder.queryParam("state", state.trim());
                     }
+                    queryParam(builder, "deviceGroup", deviceGroup);
                     return builder.build();
                 })
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
@@ -657,6 +731,19 @@ public class DataPlaneClient {
             String state,
             String level,
             String source) {
+        return listAlerts(context, tenantId, regionId, page, pageSize, state, level, source, null);
+    }
+
+    public DataPlanePage<AlertItem> listAlerts(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String state,
+            String level,
+            String source,
+            String deviceGroup) {
         return execute(() -> clientFor(regionId).get()
                 .uri(builder -> {
                     builder.path("/api/v1/alerts")
@@ -665,6 +752,7 @@ public class DataPlaneClient {
                     queryParam(builder, "state", state);
                     queryParam(builder, "level", level);
                     queryParam(builder, "source", source);
+                    queryParam(builder, "deviceGroup", deviceGroup);
                     return builder.build();
                 })
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
@@ -1492,6 +1580,12 @@ public class DataPlaneClient {
         if (!roles.isEmpty()) {
             headers.set("X-Roles", roles);
         }
+        var deviceGroups = context.restrictedDeviceGroups();
+        if (!deviceGroups.isEmpty()) {
+            headers.set(
+                    "X-Device-Groups",
+                    deviceGroups.stream().sorted().collect(Collectors.joining(",")));
+        }
     }
 
     private static <T> T execute(Supplier<T> call) {
@@ -1556,7 +1650,25 @@ public class DataPlaneClient {
             String model,
             String osType,
             String osVersion,
-            List<Integer> openPorts) {
+            List<Integer> openPorts,
+            String deviceGroup) {
+
+        public DeviceSummary(
+                String deviceIdHash,
+                String hostnameMasked,
+                String ipMasked,
+                String status,
+                String riskLevel,
+                Instant lastSeenAt,
+                String deviceType,
+                String vendor,
+                String model,
+                String osType,
+                String osVersion,
+                List<Integer> openPorts) {
+            this(deviceIdHash, hostnameMasked, ipMasked, status, riskLevel, lastSeenAt,
+                    deviceType, vendor, model, osType, osVersion, openPorts, null);
+        }
 
         public DeviceSummary(
                 String deviceIdHash,
@@ -1566,7 +1678,7 @@ public class DataPlaneClient {
                 String riskLevel,
                 Instant lastSeenAt) {
             this(deviceIdHash, hostnameMasked, ipMasked, status, riskLevel, lastSeenAt,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
     }
 
@@ -1588,7 +1700,32 @@ public class DataPlaneClient {
             String falsePositiveMarkedBy,
             String falsePositiveReason,
             String falsePositiveCategory,
-            String falsePositiveReviewId) {
+            String falsePositiveReviewId,
+            String deviceGroup) {
+
+        public ComplianceResult(
+                String resultId,
+                String tenantId,
+                String regionId,
+                String deviceIdHash,
+                String verdict,
+                String riskLevel,
+                Double riskScore,
+                String ruleId,
+                String ruleVersion,
+                List<String> matchedEvidence,
+                Instant evaluatedAt,
+                Boolean falsePositive,
+                Instant falsePositiveMarkedAt,
+                String falsePositiveMarkedBy,
+                String falsePositiveReason,
+                String falsePositiveCategory,
+                String falsePositiveReviewId) {
+            this(resultId, tenantId, regionId, deviceIdHash, verdict, riskLevel, riskScore, ruleId,
+                    ruleVersion, matchedEvidence, evaluatedAt, falsePositive, falsePositiveMarkedAt,
+                    falsePositiveMarkedBy, falsePositiveReason, falsePositiveCategory,
+                    falsePositiveReviewId, null);
+        }
 
         public ComplianceResult(
                 String resultId,
@@ -1602,7 +1739,7 @@ public class DataPlaneClient {
                 List<String> matchedEvidence,
                 Instant evaluatedAt) {
             this(resultId, tenantId, regionId, deviceIdHash, verdict, riskLevel, null, ruleId,
-                    ruleVersion, matchedEvidence, evaluatedAt, Boolean.FALSE, null, null, null, null, null);
+                    ruleVersion, matchedEvidence, evaluatedAt, Boolean.FALSE, null, null, null, null, null, null);
         }
     }
 
@@ -1621,6 +1758,14 @@ public class DataPlaneClient {
             long unknown,
             List<RiskLevelCount> byRiskLevel,
             List<RuleAggregate> byRule) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record FederationDevicePage(
+            List<Map<String, Object>> items,
+            Integer page,
+            Integer pageSize,
+            Long total,
+            String nextCursor) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AlertItem(
@@ -1652,7 +1797,72 @@ public class DataPlaneClient {
             Instant createdAt,
             Instant updatedAt,
             int version,
-            List<AlertEventItem> events) {}
+            List<AlertEventItem> events,
+            String deviceGroup) {
+
+        public AlertItem(
+                String alertId,
+                String tenantId,
+                String regionId,
+                String source,
+                String kind,
+                String level,
+                String state,
+                String title,
+                String message,
+                String deviceIdHash,
+                String ruleId,
+                String commandId,
+                int occurrences,
+                String owner,
+                String acknowledgedBy,
+                Instant acknowledgedAt,
+                String escalatedBy,
+                Instant escalatedAt,
+                int escalationCount,
+                String resolvedBy,
+                Instant resolvedAt,
+                String closedBy,
+                Instant closedAt,
+                Instant firstSeenAt,
+                Instant lastSeenAt,
+                Instant createdAt,
+                Instant updatedAt,
+                int version,
+                List<AlertEventItem> events) {
+            this(
+                    alertId,
+                    tenantId,
+                    regionId,
+                    source,
+                    kind,
+                    level,
+                    state,
+                    title,
+                    message,
+                    deviceIdHash,
+                    ruleId,
+                    commandId,
+                    occurrences,
+                    owner,
+                    acknowledgedBy,
+                    acknowledgedAt,
+                    escalatedBy,
+                    escalatedAt,
+                    escalationCount,
+                    resolvedBy,
+                    resolvedAt,
+                    closedBy,
+                    closedAt,
+                    firstSeenAt,
+                    lastSeenAt,
+                    createdAt,
+                    updatedAt,
+                    version,
+                    events,
+                    null);
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AlertEventItem(
@@ -1688,7 +1898,58 @@ public class DataPlaneClient {
             String approvalNote,
             Instant effectiveFrom,
             Instant effectiveUntil,
-            List<ActionApprovalEntry> approvals) {}
+            List<ActionApprovalEntry> approvals,
+            String deviceGroup) {
+
+        public ActionItem(
+                String actionId,
+                String tenantId,
+                String regionId,
+                String deviceIdHash,
+                String actionType,
+                String target,
+                String state,
+                String commandId,
+                String ruleVersion,
+                String rollbackState,
+                Instant createdAt,
+                Instant updatedAt,
+                Boolean requireApproval,
+                String approvalState,
+                Integer requiredApprovals,
+                Instant approvalExpiresAt,
+                String approvedBy,
+                Instant approvedAt,
+                String approvalNote,
+                Instant effectiveFrom,
+                Instant effectiveUntil,
+                List<ActionApprovalEntry> approvals) {
+            this(
+                    actionId,
+                    tenantId,
+                    regionId,
+                    deviceIdHash,
+                    actionType,
+                    target,
+                    state,
+                    commandId,
+                    ruleVersion,
+                    rollbackState,
+                    createdAt,
+                    updatedAt,
+                    requireApproval,
+                    approvalState,
+                    requiredApprovals,
+                    approvalExpiresAt,
+                    approvedBy,
+                    approvedAt,
+                    approvalNote,
+                    effectiveFrom,
+                    effectiveUntil,
+                    approvals,
+                    null);
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ActionApprovalEntry(

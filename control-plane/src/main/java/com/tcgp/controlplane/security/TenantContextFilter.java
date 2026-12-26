@@ -48,6 +48,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     public static final String HEADER_REGION = "X-Region-Id";
     public static final String HEADER_USER = "X-User-Id";
     public static final String HEADER_ROLES = "X-Roles";
+    public static final String HEADER_DEVICE_GROUPS = "X-Device-Groups";
     public static final String HEADER_API_KEY = "X-Api-Key";
     public static final String HEADER_SESSION_ID = "X-Session-Id";
     public static final String HEADER_REQUEST_ID = "X-Request-Id";
@@ -64,6 +65,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     private static final Pattern TRACE_ID_PATTERN = Pattern.compile("[0-9a-f]{32}");
     private static final Pattern SPAN_ID_PATTERN = Pattern.compile("[0-9a-f]{16}");
     private static final Pattern ZERO_TRACE_ID_PATTERN = Pattern.compile("0{32}");
+    private static final Pattern DEVICE_GROUP_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
 
     private final ObjectMapper objectMapper;
     private final boolean trustedHeadersEnabled;
@@ -186,6 +188,28 @@ public class TenantContextFilter extends OncePerRequestFilter {
             }
         }
 
+        Set<String> deviceGroups = new LinkedHashSet<>();
+        String deviceGroupsRaw = firstNonBlank(request.getHeader(HEADER_DEVICE_GROUPS));
+        if (deviceGroupsRaw != null) {
+            for (String item : deviceGroupsRaw.split(",")) {
+                String candidate = item.trim();
+                if (candidate.isEmpty()) {
+                    continue;
+                }
+                if (!TenantContext.ALL_DEVICE_GROUPS.equals(candidate)
+                        && !DEVICE_GROUP_PATTERN.matcher(candidate).matches()) {
+                    reject(
+                            response,
+                            requestId,
+                            CODE_CONTEXT_INVALID,
+                            "设备组上下文格式非法",
+                            List.of(HEADER_DEVICE_GROUPS + " 仅允许字母、数字、下划线、连字符（1-64 字符）或 *"));
+                    return;
+                }
+                deviceGroups.add(candidate);
+            }
+        }
+
         String userId = firstNonBlank(request.getHeader(HEADER_USER));
         String sessionHeader = firstNonBlank(request.getHeader(HEADER_SESSION_ID));
         String sessionId = sessionHeader == null
@@ -198,7 +222,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 roles,
                 requestId,
                 firstNonBlank(request.getHeader(org.springframework.http.HttpHeaders.USER_AGENT)),
-                sessionId);
+                sessionId,
+                deviceGroups);
         proceed(filterChain, request, response, context, requestId);
     }
 
@@ -392,7 +417,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 session.identity().roles(),
                 requestId,
                 userAgent,
-                session.auditSessionId());
+                session.auditSessionId(),
+                session.identity().deviceGroups());
         if (session.identity().breakGlass()) {
             proceedBreakGlass(filterChain, request, response, context, requestId, session);
         } else {

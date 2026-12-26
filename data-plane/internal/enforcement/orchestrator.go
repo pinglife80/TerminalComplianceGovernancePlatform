@@ -8,6 +8,7 @@ import (
 	"fmt"
 	mathrand "math/rand/v2"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -750,12 +751,13 @@ func (o *Orchestrator) scope(commandID string) (CommandScope, bool) {
 func (o *Orchestrator) registeredScopes() []CommandScope {
 	o.scopesMu.RLock()
 	defer o.scopesMu.RUnlock()
-	unique := make(map[CommandScope]struct{})
+	unique := make(map[string]CommandScope)
 	for _, scope := range o.scopes {
-		unique[scope] = struct{}{}
+		key := scope.TenantID + "|" + scope.RegionID + "|" + strings.Join(scope.DeviceGroups, ",")
+		unique[key] = scope
 	}
 	scopes := make([]CommandScope, 0, len(unique))
-	for scope := range unique {
+	for _, scope := range unique {
 		scopes = append(scopes, scope)
 	}
 	return scopes

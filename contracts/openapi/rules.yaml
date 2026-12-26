@@ -115,6 +115,24 @@ paths:
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/rules:disable:
+    post:
+      operationId: disableRule
+      tags: [rules]
+      summary: 显式停用当前区域生效规则
+      description: 期望状态通知区域卸载该规则并 ACK，保留历史版本与回滚能力，写 rule.release.disable 审计。
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DisableRequest"}
+      responses:
+        "200": {$ref: "#/components/responses/Release"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /api/v1/rules:rollback:
     post:
       operationId: rollbackRule
@@ -372,12 +390,18 @@ components:
         ruleId: {type: string}
         targetVersion: {type: integer, nullable: true}
       additionalProperties: false
+    DisableRequest:
+      type: object
+      required: [ruleId]
+      properties:
+        ruleId: {type: string}
+      additionalProperties: false
     RolloutMode:
       type: string
       enum: [FULL, INCREMENTAL, CANARY, SCHEDULED]
     RuleReleaseStatus:
       type: string
-      enum: [VALIDATED, DISTRIBUTING, ACKED, ACTIVE, PAUSED, FAILED, ROLLED_BACK]
+      enum: [VALIDATED, DISTRIBUTING, ACKED, ACTIVE, PAUSED, FAILED, ROLLED_BACK, DISABLED]
     RuleRelease:
       type: object
       required: [releaseId, tenantId, regionId, ruleId, ruleVersion, desiredVersion, checksum, contentFingerprint, status, requiresApproval, createdAt, updatedAt, dsl]

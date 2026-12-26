@@ -52,7 +52,7 @@ public class GlobalExceptionHandler {
                 "access",
                 ex.permission().id(),
                 null,
-                null,
+                ex.requestedDeviceGroup() == null ? null : "deviceGroup=" + ex.requestedDeviceGroup(),
                 "DENY",
                 ex.reason(),
                 requestId,
@@ -68,6 +68,9 @@ public class GlobalExceptionHandler {
                         new ApiError.Detail("permission", ex.permission().id()),
                         new ApiError.Detail("tenantId", String.valueOf(ex.requestedTenantId())),
                         new ApiError.Detail("regionId", String.valueOf(ex.requestedRegionId())),
+                        new ApiError.Detail(
+                                "deviceGroup",
+                                ex.requestedDeviceGroup() == null ? "" : ex.requestedDeviceGroup()),
                         new ApiError.Detail("reason", ex.reason())),
                 requestId,
                 false);
@@ -246,6 +249,24 @@ public class GlobalExceptionHandler {
         String requestId = context != null
                 ? context.requestId()
                 : headerOrNull(request, "X-Request-Id");
+        if (context != null && ex.status() == HttpStatus.FORBIDDEN) {
+            // 数据面拒绝跨设备组/越域访问时，控制面同样写 DENY 审计（FR-GOV-01）。
+            auditSink.record(new AuditEvent(
+                    context.tenantId(),
+                    context.regionId(),
+                    context.userId(),
+                    context.roles(),
+                    "access",
+                    "deviceGroup",
+                    null,
+                    "allowedGroups=" + String.join(",", context.restrictedDeviceGroups())
+                            + ";path=" + request.getRequestURI(),
+                    "DENY",
+                    "DEVICE_GROUP_DENIED",
+                    requestId,
+                    context.userAgent(),
+                    Instant.now()));
+        }
         ApiError error = ApiError.of(
                 ex.code(),
                 ex.getMessage(),

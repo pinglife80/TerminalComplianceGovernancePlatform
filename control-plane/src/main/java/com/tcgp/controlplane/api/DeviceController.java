@@ -218,13 +218,25 @@ public class DeviceController {
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(200) int pageSize,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String keyword) {
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String deviceGroup) {
         UUID targetTenantId = tenantId != null ? tenantId : context.tenantId();
         UUID targetRegionId = regionId != null ? regionId : context.regionId();
-        authorizationService.require(context, Permission.DEVICE_READ, targetTenantId, targetRegionId);
-        DataPlaneClient.DataPlanePage<DataPlaneClient.DeviceSummary> result =
-                dataPlaneClient.listDevices(
-                        context, targetTenantId, targetRegionId, page, pageSize, status, keyword);
+        String normalizedGroup = authorizationService.normalizeDeviceGroupFilter(deviceGroup);
+        authorizationService.require(
+                context, Permission.DEVICE_READ, targetTenantId, targetRegionId, normalizedGroup);
+        DataPlaneClient.DataPlanePage<DataPlaneClient.DeviceSummary> result = normalizedGroup == null
+                ? dataPlaneClient.listDevices(
+                        context, targetTenantId, targetRegionId, page, pageSize, status, keyword)
+                : dataPlaneClient.listDevices(
+                        context,
+                        targetTenantId,
+                        targetRegionId,
+                        page,
+                        pageSize,
+                        status,
+                        keyword,
+                        normalizedGroup);
         return new DeviceListResponse(
                 targetTenantId,
                 targetRegionId,

@@ -201,7 +201,8 @@ class EventStreamControllerIntegrationTest {
                 now,
                 now,
                 3,
-                List.of());
+                List.of(),
+                null);
     }
 
     private static ActionItem action() {
@@ -228,7 +229,8 @@ class EventStreamControllerIntegrationTest {
                 null,
                 null,
                 null,
-                List.of());
+                List.of(),
+                null);
     }
 
     private static NodeView node() {

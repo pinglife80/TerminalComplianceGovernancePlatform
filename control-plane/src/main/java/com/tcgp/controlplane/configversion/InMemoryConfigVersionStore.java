@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 public class InMemoryConfigVersionStore implements ConfigVersionStore {
 
     private final Map<UUID, ConfigVersion> configs = new LinkedHashMap<>();
+    private final Map<String, ConfigRegionState> regionStates = new LinkedHashMap<>();
 
     @Override
     public synchronized List<ConfigVersion> list(
@@ -89,6 +90,22 @@ public class InMemoryConfigVersionStore implements ConfigVersionStore {
         return latest.values().stream()
                 .sorted(Comparator.comparing(ConfigVersion::type)
                         .thenComparing(ConfigVersion::scope))
+                .toList();
+    }
+
+    @Override
+    public synchronized void saveRegionState(ConfigRegionState state) {
+        regionStates.put(
+                state.tenantId() + "|" + state.regionId() + "|" + state.type() + "|" + state.scope(),
+                state);
+    }
+
+    @Override
+    public synchronized List<ConfigRegionState> listRegionStates(UUID tenantId, UUID regionId) {
+        return regionStates.values().stream()
+                .filter(item -> item.tenantId().equals(tenantId) && item.regionId().equals(regionId))
+                .sorted(Comparator.comparing(ConfigRegionState::type)
+                        .thenComparing(ConfigRegionState::scope))
                 .toList();
     }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -12,11 +13,56 @@ import (
 )
 
 const (
-	headerTenant = "X-Tenant-Id"
-	headerRegion = "X-Region-Id"
-	headerUserID = "X-User-Id"
-	headerRoles  = "X-Roles"
+	headerTenant       = "X-Tenant-Id"
+	headerRegion       = "X-Region-Id"
+	headerUserID       = "X-User-Id"
+	headerRoles        = "X-Roles"
+	headerDeviceGroups = "X-Device-Groups"
+	codeAlertForbidden = "AUTHZ_403"
 )
+
+var alertDeviceGroupPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func parseAlertDeviceGroupsHeader(raw string) ([]string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, true
+	}
+	groups := make([]string, 0)
+	for _, item := range strings.Split(trimmed, ",") {
+		group := strings.TrimSpace(item)
+		if group == "" {
+			continue
+		}
+		if group == "*" {
+			return nil, true
+		}
+		if !alertDeviceGroupPattern.MatchString(group) {
+			return nil, false
+		}
+		groups = append(groups, group)
+	}
+	if len(groups) == 0 {
+		return nil, true
+	}
+	return groups, true
+}
+
+func explicitAlertDeviceGroup(w http.ResponseWriter, r *http.Request, scope Scope) (string, bool) {
+	group := strings.TrimSpace(r.URL.Query().Get("deviceGroup"))
+	if group == "" {
+		return "", true
+	}
+	if group == "*" || !alertDeviceGroupPattern.MatchString(group) {
+		writeAlertError(w, http.StatusUnprocessableEntity, "VAL_422", "deviceGroup 仅允许字母、数字、下划线、连字符（1-64 字符）")
+		return "", false
+	}
+	if !scope.AllowsDeviceGroup(group) {
+		writeAlertError(w, http.StatusForbidden, codeAlertForbidden, "无权访问该设备组数据域")
+		return "", false
+	}
+	return group, true
+}
 
 // NewListHandler 返回告警列表 HTTP 端点。
 func NewListHandler(service *Service) http.Handler {
@@ -46,8 +92,17 @@ func NewListHandler(service *Service) http.Handler {
 			writeAlertError(w, http.StatusUnprocessableEntity, "VAL_422", "source 取值非法")
 			return
 		}
+		deviceGroup, ok := explicitAlertDeviceGroup(w, r, scope)
+		if !ok {
+			return
+		}
+		filter.DeviceGroup = deviceGroup
 		result, err := service.List(r.Context(), scope, filter, Paging{Page: page, PageSize: pageSize})
 		if err != nil {
+			if errors.Is(err, ErrAlertForbidden) {
+				writeAlertError(w, http.StatusForbidden, codeAlertForbidden, "无权访问该设备组数据域")
+				return
+			}
 			writeAlertError(w, http.StatusInternalServerError, "INTERNAL_500", "告警查询失败")
 			return
 		}
@@ -71,6 +126,10 @@ func NewDetailHandler(service *Service) http.Handler {
 		if err != nil {
 			if errors.Is(err, ErrAlertNotFound) {
 				writeAlertError(w, http.StatusNotFound, "RES_404", "告警不存在")
+				return
+			}
+			if errors.Is(err, ErrAlertForbidden) {
+				writeAlertError(w, http.StatusForbidden, codeAlertForbidden, "无权访问该设备组数据域")
 				return
 			}
 			writeAlertError(w, http.StatusInternalServerError, "INTERNAL_500", "告警查询失败")
@@ -138,6 +197,8 @@ func NewTransitionHandler(service *Service) http.Handler {
 			switch {
 			case errors.Is(err, ErrAlertNotFound):
 				writeAlertError(w, http.StatusNotFound, "RES_404", "告警不存在")
+			case errors.Is(err, ErrAlertForbidden):
+				writeAlertError(w, http.StatusForbidden, codeAlertForbidden, "无权访问该设备组数据域")
 			case errors.Is(err, ErrInvalidTransition):
 				writeAlertError(w, http.StatusConflict, "CONFLICT_409", err.Error())
 			case errors.Is(err, ErrInvalidAlert), errors.Is(err, ErrScopeRequired):
@@ -166,7 +227,12 @@ func alertScope(w http.ResponseWriter, r *http.Request) (Scope, bool) {
 		writeAlertError(w, http.StatusUnprocessableEntity, "TENANT_CONTEXT_INVALID", "租户或区域上下文格式非法")
 		return Scope{}, false
 	}
-	return Scope{TenantID: tenantID, RegionID: regionID}, true
+	deviceGroups, ok := parseAlertDeviceGroupsHeader(r.Header.Get(headerDeviceGroups))
+	if !ok {
+		writeAlertError(w, http.StatusUnprocessableEntity, "TENANT_CONTEXT_INVALID", "设备组上下文格式非法")
+		return Scope{}, false
+	}
+	return Scope{TenantID: tenantID, RegionID: regionID, DeviceGroups: deviceGroups}, true
 }
 
 func validAlertUUID(value string) bool {

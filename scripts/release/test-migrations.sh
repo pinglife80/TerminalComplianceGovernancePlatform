@@ -99,12 +99,16 @@ assert_column() {
 migrate_twice control-plane tcgp_control
 migrate_twice data-plane tcgp_data
 
-assert_migration_count tcgp_control 19
-assert_migration_count tcgp_data 36
+assert_migration_count tcgp_control 23
+assert_migration_count tcgp_data 38
+assert_column tcgp_control portal_config notification_templates t
+assert_column tcgp_control portal_config glossary t
+assert_column tcgp_control portal_config_version status t
 assert_column tcgp_control policy rollout_mode t
 assert_column tcgp_control policy canary_percent t
 assert_column tcgp_control audit_record session_id t
 assert_column tcgp_control audit_record changed_fields t
+assert_column tcgp_control config_region_state rollout_summary t
 assert_column tcgp_data alert action_type t
 assert_column tcgp_data compliance_result cost_ms t
 assert_column tcgp_data device merged_into t
@@ -113,6 +117,10 @@ assert_column tcgp_data device open_ports t
 assert_column tcgp_data compliance_result risk_score t
 assert_column tcgp_data compliance_result risk_contribution t
 assert_column tcgp_data alert_event seq t
+assert_column tcgp_data device device_group t
+assert_column tcgp_data compliance_result device_group t
+assert_column tcgp_data action device_group t
+assert_column tcgp_data alert device_group t
 assert_column tcgp_control compliance_result cost_ms f
 assert_column tcgp_control compliance_result risk_score f
 assert_column tcgp_control device open_ports f
@@ -124,7 +132,7 @@ if [[ "${ACTION_TYPE_CHECK}" != *RATE_LIMIT* ]]; then
   exit 1
 fi
 
-for table in rule_version rule_release audit_record audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run emergency_stop emergency_mode node node_registration_token tenant region config_version policy policy_binding policy_version policy_region_state compliance_standard compliance_clause compliance_rule_template compliance_profile compliance_profile_version model_version model_routing model_drift_record release_freeze_state portal_config; do
+for table in rule_version rule_release audit_record audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run emergency_stop emergency_mode node node_registration_token tenant region config_version policy policy_binding policy_version policy_region_state compliance_standard compliance_clause compliance_rule_template compliance_profile compliance_profile_version model_version model_routing model_drift_record release_freeze_state portal_config portal_config_version; do
   assert_table tcgp_control "${table}" t
 done
 for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_archive_index audit_archive_anchor audit_archive_deletion_proof false_positive_review rule_sample improvement_item admission_state list list_entry list_version_key list_import_report alert_maintenance_window alert_suppression_rule datasource collection_task collection_task_run device_merge_history device_config_snapshot fingerprint_rule fingerprint_review ip_pool device_identity_conflict alert_occurrence; do
@@ -134,8 +142,8 @@ done
 for table in device outbox compliance_result action_dead_letter ingest_dead_letter audit_record audit_archive_index audit_archive_anchor audit_archive_deletion_proof false_positive_review rule_sample improvement_item admission_state list list_entry list_version_key list_import_report alert_maintenance_window alert_suppression_rule datasource collection_task collection_task_run device_merge_history device_config_snapshot fingerprint_rule fingerprint_review ip_pool device_identity_conflict alert_occurrence; do
   assert_table tcgp_data "${table}" t
 done
-for table in rule_version rule_release audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run emergency_stop emergency_mode node node_registration_token tenant region config_version policy policy_binding policy_version policy_region_state compliance_standard compliance_clause compliance_rule_template compliance_profile compliance_profile_version model_version model_routing model_drift_record release_freeze_state portal_config; do
+for table in rule_version rule_release audit_chain_anchor audit_pending_event region_audit_anchor report_snapshot report_subscription report_subscription_run emergency_stop emergency_mode node node_registration_token tenant region config_version policy policy_binding policy_version policy_region_state compliance_standard compliance_clause compliance_rule_template compliance_profile compliance_profile_version model_version model_routing model_drift_record release_freeze_state portal_config portal_config_version; do
   assert_table tcgp_data "${table}" f
 done
 
-echo "PASS control-plane/data-plane 空库迁移执行两次，角色表隔离且迁移数保持 19/36"
+echo "PASS control-plane/data-plane 空库迁移执行两次，角色表隔离且迁移数保持 23/38"

@@ -317,6 +317,53 @@ func TestSyncAppliesRuleAcksAndWritesActualSnapshot(t *testing.T) {
 	}
 }
 
+// FR-DET-02 规则显式停用：期望状态为 DISABLED 时卸载已生效规则并回报 DISABLED ACK，actual 快照不再包含该规则。
+func TestSyncDisabledRuleUnloadsAndAcks(t *testing.T) {
+	dir := t.TempDir()
+	raw, checksum := testRuleJSON(t, "R-DIS-001", 1, "BLOCK")
+	control := &fakeControlPlane{}
+	control.setReleases([]DesiredRelease{{
+		RuleID: "R-DIS-001", RuleVersion: 1, DesiredVersion: 4, Checksum: checksum,
+		Status: statusActive, Rule: raw, RolloutMode: "FULL",
+	}})
+	server := control.server(t)
+	applier := &recordingApplier{}
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	worker := newTestWorker(t, server.URL, applier, nil, dir, func() time.Time { return now })
+	if err := worker.SyncOnce(context.Background()); err != nil {
+		t.Fatalf("initial sync: %v", err)
+	}
+	if applier.byID("R-DIS-001") == nil {
+		t.Fatal("rule should be applied before disable")
+	}
+
+	control.setReleases([]DesiredRelease{{
+		RuleID: "R-DIS-001", RuleVersion: 1, DesiredVersion: 4, Checksum: checksum,
+		Status: statusDisabled, Rule: raw, RolloutMode: "FULL",
+	}})
+	if err := worker.SyncOnce(context.Background()); err != nil {
+		t.Fatalf("disable sync: %v", err)
+	}
+	if applier.byID("R-DIS-001") != nil {
+		t.Fatal("disabled rule must be unloaded from detection engine")
+	}
+	acks := control.acksSnapshot()
+	var disabledAck *AckRequest
+	for index := range acks {
+		if acks[index].Outcome == statusDisabled {
+			disabledAck = &acks[index]
+		}
+	}
+	if disabledAck == nil || disabledAck.RuleID != "R-DIS-001" || disabledAck.ActualVersion != 0 ||
+		disabledAck.Checksum != checksum {
+		t.Fatalf("acks = %+v", acks)
+	}
+	actual := readActual(t, filepath.Join(dir, "actual.json"))
+	if len(actual.Rules) != 0 {
+		t.Fatalf("actual snapshot rules = %+v", actual.Rules)
+	}
+}
+
 // M3-03 checksum 不匹配不应用规则并上报 FAILED，已有生效版本保持不变。
 func TestSyncRejectsChecksumMismatchAndReportsFailed(t *testing.T) {
 	dir := t.TempDir()

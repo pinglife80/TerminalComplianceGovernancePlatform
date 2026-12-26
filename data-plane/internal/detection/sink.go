@@ -23,6 +23,7 @@ type Runtime struct {
 	stats    *Stats
 	mu       sync.RWMutex
 	observer ResultObserver
+	auditor  ResultObserver
 }
 
 func NewRuntime(engine *Engine, store ResultStore, emitter Emitter, stats *Stats) *Runtime {
@@ -45,6 +46,16 @@ func (r *Runtime) SetResultObserver(observer ResultObserver) {
 	}
 	r.mu.Lock()
 	r.observer = observer
+	r.mu.Unlock()
+}
+
+// SetResultAuditor 注入检测审计观察者（FR-AUD-02），与业务观察者相互独立。
+func (r *Runtime) SetResultAuditor(auditor ResultObserver) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.auditor = auditor
 	r.mu.Unlock()
 }
 
@@ -95,9 +106,13 @@ func (r *Runtime) EvaluateResults(ctx context.Context, event ingest.NormalizedEv
 	if len(produced) > 0 && r != nil {
 		r.mu.RLock()
 		observer := r.observer
+		auditor := r.auditor
 		r.mu.RUnlock()
 		if observer != nil {
 			observer.ObserveResults(ctx, event, produced)
+		}
+		if auditor != nil {
+			auditor.ObserveResults(ctx, event, produced)
 		}
 	}
 	return results, nil

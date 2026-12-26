@@ -35,6 +35,12 @@ config:
   INGEST_SYSLOG_TCP_ADDR: ":5514"
   INGEST_SYSLOG_UDP_ADDR: ":5514"
   DETECTION_OUTBOX_TOPIC: detected.results
+  # FR-AI-01/03/04（G-09）：默认启用区域行为基线服务，单次评分 100ms 超时后降级为仅规则判定；
+  # 模型异常默认只告警不自动阻断（AUTO_BLOCK_BEHAVIOR_ANOMALY 必须保持 false）。
+  BEHAVIOR_BASELINE_URL: http://tcgp-algorithm:8082
+  BEHAVIOR_MODEL_NAME: behavior-baseline
+  BEHAVIOR_TIMEOUT: 100ms
+  AUTO_BLOCK_BEHAVIOR_ANOMALY: "false"
 
 # Prometheus Operator ServiceMonitor：目标集群安装 CRD 后开启；默认关闭避免无 CRD 时阻断同步。
 serviceMonitor:
@@ -131,6 +137,8 @@ networkPolicy:
           port: 5432
         - protocol: TCP
           port: 9092
+        - protocol: TCP
+          port: 8082
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

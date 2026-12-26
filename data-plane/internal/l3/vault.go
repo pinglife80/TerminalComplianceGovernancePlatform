@@ -153,7 +153,8 @@ func newVaultHTTPClient(scheme string, options VaultOptions) (*http.Transport, e
 		}
 		return http.DefaultTransport.(*http.Transport).Clone(), nil
 	}
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	// NFR-SEC-01 / G-11：Vault HTTPS 链路最低 TLS 1.3。
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
 	if options.CAFile != "" {
 		pemData, err := os.ReadFile(options.CAFile)
 		if err != nil {

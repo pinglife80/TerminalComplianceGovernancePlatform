@@ -53,7 +53,7 @@ paths:
   /api/v1/portal/config:reset:
     post:
       operationId: resetPortalConfig
-      summary: 重置当前租户区域门户配置为默认值
+      summary: 重置当前租户区域门户配置为默认值（生成新的已发布版本）
       tags: [portal]
       parameters:
         - {$ref: "#/components/parameters/IdempotencyKey"}
@@ -65,6 +65,123 @@ paths:
               schema: {$ref: "#/components/schemas/PortalConfig"}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
+  /api/v1/portal/config/versions:
+    get:
+      operationId: listPortalConfigVersions
+      summary: 查询当前租户区域门户配置版本历史（倒序）
+      tags: [portal]
+      responses:
+        "200":
+          description: 版本列表（草稿/已发布/历史）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/PortalConfigVersion"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/portal/config/versions/{version}:
+    get:
+      operationId: getPortalConfigVersion
+      summary: 查询指定版本快照（草稿预览/历史追溯）
+      tags: [portal]
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: 指定版本快照
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfigVersion"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/portal/config:draft:
+    post:
+      operationId: savePortalConfigDraft
+      summary: 保存门户配置草稿版本（不影响当前生效配置）
+      tags: [portal]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PortalConfigUpdateRequest"}
+      responses:
+        "200":
+          description: 保存后的草稿版本
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfigVersion"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/portal/config:preview:
+    post:
+      operationId: previewPortalConfig
+      summary: 预览候选门户配置的 schema 校验结果与相对当前生效配置的变更字段（不持久化）
+      tags: [portal]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PortalConfigUpdateRequest"}
+      responses:
+        "200":
+          description: 规范化候选配置与变更字段
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfigPreview"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/portal/config/versions/{version}:publish:
+    post:
+      operationId: publishPortalConfigDraft
+      summary: 发布指定草稿版本并切换生效配置
+      tags: [portal]
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 发布后的生效门户配置
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfig"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/portal/config:rollback:
+    post:
+      operationId: rollbackPortalConfig
+      summary: 回滚到已发布历史版本并生成新的已发布版本
+      tags: [portal]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PortalRollbackRequest"}
+      responses:
+        "200":
+          description: 回滚后的生效门户配置
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortalConfig"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
   /api/v1/bff/events:
     get:
       operationId: streamPortalEvents
@@ -97,7 +214,7 @@ components:
   schemas:
     PortalConfig:
       type: object
-      required: [tenantId, regionId, brandName, logoText, themePrimaryColor, themeHeaderBg, themeSiderBg, defaultLocale, timezone, copy, version]
+      required: [tenantId, regionId, brandName, logoText, themePrimaryColor, themeHeaderBg, themeSiderBg, defaultLocale, timezone, copy, version, notificationTemplates, glossary]
       properties:
         tenantId: {type: string, format: uuid}
         regionId: {type: string, format: uuid}
@@ -116,6 +233,14 @@ components:
         version: {type: integer, minimum: 0}
         updatedBy: {type: string, nullable: true}
         updatedAt: {type: string, format: date-time, nullable: true}
+        notificationTemplates:
+          type: object
+          additionalProperties: {type: string}
+          description: 通知模板覆盖（alert.subject/alert.body/action.subject/action.body/report.subject/report.body/digest.subject/digest.body）
+        glossary:
+          type: object
+          additionalProperties: {type: string}
+          description: 术语表覆盖（device/region/tenant/alert/enforcement/compliance_result/false_positive/policy/rule/config_version/model）
       additionalProperties: false
     PortalConfigUpdateRequest:
       type: object
@@ -133,4 +258,41 @@ components:
           additionalProperties:
             type: object
             additionalProperties: {type: string}
+        notificationTemplates:
+          type: object
+          additionalProperties: {type: string}
+        glossary:
+          type: object
+          additionalProperties: {type: string}
+      additionalProperties: false
+    PortalConfigVersion:
+      type: object
+      required: [tenantId, regionId, version, status, config, createdBy, createdAt]
+      properties:
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        status: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}
+        config: {$ref: "#/components/schemas/PortalConfig"}
+        sourceVersion: {type: integer, nullable: true}
+        createdBy: {type: string}
+        createdAt: {type: string, format: date-time}
+        publishedBy: {type: string, nullable: true}
+        publishedAt: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    PortalConfigPreview:
+      type: object
+      required: [config, changedFields]
+      properties:
+        config: {$ref: "#/components/schemas/PortalConfig"}
+        changedFields:
+          type: array
+          items: {type: string}
+      additionalProperties: false
+    PortalRollbackRequest:
+      type: object
+      required: [targetVersion]
+      properties:
+        targetVersion: {type: integer, minimum: 1}
+        reason: {type: string, maxLength: 500}
       additionalProperties: false

@@ -155,6 +155,13 @@ class ModelRegistry:
             )
         return result
 
+    def next_version(self, name: str) -> int:
+        """返回下一个可注册版本号（版本不可覆盖，离线训练按序递增）。"""
+        entry = self._data["models"].get(name)
+        if entry is None or not entry["versions"]:
+            return 1
+        return max(int(version) for version in entry["versions"]) + 1
+
     def get_model(self, name: str) -> dict[str, Any]:
         entry = self._model_entry(name)
         versions = sorted(
