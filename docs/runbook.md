@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V1.2 |
+| 版本 | V1.3 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
 | 归口人 | 开发者 |
@@ -19,6 +19,7 @@
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 | V1.1 | 2026-12-27 | 修正形态 D secret 文件权限说明（目录 0700、文件 0644 以适配非 root 容器）；补充控制面健康检查与前端依赖顺序说明 | 开发者 | 部署运维 |
 | V1.2 | 2026-12-27 | 补充形态 D 数据面功能开关（LISTS/AUTONOMY/DATASOURCE/AUDIT_ARCHIVE）与依赖、前端安全头/source map/包体预算/夜间浏览器与视觉回归门禁 | 开发者 | 部署运维 |
+| V1.3 | 2026-12-27 | 修正漏洞 SLA 工作流读取 Dependabot 告警所需 `vulnerability-alerts: read` 权限说明 | 开发者 | 部署运维 |
 
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
@@ -1517,7 +1518,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **算法部署与训练（G-09）**：Helm `role=algorithm`/`region-algorithm.yaml`（8082、`/api/v1/health` 读写探针、PVC 注册表、`existingSecret` 签名密钥、每日 02:00 训练 CronJob）、Compose `algorithm`/`algorithm-train`、`scripts/algorithm/train-behavior-baseline.sh`、`algorithm/examples/behavior-training.json`；数据面 `region-data-plane.yaml` 默认 `BEHAVIOR_BASELINE_URL=http://tcgp-algorithm:8082`、`BEHAVIOR_TIMEOUT=100ms`、`AUTO_BLOCK_BEHAVIOR_ANOMALY=false`；训练自动版本/幂等/发布与算法服务验签失败 422 fail-closed。详见 §4.57。验证：`uv run ruff check . && uv run pytest`、`test_helm.py`、`test_algorithm_deploy.py`、`go test ./internal/behavior/... ./internal/config/...`。
 - **合规标准、门户与安全门禁（G-10/G-11/G-13/G-15/G-16/G-17）**：合规标准库扩充至 3 标准各 12 条共 36 条款/模板（`ComplianceSeedTest`，详见 §4.56）；TLS 最低版本按更严格者加固、生产 Helm 强制 Ingress TLS/内部 mTLS 且禁止关闭校验（`test_helm.py` 反例）；门户 V23 版本流草稿/预览/发布/回滚 + 通知模板/术语表 + `portal.config.draft`/`publish`/`rollback` 审计与幂等 + `/settings` 版本历史（详见 §4.59）；高危漏洞 7 天 SLA 工作流 `vulnerability-sla.yml`/`scripts/security/`（`test_vuln_sla.py`）；`check_pr.py` 强制迁移回滚方案/前向兼容声明（`test_check_pr.py`）；WORM 归档默认 `COMPLIANCE` 且禁止 bypass（`go test ./internal/auditarchive/...`）。迁移控制面新增 V20–V23、数据面 V37–V38（G-01～G-17 收尾时点历史值 23/38；G2-25 新增 V24 后当前为 24/38，以 `test-migrations.sh` 输出为准），Helm 副本同步。
 - **契约/迁移/前端联动**：OpenAPI 变更（devices/compliance-results/actions/alerts/configs/federation/portal/audit/rules）后已重新生成前端类型；Helm 迁移副本与 `test_helm.py`/`test-migrations.sh` 同步；`helm lint deploy/helm/tcgp`、`python3 scripts/check_docs.py`、`make contract-check STRICT=1`、`make verify-strict` 为提交前门禁。
-- **漏洞 SLA 与回滚门禁操作（G-15/G-16）**：漏洞 SLA 采用 `scripts/security/vuln_sla.py`（输入 Trivy JSON / Dependabot alerts / 归一化 JSON，状态文件记录首次发现日，开放 HIGH/CRITICAL 超过 7 天返回非零退出码并输出 `OVERDUE:` 报告）；CI 定时任务 `.github/workflows/vulnerability-sla.yml` 每日采集 Dependabot 开放高危/严重告警并上传报告，超期即 job 失败形成告警与发布阻断信号；本地/发布前可执行
+- **漏洞 SLA 与回滚门禁操作（G-15/G-16）**：漏洞 SLA 采用 `scripts/security/vuln_sla.py`（输入 Trivy JSON / Dependabot alerts / 归一化 JSON，状态文件记录首次发现日，开放 HIGH/CRITICAL 超过 7 天返回非零退出码并输出 `OVERDUE:` 报告）；CI 定时任务 `.github/workflows/vulnerability-sla.yml` 每日采集 Dependabot 开放高危/严重告警并上传报告，超期即 job 失败形成告警与发布阻断信号；工作流必须声明 `permissions: vulnerability-alerts: read`（`security-events: read` 仅覆盖代码扫描，无法读取 Dependabot alerts API）；本地/发布前可执行
   ```bash
   python3 scripts/security/vuln_sla.py --input .artifacts/security/dependabot-alerts.json \
     --state .artifacts/security/vuln-sla-state.json --report .artifacts/security/vuln-sla-report.json
