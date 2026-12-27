@@ -30,6 +30,10 @@ const HELP_URL =
   import.meta.env.VITE_HELP_URL ??
   "https://github.com/pinglife80/TerminalComplianceGovernancePlatform/blob/main/docs/runbook.md";
 
+const USER_MANUAL_URL =
+  import.meta.env.VITE_USER_MANUAL_URL ??
+  "https://github.com/pinglife80/TerminalComplianceGovernancePlatform/blob/main/docs/user-manual.md";
+
 const NAV_PATHS = [
   "/overview",
   "/devices",
@@ -451,6 +455,14 @@ export default function PortalLayout() {
                   rel="noopener noreferrer"
                 >
                   {t("header.helpRunbook")}
+                </a>
+                <a
+                  className="menu-link"
+                  href={USER_MANUAL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t("header.helpUserManual")}
                 </a>
                 <Link className="menu-link" to="/audit">
                   {t("header.helpAudit")}

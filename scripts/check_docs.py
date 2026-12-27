@@ -3,7 +3,7 @@
 
 覆盖：规范索引完整性、相对链接可解析、Chart 版本 marker、
 禁止 latest 镜像标签、runbook 对发布脚本的覆盖、角色迁移同步与版本连续性、
-STD-DOC-001 元数据与修订记录、ADR 结构。
+STD-DOC-001 元数据与修订记录、ADR 结构、运维管理手册与用户使用手册结构与存在性。
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ SPEC_DIR = ROOT / "规范"
 INDEX = SPEC_DIR / "规范索引.md"
 CHART = ROOT / "deploy" / "helm" / "tcgp" / "Chart.yaml"
 RUNBOOK = ROOT / "docs" / "runbook.md"
+USER_MANUAL = ROOT / "docs" / "user-manual.md"
 RELEASE_SCRIPTS = ROOT / "scripts" / "release"
 MIGRATIONS = {
     "control-plane": ROOT / "control-plane" / "src" / "main" / "resources" / "db" / "migration",
@@ -54,6 +55,28 @@ REVISION_COLUMNS = ("版本", "日期", "修订内容", "修订人", "影响范�
 ADR_REQUIRED_SECTIONS = ("背景", "决策", "后果")
 ADR_OPTION_SECTIONS = ("选项", "候选方案")
 EXCLUDED_DOCS = frozenset({"docs/adr/0000-template.md"})
+RUNBOOK_REQUIRED_HEADINGS = (
+    ("目的",),
+    ("范围",),
+    ("引用",),
+    ("术语",),
+    ("运维管理",),
+    ("检查清单",),
+    ("附录",),
+)
+RUNBOOK_REQUIRED_KEYWORDS = ("附录 A", "Runbook ID")
+USER_MANUAL_REQUIRED_HEADINGS = (
+    ("目的",),
+    ("范围",),
+    ("引用",),
+    ("术语",),
+    ("权限",),
+    ("核心业务",),
+    ("常见问题", "FAQ"),
+    ("安全",),
+    ("检查清单",),
+)
+HEADING_LINE = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.MULTILINE)
 
 errors: list[str] = []
 
@@ -121,6 +144,36 @@ def check_runbook_coverage() -> None:
     for script in sorted(RELEASE_SCRIPTS.glob("*.sh")):
         if script.name not in text:
             errors.append(f"runbook 未覆盖发布脚本：scripts/release/{script.name}")
+
+
+def _headings(text: str) -> list[str]:
+    return [match.group(1).strip() for match in HEADING_LINE.finditer(text)]
+
+
+def check_manual_structure() -> None:
+    """STD-DOC-001 §4/§7.1：运维管理手册与用户使用手册存在性与关键结构检查。"""
+    manuals = (
+        (RUNBOOK, "运维管理手册", RUNBOOK_REQUIRED_HEADINGS, RUNBOOK_REQUIRED_KEYWORDS),
+        (USER_MANUAL, "用户使用手册", USER_MANUAL_REQUIRED_HEADINGS, ()),
+    )
+    for path, label, heading_requirements, keyword_requirements in manuals:
+        rel = path.relative_to(ROOT).as_posix()
+        if not path.is_file():
+            errors.append(f"缺少{label}：{rel}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        headings = _headings(text)
+        for candidates in heading_requirements:
+            if not any(
+                any(candidate in heading for candidate in candidates)
+                for heading in headings
+            ):
+                errors.append(
+                    f"{label}缺少 STD-DOC-001 §7.1 必需章节 {candidates[0]}：{rel}"
+                )
+        for keyword in keyword_requirements:
+            if keyword not in text:
+                errors.append(f"{label}缺少 STD-DOC-001 §7.1 必需内容 {keyword}：{rel}")
 
 
 def check_migration_versions(role: str, source: dict[str, bytes]) -> None:
@@ -324,6 +377,7 @@ def main() -> int:
     check_chart_migrations_sync()
     check_relative_links()
     check_doc_metadata()
+    check_manual_structure()
 
     if errors:
         for error in errors:
@@ -333,7 +387,8 @@ def main() -> int:
 
     print(
         "PASS: 规范索引、相对链接、Chart marker、latest 标签、runbook 覆盖、"
-        "角色迁移同步与版本连续性、STD-DOC-001 元数据与 ADR 结构均通过"
+        "角色迁移同步与版本连续性、STD-DOC-001 元数据与 ADR 结构、"
+        "运维管理手册与用户使用手册结构均通过"
     )
     return 0
 
