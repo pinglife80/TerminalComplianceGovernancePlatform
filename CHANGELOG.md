@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.10.0...v0.11.0) (2026-12-27)
+
+
+### 新功能
+
+* 收口设计符合性整改并完成前端设计审查整改（F-01～F-20） ([#344](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/344)) ([6a8d70b](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/6a8d70b102156ec1c8ca80cfd597d840599cf8f9))
+
 ## [0.10.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.9.0...v0.10.0) (2026-12-26)
 
 
