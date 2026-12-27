@@ -271,7 +271,7 @@ export default function ComplianceResultsPage() {
       title: tr("风险级别"),
       width: 140,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Tag color={RISK_LEVEL_COLORS[record.riskLevel]}>
             {RISK_LEVEL_LABELS[record.riskLevel]}
           </Tag>
@@ -288,7 +288,7 @@ export default function ComplianceResultsPage() {
       title: tr("命中规则"),
       width: 260,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text>{record.ruleId}</Typography.Text>
           <Typography.Text type="secondary">{record.ruleVersion}</Typography.Text>
         </Space>
@@ -308,7 +308,7 @@ export default function ComplianceResultsPage() {
       title: tr("评估时间 / 耗时"),
       width: 230,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>{formatDateTime(record.evaluatedAt)}</span>
           <Typography.Text type="secondary">
             {record.costMs != null ? tr("规则耗时 __p0__ ms", { p0: record.costMs.toFixed(2) }) : tr("规则耗时 —")}
@@ -323,7 +323,7 @@ export default function ComplianceResultsPage() {
       render: (record) => {
         if (record.falsePositive) {
           return (
-            <Space direction="vertical" size={0}>
+            <Space orientation="vertical" size={0}>
               <Tag color="orange">{tr("已标记误报")}</Tag>
               <Typography.Text type="secondary" title={record.falsePositiveReason}>
                 {record.falsePositiveCategory
@@ -385,7 +385,7 @@ export default function ComplianceResultsPage() {
           return <Typography.Text type="secondary">{tr("未请求")}</Typography.Text>;
         }
         return record.listUnblocked ? (
-          <Tag color="green">{tr("已解封 ")}{record.listUnblockCount}{tr(" 条")}</Tag>
+          <Tag color="success">{tr("已解封 ")}{record.listUnblockCount}{tr(" 条")}</Tag>
         ) : (
           <Tag color="red">{tr("解封未完成")}</Tag>
         );
@@ -396,7 +396,7 @@ export default function ComplianceResultsPage() {
       title: tr("样例 / 改进项"),
       width: 220,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text code>{record.sampleId}</Typography.Text>
           <Typography.Text code>{record.improvementId}</Typography.Text>
         </Space>
@@ -407,7 +407,7 @@ export default function ComplianceResultsPage() {
       title: tr("标记人 / 时间"),
       width: 190,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text>{record.markedBy}</Typography.Text>
           <Typography.Text type="secondary">{formatDateTime(record.markedAt)}</Typography.Text>
         </Space>
@@ -462,7 +462,7 @@ export default function ComplianceResultsPage() {
       title: tr("创建人 / 时间"),
       width: 190,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text>{record.createdBy}</Typography.Text>
           <Typography.Text type="secondary">{formatDateTime(record.createdAt)}</Typography.Text>
         </Space>
@@ -494,7 +494,7 @@ export default function ComplianceResultsPage() {
       title: tr("状态"),
       width: 100,
       render: (record) => (
-        <Tag color={record.status === "CLOSED" ? "green" : record.status === "OPEN" ? "blue" : "cyan"}>
+        <Tag color={record.status === "CLOSED" ? "success" : record.status === "OPEN" ? "blue" : "cyan"}>
           {IMPROVEMENT_STATUS_LABELS[record.status] ?? record.status}
         </Tag>
       ),
@@ -516,7 +516,7 @@ export default function ComplianceResultsPage() {
       title: tr("创建人 / 时间"),
       width: 190,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text>{record.createdBy}</Typography.Text>
           <Typography.Text type="secondary">{formatDateTime(record.createdAt)}</Typography.Text>
         </Space>
@@ -531,7 +531,7 @@ export default function ComplianceResultsPage() {
   const improvementEmpty = improvementQuery.data ? improvementQuery.data.items.length === 0 : false;
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.compliance-results"
         description={tr("检测结果按区域隔离展示，证据字段已在服务端脱敏。当前区域：__p0__。", { p0: region.name })}
@@ -704,7 +704,7 @@ export default function ComplianceResultsPage() {
         destroyOnHidden
       >
         {markTarget ? (
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
             <Descriptions
               size="small"
               column={1}
@@ -725,7 +725,7 @@ export default function ComplianceResultsPage() {
                 },
               ]}
             />
-            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+            <Space orientation="vertical" size={4} style={{ width: "100%" }}>
               <Typography.Text>{tr("误报分类")}</Typography.Text>
               <Select<FalsePositiveCategory>
                 aria-label={tr("误报分类")}
@@ -735,7 +735,7 @@ export default function ComplianceResultsPage() {
                 style={{ width: 220 }}
               />
             </Space>
-            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+            <Space orientation="vertical" size={4} style={{ width: "100%" }}>
               <Typography.Text>{tr("误报原因（必填，禁止填写 L3 明文与凭证）")}</Typography.Text>
               <Input.TextArea
                 aria-label={tr("误报原因")}
@@ -748,7 +748,7 @@ export default function ComplianceResultsPage() {
               />
             </Space>
             <Space wrap size={12}>
-              <Space direction="vertical" size={4}>
+              <Space orientation="vertical" size={4}>
                 <Typography.Text type="secondary">{tr("名单 ID（名单误命中时选填）")}</Typography.Text>
                 <Input
                   aria-label={tr("待解封名单 ID")}
@@ -757,7 +757,7 @@ export default function ComplianceResultsPage() {
                   style={{ width: 220 }}
                 />
               </Space>
-              <Space direction="vertical" size={4}>
+              <Space orientation="vertical" size={4}>
                 <Typography.Text type="secondary">{tr("条目 ID（名单误命中时选填）")}</Typography.Text>
                 <Input
                   aria-label={tr("待解封条目 ID")}

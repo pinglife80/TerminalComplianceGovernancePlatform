@@ -28,7 +28,7 @@ describe("门户骨架", () => {
       "报表订阅",
       "模型治理",
       "用户权限",
-      "M1 运行验证",
+      "运行与应急",
     ]) {
       expect(screen.getAllByText(name).length).toBeGreaterThan(0);
     }
@@ -141,9 +141,9 @@ describe("门户骨架", () => {
       await screen.findByRole("heading", { level: 2, name: /用户与权限管理/ }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("link", { name: "M1 运行验证" }));
+    fireEvent.click(screen.getByRole("link", { name: "运行与应急" }));
     expect(
-      await screen.findByRole("heading", { level: 2, name: /M1 运行验证/ }),
+      await screen.findByRole("heading", { level: 2, name: /运行与应急/ }),
     ).toBeInTheDocument();
   }, 15_000);
 
@@ -187,7 +187,7 @@ describe("关键页面可访问性", () => {
     ["/federation", "区域态势与联邦聚合", "查询条件", undefined],
     ["/autonomy", "区域自治对账", "对账状态总览", undefined],
     ["/access", "用户与权限管理", "角色权限矩阵", "admin"],
-    ["/runtime", "M1 运行验证", "控制面状态", undefined],
+    ["/runtime", "运行与应急", "控制面状态", undefined],
   ])("%s 通过 axe 扫描", async (path, title, tableHeader, role) => {
     const { container } = renderPortal([path], role === "admin" ? "admin" : undefined);
     expect(

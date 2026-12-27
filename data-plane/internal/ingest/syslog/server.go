@@ -159,11 +159,12 @@ func (s *UDPServer) maxDatagramBytes() int {
 
 // TCPServer 接收换行分隔的 RFC5424 TCP 报文。
 type TCPServer struct {
-	Addr     string
-	SourceID string
-	Handler  ingest.Handler
-	Now      func() time.Time
-	Logger   *log.Logger
+	Addr           string
+	SourceID       string
+	Handler        ingest.Handler
+	Now            func() time.Time
+	Logger         *log.Logger
+	MaxConnections int
 }
 
 func (s *TCPServer) ListenAndServe(ctx context.Context) error {
@@ -171,6 +172,7 @@ func (s *TCPServer) ListenAndServe(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("syslog tcp listen: %w", err)
 	}
+	listener = ingest.NewLimitedListener(listener, s.MaxConnections)
 	return s.Serve(ctx, listener)
 }
 

@@ -576,6 +576,30 @@ def _pct(value: float | None) -> str:
     return f"{value * 100:.1f}%"
 
 
+def _document_metadata() -> list[str]:
+    """STD-DOC-001 文档元数据与修订记录头部（生成文档同步维护）。"""
+    return [
+        "| 项 | 内容 |",
+        "|---|---|",
+        "| 文档编号 | TCGP-CAP-001 |",
+        "| 版本 | V1.0 |",
+        "| 状态 | 已发布 |",
+        "| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |",
+        "| 归口人 | 开发者 |",
+        "| 作者 | 开发者 |",
+        "| 评审人 | 自审 + AI 复核（2026-12-26） |",
+        "| 发布日期 | 2026-12-26 |",
+        "| 关联文档 | docs/perf-m4-baseline.md；docs/milestone-6-issues.md |",
+        "",
+        "## 修订记录",
+        "",
+        "| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |",
+        "|---|---|---|---|---|",
+        "| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（生成模板同步，不改变模型公式与参数） | 开发者 | 文档治理 |",
+        "",
+    ]
+
+
 def render_markdown(result: dict[str, Any]) -> str:
     target = result["target"]
     workload = result["workload"]
@@ -586,6 +610,7 @@ def render_markdown(result: dict[str, Any]) -> str:
     lines: list[str] = []
     lines.append("# 10 万终端 / 50,000 EPS 开发态容量模型（M4-01）")
     lines.append("")
+    lines.extend(_document_metadata())
     lines.append(
         "> 由 `python3 scripts/release/capacity_model.py --format markdown` 生成；"
         "公式与资源规格取自系统设计 §10.1/§10.3。本文为开发态容量规划与瓶颈定位输入，"

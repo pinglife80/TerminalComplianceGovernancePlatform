@@ -1,0 +1,40 @@
+{
+  "id": "R-BRUTE-001",
+  "name": "短时高频认证失败疑似暴力破解",
+  "version": 1,
+  "dslVersion": 1,
+  "scope": {
+    "tenant": "*",
+    "region": "*",
+    "deviceGroup": "office"
+  },
+  "when": {
+    "all": [
+      {
+        "field": "event.type",
+        "op": "eq",
+        "value": "auth.failure"
+      },
+      {
+        "time_window": {
+          "size": "5m",
+          "agg": "count",
+          "threshold": 5
+        }
+      }
+    ]
+  },
+  "risk": "MEDIUM",
+  "action": {
+    "type": "QUARANTINE",
+    "target": "vlan-999",
+    "requireApproval": true
+  },
+  "window": {
+    "cooldown": "10m",
+    "effective": {
+      "from": "2026-01-01T00:00:00Z",
+      "to": "2027-12-31T23:59:59Z"
+    }
+  }
+}

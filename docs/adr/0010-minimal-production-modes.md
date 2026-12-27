@@ -2,13 +2,26 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | accepted（2026-12-23 确认） |
-| 日期 | 2026-12-23 |
+| 文档编号 | ADR-0010 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 系统设计方案 V1.4 第 9、10、12 章；ADR-0004、ADR-0005、ADR-0006、ADR-0007、ADR-0008、ADR-0009 |
+| 归口人 | 架构组 |
+| 作者 | 架构组 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-23 |
+| 关联文档 | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)；K3s 单节点 E 实现工作包待拆分 |
 | 决策者 | 项目负责人 |
 | 关联 Issue | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)；K3s 单节点 E 实现工作包待拆分 |
-| 适用基线 | 系统设计方案 V1.4 第 9、10、12 章；ADR-0004、ADR-0005、ADR-0006、ADR-0007、ADR-0008、ADR-0009 |
 | 实施状态 | 2026-12-23：D 的生产 Compose 配置/TLS/Secret/备份脚本已实现；E 的 `k3s-single-node-*` 最小生产 values、预检/安装/备份恢复脚本与静态/模拟测试已实现；D/E 目标主机验收、#182 外部 KMS 现场适配与 Kafka SASL/TLS 适配归 M6 |
 | 修订记录 | 2026-12-23：按 M2 重新基线，D/E 明确为单区域试点默认最小规模生产形态（M6 目标主机验收 + 逐环境风险接受）；M2 仅验证本地/标准组件可复现的配置与代码路径；安全与数据主权底线不下移 |
+| 状态说明 | accepted（2026-12-23 确认） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 背景
 

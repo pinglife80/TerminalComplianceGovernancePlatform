@@ -807,7 +807,7 @@ public class ComplianceProfileService {
      * 由规则编译器计算期望结果，仍经过规则回归服务校验，保证模板发布复用完整规则校验链路。
      */
     private List<RegressionSample> syntheticSamples(TenantContext context, JsonNode renderedDsl) {
-        CompiledRule compiled = compiler.compile(context.tenantId(), renderedDsl);
+        CompiledRule compiled = compiler.compile(context, renderedDsl);
         JsonNode matchEvent = synthesizeMatch(renderedDsl.get("when"), objectMapper);
         JsonNode emptyEvent = objectMapper.createObjectNode();
         JsonNode unrelatedEvent = objectMapper.createObjectNode().put("sample", "unrelated");

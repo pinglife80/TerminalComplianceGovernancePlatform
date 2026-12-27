@@ -27,6 +27,7 @@ type beatsPluginConfig struct {
 	ReadTimeout      time.Duration
 	AckFlushInterval time.Duration
 	MaxUnackedFrames int
+	MaxConnections   int
 	TLS              adapterTLSConfig
 }
 
@@ -79,6 +80,12 @@ func parseBeatsPluginConfig(cfg map[string]any) (beatsPluginConfig, error) {
 		return config, errors.New("beats plugin: maxUnackedFrames must be between 1 and 65536")
 	}
 	config.MaxUnackedFrames = maxUnacked
+	if config.MaxConnections, err = configInteger(cfg, "maxConnections", ingest.DefaultMaxConnections); err != nil {
+		return config, err
+	}
+	if config.MaxConnections < 1 || config.MaxConnections > 100000 {
+		return config, errors.New("beats plugin: maxConnections must be between 1 and 100000")
+	}
 	return config, nil
 }
 
@@ -187,6 +194,7 @@ func (p *BeatsPlugin) Start(ctx context.Context, handler ingest.Handler) error {
 		if tlsConfig != nil {
 			listener = tls.NewListener(listener, tlsConfig)
 		}
+		listener = ingest.NewLimitedListener(listener, cfg.MaxConnections)
 		runCtx, cancel := context.WithCancel(ctx)
 		var connectionsMu sync.Mutex
 		connections := map[net.Conn]struct{}{}

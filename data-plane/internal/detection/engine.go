@@ -100,6 +100,16 @@ func NewEngine(options EngineOptions) (*Engine, error) {
 	}, nil
 }
 
+// SetListCatalog 在服务装配完成后注入名单快照目录（支持延迟装配数据面名单服务）。
+func (e *Engine) SetListCatalog(lists ListCatalog) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	e.lists = lists
+	e.mu.Unlock()
+}
+
 // ReplaceRules 原子热替换引擎当前生效规则；按执行成本与优先级排序，
 // 正在评估的调用继续使用旧切片，新事件使用新规则。
 func (e *Engine) ReplaceRules(rules []*CompiledRule) {
@@ -148,10 +158,13 @@ func (e *Engine) Evaluate(ctx context.Context, event ingest.NormalizedEvent) ([]
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	deviceAttested, natObserved := identity.ObservationFlags(event.Fields)
 	derived, err := e.deriver.DeriveContext(ctx, identity.Input{
-		TenantID: e.tenantID,
-		RegionID: e.regionID,
-		Keys:     event.DeviceKeys,
+		TenantID:       e.tenantID,
+		RegionID:       e.regionID,
+		Keys:           event.DeviceKeys,
+		DeviceAttested: deviceAttested,
+		NATObserved:    natObserved,
 	})
 	if err != nil {
 		return nil, err
@@ -211,6 +224,9 @@ func (e *Engine) Evaluate(ctx context.Context, event ingest.NormalizedEvent) ([]
 			applyPolicy(selectPolicy(policies, rule, result.RiskLevel, fields, evaluatedAt, deviceHash), &result)
 		}
 		results = append(results, result)
+	}
+	if memory, ok := e.history.(*MemoryHistory); ok {
+		memory.Record(e.tenantID, e.regionID, deviceHash, event.Time, fields)
 	}
 	return results, nil
 }

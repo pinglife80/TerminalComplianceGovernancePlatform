@@ -80,7 +80,7 @@ export function SensitiveValue({
     <Space size={4} wrap>
       <Typography.Text>{plainValue ?? masked}</Typography.Text>
       {plainValue ? (
-        <Tag color={auditRecorded ? "green" : "red"}>
+        <Tag color={auditRecorded ? "success" : "red"}>
           {auditRecorded ? tr("明文 · 审计已记录") : tr("明文 · 审计待确认")}
         </Tag>
       ) : (

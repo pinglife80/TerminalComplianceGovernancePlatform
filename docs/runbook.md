@@ -1,5 +1,25 @@
 # Runbook
 
+| 项 | 内容 |
+|---|---|
+| 文档编号 | TCGP-RB-001 |
+| 版本 | V1.2 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-27） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | docs/deployment-topologies.md；docs/metrics.md；docs/recovery-drill.md |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.1 | 2026-12-27 | 修正形态 D secret 文件权限说明（目录 0700、文件 0644 以适配非 root 容器）；补充控制面健康检查与前端依赖顺序说明 | 开发者 | 部署运维 |
+| V1.2 | 2026-12-27 | 补充形态 D 数据面功能开关（LISTS/AUTONOMY/DATASOURCE/AUDIT_ARCHIVE）与依赖、前端安全头/source map/包体预算/夜间浏览器与视觉回归门禁 | 开发者 | 部署运维 |
+
 部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
 
 > 当前边界（2026-12-23，M2-03 本地验证）：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（命令矩阵见 [final-acceptance.md](final-acceptance.md)）。#148 已按用户授权以本地单节点 K3s `tcgp-staging` 完成部署、迁移、NetworkPolicy、四类真实 staging smoke 与重启恢复验证（记录与边界见 [staging-k3s.md](staging-k3s.md)）；本地单节点 K3s **不等同于托管云 staging/生产集群**。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的最终 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书、Ingress 控制器与外部服务内容仅描述已有配置、本地验证结果或目标约定，不代表已在托管云/生产环境验证（Ingress 控制器与 cert-manager TLS 未在本地集群验证）。区域 72 小时自治/恢复后 5 分钟对账属于 M3 目标；当前没有告警自动创建 Issue 能力，真实企业 IdP 接入与生产 Vault 现场接入尚未完成（OIDC 协议、组映射与会话本地技术准备已完成并经本地标准 OIDC 测试 IdP 验证，见 §3；数据面 Vault Transit KMS 适配器已实现并经本地契约测试，见 §7.3.1；企业 IdP/KMS 现场联调与 break-glass 现场验证归 M6）。M2-03 已在本地 Compose 完成 Prometheus/Alertmanager 规则、签名 Webhook 失败重试降级、维护窗口延迟通知、死信容量告警、静默与 trace/日志脱敏演练（见 §5.1、§7.2 与 [metrics.md](metrics.md)）；外部商业 APM/告警通道与目标集群采集仍由 M6 现场接入验收。
@@ -15,9 +35,9 @@ make smoke
 
 > **对外端口**：开发 Compose 已在文件中直接固定应用端口映射（不再使用 override 文件），且 `postgres`/`redis`/`kafka` 不向宿主机暴露端口：`control-plane` → `127.0.0.1:18080:8080`，`data-plane` → `127.0.0.1:18081:8081`，`frontend` → `15173:8080`（监听所有网卡，供非本机访问门户），`keycloak` → `18083:8080`（本地测试 IdP）。容器内通信仍使用 `control-plane:8080`、`data-plane:8081`、`postgres:5432`、`kafka:9092`、`keycloak:8080`。
 >
-> 访问入口：Web `http://localhost:15173`（本机亦可 `http://127.0.0.1:15173`；OIDC 回调推荐使用 `http://localhost:15173`）、控制面 `http://127.0.0.1:18080`、数据面 `http://127.0.0.1:18081`、Keycloak 管理控制台 `http://localhost:18083/admin`（仅本地开发，`local-admin` / `local-demo-keycloak-admin`）。清理旧运行环境并重新部署使用 `docker compose -f deploy/compose/docker-compose.dev.yml down -v --remove-orphans` 后再执行 `up -d --build`。
+> 访问入口：Web `http://localhost:15173`（本机亦可 `http://127.0.0.1:15173`）、控制面 `http://127.0.0.1:18080`、数据面 `http://127.0.0.1:18081`、Keycloak 管理控制台 `http://localhost:18083/admin`（仅本地开发，`local-admin` / `keycloak123456`）。如需通过非 `localhost` 地址（如宿主机 IP）访问并登录，在 Compose 项目目录创建 `deploy/compose/.env`（已被 `.gitignore` 忽略）或在执行 `docker compose` 时注入 `DEV_PUBLIC_HOST=<宿主机 IP/域名>`；`KC_HOSTNAME`、`AUTH_OIDC_ISSUER` 与 `AUTH_OIDC_REDIRECT_URI` 会同源切换为 `http://${DEV_PUBLIC_HOST:-localhost}:<端口>`，未设置时默认 `localhost` 保持 CI/E2E 兼容。清理旧运行环境并重新部署使用 `docker compose -f deploy/compose/docker-compose.dev.yml down -v --remove-orphans` 后再执行 `up -d --build`。
 >
-> **本地开发登录（Keycloak 测试 IdP）**：开发 Compose 的 `keycloak` 服务导入 `deploy/compose/keycloak/tcgp-realm.json`（realm `tcgp`，client `tcgp-portal`），控制面默认 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`、`AUTH_OIDC_ENABLED=true`（对外 `AUTH_OIDC_ISSUER=http://localhost:18083/realms/tcgp`，容器内回连 `AUTH_OIDC_INTERNAL_ISSUER=http://keycloak:8080/realms/tcgp`），前端以 `VITE_AUTH_MODE=oidc` 构建，点击“使用 OIDC 登录”完成 Authorization Code + PKCE。预置账号（仅开发/演示，禁止用于生产）：`operator` / `local-demo-operator-pass`（OPERATOR）、`admin` / `local-demo-admin-pass`（ADMIN）、`auditor` / `local-demo-auditor-pass`（AUDITOR）、`viewer` / `local-demo-viewer-pass`（VIEWER）；测试 IdP 统一固定 `tenant_id=11111111-1111-4111-8111-111111111111`、`region_ids=["22222222-2222-4222-8222-222222222222"]`、`amr=["pwd","otp"]` 以覆盖单租户/单区域与 MFA 声明断言，不代表生产 IdP 配置。真实登录 E2E：`bash tests/e2e/oidc-login.sh`（隔离端口 25173/28090/28091，启动 Keycloak/控制面/前端并运行 Playwright 登录、角色映射与退出登录断言）。非浏览器主链/性能/混沌/恢复测试需要受信任测试头，由 `tests/e2e/docker-compose.mainline.yml` 与 `docker-compose.recovery.yml` 显式设置 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true` 且 `AUTH_OIDC_ENABLED=false`；生产 profile 仍关闭测试头、强制企业 OIDC（ADR-0006）。
+> **本地开发登录（Keycloak 测试 IdP）**：开发 Compose 的 `keycloak` 服务导入 `deploy/compose/keycloak/tcgp-realm.json`（realm `tcgp`，client `tcgp-portal`，本地测试 realm 的 `redirectUris`/`webOrigins`/`post.logout.redirect.uris` 在显式 localhost 项外追加 `*` 以允许任意宿主机地址登录，仅限本地开发），控制面默认 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`、`AUTH_OIDC_ENABLED=true`（对外 `AUTH_OIDC_ISSUER=http://${DEV_PUBLIC_HOST:-localhost}:18083/realms/tcgp`，容器内回连 `AUTH_OIDC_INTERNAL_ISSUER=http://keycloak:8080/realms/tcgp`，回调 `AUTH_OIDC_REDIRECT_URI=http://${DEV_PUBLIC_HOST:-localhost}:15173/api/v1/auth/callback`），前端以 `VITE_AUTH_MODE=oidc` 构建，点击“使用 OIDC 登录”完成 Authorization Code + PKCE。预置账号（仅开发/演示，禁止用于生产）：`operator` / `operator123456`（OPERATOR）、`admin` / `admin123456`（ADMIN）、`auditor` / `auditor123456`（AUDITOR）、`viewer` / `viewer123456`（VIEWER）；测试 IdP 统一固定 `tenant_id=11111111-1111-4111-8111-111111111111`、`region_ids=["22222222-2222-4222-8222-222222222222"]`、`amr=["pwd","otp"]` 以覆盖单租户/单区域与 MFA 声明断言，不代表生产 IdP 配置。真实登录 E2E：`bash tests/e2e/oidc-login.sh`（隔离端口 25173/28090/28091，启动 Keycloak/控制面/前端并运行 Playwright 登录、角色映射与退出登录断言）。非浏览器主链/性能/混沌/恢复测试需要受信任测试头，由 `tests/e2e/docker-compose.mainline.yml` 与 `docker-compose.recovery.yml` 显式设置 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true` 且 `AUTH_OIDC_ENABLED=false`；生产 profile 仍关闭测试头、强制企业 OIDC（ADR-0006）。
 
 > 本地开发/测试资源建议（默认本地自建，不需要托管云或生产级资源）：轻量编码/单服务建议至少 4 vCPU / 8 GiB RAM（工程建议，未作为项目验收基线）；完整 Compose 主链、E2E、恢复演练与本地 K3s staging 的最小推荐基线为 **8 vCPU / 30 GiB RAM / 100 GiB 可用 SSD**（磁盘为建议值；8 vCPU / 30 GiB 已在 M1 主链、恢复与 2,000 终端基线实测通过）；更高本地压测或并行环境建议 16 vCPU / 64 GiB 并独占主机。A/B/C 目标生产形态、最小约束、优劣与本地/目标性能测试推荐统一见 [deployment-topologies.md](deployment-topologies.md)。
 
@@ -148,18 +168,20 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `ALERT_WORKER_INTERVAL` | `2s` | 告警同步/自动升级/到期通知处理周期 |
 | `ALERT_ESCALATE_HIGH` / `ALERT_ESCALATE_CRITICAL` | `15m` / `5m` | NEW 告警未确认一级自动升级阈值（升级至区域负责人） |
 | `ALERT_ESCALATE_HIGH_SECOND` / `ALERT_ESCALATE_CRITICAL_SECOND` | `30m` / `15m` | 已升级告警二级自动升级阈值（升级至中心值班负责人；需大于一级阈值） |
-| `ALERT_ESCALATION_TARGETS` | 空（默认 `region-owner` / `center-duty` 路由别名） | 两级升级对象路由别名，格式 `HIGH=区域负责人别名,中心值班别名;CRITICAL=一级,二级`；非法/重复/缺项启动失败 |
+| `ALERT_ESCALATION_TARGETS` | 空（默认 `region-owner` / `center-duty` 路由别名） | 两级升级对象路由别名，格式 `HIGH=区域负责人别名,中心值班别名;CRITICAL=一级,二级`；非法/重复/缺项启动失败；升级通知的 `alert_notification.target` 与 payload 携带该别名 |
+| `ALERT_ESCALATION_CHANNELS` | 空（回落全局 `ALERT_NOTIFY_CHANNELS` / 自动顺序） | 按级别与升级等级选择通知渠道，格式 `HIGH=webhook,email/webhook,sms;CRITICAL=webhook,email,sms/primary`（`LEVEL=一级渠道/二级渠道`，渠道可选 `webhook,email,sms,im,log`，一级/二级用 `/` 分隔；未配置的级别回落默认渠道） |
 | `ALERT_NOTIFY_MAX_ATTEMPTS` / `ALERT_NOTIFY_BACKOFF` | `3` / `1s` | 通知失败重试次数与指数退避基数 |
 | `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TIMEOUT` | 空 / `3s` | 可选通知 Webhook；外部通道联调留待 M6（原 M2-03），M2 验证本地告警规则与降级；生产关闭或指向可信内网通道 |
 | `ALERT_WEBHOOK_SECRET` / `ALERT_WEBHOOK_SECRET_FILE` | 空 | 可选 Webhook HMAC-SHA256 签名密钥（`X-TCGP-Timestamp` + `X-TCGP-Signature`）；仅由 Secret 注入，禁止写入仓库/ConfigMap/日志 |
 | `ALERT_NOTIFY_CHANNELS` | 空（自动：已配置的 `webhook,email,sms,im` 顺序 + `log`） | 告警通知渠道顺序（`webhook,email,sms,im,log`）；主渠道重试 3 次后按剩余渠道顺序降级，最后回落 `log`；显式指定未配置渠道启动失败 |
-| `ALERT_EMAIL_SMTP_ADDR` / `ALERT_EMAIL_FROM` / `ALERT_EMAIL_TO` / `ALERT_EMAIL_TIMEOUT` | 空 / 空 / 空 / `5s` | 告警邮件渠道（`FR-ALT-02`）：SMTP `host:port`、发件人、逗号分隔收件人；启用时 `from` 与 `to` 必填；支持 STARTTLS（最低 TLS 1.2）与 AUTH PLAIN |
+| `ALERT_EMAIL_SMTP_ADDR` / `ALERT_EMAIL_FROM` / `ALERT_EMAIL_TO` / `ALERT_EMAIL_TIMEOUT` | 空 / 空 / 空 / `5s` | 告警邮件渠道（`FR-ALT-02`）：SMTP `host:port`、发件人、逗号分隔收件人；启用时 `from` 与 `to` 必填；支持 STARTTLS（最低 TLS 1.3）与 AUTH PLAIN |
 | `ALERT_EMAIL_USERNAME` / `ALERT_EMAIL_PASSWORD` / `ALERT_EMAIL_PASSWORD_FILE` | 空 | 告警邮件 SMTP 认证账号与口令；口令仅由 Secret 注入，禁止写入仓库/ConfigMap/日志 |
 | `ALERT_SMS_URL` / `ALERT_SMS_TIMEOUT` / `ALERT_SMS_SECRET` / `ALERT_SMS_SECRET_FILE` | 空 / `3s` / 空 | 告警短信 HTTP 网关（POST 告警摘要 JSON，`X-TCGP-Channel: sms`）；可选 HMAC-SHA256 签名密钥仅由 Secret 注入 |
 | `ALERT_IM_URL` / `ALERT_IM_TIMEOUT` / `ALERT_IM_SECRET` / `ALERT_IM_SECRET_FILE` | 空 / `3s` / 空 | 告警即时通讯 Webhook（POST 告警摘要 JSON，`X-TCGP-Channel: im`）；可选 HMAC-SHA256 签名密钥仅由 Secret 注入 |
 | `ALERT_MAINTENANCE_WINDOWS` / `ALERT_MAINTENANCE_WINDOWS_FILE` | 空 | 告警维护窗口 JSON 数组（`name`、`startsAt`/`endsAt` RFC3339、可选 `sources`/`levels`/`kinds`/`note`）；两者互斥，解析失败启动失败；运行期还支持通过 `GET/POST/DELETE /api/v1/alert-maintenance-windows` 管理动态窗口（V19 迁移，见 §4.14） |
 | `ALERT_CAPACITY_BACKPRESSURE_THRESHOLD` / `ALERT_CAPACITY_DLQ_THRESHOLD` | `1000` / `100` | 接入背压/死信容量告警阈值 |
-| `ALERT_CERT_WARNING` | `720h` | 采集证书到期预警窗口 |
+| `ALERT_CERT_WARNING` | `720h` | 证书到期预警窗口（采集证书及 `ALERT_CERT_FILES` 注入的额外证书文件路径） |
+| `ALERT_CERT_FILES` | 空 | 额外监控证书文件路径（逗号分隔，可挂载控制面/内部 mTLS/Ingress 证书；仅读取文件元数据，不输出证书或私钥内容） |
 | `ALERT_PLATFORM_OPS_INTERVAL` | `30s` | 平台运维告警（节点离线/磁盘/错误率）评估周期 |
 | `ALERT_DISK_PATHS` | 空（Compose `/tmp`） | 磁盘使用率采集路径（逗号分隔，`statfs`） |
 | `ALERT_DISK_WARNING_RATIO` / `ALERT_DISK_CRITICAL_RATIO` | `0.80` / `0.90` | 磁盘使用率 HIGH/CRITICAL 阈值（0–1） |
@@ -175,7 +197,7 @@ docker run --rm -p 15173:8080 tcgp-frontend:local
 | `INGEST_DEDUP_REDIS_ADDR` / `INGEST_DEDUP_REDIS_DB` / `INGEST_DEDUP_REDIS_PASSWORD[_FILE]` | 空 / `0` / 空（Compose `redis:6379`） | 可选 Redis 事件去重（`SET NX PX`，跨副本共享；Redis 故障回落本机内存去重）；口令仅由 Secret 注入 |
 | `INGEST_PROCESS_PLUGINS_FILE` | 空 | 可选独立进程协议插件定义 JSON 文件（`name`/`command`/`args`/`enabled`/`config`），启动时注册并经 `POST ...:start` 启停，见 §4.40 |
 
-采集 TLS/mTLS 约束：最低 TLS 1.2，代码不提供跳过证书校验开关；证书与私钥只通过文件路径从集群 Secret 挂载注入，生产 Helm values 不得出现证书内容。Kubernetes 部署需通过 `extraVolumes`/`extraVolumeMounts` 挂载只读 Secret，并把监听端口加入 `extraPorts` 与 `additionalFrom`（设备网段白名单）；示例值只写路径，不写密钥。校验脚本 `scripts/release/test_helm.py` 与 Go 测试覆盖自签 CA、错误 CA、mTLS 缺证书拒绝、重连、缺文件/非法配置与 HTTPS 强制；本地 Compose/CI 仍可使用 `http://pull-fixture` 与明文 Syslog，生产不得复用。
+采集 TLS/mTLS 约束：最低 TLS 1.3，代码不提供跳过证书校验开关；证书与私钥只通过文件路径从集群 Secret 挂载注入，生产 Helm values 不得出现证书内容。Kubernetes 部署需通过 `extraVolumes`/`extraVolumeMounts` 挂载只读 Secret，并把监听端口加入 `extraPorts` 与 `additionalFrom`（设备网段白名单）；示例值只写路径，不写密钥。校验脚本 `scripts/release/test_helm.py` 与 Go 测试覆盖自签 CA、错误 CA、mTLS 缺证书拒绝、重连、缺文件/非法配置与 HTTPS 强制；本地 Compose/CI 仍可使用 `http://pull-fixture` 与明文 Syslog，生产不得复用。
 
 检测默认关闭。本地启用示例：
 `DETECTION_RULES_PATH=../control-plane/src/main/resources/rules/samples DETECTION_IDENTITY_PEPPER=<32 字节以上> DETECTION_HMAC_KEY=<独立 32 字节以上密钥> go run ./cmd/dataplane`。
@@ -197,7 +219,7 @@ break-glass 应急账号（M2-02 本地代码路径）：控制面已实现单�
 
 配置 `POSTGRES_DSN` 与 `KAFKA_BROKERS` 后，`tenant_id`/`region_id` 必须为 UUID。检测结果与完整 CloudEvent 在同一事务分别写入 `compliance_result`、`outbox`，relay 再投递 Kafka 并回填 `published_at`。数据库唯一约束保证进程重启后的幂等；Kafka 采用至少一次语义，消费方按 `result_id` 去重；设备事件使用稳定 `device_id_hash` 分区键，relay 通过数据库会话级设备锁保证多副本下同设备首投顺序。Kafka 失败保留 Outbox、累计 `attempts/last_error` 并持续重试，不在业务事务内远程发布。
 
-Compose 使用独立 `tcgp_migrate` 执行 Flyway，数据面仅以 `tcgp_app` 连接；两者均为非超级用户、非 `BYPASSRLS`，应用账号不是表 owner。`db-roles` 一次性服务通过 `data-plane/tests/init_roles.sql` 幂等初始化角色，已有数据卷也会在迁移前完成授权。Task 4 提供 `enforcement.PostgresCommandStore` 与 `ingest.PostgresDeadLetterStore`/`DeadLetterReplayer` 服务接口：命令恢复必须传租户/区域作用域，采集 DLQ 查询分页上限为 200，重放保留 `event_id` 并要求下游按该 ID 幂等；尚未接入 Task 5 的生产主链或公开 HTTP 重放端点。真实应用角色反例脚本为 `data-plane/tests/verify_rls.sql`。
+Compose 使用独立 `tcgp_migrate` 执行 Flyway，数据面仅以 `tcgp_app` 连接；两者均为非超级用户、非 `BYPASSRLS`，应用账号不是表 owner。`db-roles` 一次性服务通过 `data-plane/tests/init_roles.sql` 幂等初始化角色，已有数据卷也会在迁移前完成授权。Task 4 提供 `enforcement.PostgresCommandStore` 与 `ingest.PostgresDeadLetterStore`/`DeadLetterReplayer` 服务接口：命令恢复必须传租户/区域作用域，采集 DLQ 查询分页上限为 200，重放保留 `event_id` 并要求下游按该 ID 幂等。G2-02 整改后已接入数据面生产主链并提供内部受控端点（`GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`），要求 `X-Tenant-Id`/`X-Region-Id` 匹配区域配置、重放需 ADMIN/OPERATOR 角色与 `X-User-Id`，响应不回显原始样本，重放写区域审计且幂等；这些是数据面内部 API，不对门户直连，控制面 BFF 代理/运维审计页面仍归内部后续 Issue 与 M6 现场联调。真实应用角色反例脚本为 `data-plane/tests/verify_rls.sql`。
 
 排障时先查未发布数量与错误摘要，再查 `detection_outbox_*` 指标；`DetectionProcessingErrors` 覆盖评估/结果写入错误，`DetectionOutboxPublishFailed` 覆盖单轮 Kafka 投递最终失败。修复 PostgreSQL/Kafka 后无需重放 NDJSON：
 ```sql
@@ -436,7 +458,7 @@ FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 bash scripts/release/test-migrations.sh
 ```
 
-脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持当前数量（M2 基线 2/11；M3 新增控制面 V3/V4/V5/V6/V7/V8/V9/V10/V11/V12/V13 与数据面 V12/V13/V14/V15/V16/V17/V18/V19/V20/V21/V22/V23/V24/V25/V26/V27/V28/V29/V30/V31/V32/V33/V34/V35，M4-03 新增控制面 V14 合规标准库表与 RLS、M4-02 新增控制面 V15 模型治理表与 RLS（`model_version`/`model_routing`/`model_drift_record`）、M4-04 新增控制面 V16 发布冻结状态表 `release_freeze_state` 与 RLS、M4-05 新增控制面 V17 门户品牌/主题/文案配置表 `portal_config` 与 RLS，M5 补口新增控制面 V18 策略发布模式 `policy.rollout_mode/canary_percent` 与策略版本/区域对账表 `policy_version`/`policy_region_state`、控制面 V19 操作审计 `audit_record/audit_pending_event.session_id/changed_fields`、数据面 V36 告警抑制规则表 `alert_suppression_rule` 与 `alert.action_type` 后为 19/36；M5 审计补口新增控制面 V20 规则停用、V21 审计查询过滤索引、V22 配置区域状态 `config_region_state`、V23 门户配置版本流，数据面 V37 审计查询过滤索引、V38 设备组数据域 `device_group`，当前为 23/38；V31 为 device HMAC 轮换列与身份匹配表达式索引，V32 为审计链幂等去重查询索引，V33 为同设备同规则动作冷却窗口索引，V34 为未关联设备检测结果的身份回填部分索引，V35 为 Outbox 未发布记录的批次与同设备顺序检查部分索引，分别加速事件入库身份查询、审计写入、动作冷却判断、检测结果设备回填与 Outbox 发布），并检查两类角色的表隔离、`action.action_type` 约束包含 `RATE_LIMIT`、`compliance_result.risk_score/risk_contribution` 列（含风险累计索引）、`alert_event.seq` 事件顺序列及 `device.open_ports` 画像列（仅数据面）（含名单 4 张表、审计归档 3 张表（含删除证明索引）、独立误报 3 张表、准入状态表、告警维护窗口表、告警来源事件键映射表 `alert_occurrence`、数据源/采集任务/执行记录 3 张表与设备合并历史表/配置快照表/指纹规则与复核表/IP 池表/身份冲突队列表归属数据面、区域锚点与报表 3 张表、API Key 表、策略/绑定 2 张表、急停开关表与应急模式表 `emergency_mode`、节点与一次性注册令牌 2 张表、租户与区域治理 2 张表与配置版本表、合规标准/条款/规则模板/Profile/ProfileVersion 5 张表、模型治理 `model_version`/`model_routing`/`model_drift_record` 3 张表、SLO 发布冻结表 `release_freeze_state`、门户配置表 `portal_config`、策略版本/区域对账表 `policy_version`/`policy_region_state` 归属控制面，告警抑制规则表 `alert_suppression_rule` 归属数据面）；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。M2 基线记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
+脚本在一次性 PostgreSQL 容器中创建 `tcgp_control`、`tcgp_data`，分别执行两次空库/重复迁移，断言成功迁移数保持当前数量（M2 基线 2/11；M3 新增控制面 V3/V4/V5/V6/V7/V8/V9/V10/V11/V12/V13 与数据面 V12/V13/V14/V15/V16/V17/V18/V19/V20/V21/V22/V23/V24/V25/V26/V27/V28/V29/V30/V31/V32/V33/V34/V35，M4-03 新增控制面 V14 合规标准库表与 RLS、M4-02 新增控制面 V15 模型治理表与 RLS（`model_version`/`model_routing`/`model_drift_record`）、M4-04 新增控制面 V16 发布冻结状态表 `release_freeze_state` 与 RLS、M4-05 新增控制面 V17 门户品牌/主题/文案配置表 `portal_config` 与 RLS，M5 补口新增控制面 V18 策略发布模式 `policy.rollout_mode/canary_percent` 与策略版本/区域对账表 `policy_version`/`policy_region_state`、控制面 V19 操作审计 `audit_record/audit_pending_event.session_id/changed_fields`、数据面 V36 告警抑制规则表 `alert_suppression_rule` 与 `alert.action_type` 后为 19/36；M5 审计补口新增控制面 V20 规则停用、V21 审计查询过滤索引、V22 配置区域状态 `config_region_state`、V23 门户配置版本流，G2-25 新增控制面 V24 `api_idempotency` 多副本幂等结果表，数据面 V37 审计查询过滤索引、V38 设备组数据域 `device_group`，当前为 24/38；V31 为 device HMAC 轮换列与身份匹配表达式索引，V32 为审计链幂等去重查询索引，V33 为同设备同规则动作冷却窗口索引，V34 为未关联设备检测结果的身份回填部分索引，V35 为 Outbox 未发布记录的批次与同设备顺序检查部分索引，分别加速事件入库身份查询、审计写入、动作冷却判断、检测结果设备回填与 Outbox 发布），并检查两类角色的表隔离、`action.action_type` 约束包含 `RATE_LIMIT`、`compliance_result.risk_score/risk_contribution` 列（含风险累计索引）、`alert_event.seq` 事件顺序列及 `device.open_ports` 画像列（仅数据面）（含名单 4 张表、审计归档 3 张表（含删除证明索引）、独立误报 3 张表、准入状态表、告警维护窗口表、告警来源事件键映射表 `alert_occurrence`、数据源/采集任务/执行记录 3 张表与设备合并历史表/配置快照表/指纹规则与复核表/IP 池表/身份冲突队列表归属数据面、区域锚点与报表 3 张表、API Key 表、策略/绑定 2 张表、急停开关表与应急模式表 `emergency_mode`、节点与一次性注册令牌 2 张表、租户与区域治理 2 张表与配置版本表、合规标准/条款/规则模板/Profile/ProfileVersion 5 张表、模型治理 `model_version`/`model_routing`/`model_drift_record` 3 张表、SLO 发布冻结表 `release_freeze_state`、门户配置表 `portal_config`、策略版本/区域对账表 `policy_version`/`policy_region_state` 归属控制面，告警抑制规则表 `alert_suppression_rule` 归属数据面）；退出时自动清理容器。它只验证本地迁移与角色表边界，不验证真实应用账号的 RLS 反例、Helm/Argo CD PreSync 或 staging/生产数据库。M2 基线记录见 [恢复演练报告](recovery-drill.md) 与 `.artifacts/recovery/migrations-*.log`；后续通过记录仍须附当前 SHA 与原始输出，不能以脚本存在代替验证结论。
 
 ### 3.4 staging 核心旅程验证（真实集群入口）
 
@@ -468,7 +490,7 @@ bash scripts/release/smoke-staging.sh
 bash scripts/release/recovery-drill.sh
 ```
 
-演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代本地单节点 K3s staging（另见 [staging-k3s.md](staging-k3s.md)）、真实设备、外部 KMS 或跨区域灾备验证。2026-12-22 已在最终代码基线 `1787fb2` 重跑通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案。
+演练只覆盖单区域 Compose 真实主链（含本地模拟适配器与本地 fake KMS），不替代本地单节点 K3s staging（另见 [staging-k3s.md](staging-k3s.md)）、真实设备、外部 KMS 或跨区域灾备验证。脚本迁移数断言与 `scripts/release/test-migrations.sh` 同步当前控制面 24 / 数据面 38。2026-12-22 已在最终代码基线 `1787fb2` 重跑通过，逐项前置状态、故障注入、恢复动作、最终状态与原始输出见 [恢复演练报告](recovery-drill.md)；通过结论必须附当前 SHA、原始日志与数据库前后状态，不能仅凭脚本存在或 PASS 文案（当前版本重跑记录需按新版脚本重新生成）。
 
 ### 3.5.1 M4-04 灾备演练与 RPO/RTO（开发态）
 
@@ -551,7 +573,9 @@ docker compose -p tcgp-mainline-e2e \
 
 - 单台 Linux 主机，Docker Engine + Compose v2；固定 IP/内部 DNS、NTP、宿主机防火墙默认拒绝（仅放行 HTTPS/HTTP 与设备 Syslog TLS 端口）和独立备份存储；建议按目标负载实测确定资源，不以本地 8C/30G 基线作为生产容量承诺。
 - 从 `deploy/compose/prod/compose.env.example` 复制 `compose.env`，从 `control-plane.env.example`、`data-plane.env.example` 复制对应环境文件，权限均 `chmod 600`；替换全部 `REPLACE_*`，镜像使用 `release-digests.txt` 中的不可变 digest。
-- 按 [deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md) 在 `TCGP_SECRETS_DIR` 准备 `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`（未启用 OIDC 可为空文件）、`tls_cert`/`tls_key`、`syslog_tls_cert`/`syslog_tls_key`；目录建议 `0700`、文件 `0600`，禁止提交仓库。
+
+  - 形态 D 生产/联调必须在 `data-plane.env` 启用门户依赖的数据面功能开关，否则名单、自治对账、数据源与审计归档接口返回 404：`LISTS_ENABLED=true`（`LISTS_REGION_KEY_ID` 指向 Vault KMS key）、`AUTONOMY_ENABLED=true`（`AUTONOMY_CONTROL_PLANE_URL=http://control-plane:8080`、`AUTONOMY_SNAPSHOT_DIR`/`AUTONOMY_ACTUAL_SNAPSHOT_PATH`）、`DATASOURCE_ENABLED=true`、`AUDIT_ARCHIVE_ENABLED=true`（`AUDIT_ARCHIVE_STORE=file`、`AUDIT_ARCHIVE_WORM_DIR`、`AUDIT_ARCHIVE_STATE_DIR`、`AUDIT_ARCHIVE_CONTROL_PLANE_URL`）。数据面运行在 distroless nonroot（UID 65532），持久化目录需挂载为 UID 65532 可写；受限单机测试可使用 `/tmp/tcgp/...`。启用后重建 data-plane 并验证 `/api/v1/lists`、`/api/v1/regions/{regionId}/autonomy/status`、`/api/v1/datasources`、`/api/v1/audit:archives` 经 BFF 返回 200。
+- 按 [deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md) 在 `TCGP_SECRETS_DIR` 准备 `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`（未启用 OIDC 可为空文件）、`tls_cert`/`tls_key`、`syslog_tls_cert`/`syslog_tls_key`、`vault_token`；目录权限应为 `0700`，secret 文件设为 `0644`（Docker Compose 文件 secret 按宿主机文件权限挂载，控制面 UID 10001、网关 UID 101、数据面 nonroot 均为非 root 容器，`0600` 会导致读取 `/run/secrets/*` 时 `Permission denied`；`0700` 目录限制本机其他用户遍历），禁止提交仓库。
 - 按 [deploy/compose/prod/rules.example/README.md](../deploy/compose/prod/rules.example/README.md) 在 `TCGP_RULES_DIR` 放置已审批生产规则 `*.json`；禁止使用 staging/演示规则。
 
 **部署与验证**
@@ -577,6 +601,7 @@ docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/dock
 ```
 
 - 部署与迁移重复执行必须幂等；生产 profile 明确关闭 `demo`/`DEMO_MODE`/测试身份请求头（`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`），未启用真实 OIDC 时控制面业务接口按 fail-closed 401 返回，不能以测试桩替代。
+- 控制面配置了 `/api/v1/health` 健康检查（`start_period` 30s、间隔 15s）；`frontend` 通过 `depends_on.control-plane.condition=service_healthy` 等待控制面健康后再启动，避免前端 Nginx 在启动阶段解析到错误上游。
 - 数据库/Kafka/应用 8080/8081 端口不映射宿主机；仅网关 80/443 与设备 Syslog TLS 6514 端口暴露。HTTPS 终止在 Nginx 网关，HTTP 仅 301 跳转 HTTPS；禁止明文 Syslog 监听。当前运行时代码未接入 Redis，生产 Compose 默认不启动 Redis；后续启用时按 ADR-0007 增加持久化与备份。
 - 证书续期、私钥轮换与 Secret 更新按 `secrets.example/README.md` 与变更流程执行；升级时先替换 `compose.env` 中的 digest 并重新校验，再执行迁移与滚动重建；回滚按 §4 与 §5.3 执行。
 - 生产 D 的备份/恢复演练见 §5.3；未完成目标主机启动、TLS、备份恢复与容量证据前，不得宣称形态 D 生产验收通过。
@@ -726,7 +751,7 @@ M3-02 开发态在数据面 `internal/autonomy` 提供区域自治核心：期�
 
 数据面 `internal/lists` 提供名单高级能力：精确/通配/正则/CIDR 匹配、默认 10 万条目阈值布隆过滤器（版本随名单版本重建、命中后仍精确复核）、CSV/TSV/JSON/XLSX 批量导入与 `CREATE/UPDATE/SKIP` 逐行错误回执（错误仅含行号与原因，不回显 L3 明文）、生效窗口/到期回收、自动拉黑与动态解封、按名单版本 DEK + 目标区域 KEK 封装跨域信封加密（非目标区域无法解封，DEK 轮换后历史条目可读）以及哈希链审计。
 
-- 启用方式（仅本地/专用测试环境）：设置 `LISTS_ENABLED=true`，并按需设置 `LISTS_REGION_KEY_ID`（默认区域 KEK）或 `LISTS_REGION_KEY_IDS`（`regionId=keyId;regionId=keyId` 多区域 KEK 映射；区域须为 UUID、keyId 仅允许字母/数字/`-`/`_`/`.` 且 1–128 字节，重复或格式非法启动 fail-closed；解析优先级：显式映射 > `LISTS_REGION_KEY_ID` 默认 > `regionId` 回退；两者同时配置启动失败。本地 Compose 开发拓扑使用 `LISTS_REGION_KEY_ID=region-local-l3` 单 KEK 演示，见 §4.6；目标环境 Vault/KMS 密钥域接入与联合现场验证纳入 M6 生产级验收）。配置 `POSTGRES_DSN` 时自动使用 PostgreSQL Store（`lists.NewPostgresStore`，持久化名单/条目密文/区域封装 DEK/导入回执，数据面重启后保留）与区域审计链日志（`lists.NewPostgresAuditLog`，名单变更写入 `audit_record` 链域 `region:<regionId>`，复用 `regionaudit.Writer` 与 `/api/v1/audit-records:verify` 校验口径）；未配置 `POSTGRES_DSN` 时回退进程内 Store 与内存审计链（仅单元测试/临时本地调试）。`V12__lists.sql` 与 `V15__lists_persistence_rls.sql`（及 Helm Chart 迁移副本）已同步：`list`/`list_import_report` 读取按租户隔离、写入要求归属区域与会话 `tcgp.region_id` 一致，`list_entry`/`list_version_key` 维持严格 `(tenant_id, region_id)` 隔离；每次读写均在事务内设置 `tcgp.tenant_id`/`tcgp.region_id`，条目仅落库 `value_cipher` 与 `value_hmac`。端点：`GET/POST /api/v1/lists`、`GET /api/v1/lists/{listId}`、`GET /api/v1/lists/{listId}/entries`、`POST /api/v1/lists/{listId}/entries:batch`、`POST /api/v1/lists/{listId}/entries:import`（`XLSX` 的 `content` 为工作簿 base64，支持 data URL 前缀）、`POST /api/v1/lists/{listId}/entries:unblock`、`POST /api/v1/lists/{listId}/entries:revoke`（§11.4 应急批量撤销：`all=true` 撤销全部 ACTIVE 条目或按 `entryIds` 批量撤销，二者互斥且 `reason` 必填，目标区域副本一次性置为 `DISABLED`、推进名单版本并写入 `list.entries.revoke` 审计）、`POST /api/v1/lists/{listId}/dek:rotate`、`POST /api/v1/lists:reclaim`；写操作要求 `ADMIN`/`OPERATOR` 与 `X-User-Id`。
+- 启用方式（仅本地/专用测试环境）：设置 `LISTS_ENABLED=true`，并按需设置 `LISTS_REGION_KEY_ID`（默认区域 KEK）或 `LISTS_REGION_KEY_IDS`（`regionId=keyId;regionId=keyId` 多区域 KEK 映射；区域须为 UUID、keyId 仅允许字母/数字/`-`/`_`/`.` 且 1–128 字节，重复或格式非法启动 fail-closed；解析优先级：显式映射 > `LISTS_REGION_KEY_ID` 默认 > `regionId` 回退；两者同时配置启动失败。本地 Compose 开发拓扑使用 `LISTS_REGION_KEY_ID=region-local-l3` 单 KEK 演示，见 §4.6；目标环境 Vault/KMS 密钥域接入与联合现场验证纳入 M6 生产级验收）。配置 `POSTGRES_DSN` 时自动使用 PostgreSQL Store（`lists.NewPostgresStore`，持久化名单/条目密文/区域封装 DEK/导入回执，数据面重启后保留）与区域审计链日志（`lists.NewPostgresAuditLog`，名单变更写入 `audit_record` 链域 `region:<regionId>`，复用 `regionaudit.Writer` 与 `/api/v1/audit-records:verify` 校验口径）；未配置 `POSTGRES_DSN` 时回退进程内 Store 与内存审计链（仅单元测试/临时本地调试）。`V12__lists.sql` 与 `V15__lists_persistence_rls.sql`（及 Helm Chart 迁移副本）已同步：`list`/`list_import_report` 读取按租户隔离、写入要求归属区域与会话 `tcgp.region_id` 一致，`list_entry`/`list_version_key` 维持严格 `(tenant_id, region_id)` 隔离；每次读写均在事务内设置 `tcgp.tenant_id`/`tcgp.region_id`，条目仅落库 `value_cipher` 与 `value_hmac`。端点：`GET/POST /api/v1/lists`、`GET /api/v1/lists/{listId}`、`GET /api/v1/lists/{listId}/entries`、`POST /api/v1/lists/{listId}/entries:batch`、`POST /api/v1/lists/{listId}/entries:import`（`XLSX` 的 `content` 为工作簿 base64，支持 data URL 前缀）、`POST /api/v1/lists/{listId}/entries:unblock`、`POST /api/v1/lists/{listId}/entries:revoke`（§11.4 应急批量撤销：`all=true` 撤销全部 ACTIVE 条目或按 `entryIds` 批量撤销，二者互斥且 `reason` 必填，目标区域副本一次性置为 `DISABLED`、推进名单版本并写入 `list.entries.revoke` 审计）、`POST /api/v1/lists/{listId}/dek:rotate`、`DELETE /api/v1/lists/{listId}`（G2-18 名单停用，软删除语义：状态置 DISABLED、版本递增并写审计，条目不物理删除；停用后不再参与匹配，重复停用幂等）、`POST /api/v1/lists:reclaim`；写操作要求 `ADMIN`/`OPERATOR` 与 `X-User-Id`。进程启动后每 30 秒自动执行分片到期回收（`lists-expiry-reclaim`），手动 `:reclaim` 端点保留用于运维触发；条目删除语义统一为 `entries:revoke` 置 DISABLED 或 `entries:unblock` 动态解封，不物理删除 L3 索引与密文。
 - 匹配索引缓存（系统设计 §5.6）：本地按 `(tenant, region, listId)` 维护有界 LRU（`LISTS_CACHE_SIZE`，默认 128），缓存解封后的匹配索引/布隆过滤器并以名单 `version` 判新，版本不一致即失效重建；解封明文仅存在区域进程内存，不落盘、不写入 Redis。可选 Redis 跨副本同步：`LISTS_REDIS_ADDR`（`host:port`，为空禁用）、`LISTS_REDIS_PASSWORD` 或 `LISTS_REDIS_PASSWORD_FILE`（仅 Secret 注入）、`LISTS_REDIS_DB`（0–15，默认 0）；名单版本变更时写入 Redis Hash `tcgp:lists:versions:<tenant>:<region>` 字段 `listId=version` 并向 `tcgp:lists:invalidate:<tenant>:<region>` 发布 `{listId,version}` 失效事件，各副本订阅后仅删除不高于事件版本的本地缓存（旧事件不误删新版本），断线自动重连。本地 Compose 已为 data-plane 配置 `LISTS_CACHE_SIZE=128` 与 `LISTS_REDIS_ADDR=redis:6379`（`depends_on` Redis 健康），目标环境可选接托管 Redis。
 - 本地验证：
   ```bash
@@ -782,7 +807,7 @@ M3-12 在门户补齐 M3-03/M3-04/M3-05 的治理运营页面及控制面 BFF �
   cd control-plane && mvn -B -Dtest='ListControllerIntegrationTest,PolicyControllerIntegrationTest,RegionAutonomyControllerIntegrationTest,AccessControllerIntegrationTest,ApiKeyControllerIntegrationTest,ApiKeyMtlsIntegrationTest,ApiKeyServiceTest,ControllerOpenApiContractTest,PermissionCatalogTest,DataPlaneClientTest' test
   python3 scripts/contract_check.py --strict
   ```
-- 边界：M3-08 报表/订阅页面 `/reports` 已随 M3-08 接入（见 §4.8）；策略管理页面 `/policies` 与策略期望状态下发/数据面热替换见 §4.11；用户/权限管理页面 `/access` 已按 IdP 组映射模式以只读角色矩阵/组映射概览接入（不提供用户 CRUD 与口令存储）；用户增删改与组成员关系由企业 IdP 管理，正式豁免记录见 [ADR-0011](adr/0011-user-management-idp-exemption.md)；角色维持内置 4 类与固定权限矩阵、不提供平台内自定义角色 CRUD 的口径收敛见 [ADR-0014](adr/0014-builtin-roles-idp-mapping.md)（G-14，受控偏差）；机器 API Key 已通过控制面 `auth:api_key:manage` 管理接口与 `X-Api-Key` 认证路径补齐（见 §1 与 §4.10；生产 mTLS 证书透传与现场轮换联调归 M6）；平台内人员 CRUD（如需要）与目标环境 OIDC IdP 现场联调归 M6 生产级验收。
+- 边界：M3-08 报表/订阅页面 `/reports` 已随 M3-08 接入（见 §4.8）；策略管理页面 `/policies` 与策略期望状态下发/数据面热替换见 §4.11；用户/权限管理页面 `/access` 已按 IdP 组映射模式以只读角色矩阵/组映射概览接入（不提供用户 CRUD 与口令存储）；用户增删改与组成员关系由企业 IdP 管理，正式豁免记录见 [ADR-0011](adr/0011-user-management-idp-exemption.md)；角色维持内置 4 类与固定权限矩阵、不提供平台内自定义角色 CRUD 的口径收敛见 [ADR-0014](adr/0014-builtin-roles-idp-mapping.md)（G-14，受控偏差）；机器 API Key 已通过控制面 `auth:api_key:manage` 管理接口与 `X-Api-Key` 认证路径补齐（见 §1 与 §4.10；生产 mTLS 证书透传与现场轮换联调归 M6）；平台内人员 CRUD 已按 ADR-0011/ADR-0014 收敛为不在平台内提供（受控偏差）；目标环境 OIDC IdP 现场联调归 M6 生产级验收。
 
 ### 4.7 审计冷热归档、根哈希锚定与导出（M3-07 开发态）
 
@@ -874,7 +899,7 @@ M3-08 在数据面新增 `internal/reporting` 只读聚合包，在控制面新�
     -H "Idempotency-Key: smoke-report-run-1" -H "X-Tenant-Id: $TENANT" \
     -H "X-Region-Id: $REGION" -H 'X-Roles: OPERATOR' -H "X-User-Id: smoke-operator"
   ```
-- 边界：LOG/WEBHOOK/IM/EMAIL 通道代码与签名/SMTP 配置已实现并通过单测/集成测试，但目标环境真实 SMTP 服务器、IM 平台 Webhook 与 TLS 证书对接、签名密钥轮换及投递可达性验收仍归 M4 目标环境专项；报表聚合当前直接查询区域业务表，`1 万终端/20 区域` 容量与大时间范围离线预聚合/归档报表优化归 M3-09/M4；误报率已切换为 UC-05 独立误报标记口径（本地闭环与报表聚合已实现），外部样例库/改进项工单系统对接与生产误报运营流程归 M4；区域对比跨区域生产演练纳入 M6 生产级验收。
+- 边界：LOG/WEBHOOK/IM/EMAIL 通道代码与签名/SMTP 配置已实现并通过单测/集成测试，但目标环境真实 SMTP 服务器、IM 平台 Webhook 与 TLS 证书对接、签名密钥轮换及投递可达性验收归 M6 目标环境验收；SMS 报表通道不单独承诺（M6 文档口径已收敛为 SMTP/IM/Webhook/Email，见 Task 25 决策）；报表聚合当前直接查询区域业务表，`1 万终端/20 区域` 容量与大时间范围离线预聚合/归档报表优化归 M6-05/M6-08；误报率已切换为 UC-05 独立误报标记口径（本地闭环与报表聚合已实现），外部样例库/改进项工单系统对接与生产误报运营流程归 M6-08；自定义 BI 建模不列入本项目范围（G2-30 决策删除承诺）；区域对比跨区域生产演练纳入 M6 生产级验收。
 
 ### 4.9 准入联动：802.1X/MAB/Portal、RADIUS CoA 与 DHCP 强制（M3-06 开发态）
 
@@ -1040,7 +1065,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   cd frontend && pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test -- src/features/datasources/DatasourcesPage.test.tsx && pnpm build
   ```
   本地 PostgreSQL 16 集成测试验证 V20 持久化、同步/重试/抢占、跨租户不可见与无会话变量 RLS 隐藏；本地 Compose 冒烟验证经 BFF 创建数据源→连通性测试→创建任务→立即执行解析 1 条→执行记录→失败任务重试 attempt 2→VIEWER 403→审计可查→前端 `/datasources` 200。
-- 边界：本开发态完成数据源/采集任务/执行记录的配置、Cron 调度、立即执行（PULL/HYBRID 受控 HTTP 拉取）、失败重试、权限/审计、契约与门户页面；FR-ING-01/02/03 的其余协议插件（SNMP/DHCP/NetFlow/Zeek 等）采集进程生命周期与热更新接入、采集任务输出接入实时标准化/检测管道的逐条流转、外部数据源真实地址/凭据 Secret 与目标环境联调纳入 M6 生产级验收（不写入真实凭据）。
+- 边界：本开发态完成数据源/采集任务/执行记录的配置、Cron 调度、立即执行（PULL/HYBRID 受控 HTTP 拉取）、失败重试、权限/审计、契约与门户页面；G2-03 整改后 `HTTPRunner` 将拉取记录按 `StableEventID` 构造 `RawEvent` 并送入标准化/检测管线（支持 JSON 数组/包装对象/NDJSON，执行摘要记录入库条数并保留原失败重试语义）。外部数据源真实地址/凭据 Secret、真实协议适配器现场联调与目标环境长稳验证纳入 M6 生产级验收（不写入真实凭据）。
 
 ### 4.17 配置版本管理（FR-GOV-05、M3 系统设计功能补齐）
 
@@ -1145,7 +1170,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 规则关联补全：数据面 `enforcement.PostgresCommandStore.ListAlerts` 通过 `action_alert.action_id` 关联 `action.rule_id` 输出规则 ID，`alerting.ActionAlert` 与处置告警同步（`SyncActionAlerts`）将 `ruleId` 写入告警记录，使处置失败/回读不一致告警可按设备与规则精确匹配。
 - 审计与门户：区域审计链写入 `alert.resolved` 与 `alert.closed`（含 `alertId`、前后状态、操作者与动态解封说明），`false_positive.marked` 审计详情增加 `alertsClosed` 计数；控制面既有误报 BFF 与 `/compliance-results` 标记弹窗无需改契约即可展示联动结果。
 - 本地验证：`cd data-plane && go test -race -count=1 ./internal/alerting/... ./internal/falsepositive/... ./internal/enforcement/... ./cmd/dataplane/...`（告警关闭服务校验/审计、误报关闭关联告警调用与失败中止、处置规则 ID 透传）；临时 PostgreSQL 16（`tcgp_migrate` 非超级用户 `NOBYPASSRLS`，V1..V28）`TestPostgresCloseRelatedAlertsOnDynamicUnblock_STD_ALT_03` 验证 1 条匹配告警关闭且同设备异规则/异设备告警不受影响、事件/通知/审计链与幂等，以及 `TestPostgresRetryExhaustionPersistsDeadLetterAndAlert` 规则 ID 透传；本地 Compose 冒烟经 BFF 标记误报联动名单解封并关闭关联告警，`/api/v1/alerts/{alertId}` 返回 `CLOSED`、`resolvedBy`/`closedBy` 已记录，区域审计链 `valid=true` 且 `false_positive.marked.detail.alertsClosed=1`。
-- 边界：本功能仅覆盖误报标记触发的名单动态解封联动关闭；人工直接调用名单解封接口无设备/规则上下文，不自动关闭告警；生产级通知渠道与告警关联策略联调纳入 M6 生产级验收。
+- 边界：本功能仅覆盖误报标记触发的名单动态解封联动关闭；人工直接调用名单解封接口无设备/规则上下文，不自动关闭告警（G2-18 已评估并保留为 [ADR-0016](adr/0016-design-realization-deviations.md) 声明的受控边界，直接解封仅更新名单状态并写审计，告警由运营台人工确认/关闭）；生产级通知渠道与告警关联策略联调纳入 M6 生产级验收。
 
 ### 4.28 规则冷却窗口动作保护（FR-DET-01、FR-ENF-03、§5.4/§5.5、STD-RULE 4.4/5）
 
@@ -1159,7 +1184,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 接口与口径：控制面新增 `POST /api/v1/rules:impact`（`rule:write`，幂等键过滤），请求 `{rule, samples, totalDevices?}`，对每条脱敏样本事件 `{deviceId, event, history?}` 编译并评估规则谓词，统计 `sampleSize`、去重 `sampledDevices`、命中 `matchedSamples` / 去重 `matchedDevices`、`hitRate`（4 位小数）；提供 `totalDevices` 时按「命中设备占比 × 目标设备总数」向上取整外推 `estimatedDeviceCount`，未提供时等于 `matchedDevices`。样本 1–1000 条、`deviceId` 非空 ≤128、事件/历史必须为对象、`totalDevices` 0–10000000 且不小于样本身份去重数，规则校验失败或样本非法返回 422。
 - 门户与契约：`/rules` 新增「影响面评估」按钮、样本 JSON 与可选目标设备总数输入，展示预计命中设备数、样本/命中设备数与命中率，只读角色禁用；`contracts/openapi/rules.yaml` 新增路径与 `ImpactRequest`/`ImpactSample`/`ImpactReport` schema（OpenAPI 总数保持 22），前端类型同步生成。
 - 本地验证：`cd control-plane && mvn -B -Dtest='RuleImpactServiceTest,RuleControllerIntegrationTest,ControllerOpenApiContractTest' test`；`cd frontend && pnpm test -- src/features/rules/RulesPage.test.tsx`；`python3 scripts/contract_check.py --strict`；本地 Compose 经控制面 BFF 调用 `POST /api/v1/rules:impact` 返回命中设备数与 `hitRate`，只读角色 403，前端 `/rules` 返回 200。
-- 边界：影响面为基于调用方提供脱敏样本的估算值，不扫描全量设备/原始明文事件；全量设备样本抽取与影子模式（仅判定不处置）纳入 M6 生产级验收。
+- 边界：影响面为基于调用方提供脱敏样本的估算值，不扫描全量设备/原始明文事件；G2-11 整改后已补齐影子模式开关 `DETECTION_SHADOW_MODE=true`（仅评估落结果/审计、不生成处置动作）与内部样本抽取端点 `POST /api/v1/rule-samples:extract`（需 ADMIN/OPERATOR/AUDITOR、条数上限 1000、仅返回脱敏证据摘要/设备 HMAC、写区域审计 `rule.sample.extract` 并对 IP/MAC/邮箱兜底脱敏）；4 周影子试点运行与生产误报校准归 M6-08/M6-10。
 
 ### 4.30 告警聚合与抑制窗口（FR-ALT-03、§5.8）
 
@@ -1175,7 +1200,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 节点离线链路：控制面新增节点令牌认证的 `GET /api/v1/nodes:health`（`X-Node-Token` + 默认 mTLS，跳过业务身份头，返回调用节点同租户/区域的节点列表与派生健康状态，不返回密钥哈希；契约 `contracts/openapi/nodes.yaml` 同步）；数据面 `noderegistry.Agent.FetchNodeHealth` 使用已持久化节点令牌周期拉取同区域节点健康快照，区域告警 worker 将 `health=OFFLINE` 且非 `REVOKED` 的节点记为 `NODE_OFFLINE` 告警。Prometheus 侧 `DataPlaneDown`/`ControlPlaneDown` 规则继续覆盖进程级不可抓取场景。
 - 磁盘与错误率：`alerting.CollectDiskUsage` 通过 `statfs` 采集 `ALERT_DISK_PATHS`（逗号分隔）所在文件系统使用率，按 `ALERT_DISK_WARNING_RATIO`（默认 0.80）与 `ALERT_DISK_CRITICAL_RATIO`（默认 0.90）分级；错误率基于接入/检测/处置累计计数快照的窗口增量（首轮仅建立基线，窗口样本数低于 `ALERT_ERROR_RATE_MIN_SAMPLES` 默认 20 不评估），超过 `ALERT_ERROR_RATE_THRESHOLD`（默认 0.02）告警。评估周期 `ALERT_PLATFORM_OPS_INTERVAL` 默认 30s，Compose/staging values 已配置（本地采集 `/tmp`）。
 - 本地验证：`cd data-plane && go test -race -count=1 ./internal/alerting/... ./internal/noderegistry/... ./internal/config/...`（策略默认/非法值归一、节点离线/磁盘分级/错误率阈值边界与最小样本、错误率基线、稳定去重聚合、磁盘采集去重与非法路径跳过、节点健康拉取请求头/响应解析/无令牌跳过）；临时 PostgreSQL 16（`tcgp_migrate` 非超级用户 `NOBYPASSRLS`，FORCE RLS，V1..V29）`TestPostgresPlatformOpsAlerts_STD_ALT_04` 验证 `PLATFORM` 告警落库、节点/磁盘聚合计数、错误率告警与区域审计链；`cd control-plane && mvn -B -Dtest='NodeControllerIntegrationTest,ControllerOpenApiContractTest' test` 验证节点健康端点鉴权（缺令牌/非法令牌/业务身份头伪造均 401）、区域隔离、不泄漏令牌哈希与 `no-store`、OpenAPI 对照。
-- 边界：错误率基于进程内累计计数窗口增量，进程重启后首轮重新建立基线；平台运维告警当前由人工确认/关闭，自动恢复（`NEW → RESOLVED`）由后续告警运营策略专项配置；生产级节点规模、真实磁盘水位与长稳错误率基线演练纳入 M6 生产级验收。
+- 边界：错误率基于进程内累计计数窗口增量，进程重启后首轮重新建立基线；G2-20 整改后新增 Outbox/死信/待发通知积压快照（`PLATFORM_BACKLOG`，支持阈值告警与恢复）与 `ALERT_CERT_FILES` 额外证书文件监控，平台运维类稳定去重告警支持自动恢复；生产级节点规模、真实磁盘水位、真实 ingress/内部 mTLS 证书挂载与长稳错误率基线演练纳入 M6 生产级验收。
 
 ### 4.32 通知模板可配置（FR-ALT-02、§5.8）
 
@@ -1390,7 +1415,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - 错误预算冻结：任一 SLO 30d 达标比例低于目标即耗尽，`POST /api/v1/slos:evaluate` 或周期评估自动置冻结 `source=SLO_ERROR_BUDGET`（写 `slo.freeze.activate` 审计），达到 10% 剩余额度滞回阈值后自动解除（`slo.freeze.release`）；冻结期间规则发布、配置发布与模型发布返回 `409 RELEASE_FROZEN` 并写 `release.freeze.blocked` 审计，回滚接口保持可用。紧急发布需同时满足 ADMIN 角色、`X-Emergency-Release: true` 与非空 `X-Change-Ticket` 变更单号，放行写 `release.freeze.override` 审计。ADMIN 可通过 `POST /api/v1/release-freeze` 手动冻结/解除（需原因与变更单，写 `slo.freeze.manual_activate` / `slo.freeze.manual_release`），状态按租户/区域写入 V16 `release_freeze_state` 并启用 RLS。
 - SLO 告警接入统一告警中心：控制面评估器检出燃烧率/预算越界后调用区域数据面 `POST /api/v1/alerts:record`（仅 ADMIN 内部系统身份，固定 `PLATFORM` 来源，`SLO_BURN_RATE_FAST/SLOW` 与 `SLO_BUDGET_EXHAUSTED`），按 `slo:<id>:<kind>` 稳定去重键创建告警，条件恢复后按去重键自动恢复（`RESOLVED` + 审计 + 恢复通知）；消息仅含指标、窗口、规则与 `action=ALERT_ONLY`，不含设备明细或 L3 明文。
 - 灾备演练与恢复手册：`bash scripts/release/disaster-recovery-drill.sh` 覆盖控制面重启、PostgreSQL 故障/恢复、控制面逻辑备份-恢复（RPO/RTO）、Kafka 与 Redis 故障恢复，产物 `.artifacts/dr-drill/`；步骤与边界见 [disaster-recovery.md](disaster-recovery.md)（§3.5.1 为本次开发态结果）。
-- 配置：`SLO_STORE`（默认 `postgres`，demo/测试为 `memory`）、`SLO_PROMETHEUS_URL`（如 `http://prometheus:9090`）、`SLO_EVALUATION_SCOPES`、`SLO_WORKER_ENABLED`、`SLO_EVALUATION_INTERVAL_MS`；`docs/runbook.md` 迁移计数更新为 19/36（M5 补口 V18/V19/V36 后）。
+- 配置：`SLO_STORE`（默认 `postgres`，demo/测试为 `memory`）、`SLO_PROMETHEUS_URL`（如 `http://prometheus:9090`）、`SLO_EVALUATION_SCOPES`、`SLO_WORKER_ENABLED`、`SLO_EVALUATION_INTERVAL_MS`；`docs/runbook.md` 迁移计数历史值为 19/36（M5 补口 V18/V19/V36 时点，当前以 `test-migrations.sh` 输出为准：控制面 24 / 数据面 38）。
 - 本地验证：`cd control-plane && mvn -B test -Dtest=SloControllerIntegrationTest,PostgresSloFreezeStoreIntegrationTest,PrometheusSloMetricsSourceTest,ControllerOpenApiContractTest`；`cd data-plane && go test -race -count=1 ./internal/metrics/... ./internal/alerting/... ./cmd/dataplane/...`；`python3 -m unittest scripts/release/test_observability.py`；`bash scripts/release/test-migrations.sh`；`bash scripts/release/disaster-recovery-drill.sh`；`make contract-check`、`make verify-strict`、`python3 scripts/check_docs.py`。
 - 边界：开发态仅验证代码路径、记录规则、看板/告警联动、冻结闸门与本地恢复脚本；目标环境 APM/外部告警通道、真实流量下的 SLO 校准、主备自动切换与 `RTO ≤ 30min / RPO ≤ 5min` 达标验收归 M6-04/M6-06，不因本地结果降低门槛。
 
@@ -1451,7 +1476,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   - 页面业务明细（设备/告警/策略/名单/规则/审计/报表/配置/数据源/自治对账/用户权限/系统设置/运行验证/态势总览/模型治理/联邦聚合/检测结果/处置状态/登录页与共享五态组件）的表格列头、筛选条件、弹窗、详情字段、行内按钮、错误提示与状态标签均通过 `tr`/`localized` 接入词典；API 返回的业务数据（如设备主机名脱敏值、告警标题、租户/区域名称）保持原样不翻译。
   - 模板占位符统一为 `__p0__` 形式并由 `tr` 插值，保留首尾空白以兼容 JSX 文本拼接；`i18n.test.ts` 校验英文词典无中文残留、占位符与源文案一致；`BusinessI18n.test.tsx` 覆盖主要业务页面切换英文后的表格/按钮文案；Playwright 门户定制用例扩展英文业务明细与切回中文断言，并新增英文态势总览 axe 扫描。
 - **FR-POR-03 / ADR-0012 SSE 等价性结论**：按 [ADR-0012](adr/0012-portal-realtime-sse.md) “M5-05 / #306 等价性复核结论”：SSE 已等价覆盖告警/处置/节点三类单向事件、eventId 去重、按租户/区域过滤、1s–30s 指数退避重连与连续 3 次失败轮询降级；当前无双向浏览器实时命令需求，保留 SSE 选型并关闭设计“WebSocket”文字差异受控偏差，不升级双通道；目标环境代理长连接/心跳现场联调仍归 M6-08。
-- **本地验证**：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（157 tests，含 i18n 词典完整性、源码 key 扫描与业务页面双语回归）；`cd frontend && pnpm test:e2e:states -- --workers=2`（含门户英文业务明细与英文 axe 用例）；`make verify-strict`、`python3 scripts/check_docs.py`。
+- **本地验证**：`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm build`（#306 收尾时点历史值 157 tests，含 i18n 词典完整性、源码 key 扫描与业务页面双语回归；当前以 `pnpm test` 输出为准）；`cd frontend && pnpm test:e2e:states -- --workers=2`（含门户英文业务明细与英文 axe 用例）；`make verify-strict`、`python3 scripts/check_docs.py`。
 - **边界**：本次仅覆盖门户前端静态 UI 文案与既有 BFF/SSE 接口，不改后端/契约/数据库；英文译文以开发态人工校对稿维护，后续新增页面文案需同步向 `messages-en.ts` 补充 key 并保持 `i18n.test.ts` 校验通过；真实企业 IdP 语言偏好与浏览器兼容矩阵归 M6-08。
 
 ### 4.64 M5 逐条符合性缺口补齐（FR-POL-05/FR-ALT-03/FR-DET-03/FR-GOV-05/FR-AUD-01/#306 边缘，ADR-0013）
@@ -1480,7 +1505,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   - `changedFields` 由 `key=value;...` 前后快照自动推导差异字段，非结构化快照变化回落为 `state`；审计查询/导出/门户 `/audit` 详情展示“变更字段/会话”。
   - 哈希链规范序列化仅在新增字段非空时追加（长度前缀），V2 存量记录哈希保持有效；新记录写入新增字段后篡改/剥离字段会导致哈希不匹配；待补写队列重放同步恢复字段。
 - **#306 边缘 i18n 与覆盖测试**：`App.tsx` 加载/404 文案、`AppearanceContext` 默认品牌与新增业务文案接入 `tr()`/`messages-en.ts`；`i18n.test.ts` 新增源码 `tr("...")` key 全量扫描（Vite raw glob），确保业务文案 key 与英文词典一致。
-- **验证命令**：`make verify-strict`、`make contract-check`、`helm lint deploy/helm/*`、`bash scripts/release/test-migrations.sh`（19/36）、`python3 scripts/check_docs.py`；定向：`cd data-plane && go test -race ./internal/autoblock/... ./internal/alerting/... ./internal/detection/... ./internal/rulesync/... ./internal/lists/...`、`cd control-plane && mvn -B -Dtest=RuleDslValidatorTest,RuleCompilerTest,PolicyControllerIntegrationTest,AuditOperationFieldsFrAud01Test test`、`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e:states -- --workers=2`。
+- **验证命令**：`make verify-strict`、`make contract-check`、`helm lint deploy/helm/*`、`bash scripts/release/test-migrations.sh`（19/36 为 M5 补口时点历史值，当前以脚本输出为准）、`python3 scripts/check_docs.py`；定向：`cd data-plane && go test -race ./internal/autoblock/... ./internal/alerting/... ./internal/detection/... ./internal/rulesync/... ./internal/lists/...`、`cd control-plane && mvn -B -Dtest=RuleDslValidatorTest,RuleCompilerTest,PolicyControllerIntegrationTest,AuditOperationFieldsFrAud01Test test`、`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e:states -- --workers=2`。
 
 ### 4.65 M5 设计符合性审计缺口补齐（G-01～G-17，ADR-0013/0014）
 
@@ -1490,7 +1515,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **规则/配置/审计（G-02/G-03/G-04/G-05）**：规则显式停用 `POST /api/v1/rules:disable`（V20、`rule.release.disable` 审计）且数据面停用后不评估并 ACK；配置 INCREMENTAL/CANARY 1–100、V22 `config_region_state`、`POST /api/v1/configs:ack` 与 `GET /api/v1/configs:diff`、`config.ack` 审计，数据面 `rulesync` 稳定分桶灰度/设备组作用域/ACK 灰度摘要与签名去重；检测评估写区域审计链（`detection/audit.go`，不落 L3 明文、有界重试不阻塞主链）；审计查询支持 `decision` 结果与模糊组合过滤、V21 索引、游标分页、导出与门户 `/audit` 筛选一致。验证：`RuleReleaseControllerIntegrationTest`、`ConfigVersionControllerIntegrationTest`、`AuditChainIntegrationTest`、`go test -race ./internal/rulesync/... ./internal/detection/...`、`pnpm test`（`AuditQueryPage.test.tsx`）。
 - **联邦下钻与准入/设备适配（G-06/G-07/G-08/G-12）**：区域设备级下钻 `POST /api/v1/federation/devices`（数据面 RLS 只读事务、SQL 下推、`DISTINCT ON` 最新结果、L3 内存解密后脱敏、字段白名单 403、游标分页、5s 超时 504；中心仅代理不落明细并写 `federation.devices` 审计）；门户 `/federation` 脱敏表格与游标下一页；`ENFORCEMENT_ADAPTER=vrp` 运行时装配/审计 fail-closed 与设备执行适配器注册表（新增厂商不改编排核心）；`ADMISSION_MODE=live` 外部 NAC 适配不可用/拒绝 fail-closed，模拟器仅 simulator 模式；真机矩阵 #319 与现网 NAC 联调仍归 M6-07。验证：`go test -race ./internal/federation/... ./internal/enforcement/... ./internal/admission/...`、`FederationControllerIntegrationTest`、`FederationPage.test.tsx`。
 - **算法部署与训练（G-09）**：Helm `role=algorithm`/`region-algorithm.yaml`（8082、`/api/v1/health` 读写探针、PVC 注册表、`existingSecret` 签名密钥、每日 02:00 训练 CronJob）、Compose `algorithm`/`algorithm-train`、`scripts/algorithm/train-behavior-baseline.sh`、`algorithm/examples/behavior-training.json`；数据面 `region-data-plane.yaml` 默认 `BEHAVIOR_BASELINE_URL=http://tcgp-algorithm:8082`、`BEHAVIOR_TIMEOUT=100ms`、`AUTO_BLOCK_BEHAVIOR_ANOMALY=false`；训练自动版本/幂等/发布与算法服务验签失败 422 fail-closed。详见 §4.57。验证：`uv run ruff check . && uv run pytest`、`test_helm.py`、`test_algorithm_deploy.py`、`go test ./internal/behavior/... ./internal/config/...`。
-- **合规标准、门户与安全门禁（G-10/G-11/G-13/G-15/G-16/G-17）**：合规标准库扩充至 3 标准各 12 条共 36 条款/模板（`ComplianceSeedTest`，详见 §4.56）；TLS 最低版本按更严格者加固、生产 Helm 强制 Ingress TLS/内部 mTLS 且禁止关闭校验（`test_helm.py` 反例）；门户 V23 版本流草稿/预览/发布/回滚 + 通知模板/术语表 + `portal.config.draft`/`publish`/`rollback` 审计与幂等 + `/settings` 版本历史（详见 §4.59）；高危漏洞 7 天 SLA 工作流 `vulnerability-sla.yml`/`scripts/security/`（`test_vuln_sla.py`）；`check_pr.py` 强制迁移回滚方案/前向兼容声明（`test_check_pr.py`）；WORM 归档默认 `COMPLIANCE` 且禁止 bypass（`go test ./internal/auditarchive/...`）。迁移控制面新增 V20–V23、数据面 V37–V38，当前迁移数 23/38，Helm 副本同步。
+- **合规标准、门户与安全门禁（G-10/G-11/G-13/G-15/G-16/G-17）**：合规标准库扩充至 3 标准各 12 条共 36 条款/模板（`ComplianceSeedTest`，详见 §4.56）；TLS 最低版本按更严格者加固、生产 Helm 强制 Ingress TLS/内部 mTLS 且禁止关闭校验（`test_helm.py` 反例）；门户 V23 版本流草稿/预览/发布/回滚 + 通知模板/术语表 + `portal.config.draft`/`publish`/`rollback` 审计与幂等 + `/settings` 版本历史（详见 §4.59）；高危漏洞 7 天 SLA 工作流 `vulnerability-sla.yml`/`scripts/security/`（`test_vuln_sla.py`）；`check_pr.py` 强制迁移回滚方案/前向兼容声明（`test_check_pr.py`）；WORM 归档默认 `COMPLIANCE` 且禁止 bypass（`go test ./internal/auditarchive/...`）。迁移控制面新增 V20–V23、数据面 V37–V38（G-01～G-17 收尾时点历史值 23/38；G2-25 新增 V24 后当前为 24/38，以 `test-migrations.sh` 输出为准），Helm 副本同步。
 - **契约/迁移/前端联动**：OpenAPI 变更（devices/compliance-results/actions/alerts/configs/federation/portal/audit/rules）后已重新生成前端类型；Helm 迁移副本与 `test_helm.py`/`test-migrations.sh` 同步；`helm lint deploy/helm/tcgp`、`python3 scripts/check_docs.py`、`make contract-check STRICT=1`、`make verify-strict` 为提交前门禁。
 - **漏洞 SLA 与回滚门禁操作（G-15/G-16）**：漏洞 SLA 采用 `scripts/security/vuln_sla.py`（输入 Trivy JSON / Dependabot alerts / 归一化 JSON，状态文件记录首次发现日，开放 HIGH/CRITICAL 超过 7 天返回非零退出码并输出 `OVERDUE:` 报告）；CI 定时任务 `.github/workflows/vulnerability-sla.yml` 每日采集 Dependabot 开放高危/严重告警并上传报告，超期即 job 失败形成告警与发布阻断信号；本地/发布前可执行
   ```bash
@@ -1735,7 +1760,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 
 ### 7.3 外部未就绪项
 
-- 按选定部署形态（默认 D/E 最小试点，或 A/B/C 高可用/中大规模）的目标生产环境、生产 APM、外部告警通道及目标集群 ServiceMonitor/Prometheus Operator 采集演练仍待目标环境与人工条件就绪；M2-03 已在本地 Compose 验证告警规则、签名 Webhook 失败降级、维护窗口/静默与 trace/日志脱敏，并在本地 k3d 验证 ServiceMonitor 对象模板（§7.2）；按 2026-12-23 M2 重新基线，上述目标环境项已迁至 [M6](milestone-4-issues.md)，并保留在 [M2 清单 §4.2](milestone-2-issues.md#42-m4-08-承接的外部未就绪项不阻塞-m2) 说明，不阻塞 M2 功能与本地代码路径验证；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
+- 按选定部署形态（默认 D/E 最小试点，或 A/B/C 高可用/中大规模）的目标生产环境、生产 APM、外部告警通道及目标集群 ServiceMonitor/Prometheus Operator 采集演练仍待目标环境与人工条件就绪；M2-03 已在本地 Compose 验证告警规则、签名 Webhook 失败降级、维护窗口/静默与 trace/日志脱敏，并在本地 k3d 验证 ServiceMonitor 对象模板（§7.2）；按 2026-12-23 M2 重新基线，上述目标环境项已迁至 [M6](milestone-6-issues.md)，并保留在 [M2 清单 §4.2](milestone-2-issues.md#42-m4-08-承接的外部未就绪项不阻塞-m2) 说明，不阻塞 M2 功能与本地代码路径验证；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
 - 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；M2 使用本地标准组件/兼容实现验证适配代码路径，企业生产服务现场接入与目标环境验证归 M6。
 
 #### 7.3.1 外部 KMS/Vault 适配与 break-glass 接入清单（M2-02：Vault Transit 适配器已实现并经本地契约测试）
@@ -1746,11 +1771,12 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
   - 认证令牌仅经 `L3_VAULT_TOKEN` 或 `L3_VAULT_TOKEN_FILE`（Secret 文件挂载）注入；`L3_VAULT_ADDR` 强制 HTTPS（仅回环地址本地开发允许 HTTP），支持 `L3_VAULT_TLS_CA_FILE` 与 mTLS 客户端证书/私钥，`L3_VAULT_TIMEOUT` 默认 `5s`。
   - `WrapDEK` 调用 Transit encrypt 并按 `vault:vN:` 前缀记录版本；`UnwrapDEK` 校验信封版本与密文版本一致后调用 decrypt；`CurrentVersion` 读取 `latest_version`，支持 Vault 侧轮换后的历史读取与 `DecryptAndRotate` 懒重加密。
   - **HMAC 盐 KDF 改造（M2-02）**：`DeriveHMACSalt` 对本地 fake KMS 使用租户主密钥以 HMAC-SHA256 计算 `KDF(租户主密钥, region_id)`；对 Vault 调用 Transit `hmac` 接口（`sha2-256`）在 Vault 内完成相同 KDF，租户主密钥不离开 Vault。`identity.Deriver` 只在进程内存按 `(tenant, region)` 缓存盐（启动时 `Prepare` 预取并 fail-closed），不新增任何数据库盐字段，不写日志、不随导出；字段/审计索引由盐再派生，跨租户/跨区域不可关联。本地/测试用 `L3_HMAC_TENANT_KEY_ID` + fake KMS 的 `DETECTION_HMAC_KEY` 租户主密钥验证，生产 Vault 使用 `L3_HMAC_TENANT_KEY_ID`（映射 `<L3_VAULT_KEY_PREFIX><L3_HMAC_TENANT_KEY_ID>`）。
-  - **HMAC 盐轮换双写与索引重建（M2-02）**：`DeriveHMACSaltVersion` 支持按 KMS 密钥版本派生旧盐（fake KMS `RotateHMACKey` / Vault Transit `hmac` 的 `key_version`），`KMSHMACSaltSource` 按 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 提供上一代盐；启动时同时预取新旧盐并校验不同，失败或相同均 fail-closed。V11 迁移仅新增过渡列（`device.*_hmac_previous`、`device_identity_history.value_hmac_previous`、`event_record/compliance_result/action.device_id_hash_previous`），写入路径双写、查询路径双读，不改变既有列与 `command_id`；`dataplane rebuild-hmac [--batch-size N] [--pause D] [--dry-run]` 分批解密 L3 密文重算新索引，逐行校验旧索引与上一代盐一致后回填，按主键游标可重入；无法映射的行计数 >0 时非零退出，必须保留上一代配置排查，不得关闭窗口。盐仍仅在进程内存使用，过渡列仅存 32 字节 HMAC 值。
+  - **HMAC 盐轮换双写与索引重建（M2-02）**：`DeriveHMACSaltVersion` 支持按 KMS 密钥版本派生旧盐（fake KMS `RotateHMACKey` / Vault Transit `hmac` 的 `key_version`），`KMSHMACSaltSource` 按 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 提供上一代盐；启动时同时预取新旧盐并校验不同，失败或相同均 fail-closed。V11 迁移仅新增过渡列（`device.*_hmac_previous`、`device_identity_history.value_hmac_previous`、`event_record/compliance_result/action.device_id_hash_previous`），写入路径双写、查询路径双读，不改变既有列与 `command_id`；`dataplane rebuild-hmac [--batch-size N] [--pause D] [--dry-run]` 分批解密 L3 密文重算新索引，逐行校验旧索引与上一代盐一致后回填，按主键游标可重入；无法映射的行计数 >0 时非零退出，必须保留上一代配置排查，不得关闭窗口。盐仍仅在进程内存使用，过渡列仅存 32 字节 HMAC 值。**contract 清理（G2-15）**：待官方双写窗口结束并确认所有区域 `unmapped=0` 后，按 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 计划由人工受控发布删除过渡列/索引，不属于自动 Flyway 迁移；清理前须评估旧版本应用回滚窗口并更新 schema 断言与契约（见 `data-plane/migrations-contract/README.md`）。
   - 依赖故障、鉴权失败、5xx、超时与响应异常返回可识别的 `l3.ErrKMSUnavailable` 并 fail-closed，禁止回落 fake KMS；错误与日志不包含令牌、KEK、租户主密钥、盐或明文。
   - 本地契约测试（`data-plane/internal/l3/vault_test.go`、`salt_test.go` 与 `internal/identity/identity_test.go`）覆盖 HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、未知 key、503/403/取消超时 fail-closed、令牌文件、配置校验，以及 fake/Vault 同租户主密钥盐一致性、租户/区域隔离、盐内存缓存与失败 fail-closed。
+- 采集与规则运行态整改补充：Syslog/HTTP Pull 及内置协议插件支持连接级并发上限（`maxConnections`，默认 1024，超限立即关闭并计数）；数据面检测引擎运行态注入区域名单快照（`lists-detection-catalog` 每 15s 刷新）与进程内按设备历史事件，`time_window.threshold` 支持 count/sum/distinct/rate；`DETECTION_SHADOW_MODE=true` 仅评估落结果/审计不生成处置；内部规则样本抽取端点 `POST /api/v1/rule-samples:extract`（见 `docs/rule-library.md`）。
 - **仍待完成（归 M6 现场或后续 M2-02 切片）**：
-  1. **密钥域现场映射**：企业 Vault 命名空间、租户/区域到 keyID 与 `L3_HMAC_TENANT_KEY_ID` 的映射、权限策略与租户主密钥创建/轮换流程现场确认；HMAC 盐轮换双写窗口与 `rebuild-hmac` 索引重建代码路径已实现并经本地契约/集成测试验证（§7.3.2），企业 Vault 现场轮换演练与过渡列后续 contract 清理按 M6/后续发布执行。
+  1. **密钥域现场映射**：企业 Vault 命名空间、租户/区域到 keyID 与 `L3_HMAC_TENANT_KEY_ID` 的映射、权限策略与租户主密钥创建/轮换流程现场确认；HMAC 盐轮换双写窗口与 `rebuild-hmac` 索引重建代码路径已实现并经本地契约/集成测试验证（§7.3.2）；过渡列 contract 清理（G2-15）已形成 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 受控计划并归内部持续轨道，企业 Vault 现场轮换演练按 M6 执行。
   2. **远程认证方式**：当前支持短期令牌文件/环境变量；Vault K8s Auth/AppRole 自动换取短期令牌与轮换由目标环境接入时补充（M6）。
   3. **现场验收证据**：企业 Vault 测试环境完成连接、密钥创建/轮换、历史读取、懒重加密、依赖故障与回滚演练，并保留原始输出与 Secret 扫描结果；在此之前保持矩阵“本地适配器与 HMAC 盐 KDF 已验证、目标环境现场接入待 M6”口径。
 - break-glass 应急账号（M2-02 本地代码路径已实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault/Secret 挂载的 PBKDF2 校验器、双人审批后启用（请求人不可自批）、TTL 上限 24 小时、登录与全部操作强制审计并触发 P1（CRITICAL）告警、支持紧急吊销并即时撤销全部应急会话；本地演练与操作步骤见 §7.3.3。企业 IdP 现场联调、多副本共享状态与离线审批流程归 M6；完成前本地测试账号不得进入生产 profile。
@@ -1775,7 +1801,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 
 > 仅用于企业 IdP 不可用或管理员被锁定的受控应急场景。每个环境只允许一个应急账号；凭证明文不落库、不写配置/仓库/日志，服务端只保存外部 Secret/KMS/Vault 挂载的 PBKDF2 校验器。启用时启动断言要求 OIDC 已启用且 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`。
 
-1. **准备凭证校验器**：在受控终端生成 PBKDF2-SHA256 校验器（示例命令仅写入运行期 Secret 目录，权限 `0600`，禁止提交仓库）：
+1. **准备凭证校验器**：在受控终端生成 PBKDF2-SHA256 校验器（示例命令写入运行期 Secret 目录，禁止提交仓库）：
    ```bash
    python3 - <<'PY'
    import base64, getpass, hashlib, json, os
@@ -1788,7 +1814,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
    PY
    chmod 600 /run/secrets/break_glass_credential
    ```
-   Compose 形态 D 将校验器放入 `TCGP_SECRETS_DIR/break_glass_credential`；Kubernetes 形态通过 Secret 只读挂载到 `/run/secrets/break_glass_credential`。
+   Kubernetes 形态通过 Secret 只读挂载到 `/run/secrets/break_glass_credential`；Compose 形态 D 将校验器放入 `TCGP_SECRETS_DIR/break_glass_credential` 时，需与其余 secret 文件一致在 `0700` 目录下设为 `0644`，以便非 root 控制面容器读取。
 2. **配置启用**：设置 `BREAK_GLASS_ENABLED=true`、`BREAK_GLASS_ACCOUNT_ID`、`BREAK_GLASS_TENANT_ID`、`BREAK_GLASS_REGION_IDS`（逗号分隔 UUID）、`BREAK_GLASS_CREDENTIAL_FILE=/run/secrets/break_glass_credential`；`BREAK_GLASS_SESSION_TTL` 默认/最大 `24h`、`BREAK_GLASS_APPROVAL_TTL` 默认 `1h`。同时保持 `AUTH_OIDC_ENABLED=true` 与 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`；任何不满足组合均启动 fail-closed。
 3. **双人审批激活**：由正常 OIDC ADMIN 会话调用（写接口需 `Idempotency-Key` 与 `X-CSRF-Token`）：
    ```bash
@@ -1813,3 +1839,12 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 - 状态列：Backlog、This Week、In Progress、In Review、Done
 - 自动加入：`Auto-add to project`，过滤器 `is:issue,pr is:open`
 - 看板字段与视图变更需在 PR 中说明，保持与 playbook 2.5 状态机一致。
+
+## 前端质量与发布门禁（2026-12-27 审查整改）
+
+- 技术栈：React 19 + TypeScript 5 + Ant Design 6 + Vite 8（ADR-0017）；依赖精确版本并由 `pnpm-lock.yaml` 锁定。
+- 本地/CI 必跑：`cd frontend && pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm size:check && pnpm audit --prod --audit-level high`。`pnpm size:check` 校验首屏预加载 JS+CSS gzip ≤300KB、单路由 chunk ≤150KB 且相对基线回退不超过 10%。
+- 单测与 E2E 不得出现 `[antd:` 废弃 API 告警与 console error；`pnpm test:e2e:states -- --workers=2` 覆盖全部业务页面五态、WCAG 2.2 AA axe、200% 缩放代理（640×360）无横向滚动、键盘跳转/焦点可见/reduced-motion、权限/安全/运营场景及错误边界故障注入。
+- 视觉回归：`pnpm test:e2e:visual`（基线位于 `tests/web/visual/visual.spec.ts-snapshots/`）；跨浏览器矩阵：`pnpm test:e2e:matrix`（Chromium/Firefox/WebKit）。夜间工作流 `.github/workflows/frontend-nightly.yml` 自动执行视觉回归、浏览器矩阵、依赖审计与包体预算；发布流水线 `publish-frontend` 在打包前强制重跑 lint/typecheck/test/audit/build/size:check。
+- 前端 Nginx 模板统一设置 `Strict-Transport-Security`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Opener-Policy`、`Cross-Origin-Resource-Policy`、`Reporting-Endpoints` 与带 `report-to`/`report-uri` 的 CSP（`/csp-report` 接收 POST 返回 204）；生产构建不发布 source map（`vite.config.ts` 显式 `sourcemap: false`）。
+- 轻量 RUM 与链路追踪：BFF 出站请求注入 `X-Trace-Id` 与 W3C `traceparent`；RUM 仅采集脱敏后的页面路径模板、API 路径模板、状态码、耗时、错误名称/脱敏摘要、租户/区域 ID 与 traceId，不采集 L3 明文/请求体/堆栈；通过 `VITE_RUM_ENDPOINT` 配置上报地址（`navigator.sendBeacon`），未配置时仅保留内存缓冲。

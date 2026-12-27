@@ -1,16 +1,6 @@
 import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Alert,
-  Button,
-  Card,
-  Descriptions,
-  Modal,
-  Space,
-  Tag,
-  Typography,
-  message,
-} from "antd";
+import { App, Alert, Button, Card, Descriptions, Space, Tag, Typography, message } from "antd";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -32,6 +22,7 @@ import {
 } from "../../shared/api/errors";
 import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { confirmDanger } from "../../shared/components/DangerConfirm";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -43,7 +34,7 @@ const STATE_LABELS: Record<string, string> = localized({
 });
 
 const STATE_COLORS: Record<string, string> = {
-  ONLINE: "green",
+  ONLINE: "success",
   OFFLINE: "red",
   OUT_OF_SYNC: "blue",
 };
@@ -127,6 +118,7 @@ function formatDurationNs(value: unknown): string {
 }
 
 export default function AutonomyPage() {
+  const { modal } = App.useApp();
   const { tenant, region, role, can } = usePortal();
   const queryClient = useQueryClient();
   const canRead = can("rule:read");
@@ -275,7 +267,7 @@ export default function AutonomyPage() {
       title: tr("确认状态"),
       width: 110,
       render: (record) => (
-        <Tag color={record.status === "CONFIRMED" ? "green" : "blue"}>{record.status}</Tag>
+        <Tag color={record.status === "CONFIRMED" ? "success" : "blue"}>{record.status}</Tag>
       ),
     },
     {
@@ -289,13 +281,15 @@ export default function AutonomyPage() {
           disabled={!canWrite || record.status === "CONFIRMED"}
           loading={confirmMutation.isPending}
           onClick={() =>
-            Modal.confirm({
+            confirmDanger(modal, {
               title: tr("确认冲突规则 __p0__？", { p0: record.diff.ruleId }),
-              content:
+              impact:
                 tr("人工确认仅标记冲突并记录审计，不自动覆盖区域版本；重复确认幂等，不会重复处置。"),
+              auditAction: "autonomy.conflict.confirm",
               okText: tr("确认冲突"),
-              cancelText: tr("取消"),
-              onOk: () => confirmMutation.mutateAsync(record.diff.ruleId),
+              onConfirm: async () => {
+                await confirmMutation.mutateAsync(record.diff.ruleId);
+              },
             })
           }
         >
@@ -305,7 +299,7 @@ export default function AutonomyPage() {
   ];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.autonomy"
         description={tr("区域期望/实际版本对账、离线缓存与事件缓冲、连续失败升级告警与冲突人工确认。当前区域：__p0__。", { p0: region.name })}
@@ -333,9 +327,9 @@ export default function AutonomyPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("自治对账审计与边界")}
+        title={tr("自治对账审计与边界")}
         description={
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>
               {tr("手动触发对账与冲突人工确认会写入控制面审计 autonomy.reconcile / autonomy.conflict.confirm， 并同步区域审计哈希链；中心不可达时区域继续使用最后已知缓存与本地缓冲事件。")}</span>
             <Link to="/audit?action=autonomy.reconcile">{tr("查看自治对账审计")}</Link>
@@ -347,7 +341,7 @@ export default function AutonomyPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("当前角色只读")}
+          title={tr("当前角色只读")}
           description={tr("“立即对账”与冲突“人工确认”需要 rule:write 权限（对应 ADMIN 角色）。")}
         />
       ) : null}
@@ -357,7 +351,7 @@ export default function AutonomyPage() {
           type="success"
           showIcon
           closable
-          message={tr("最近一次自治对账操作")}
+          title={tr("最近一次自治对账操作")}
           description={notice}
           onClose={() => setNotice(null)}
         />
@@ -367,9 +361,9 @@ export default function AutonomyPage() {
         <Alert
           type="error"
           showIcon
-          message={failure.title}
+          title={failure.title}
           description={
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{failure.description}</span>
               {failure.auditLink ? <Link to={failure.auditLink}>{tr("查看访问拒绝审计")}</Link> : null}
             </Space>
@@ -383,35 +377,35 @@ export default function AutonomyPage() {
         forbidden={!canRead}
         forbiddenTitle={tr("无权限访问区域自治对账")}
         loadingLabel={tr("正在加载区域自治对账状态…")}
-        empty={false}
+        empty={!statusQuery.isLoading && !statusQuery.error && Boolean(status) && !report}
         emptyTitle={tr("暂无对账记录")}
         emptyDescription={tr("区域尚未执行过对账。")}
-        partial={false}
-        failedRegions={[]}
+        partial={Boolean((statusQuery.data as { partial?: boolean } | undefined)?.partial)}
+        failedRegions={((statusQuery.data as { failedRegions?: string[] } | undefined)?.failedRegions) ?? []}
         onRetry={() => void statusQuery.refetch()}
       >
         {status && report ? (
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
             {status.state === "OFFLINE" ? (
               <Alert
                 type="error"
                 showIcon
-                message={tr("中心不可达：区域处于离线自治状态")}
+                title={tr("中心不可达：区域处于离线自治状态")}
                 description={tr("区域继续使用最后已知缓存运行并按 5 分钟周期尝试对账；连续 3 次失败仅触发一次升级告警，恢复后按版本对账。")}
               />
             ) : status.state === "OUT_OF_SYNC" ? (
               <Alert
                 type="warning"
                 showIcon
-                message={tr("存在版本差异，需要处理")}
+                title={tr("存在版本差异，需要处理")}
                 description={tr("可自动追平的缺失/落后差异按期望版本重推；冲突项必须人工确认。")}
               />
             ) : (
-              <Alert type="success" showIcon message={tr("区域期望与实际版本一致")} />
+              <Alert type="success" showIcon title={tr("区域期望与实际版本一致")} />
             )}
 
             <Card size="small" title={tr("对账状态总览")}>
-              <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
+              <Descriptions size="small" column={3} bordered>
                 <Descriptions.Item label={tr("区域状态")}>
                   <Tag color={STATE_COLORS[status.state] ?? "default"}>
                     {STATE_LABELS[status.state] ?? status.state}
@@ -419,7 +413,7 @@ export default function AutonomyPage() {
                 </Descriptions.Item>
                 <Descriptions.Item label={tr("缓存版本")}>v{status.cachedVersion}</Descriptions.Item>
                 <Descriptions.Item label={tr("是否同步")}>
-                  <Tag color={report.inSync ? "green" : "red"}>
+                  <Tag color={report.inSync ? "success" : "red"}>
                     {report.inSync ? tr("已同步") : tr("未同步")}
                   </Tag>
                 </Descriptions.Item>
@@ -469,7 +463,7 @@ export default function AutonomyPage() {
                   type="info"
                   showIcon
                   style={{ marginBottom: 12 }}
-                  message={tr("最近确认：__p0__（__p1__，确认人 __p2__）", { p0: lastConfirmed.diff.ruleId, p1: lastConfirmed.status, p2: lastConfirmed.confirmedBy ?? "—" })}
+                  title={tr("最近确认：__p0__（__p1__，确认人 __p2__）", { p0: lastConfirmed.diff.ruleId, p1: lastConfirmed.status, p2: lastConfirmed.confirmedBy ?? "—" })}
                   description={
                     lastConfirmed.confirmedAt
                       ? tr("确认时间 __p0__；重复确认不会重复处置。", { p0: formatDateTime(lastConfirmed.confirmedAt) })

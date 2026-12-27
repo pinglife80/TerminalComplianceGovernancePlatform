@@ -48,6 +48,12 @@ export type PortalAuthStatus =
   | "unavailable"
   | "error";
 
+export interface PermissionScope {
+  tenantId?: string;
+  regionId?: string;
+  resource?: string;
+}
+
 interface PortalContextValue {
   authStatus: PortalAuthStatus;
   authMessage?: string;
@@ -63,7 +69,7 @@ interface PortalContextValue {
   setTenant: (tenantId: string) => void;
   setRegion: (regionId: string) => Promise<void>;
   setRole: (roleId: RoleId) => void;
-  can: (permission: PermissionId) => boolean;
+  can: (permission: PermissionId, scope?: PermissionScope) => boolean;
   refreshSession: () => Promise<void>;
   refreshPending: boolean;
   logout: () => Promise<void>;
@@ -308,7 +314,20 @@ export function PortalProvider({
       }
       setRoleId(nextRoleId);
     },
-    can: (permission) => role.permissions.includes(permission),
+    can: (permission, scope) => {
+      if (!role.permissions.includes(permission)) {
+        return false;
+      }
+      // 前端权限仅改善体验：可选 scope 用于防止跨租户/跨区域 UI 误用；
+      // 资源实例级与最终授权仍由服务端强制校验（STD-FE-001 §6、§7）。
+      if (scope?.tenantId && scope.tenantId !== tenant.id) {
+        return false;
+      }
+      if (scope?.regionId && scope.regionId !== region.id) {
+        return false;
+      }
+      return true;
+    },
     refreshSession,
     refreshPending,
     logout,

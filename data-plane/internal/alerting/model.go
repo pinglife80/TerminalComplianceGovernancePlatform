@@ -281,12 +281,15 @@ func invalidInput(message string) error {
 
 // EscalationPolicy 配置告警两级升级（系统设计 §5.8）：
 // 一级阈值到达后升级至区域负责人，二级阈值到达后升级至中心值班负责人；
-// 目标为路由别名，具体通知渠道由渠道适配器配置决定。
+// Targets/SecondTargets 为升级对象别名（写入告警 owner/通知 target），
+// Channels/SecondChannels 为按升级级别指定的通知渠道顺序（逗号分隔，缺省沿用全局渠道链）。
 type EscalationPolicy struct {
 	Thresholds       map[Level]time.Duration
 	SecondThresholds map[Level]time.Duration
 	Targets          map[Level]string
 	SecondTargets    map[Level]string
+	Channels         map[Level]string
+	SecondChannels   map[Level]string
 }
 
 func (p EscalationPolicy) Normalize() EscalationPolicy {
@@ -345,7 +348,24 @@ func (p EscalationPolicy) Normalize() EscalationPolicy {
 		SecondThresholds: secondThresholds,
 		Targets:          targets,
 		SecondTargets:    secondTargets,
+		Channels:         copyChannelMap(p.Channels),
+		SecondChannels:   copyChannelMap(p.SecondChannels),
 	}
+}
+
+func copyChannelMap(source map[Level]string) map[Level]string {
+	if len(source) == 0 {
+		return nil
+	}
+	out := make(map[Level]string, len(source))
+	for level, channels := range source {
+		if validEscalationTargetLevel(level) {
+			if trimmed := strings.TrimSpace(channels); trimmed != "" {
+				out[level] = trimmed
+			}
+		}
+	}
+	return out
 }
 
 func thresholdPresent(values map[Level]time.Duration, level Level) bool {
@@ -398,6 +418,82 @@ func ParseEscalationTargets(raw string) (map[Level]string, map[Level]string, err
 		second[level] = secondTarget
 	}
 	return first, second, nil
+}
+
+// ParseEscalationChannels 解析环境变量 ALERT_ESCALATION_CHANNELS，格式：
+// LEVEL=一级渠道1,渠道2/二级渠道1,渠道2;LEVEL=...（如 HIGH=webhook,email/webhook,sms）。
+// 空字符串返回 nil 映射，沿用全局 ALERT_NOTIFY_CHANNELS 渠道链；渠道必须在 webhook/email/sms/im/log 内。
+func ParseEscalationChannels(raw string) (map[Level]string, map[Level]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil, nil
+	}
+	first := map[Level]string{}
+	second := map[Level]string{}
+	for _, entry := range strings.Split(raw, ";") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		levelRaw, body, ok := strings.Cut(entry, "=")
+		if !ok {
+			return nil, nil, fmt.Errorf("alerting: escalation channel entry %q must be LEVEL=first/second", entry)
+		}
+		level := Level(strings.ToUpper(strings.TrimSpace(levelRaw)))
+		if !validEscalationTargetLevel(level) {
+			return nil, nil, fmt.Errorf("alerting: invalid escalation level %q", levelRaw)
+		}
+		if _, duplicate := first[level]; duplicate {
+			return nil, nil, fmt.Errorf("alerting: duplicate escalation level %q", level)
+		}
+		stages := strings.Split(body, "/")
+		if len(stages) != 2 {
+			return nil, nil, fmt.Errorf("alerting: escalation channels for %q require first/second stage", level)
+		}
+		firstChannels, err := normalizeEscalationChannelList(stages[0])
+		if err != nil {
+			return nil, nil, fmt.Errorf("alerting: level %q first level: %w", level, err)
+		}
+		secondChannels, err := normalizeEscalationChannelList(stages[1])
+		if err != nil {
+			return nil, nil, fmt.Errorf("alerting: level %q second level: %w", level, err)
+		}
+		first[level] = firstChannels
+		second[level] = secondChannels
+	}
+	return first, second, nil
+}
+
+func normalizeEscalationChannelList(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" || strings.EqualFold(strings.TrimSpace(raw), "primary") {
+		return "", nil
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, part := range strings.Split(raw, ",") {
+		name := strings.ToLower(strings.TrimSpace(part))
+		if name == "" {
+			continue
+		}
+		switch name {
+		case "webhook", "email", "sms", "im", "log":
+		default:
+			return "", fmt.Errorf("unsupported notification channel %q", name)
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("notification channel list must not be empty")
+	}
+	joined := strings.Join(names, ",")
+	if len(joined) > 32 {
+		return "", fmt.Errorf("notification channel list exceeds 32 characters")
+	}
+	return joined, nil
 }
 
 type NotificationPolicy struct {
@@ -622,6 +718,7 @@ type Notification struct {
 	AlertKind    string
 	EventType    EventType
 	Channel      string
+	Target       string
 	Attempts     int
 	MaxAttempts  int
 	Payload      []byte

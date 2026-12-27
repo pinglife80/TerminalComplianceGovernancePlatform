@@ -1,6 +1,6 @@
 import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { App,
   Alert,
   Button,
   Card,
@@ -12,7 +12,7 @@ import {
   Tag,
   Typography,
   message,
-} from "antd";
+ } from "antd";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -39,7 +39,13 @@ import {
   errorMessage,
 } from "../../shared/api/errors";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
+import { AuditHint } from "../../shared/components/AuditHint";
+import { confirmDanger } from "../../shared/components/DangerConfirm";
+import { DiffView } from "../../shared/components/DiffView";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { useUnsavedChanges } from "../../shared/hooks/useUnsavedChanges";
+import { useUrlQueryState } from "../../shared/hooks/useUrlQueryState";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
@@ -210,19 +216,24 @@ function actionSummary(policy: PolicyRecord): string {
 
 export default function PoliciesPage() {
   const { tenant, region, regions, role, can } = usePortal();
+  const { modal } = App.useApp();
   const queryClient = useQueryClient();
   const canRead = can("policy:read");
   const canWrite = can("policy:write");
 
-  const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "DISABLED" | undefined>();
+  const urlState = useUrlQueryState();
+  const page = urlState.getNumber("page", 1);
+  const statusFilter = (urlState.get("status") as "ACTIVE" | "DISABLED" | undefined) ?? undefined;
+  const setPage = (next: number) => urlState.set("page", next > 1 ? next : undefined);
+  const setStatusFilter = (next: "ACTIVE" | "DISABLED" | undefined) =>
+    urlState.setMany({ status: next, page: undefined });
   const [selectedPolicy, setSelectedPolicy] = useState<PolicyRecord | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PolicyRecord | null>(null);
   const [form, setForm] = useState<PolicyFormState>(() => initialForm());
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<unknown | null>(null);
 
   const [bindingOpen, setBindingOpen] = useState(false);
   const [bindingForm, setBindingForm] = useState<BindingFormState>({
@@ -230,7 +241,8 @@ export default function PoliciesPage() {
     effectiveFrom: "",
     effectiveUntil: "",
   });
-  const [bindingError, setBindingError] = useState<string | null>(null);
+  const [bindingError, setBindingError] = useState<unknown | null>(null);
+  useUnsavedChanges(formOpen || bindingOpen);
 
   const context = { tenantId: tenant.id, regionId: region.id, role: role.id };
 
@@ -301,9 +313,8 @@ export default function PoliciesPage() {
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, tr("策略创建失败"));
-      setFormError(text);
-      message.error(text);
+      setFormError(error);
+      message.error(errorText(error, tr("策略创建失败")));
     },
   });
 
@@ -335,9 +346,8 @@ export default function PoliciesPage() {
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, tr("策略更新失败"));
-      setFormError(text);
-      message.error(text);
+      setFormError(error);
+      message.error(errorText(error, tr("策略更新失败")));
     },
   });
 
@@ -389,9 +399,8 @@ export default function PoliciesPage() {
       invalidateAll();
     },
     onError: (error) => {
-      const text = errorText(error, tr("策略绑定失败"));
-      setBindingError(text);
-      message.error(text);
+      setBindingError(error);
+      message.error(errorText(error, tr("策略绑定失败")));
     },
   });
 
@@ -502,7 +511,7 @@ export default function PoliciesPage() {
       title: tr("策略名称"),
       width: 220,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{record.name}</Typography.Text>
           <Typography.Text type="secondary">{record.description || "—"}</Typography.Text>
         </Space>
@@ -519,7 +528,7 @@ export default function PoliciesPage() {
       title: tr("动作与审批"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <span>{actionSummary(record)}</span>
           <Typography.Text type="secondary">
             {record.requireApproval === null
@@ -554,7 +563,7 @@ export default function PoliciesPage() {
       title: tr("状态"),
       width: 100,
       render: (record) => (
-        <Tag color={record.status === "ACTIVE" ? "green" : "default"}>
+        <Tag color={record.status === "ACTIVE" ? "success" : "default"}>
           {record.status === "ACTIVE" ? tr("生效中") : tr("已禁用")}
         </Tag>
       ),
@@ -576,7 +585,7 @@ export default function PoliciesPage() {
       title: tr("版本 / 更新时间"),
       width: 190,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <span>v{record.version}</span>
           <Typography.Text type="secondary">{formatDateTime(record.updatedAt)}</Typography.Text>
         </Space>
@@ -636,7 +645,7 @@ export default function PoliciesPage() {
       render: (record) => (
         <Space size={4}>
           <span>v{record.version}</span>
-          {selectedPolicy?.version === record.version ? <Tag color="green">{tr("当前版本")}</Tag> : null}
+          {selectedPolicy?.version === record.version ? <Tag color="success">{tr("当前版本")}</Tag> : null}
         </Space>
       ),
     },
@@ -678,7 +687,19 @@ export default function PoliciesPage() {
           size="small"
           disabled={!canWrite || record.version === selectedPolicy?.version}
           loading={rollbackMutation.isPending}
-          onClick={() => rollbackMutation.mutate(record.version)}
+          onClick={() =>
+            confirmDanger(modal, {
+              title: tr("确认回滚策略到 v__p0__？", { p0: record.version }),
+              impact: tr("将生成新的策略版本并把区域期望状态回退到所选版本；历史版本保留，操作会写入审计链。"),
+              auditAction: "policy.rollback",
+              okText: tr("确认回滚"),
+              reasonRequired: true,
+              irreversible: true,
+              onConfirm: async () => {
+                await rollbackMutation.mutateAsync(record.version);
+              },
+            })
+          }
         >
           {tr("回滚到此版本")}</Button>
       ),
@@ -690,7 +711,7 @@ export default function PoliciesPage() {
       key: "policy",
       title: tr("策略"),
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>{record.name}</span>
           <Typography.Text type="secondary">{record.policyId}</Typography.Text>
         </Space>
@@ -720,7 +741,7 @@ export default function PoliciesPage() {
       title: tr("对账状态"),
       width: 110,
       render: (record) => (
-        <Tag color={record.inSync ? "green" : "orange"}>
+        <Tag color={record.inSync ? "success" : "orange"}>
           {record.inSync ? tr("一致") : tr("待同步")}
         </Tag>
       ),
@@ -742,7 +763,7 @@ export default function PoliciesPage() {
   const empty = !loading && !error && total === 0;
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.policies"
         description={tr("策略定义对谁、在哪个区域、命中哪些规则/风险后执行什么动作与审批约束；按优先级数值小者优先、冲突时拒绝优先于放行。当前区域：__p0__。", { p0: region.name })}
@@ -762,9 +783,9 @@ export default function PoliciesPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("策略边界与冲突语义")}
+        title={tr("策略边界与冲突语义")}
         description={
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>
               {tr("策略增删改与绑定写入控制面审计（policy.create / policy.update / policy.binding.add）， 并以期望状态下发至区域数据面热生效；数据面只消费当前租户/区域的 ACTIVE 策略，按设备组与生效窗口匹配。")}</span>
             <span>
@@ -778,7 +799,7 @@ export default function PoliciesPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("当前角色只读")}
+          title={tr("当前角色只读")}
           description={tr("创建、更新、启停策略与添加绑定需要 policy:write（仅中心管理员 ADMIN）。")}
         />
       ) : null}
@@ -788,7 +809,7 @@ export default function PoliciesPage() {
           type="success"
           showIcon
           closable
-          message={tr("最近一次策略操作")}
+          title={tr("最近一次策略操作")}
           description={notice}
           onClose={() => setNotice(null)}
         />
@@ -796,7 +817,7 @@ export default function PoliciesPage() {
 
       <Card size="small" title={tr("策略列表与筛选")}>
         <Space wrap size={12} style={{ marginBottom: 12 }}>
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>{tr("状态筛选")}</span>
             <FilterSelect
               ariaLabel={tr("策略状态筛选")}
@@ -820,8 +841,10 @@ export default function PoliciesPage() {
           empty={empty}
           emptyTitle={tr("当前区域暂无策略")}
           emptyDescription={tr("__p0__ / __p1__ 尚未创建策略；可点击“新建策略”创建并绑定设备组。", { p0: tenant.name, p1: region.name })}
-          partial={false}
-          failedRegions={[]}
+          partial={Boolean((policiesQuery.data as { partial?: boolean } | undefined)?.partial)}
+          failedRegions={((
+            policiesQuery.data as { failedRegions?: string[] } | undefined
+          )?.failedRegions) ?? []}
           onRetry={() => void policiesQuery.refetch()}
         >
           <DataTable<PolicyRecord>
@@ -866,14 +889,14 @@ export default function PoliciesPage() {
             </Space>
           }
         >
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+            <Descriptions size="small" column={3} bordered>
               <Descriptions.Item label={tr("策略 ID")}>
                 <Typography.Text code>{selectedPolicy.policyId}</Typography.Text>
               </Descriptions.Item>
               <Descriptions.Item label={tr("优先级")}>{selectedPolicy.priority}</Descriptions.Item>
               <Descriptions.Item label={tr("状态")}>
-                <Tag color={selectedPolicy.status === "ACTIVE" ? "green" : "default"}>
+                <Tag color={selectedPolicy.status === "ACTIVE" ? "success" : "default"}>
                   {selectedPolicy.status}
                 </Tag>
               </Descriptions.Item>
@@ -903,7 +926,7 @@ export default function PoliciesPage() {
                   ? selectedPolicy.matchRiskLevels.join("、")
                   : tr("全部风险")}
               </Descriptions.Item>
-              <Descriptions.Item label={tr("描述")} span={3}>
+              <Descriptions.Item label={tr("描述")} span={2}>
                 {selectedPolicy.description || "—"}
               </Descriptions.Item>
             </Descriptions>
@@ -938,7 +961,7 @@ export default function PoliciesPage() {
                 <Alert
                   type="error"
                   showIcon
-                  message={errorMessage(versionsQuery.error, tr("策略版本历史加载失败"))}
+                  title={errorMessage(versionsQuery.error, tr("策略版本历史加载失败"))}
                 />
               ) : versions.length === 0 ? (
                 <Typography.Text type="secondary">{tr("暂无历史版本快照。")}</Typography.Text>
@@ -980,7 +1003,7 @@ export default function PoliciesPage() {
           <Alert
             type="error"
             showIcon
-            message={errorMessage(diffQuery.error, tr("策略对账查询失败"))}
+            title={errorMessage(diffQuery.error, tr("策略对账查询失败"))}
           />
         ) : diffs.length === 0 ? (
           <Typography.Text type="secondary">{tr("当前区域暂无需要核对的生效策略。")}</Typography.Text>
@@ -1007,8 +1030,10 @@ export default function PoliciesPage() {
         cancelText={tr("取消")}
         confirmLoading={createMutation.isPending || updateMutation.isPending}
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
-          {formError ? <Alert type="error" showIcon message={formError} /> : null}
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
+          {formError ? (<ApiErrorNotice error={formError} title={tr("策略保存失败")} messageOverride={typeof formError === "string" ? formError : errorText(formError, tr("策略保存失败"))} compact />) : null}
+          <AuditHint action={editing ? "policy.update" : "policy.create"} />
+          {editing ? <DiffView before={editing as unknown as Record<string, unknown>} after={form as unknown as Record<string, unknown>} title={tr("变更前后差异")} /> : null}
           <label>
             <span>{tr("策略名称")}</span>
             <Input
@@ -1154,7 +1179,7 @@ export default function PoliciesPage() {
             <Alert
               type="info"
               showIcon
-              message={tr("定时发布依赖每个绑定的生效开始时间；请确保所有绑定已设置生效开始时间。")}
+              title={tr("定时发布依赖每个绑定的生效开始时间；请确保所有绑定已设置生效开始时间。")}
             />
           ) : null}
           {editing ? (
@@ -1176,7 +1201,7 @@ export default function PoliciesPage() {
             <Alert
               type="info"
               showIcon
-              message={tr("创建后默认绑定当前区域全部设备组（*），可在详情中追加设备组与生效窗口。")}
+              title={tr("创建后默认绑定当前区域全部设备组（*），可在详情中追加设备组与生效窗口。")}
             />
           )}
         </Space>
@@ -1191,9 +1216,10 @@ export default function PoliciesPage() {
         cancelText={tr("取消")}
         confirmLoading={bindingMutation.isPending}
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
-          {bindingError ? <Alert type="error" showIcon message={bindingError} /> : null}
-          <Alert type="info" showIcon message={tr("绑定区域固定为当前区域：__p0__", { p0: regionName(region.id) })} />
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
+          {bindingError ? (<ApiErrorNotice error={bindingError} title={tr("策略绑定失败")} messageOverride={typeof bindingError === "string" ? bindingError : errorText(bindingError, tr("策略绑定失败"))} compact />) : null}
+          <AuditHint action="policy.binding.add" />
+          <Alert type="info" showIcon title={tr("绑定区域固定为当前区域：__p0__", { p0: regionName(region.id) })} />
           <label>
             <span>{tr("设备组（* 表示全部设备）")}</span>
             <Input

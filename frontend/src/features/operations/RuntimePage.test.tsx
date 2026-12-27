@@ -2,7 +2,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderPortal } from "../../test/renderPortal";
 
-describe("M1 运行验证页", () => {
+describe("运行与应急页", () => {
   it("运营角色可查看运行聚合并触发演示链路", async () => {
     renderPortal(["/runtime"], "operator");
 

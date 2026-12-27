@@ -19,12 +19,13 @@ import (
 )
 
 type fluentForwardPluginConfig struct {
-	Addr          string
-	SourceID      string
-	SourceType    string
-	MaxFrameBytes int
-	ReadTimeout   time.Duration
-	TLS           adapterTLSConfig
+	Addr           string
+	SourceID       string
+	SourceType     string
+	MaxFrameBytes  int
+	ReadTimeout    time.Duration
+	MaxConnections int
+	TLS            adapterTLSConfig
 }
 
 func parseFluentForwardPluginConfig(cfg map[string]any) (fluentForwardPluginConfig, error) {
@@ -61,6 +62,12 @@ func parseFluentForwardPluginConfig(cfg map[string]any) (fluentForwardPluginConf
 	}
 	if config.ReadTimeout <= 0 {
 		return config, errors.New("fluent_forward plugin: readTimeout must be positive")
+	}
+	if config.MaxConnections, err = configInteger(cfg, "maxConnections", ingest.DefaultMaxConnections); err != nil {
+		return config, err
+	}
+	if config.MaxConnections < 1 || config.MaxConnections > 100000 {
+		return config, errors.New("fluent_forward plugin: maxConnections must be between 1 and 100000")
 	}
 	return config, nil
 }
@@ -171,6 +178,7 @@ func (p *FluentForwardPlugin) Start(ctx context.Context, handler ingest.Handler)
 		if tlsConfig != nil {
 			listener = tls.NewListener(listener, tlsConfig)
 		}
+		listener = ingest.NewLimitedListener(listener, cfg.MaxConnections)
 		runCtx, cancel := context.WithCancel(ctx)
 		var connectionsMu sync.Mutex
 		connections := map[net.Conn]struct{}{}

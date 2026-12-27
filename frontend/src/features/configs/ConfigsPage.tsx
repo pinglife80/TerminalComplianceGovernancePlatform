@@ -1,6 +1,6 @@
 import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { App,
   Alert,
   Button,
   Card,
@@ -11,8 +11,8 @@ import {
   Tag,
   Typography,
   message,
-} from "antd";
-import { useState } from "react";
+ } from "antd";
+import { useEffect, useState } from "react";
 import {
   createConfig,
   listConfigs,
@@ -31,7 +31,12 @@ import {
   errorMessage,
 } from "../../shared/api/errors";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { AuditHint } from "../../shared/components/AuditHint";
+import { confirmDanger } from "../../shared/components/DangerConfirm";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { useDebouncedValue } from "../../shared/hooks/useDebouncedValue";
+import { useUnsavedChanges } from "../../shared/hooks/useUnsavedChanges";
+import { useUrlQueryState } from "../../shared/hooks/useUrlQueryState";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -145,7 +150,7 @@ function rolloutLabel(mode: string): string {
 
 function statusTag(status: ConfigVersionStatus) {
   if (status === "PUBLISHED") {
-    return <Tag color="green">{tr("已发布")}</Tag>;
+    return <Tag color="success">{tr("已发布")}</Tag>;
   }
   if (status === "ARCHIVED") {
     return <Tag>{tr("已归档")}</Tag>;
@@ -155,16 +160,30 @@ function statusTag(status: ConfigVersionStatus) {
 
 export default function ConfigsPage() {
   const { tenant, region, role, can } = usePortal();
+  const { modal } = App.useApp();
   const queryClient = useQueryClient();
   const canRead = can("config:read");
   const canWrite = can("config:write");
 
-  const [typeFilter, setTypeFilter] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<ConfigVersionStatus | undefined>(undefined);
+  const urlState = useUrlQueryState();
+  const typeFilter = urlState.get("type") ?? "";
+  const statusFilter = (urlState.get("status") as ConfigVersionStatus | undefined) ?? undefined;
+  const [typeInput, setTypeInput] = useState(typeFilter);
+  const debouncedType = useDebouncedValue(typeInput, 300);
+  const setTypeFilter = (next: string) => setTypeInput(next);
+  const setStatusFilter = (next: ConfigVersionStatus | undefined) =>
+    urlState.set("status", next);
+  useEffect(() => {
+    const normalized = debouncedType.trim();
+    if ((urlState.get("type") ?? "") !== normalized) {
+      urlState.set("type", normalized || undefined);
+    }
+  }, [debouncedType, urlState]);
   const [notice, setNotice] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<ConfigFormState>(() => initialConfigForm());
   const [formError, setFormError] = useState<string | null>(null);
+  useUnsavedChanges(modalOpen);
 
   const context = { tenantId: tenant.id, regionId: region.id, role: role.id };
 
@@ -309,7 +328,7 @@ export default function ConfigsPage() {
       title: tr("配置类型 / 范围"),
       width: 240,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{record.type}</Typography.Text>
           <Typography.Text code>{record.scope}</Typography.Text>
           <Typography.Text type="secondary">{record.contentRef}</Typography.Text>
@@ -321,7 +340,7 @@ export default function ConfigsPage() {
       title: tr("版本 / 校验和"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <span>v{record.version}</span>
           <Typography.Text code title={record.checksum}>
             {record.checksum.slice(0, 16)}…
@@ -334,7 +353,7 @@ export default function ConfigsPage() {
       title: tr("下发模式"),
       width: 180,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Tag color={record.rolloutMode === "CANARY" ? "purple" : "blue"}>
             {rolloutLabel(record.rolloutMode)}
           </Tag>
@@ -364,7 +383,7 @@ export default function ConfigsPage() {
       title: tr("状态 / 轨迹"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           {statusTag(record.status)}
           <Typography.Text type="secondary">
             {tr("创建：")}{record.createdBy} · {formatDateTime(record.createdAt)}
@@ -388,7 +407,18 @@ export default function ConfigsPage() {
             disabled={
               !canWrite || record.status !== "DRAFT" || publishMutation.isPending
             }
-            onClick={() => publishMutation.mutate(record)}
+            onClick={() =>
+              confirmDanger(modal, {
+                title: tr("确认发布配置 __p0__/__p1__ v__p2__？", { p0: record.type, p1: record.scope, p2: record.version }),
+                impact: tr("发布后该配置版本立即生效并下发区域，影响当前区域匹配设备；已发布版本不可直接修改。"),
+                auditAction: "config.publish",
+                okText: tr("确认发布"),
+                reasonRequired: true,
+                onConfirm: async () => {
+                  await publishMutation.mutateAsync(record);
+                },
+              })
+            }
           >
             {tr("发布")}</Button>
           <Button
@@ -396,7 +426,19 @@ export default function ConfigsPage() {
             disabled={
               !canWrite || record.status === "DRAFT" || rollbackMutation.isPending
             }
-            onClick={() => rollbackMutation.mutate(record)}
+            onClick={() =>
+              confirmDanger(modal, {
+                title: tr("确认回滚配置到 v__p0__？", { p0: record.version }),
+                impact: tr("将按历史版本内容生成新的生效版本并下发区域，原版本历史保留；该操作会生成新的版本记录。"),
+                auditAction: "config.rollback",
+                okText: tr("确认回滚"),
+                reasonRequired: true,
+                irreversible: true,
+                onConfirm: async () => {
+                  await rollbackMutation.mutateAsync(record);
+                },
+              })
+            }
           >
             {tr("回滚到此版本")}</Button>
         </Space>
@@ -405,7 +447,7 @@ export default function ConfigsPage() {
   ];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.configs"
         description={tr("配置按类型与范围版本化（版本号单调递增）、规范化 checksum 与内容引用、全量/增量/灰度/定时下发元数据与发布轨迹审计。")}
@@ -415,9 +457,9 @@ export default function ConfigsPage() {
         }
       />
       {!canWrite ? (
-        <Alert type="info" showIcon message={tr("当前角色只读：仅可查看配置版本，发布由管理员执行。")} />
+        <Alert type="info" showIcon title={tr("当前角色只读：仅可查看配置版本，发布由管理员执行。")} />
       ) : null}
-      {notice ? <Alert type="success" showIcon message={notice} /> : null}
+      {notice ? <Alert type="success" showIcon title={notice} /> : null}
       <Card
         title={tr("配置版本列表")}
         extra={
@@ -457,8 +499,10 @@ export default function ConfigsPage() {
           empty={!query.isPending && !query.error && configs.length === 0}
           emptyTitle={tr("当前区域暂无配置版本")}
           emptyDescription={tr("管理员可点击「新建配置草稿」创建版本化配置并发布下发。")}
-          partial={false}
-          failedRegions={[]}
+          partial={Boolean((query.data as { partial?: boolean } | undefined)?.partial)}
+          failedRegions={((
+            query.data as { failedRegions?: string[] } | undefined
+          )?.failedRegions) ?? []}
           onRetry={() => {
             void query.refetch();
           }}
@@ -485,7 +529,7 @@ export default function ConfigsPage() {
         confirmLoading={createMutation.isPending}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <div>
             <label htmlFor="config-type">{tr("配置类型")}</label>
             <Input
@@ -569,7 +613,8 @@ export default function ConfigsPage() {
               }
             />
           </div>
-          {formError ? <Alert type="error" showIcon message={formError} /> : null}
+          {formError ? <Alert type="error" showIcon title={formError} /> : null}
+          <AuditHint action="config.create" />
         </Space>
       </Modal>
     </Space>

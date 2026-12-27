@@ -583,6 +583,38 @@ func TestAdmissionApplyRequiresSessionAndMatchingScope(t *testing.T) {
 	}
 }
 
+// G2-19 / FR-ENF-01：准入适配器不宣称支持 RATE_LIMIT，必须返回显式 UNSUPPORTED，
+// 不伪成功、不落权宜快照、不改写会话。
+func TestAdmissionRejectsRateLimitAsUnsupported_G2_19(t *testing.T) {
+	service, audit, alerts := newTestService(t)
+	device := deviceHash("7")
+	if _, err := service.IngestEvent(context.Background(), testScope, admissionEvent("evt-7", MethodDot1X, device)); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	before, err := service.GetSession(context.Background(), testScope, device)
+	if err != nil {
+		t.Fatalf("session before: %v", err)
+	}
+	action := admissionAction(device, enforcement.ActionRateLimit, "100")
+	action.CommandID = enforcement.CommandID(device, action.ActionType, action.Target, action.RuleVersion)
+
+	result, err := NewAdapter(service).Apply(context.Background(), action)
+	if !errors.Is(err, enforcement.ErrUnsupported) {
+		t.Fatalf("rate limit error=%v want ErrUnsupported", err)
+	}
+	if result.Status != enforcement.StatusUnsupported ||
+		result.ErrorKind != enforcement.ErrorKindUnsupported {
+		t.Fatalf("rate limit result=%+v want UNSUPPORTED", result)
+	}
+	if audit.count("admission.enforce") != 0 || len(alerts.list()) != 0 {
+		t.Fatalf("rate limit side effects: audit=%+v alerts=%+v", audit.list(), alerts.list())
+	}
+	after, err := service.GetSession(context.Background(), testScope, device)
+	if err != nil || after.State != before.State || after.VLAN != before.VLAN {
+		t.Fatalf("rate limit changed session: before=%+v after=%+v err=%v", before, after, err)
+	}
+}
+
 func TestAdmissionAuditEntriesContainNoPlaintext(t *testing.T) {
 	service, audit, _ := newTestService(t)
 	device := deviceHash("6")

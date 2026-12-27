@@ -14,6 +14,8 @@ export default defineConfig({
     },
   },
   build: {
+    // 生产构建不公开发布 source map；如需排障由 CI 内部产物上传（不进入前端制品）。
+    sourcemap: false,
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -22,7 +24,7 @@ export default defineConfig({
             {
               name: "vendor-react",
               priority: 3,
-              test: /node_modules[\\/](react|react-dom|react-is|react-router|react-router-dom|scheduler|@ant-design[\\/]v5-patch-for-react-19)[\\/]/,
+              test: /node_modules[\\/](react|react-dom|react-is|react-router|react-router-dom|scheduler)[\\/]/,
             },
             {
               name: "vendor-query",

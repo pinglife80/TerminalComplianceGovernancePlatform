@@ -162,4 +162,15 @@ func TestSyncPoliciesHotReplacePersistAndRestoreOffline(t *testing.T) {
 	if applier.policyCount() != 0 {
 		t.Fatalf("empty desired policies must clear applied policies, got %d", applier.policyCount())
 	}
+	// G2-19 / FR-GOV-05：当前生效策略集合为空时仍上报空策略 ACK，供中心对账。
+	mu.Lock()
+	if len(policyAcks) != 2 || len(policyAcks[1].Items) != 0 {
+		mu.Unlock()
+		t.Fatalf("empty desired policies must report empty ack, acks=%+v", policyAcks)
+	}
+	emptyKey, initialKey := policyAckKeys[1], policyAckKeys[0]
+	mu.Unlock()
+	if emptyKey == "" || emptyKey == initialKey || len(emptyKey) > 200 {
+		t.Fatalf("empty policy ack idempotency key=%q initial=%q", emptyKey, initialKey)
+	}
 }

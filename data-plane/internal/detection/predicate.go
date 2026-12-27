@@ -225,12 +225,23 @@ func compileTimeWindow(raw any) (predicate, error) {
 	default:
 		return nil, fmt.Errorf("time_window.agg 非法: %q", agg)
 	}
-	return timeWindowPredicate{size: size, agg: agg}, nil
+	predicate := timeWindowPredicate{size: size, agg: agg}
+	if rawThreshold, exists := body["threshold"]; exists && rawThreshold != nil {
+		threshold, ok := toNumber(rawThreshold)
+		if !ok || threshold <= 0 {
+			return nil, fmt.Errorf("time_window.threshold 必须为正数")
+		}
+		predicate.hasThreshold = true
+		predicate.threshold = threshold
+	}
+	return predicate, nil
 }
 
 type timeWindowPredicate struct {
-	size time.Duration
-	agg  string
+	size         time.Duration
+	agg          string
+	threshold    float64
+	hasThreshold bool
 }
 
 func (p timeWindowPredicate) cost() int { return 5 }
@@ -250,10 +261,15 @@ func (p timeWindowPredicate) evaluate(ctx *evalContext) evaluation {
 	if len(history) == 0 {
 		return evaluation{verdict: verdictNoMatch, evidence: []string{"time_window " + p.size.String() + " empty"}}
 	}
+	var metric float64
 	matched := false
 	switch p.agg {
-	case "count", "rate":
-		matched = true
+	case "count":
+		metric = float64(len(history))
+		matched = metric > 0
+	case "rate":
+		metric = float64(len(history)) / p.size.Seconds()
+		matched = len(history) > 0
 	case "sum":
 		sum := 0.0
 		for _, item := range history {
@@ -263,6 +279,7 @@ func (p timeWindowPredicate) evaluate(ctx *evalContext) evaluation {
 				}
 			}
 		}
+		metric = sum
 		matched = sum > 0
 	case "distinct":
 		seen := make(map[string]struct{})
@@ -271,12 +288,16 @@ func (p timeWindowPredicate) evaluate(ctx *evalContext) evaluation {
 				seen[stringify(value)] = struct{}{}
 			}
 		}
+		metric = float64(len(seen))
 		matched = len(seen) > 0
+	}
+	if p.hasThreshold {
+		matched = metric >= p.threshold
 	}
 	if matched {
 		return evaluation{
 			verdict:  verdictMatch,
-			evidence: []string{fmt.Sprintf("time_window(%s,%s)=%d", p.size, p.agg, len(history))},
+			evidence: []string{fmt.Sprintf("time_window(%s,%s)=%.6g", p.size, p.agg, metric)},
 		}
 	}
 	return evaluation{verdict: verdictNoMatch, evidence: []string{"time_window condition not met"}}

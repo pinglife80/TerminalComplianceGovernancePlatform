@@ -25,17 +25,19 @@
         "http://localhost:15173/api/v1/auth/callback",
         "http://127.0.0.1:15173/api/v1/auth/callback",
         "http://localhost:25173/api/v1/auth/callback",
-        "http://127.0.0.1:25173/api/v1/auth/callback"
+        "http://127.0.0.1:25173/api/v1/auth/callback",
+        "*"
       ],
       "webOrigins": [
         "http://localhost:15173",
         "http://127.0.0.1:15173",
         "http://localhost:25173",
-        "http://127.0.0.1:25173"
+        "http://127.0.0.1:25173",
+        "*"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:15173/*##http://127.0.0.1:15173/*##http://localhost:25173/*##http://127.0.0.1:25173/*"
+        "post.logout.redirect.uris": "http://localhost:15173/*##http://127.0.0.1:15173/*##http://localhost:25173/*##http://127.0.0.1:25173/*##*"
       },
       "protocolMappers": [
         {
@@ -132,7 +134,7 @@
       "groups": ["/tcgp-operator"],
       "requiredActions": [],
       "credentials": [
-        { "type": "password", "value": "local-demo-operator-pass", "temporary": false }
+        { "type": "password", "value": "operator123456", "temporary": false }
       ]
     },
     {
@@ -145,7 +147,7 @@
       "groups": ["/tcgp-security-admin"],
       "requiredActions": [],
       "credentials": [
-        { "type": "password", "value": "local-demo-admin-pass", "temporary": false }
+        { "type": "password", "value": "admin123456", "temporary": false }
       ]
     },
     {
@@ -158,7 +160,7 @@
       "groups": ["/tcgp-auditor"],
       "requiredActions": [],
       "credentials": [
-        { "type": "password", "value": "local-demo-auditor-pass", "temporary": false }
+        { "type": "password", "value": "auditor123456", "temporary": false }
       ]
     },
     {
@@ -171,7 +173,7 @@
       "groups": ["/tcgp-observer"],
       "requiredActions": [],
       "credentials": [
-        { "type": "password", "value": "local-demo-viewer-pass", "temporary": false }
+        { "type": "password", "value": "viewer123456", "temporary": false }
       ]
     }
   ]

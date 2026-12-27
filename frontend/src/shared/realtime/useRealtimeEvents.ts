@@ -30,6 +30,7 @@ export interface RealtimeState {
   status: RealtimeStatus;
   eventCount: number;
   lastEventAt: string | null;
+  lastEventId: string | null;
 }
 
 const MAX_SEEN_EVENTS = 500;
@@ -107,6 +108,7 @@ export function useRealtimeEvents(options: RealtimeOptions): RealtimeState {
   const [status, setStatus] = useState<RealtimeStatus>("connecting");
   const [eventCount, setEventCount] = useState(0);
   const [lastEventAt, setLastEventAt] = useState<string | null>(null);
+  const [lastEventId, setLastEventId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!enabled) {
@@ -117,6 +119,7 @@ export function useRealtimeEvents(options: RealtimeOptions): RealtimeState {
     let retryTimer: number | undefined;
     let pollingTimer: number | undefined;
     let attempt = 0;
+    let lastEventIdValue: string | null = null;
     const seen = new Set<string>();
 
     const stopPolling = () => {
@@ -167,6 +170,7 @@ export function useRealtimeEvents(options: RealtimeOptions): RealtimeState {
             role: context.role,
           },
           controller.signal,
+          lastEventIdValue ?? undefined,
         );
         const reader = response.body?.getReader();
         if (!reader) {
@@ -187,6 +191,10 @@ export function useRealtimeEvents(options: RealtimeOptions): RealtimeState {
             buffer = buffer.slice(boundary + 2);
             const event = parseSseBlock(block);
             if (event) {
+              if (event.eventId) {
+                lastEventIdValue = event.eventId;
+                setLastEventId(event.eventId);
+              }
               if (!opened) {
                 opened = true;
                 attempt = 0;
@@ -246,5 +254,5 @@ export function useRealtimeEvents(options: RealtimeOptions): RealtimeState {
     };
   }, [context.tenantId, context.regionId, context.role, enabled]);
 
-  return { status: enabled ? status : "disabled", eventCount, lastEventAt };
+  return { status: enabled ? status : "disabled", eventCount, lastEventAt, lastEventId };
 }

@@ -251,3 +251,63 @@ func TestHandlerListLifecycleAndPermissions(t *testing.T) {
 		t.Fatalf("regionB should not own lists: %+v", regionBLists)
 	}
 }
+
+// TestHandlerDisableListFR_POL_03 覆盖 G2-18 名单停用路由、幂等与停用后不参与匹配（FR-POL-03）。
+func TestHandlerDisableListFR_POL_03(t *testing.T) {
+	env := newTestEnv(t, Options{})
+	handler := NewHandler(env.service)
+
+	createBody := `{"name":"disable-list","matchType":"EXACT","targetRegions":["` + testRegionA + `"]}`
+	recorder := performListRequest(t, handler, http.MethodPost, "/api/v1/lists", createBody, nil)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	created := decodeListBody[listResponse](t, recorder)
+	recorder = performListRequest(t, handler, http.MethodPost,
+		"/api/v1/lists/"+created.ListID+"/entries:batch",
+		`{"mode":"CREATE","entries":[{"value":"192.0.2.77","source":"API"}]}`, nil)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("batch status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	recorder = performListRequest(t, handler, http.MethodPut,
+		"/api/v1/lists/"+created.ListID,
+		`{"name":"disable-list-v2","description":"updated","source":"API"}`, nil)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("update status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	updated := decodeListBody[listResponse](t, recorder)
+	if updated.Name != "disable-list-v2" || updated.Description != "updated" ||
+		updated.Version <= created.Version {
+		t.Fatalf("updated = %+v", updated)
+	}
+
+	recorder = performListRequest(t, handler, http.MethodDelete,
+		"/api/v1/lists/"+created.ListID, "", nil)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("disable status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	disabled := decodeListBody[listResponse](t, recorder)
+	if disabled.State != string(ListDisabled) || disabled.Version <= created.Version {
+		t.Fatalf("disabled = %+v", disabled)
+	}
+	// 重复停用幂等，不递增版本。
+	recorder = performListRequest(t, handler, http.MethodDelete,
+		"/api/v1/lists/"+created.ListID, "", nil)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("repeat disable status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	repeat := decodeListBody[listResponse](t, recorder)
+	if repeat.State != string(ListDisabled) || repeat.Version != disabled.Version {
+		t.Fatalf("repeat = %+v", repeat)
+	}
+	// 停用后匹配不再命中（软删除语义：条目不物理删除）。
+	result, err := env.service.Match(t.Context(), Scope{TenantID: testTenantA, RegionID: testRegionA},
+		MatchRequest{Value: "192.0.2.77"})
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+	if result.Matched {
+		t.Fatalf("disabled list must not match: %+v", result)
+	}
+}

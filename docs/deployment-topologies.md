@@ -4,14 +4,26 @@
 |---|---|
 | 文档编号 | TCGP-DEP-001 |
 | 版本 | V1.1 |
-| 状态 | active（2026-12-23 重新基线；支持 A/B/C，推荐 C 用于高可用/中大规模；Compose 单机 D 与 K3s 单节点 E 为最小规模生产形态并作为单区域试点默认最小试点形态；D/E 的生产配置、最小 values 与预检/安装/备份恢复脚本已实现；M2 仅验证本地/静态/模拟可复现的配置与脚本，目标主机验收、逐环境风险接受与 #182 外部 KMS 现场适配归 M6） |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | [ADR-0005](adr/0005-deployment-topology.md)、[ADR-0007](adr/0007-middleware-selection.md)、[runbook.md](runbook.md)、[milestone-2-issues.md](milestone-2-issues.md)、[roadmap.md](roadmap.md) |
 | 决策记录 | [ADR-0008](adr/0008-deployment-topologies.md)（扩展 ADR-0005/0007）、[ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)（最小规模生产 D/E 与风险接受） |
 | 适用范围 | 生产/试点部署形态选型、环境搭建、资源规划与验收边界；M2 仅覆盖本地可验证配置与脚本，目标环境部署、HA/灾备与容量 SLO 证据统一归 M6 |
-| 相关文档 | [ADR-0005](adr/0005-deployment-topology.md)、[ADR-0007](adr/0007-middleware-selection.md)、[runbook.md](runbook.md)、[milestone-2-issues.md](milestone-2-issues.md)、[roadmap.md](roadmap.md) |
+| 状态说明 | active（2026-12-23 重新基线；支持 A/B/C，推荐 C 用于高可用/中大规模；Compose 单机 D 与 K3s 单节点 E 为最小规模生产形态并作为单区域试点默认最小试点形态；D/E 的生产配置、最小 values 与预检/安装/备份恢复脚本已实现；M2 仅验证本地/静态/模拟可复现的配置与脚本，目标主机验收、逐环境风险接受与 #182 外部 KMS 现场适配归 M6） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.1 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 > 口径说明：本文中的“支持 A/B/C”指同一套代码、契约与 Helm Chart `deploy/helm/tcgp` 可按三种真实部署形态部署，并给出了各形态的架构、前置要求、优劣、最小约束与推荐场景。**支持不等于已在目标环境验证**；当前仅本地单节点 K3s staging、本地 Compose 主链/恢复/2,000 终端基线有实测证据（M2-01 已在 `main@454b479` 复验 staging，M2-05 已在本地 k3d 完成备份-恢复演练），目标生产环境均待选定并在 M6 验证。[ADR-0009](adr/0009-compose-single-host.md) 定义 Compose 单机受限形态 D，其生产 Compose 清单、TLS/Secret 模板、校验与备份恢复脚本已实现；[ADR-0010](adr/0010-minimal-production-modes.md) 进一步明确 **Compose D 与 K3s 单节点 E 是最小规模生产形态**，并作为单区域试点默认最小规模生产形态，允许接受单机架构冗余不足，但必须完成逐环境风险接受与目标主机验收。D 已提供生产 Compose、TLS/Secret 与备份恢复脚本；E 已提供 `k3s-single-node-*` 最小生产 values 及 `preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh`。
 >
-> 2026-12-23 M2 重新基线：M2 不再要求目标生产环境部署、企业 IdP/KMS/APM 现场接入、HA/灾备与容量 SLO 证据；原 M2-01/03/05/07/08 的目标环境验证统一迁移至 [M6](milestone-4-issues.md) 生产就绪与单区域试点上线验证。M2 只验证本地/标准组件可复现的部署配置、脚本与生产 profile 断言；D/E 作为 M6 单区域试点默认最小规模生产形态，A/B/C 用于需要高可用或中大规模的场景。
+> 2026-12-23 M2 重新基线：M2 不再要求目标生产环境部署、企业 IdP/KMS/APM 现场接入、HA/灾备与容量 SLO 证据；原 M2-01/03/05/07/08 的目标环境验证统一迁移至 [M6](milestone-6-issues.md) 生产就绪与单区域试点上线验证。M2 只验证本地/标准组件可复现的部署配置、脚本与生产 profile 断言；D/E 作为 M6 单区域试点默认最小规模生产形态，A/B/C 用于需要高可用或中大规模的场景。
 
 ## 1. 场景与默认选择
 

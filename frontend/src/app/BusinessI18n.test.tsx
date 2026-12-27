@@ -156,9 +156,9 @@ describe("业务明细中英双语（#306、NFR-I18N-01、FR-POR-02）", () => {
     ).toBeInTheDocument();
     expect(await screen.findByText("Region governance configuration")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("link", { name: "Runtime Verification" }));
+    fireEvent.click(screen.getByRole("link", { name: "Runtime & Emergency" }));
     expect(
-      await screen.findByRole("heading", { level: 2, name: "Runtime Verification" }),
+      await screen.findByRole("heading", { level: 2, name: "Runtime & Emergency" }),
     ).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Run demo journey" })).toBeInTheDocument();
   }, 20_000);

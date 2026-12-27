@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 const (
@@ -176,6 +178,7 @@ func (a *Agent) FetchNodeHealth(ctx context.Context) ([]NodeHealth, error) {
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("X-Node-Token", token)
 	request.Header.Set("X-Request-Id", "node-health")
+	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 	response, err := a.client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("noderegistry: fetch node health: %w", err)
@@ -283,6 +286,7 @@ func (a *Agent) ensureToken(ctx context.Context) error {
 	request.Header.Set("X-Tenant-Id", a.cfg.TenantID)
 	request.Header.Set("X-Region-Id", a.cfg.RegionID)
 	request.Header.Set("X-Request-Id", "node-register")
+	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 	request.Header.Set("Idempotency-Key", "node-register-"+a.cfg.NodeID+"-"+a.now().UTC().Format("20060102T150405.000000000"))
 	response, err := a.client.Do(request)
 	if err != nil {
@@ -349,6 +353,7 @@ func (a *Agent) heartbeat(ctx context.Context) (heartbeatResponse, error) {
 	request.Header.Set("X-Tenant-Id", a.cfg.TenantID)
 	request.Header.Set("X-Region-Id", a.cfg.RegionID)
 	request.Header.Set("X-Request-Id", "node-heartbeat")
+	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 	request.Header.Set("Idempotency-Key", "node-heartbeat-"+a.cfg.NodeID+"-"+a.now().UTC().Format("20060102T150405.000000000"))
 	response, err := a.client.Do(request)
 	if err != nil {

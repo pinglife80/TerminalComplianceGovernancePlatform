@@ -43,6 +43,7 @@ import {
   type PortalApiError,
 } from "../../shared/api/errors";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
@@ -63,7 +64,7 @@ const ALERT_STATE_COLORS: Record<AlertState, string> = {
   NEW: "red",
   ACKNOWLEDGED: "blue",
   ESCALATED: "red",
-  RESOLVED: "green",
+  RESOLVED: "success",
   CLOSED: "default",
 };
 
@@ -75,7 +76,7 @@ const ALERT_LEVEL_LABELS: Record<AlertLevel, string> = localized({
 });
 
 const ALERT_LEVEL_COLORS: Record<AlertLevel, string> = {
-  LOW: "green",
+  LOW: "success",
   MEDIUM: "blue",
   HIGH: "red",
   CRITICAL: "red",
@@ -610,7 +611,7 @@ export default function AlertsPage() {
       title: tr("来源"),
       width: 170,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text>{ALERT_SOURCE_LABELS[record.source]}</Typography.Text>
           <Typography.Text type="secondary">{record.source}</Typography.Text>
           {isNotificationFailed(record) ? <Tag color="red">{tr("通知失败告警")}</Tag> : null}
@@ -622,7 +623,7 @@ export default function AlertsPage() {
       title: tr("标题 / 类型"),
       width: 280,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text strong>{record.title}</Typography.Text>
           <Typography.Text type="secondary">kind={record.kind}</Typography.Text>
           <Typography.Text type="secondary">{record.message}</Typography.Text>
@@ -634,7 +635,7 @@ export default function AlertsPage() {
       title: tr("发生/升级"),
       width: 120,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>{tr("发生 ")}{record.occurrences}{tr(" 次")}</span>
           <Typography.Text type="secondary">{tr("升级 ")}{record.escalationCount}{tr(" 次")}</Typography.Text>
         </Space>
@@ -683,7 +684,7 @@ export default function AlertsPage() {
     events.some((event) => event.type === "NOTIFICATION_FAILED");
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.alerts"
         description={tr("查询区域告警并执行生命周期流转（NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED），非法迁移由服务端返回 409。当前区域：__p0__。", { p0: region.name })}
@@ -730,14 +731,14 @@ export default function AlertsPage() {
             {tr("新增维护窗口")}</Button>
         }
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           <Typography.Text type="secondary">
             {tr("窗口内保留告警与事件，通知延迟到窗口结束补发；写操作需 alert:write 并写审计，不支持超过 30 天的长期静默。")}</Typography.Text>
           {windowsQuery.error ? (
             <AntdAlert
               type="error"
               showIcon
-              message={tr("维护窗口加载失败")}
+              title={tr("维护窗口加载失败")}
               description={
                 windowsQuery.error instanceof Error
                   ? windowsQuery.error.message
@@ -783,14 +784,14 @@ export default function AlertsPage() {
             {tr("新增抑制规则")}</Button>
         }
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           <Typography.Text type="secondary">
             {tr("按设备摘要、规则 ID 或动作类型维度抑制通知（至少一项），保留告警记录与审计；写操作需 alert:write 并写审计。")}</Typography.Text>
           {suppressionsQuery.error ? (
             <AntdAlert
               type="error"
               showIcon
-              message={tr("抑制规则加载失败")}
+              title={tr("抑制规则加载失败")}
               description={
                 suppressionsQuery.error instanceof Error
                   ? suppressionsQuery.error.message
@@ -842,7 +843,7 @@ export default function AlertsPage() {
         okButtonProps={{ disabled: !canWrite }}
         destroyOnHidden
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           <label htmlFor="alert-window-name">{tr("维护窗口名称")}</label>
           <Input
             id="alert-window-name"
@@ -901,7 +902,7 @@ export default function AlertsPage() {
             onChange={(event) => setWindowNote(event.target.value)}
           />
           {windowFormError ? (
-            <AntdAlert type="warning" showIcon message={windowFormError} />
+            <AntdAlert type="warning" showIcon title={windowFormError} />
           ) : null}
         </Space>
       </Modal>
@@ -916,7 +917,7 @@ export default function AlertsPage() {
         okButtonProps={{ disabled: !canWrite }}
         destroyOnHidden
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           <label htmlFor="alert-suppression-name">{tr("抑制规则名称")}</label>
           <Input
             id="alert-suppression-name"
@@ -975,7 +976,7 @@ export default function AlertsPage() {
             onChange={(event) => setSuppressionNote(event.target.value)}
           />
           {suppressionFormError ? (
-            <AntdAlert type="warning" showIcon message={suppressionFormError} />
+            <AntdAlert type="warning" showIcon title={suppressionFormError} />
           ) : null}
         </Space>
       </Modal>
@@ -1018,12 +1019,12 @@ export default function AlertsPage() {
         destroyOnHidden
       >
         {selectedAlert ? (
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
             {notificationFailed ? (
               <AntdAlert
                 type="warning"
                 showIcon
-                message={tr("通知投递失败告警")}
+                title={tr("通知投递失败告警")}
                 description={tr("该告警与通知渠道投递失败/降级相关（source=DELIVERY 或事件类型 NOTIFICATION_FAILED），请检查通知渠道配置、重试次数与降级日志。")}
               />
             ) : null}
@@ -1032,9 +1033,9 @@ export default function AlertsPage() {
               <AntdAlert
                 type="success"
                 showIcon
-                message={replayedOutcome ? tr("生命周期操作已完成（幂等重放）") : tr("生命周期操作已完成")}
+                title={replayedOutcome ? tr("生命周期操作已完成（幂等重放）") : tr("生命周期操作已完成")}
                 description={
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <span>{outcomeNotice}</span>
                     <span>
                       {tr("操作已写入控制面审计（")}{auditAction ? `alert.${auditAction}` : "alert.*"}
@@ -1046,18 +1047,10 @@ export default function AlertsPage() {
             ) : null}
 
             {failure ? (
-              <AntdAlert
-                type="error"
-                showIcon
-                message={failure.title}
-                description={
-                  <Space direction="vertical" size={2}>
-                    <span>{failure.description}</span>
-                    {failure.traceId ? (
-                      <Typography.Text code>traceId: {failure.traceId}</Typography.Text>
-                    ) : null}
-                  </Space>
-                }
+              <ApiErrorNotice
+                error={transitionMutation.error}
+                title={failure.title}
+                messageOverride={failure.description}
               />
             ) : null}
 
@@ -1170,7 +1163,7 @@ export default function AlertsPage() {
 
             {ALLOWED_TRANSITIONS[selectedAlert.state].length > 0 ? (
               <Card size="small" title={tr("生命周期操作")}>
-                <Space direction="vertical" size="small" style={{ width: "100%" }}>
+                <Space orientation="vertical" size="small" style={{ width: "100%" }}>
                   <Typography.Text type="secondary">
                     {tr("合法迁移：")}{
                       selectedAlert.state === "NEW"
@@ -1200,7 +1193,7 @@ export default function AlertsPage() {
                         onChange={(event) => setNote(event.target.value)}
                       />
                       {formError ? (
-                        <AntdAlert type="warning" showIcon message={formError} />
+                        <AntdAlert type="warning" showIcon title={formError} />
                       ) : null}
                       <Space>
                         <Button
@@ -1246,7 +1239,7 @@ export default function AlertsPage() {
                 </Space>
               </Card>
             ) : (
-              <AntdAlert type="info" showIcon message={tr("告警已关闭，无可用生命周期操作。")} />
+              <AntdAlert type="info" showIcon title={tr("告警已关闭，无可用生命周期操作。")} />
             )}
           </Space>
         ) : null}

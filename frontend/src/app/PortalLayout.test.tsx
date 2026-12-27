@@ -27,6 +27,8 @@ describe("门户外观、国际化与实时状态（FR-POR-02/03、NFR-I18N-01�
     ).toBeInTheDocument();
     expect(screen.getByLabelText("语言")).toHaveValue("zh-CN");
     expect(screen.getByLabelText("时区")).toHaveValue("Asia/Shanghai");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(document.title).toBe("终端合规治理平台");
     expect(await screen.findByText("实时已连接")).toBeInTheDocument();
     expect(await screen.findByText("FIN-***-01")).toBeInTheDocument();
   });
@@ -76,6 +78,10 @@ describe("门户外观、国际化与实时状态（FR-POR-02/03、NFR-I18N-01�
     expect(
       screen.getByRole("heading", { level: 2, name: "Devices" }),
     ).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("en-US");
+    expect(document.title).toBe("ACME 合规云");
+    expect(document.documentElement.lang).toBe("en-US");
+    expect(document.title).toBe("ACME 合规云");
     // 英文文案未覆盖时回退租户品牌名称
     expect(
       screen.getByRole("heading", { level: 1, name: "ACME 合规云" }),
@@ -94,5 +100,63 @@ describe("门户外观、国际化与实时状态（FR-POR-02/03、NFR-I18N-01�
     expect(
       screen.getByRole("heading", { level: 1, name: "ACME 门户" }),
     ).toBeInTheDocument();
+  });
+
+  it("全局搜索支持 / 快捷键、页面跳转与设备关键字查询", async () => {
+    renderPortal(["/overview"]);
+    await screen.findByRole("heading", { level: 2, name: /态势总览/ });
+    const search = screen.getByPlaceholderText("搜索页面或设备关键字（按 /）");
+    fireEvent.keyDown(window, { key: "/" });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: "设备资产" } });
+    fireEvent.submit(search.closest("form") as HTMLFormElement);
+    expect(await screen.findByRole("heading", { level: 2, name: "设备资产" })).toBeInTheDocument();
+
+    const searchAgain = screen.getByPlaceholderText("搜索页面或设备关键字（按 /）");
+    fireEvent.change(searchAgain, { target: { value: "FIN-WS-014" } });
+    fireEvent.submit(searchAgain.closest("form") as HTMLFormElement);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 2, name: "设备资产" })).toBeInTheDocument(),
+    );
+  });
+
+  it("头部提供告警入口、帮助菜单与用户菜单（语言/时区/会话）", async () => {
+    renderPortal(["/devices"]);
+    await screen.findByText("FIN-***-01");
+    const alertsLink = await screen.findByRole("link", { name: /告警入口/ });
+    expect(alertsLink).toHaveAttribute("href", "/alerts");
+    expect(screen.getByRole("link", { name: "运行手册（runbook）" })).toBeInTheDocument();
+    expect(screen.getByLabelText("语言")).toHaveValue("zh-CN");
+    expect(screen.getByLabelText("时区")).toHaveValue("Asia/Shanghai");
+    expect(document.querySelector(".user-menu summary")?.getAttribute("aria-label")).toContain("用户菜单");
+  });
+
+  it("全局搜索支持 / 快捷键、页面跳转与设备关键字查询", async () => {
+    renderPortal(["/overview"]);
+    await screen.findByRole("heading", { level: 2, name: /态势总览/ });
+    const search = screen.getByPlaceholderText("搜索页面或设备关键字（按 /）");
+    fireEvent.keyDown(window, { key: "/" });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: "设备资产" } });
+    fireEvent.submit(search.closest("form") as HTMLFormElement);
+    expect(await screen.findByRole("heading", { level: 2, name: "设备资产" })).toBeInTheDocument();
+
+    const searchAgain = screen.getByPlaceholderText("搜索页面或设备关键字（按 /）");
+    fireEvent.change(searchAgain, { target: { value: "FIN-WS-014" } });
+    fireEvent.submit(searchAgain.closest("form") as HTMLFormElement);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 2, name: "设备资产" })).toBeInTheDocument(),
+    );
+  });
+
+  it("头部提供告警入口、帮助菜单与用户菜单（语言/时区/会话）", async () => {
+    renderPortal(["/devices"]);
+    await screen.findByText("FIN-***-01");
+    const alertsLink = await screen.findByRole("link", { name: /告警入口/ });
+    expect(alertsLink).toHaveAttribute("href", "/alerts");
+    expect(screen.getByRole("link", { name: "运行手册（runbook）" })).toBeInTheDocument();
+    expect(screen.getByLabelText("语言")).toHaveValue("zh-CN");
+    expect(screen.getByLabelText("时区")).toHaveValue("Asia/Shanghai");
+    expect(document.querySelector(".user-menu summary")?.getAttribute("aria-label")).toContain("用户菜单");
   });
 });

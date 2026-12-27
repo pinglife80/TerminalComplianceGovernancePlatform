@@ -129,9 +129,16 @@ def validate(payload: dict) -> tuple[list[str], str | None]:
         if re.search(r"(^|/)(db/migration|migrations)/.*\.sql$", path)
     ]
     if migration_files:
-        if rollback is None or not any(token in rollback for token in ("回滚", "前向兼容")):
+        rollback_text = rollback or ""
+        declares_forward_compat = "前向兼容" in rollback_text
+        declares_rollback_asset = any(
+            token in rollback_text
+            for token in ("deploy/rollback", ".down.sql", "IRREVERSIBLE")
+        )
+        if not (declares_forward_compat or declares_rollback_asset):
             errors.append(
-                "改动数据库迁移时必须提供可执行回滚脚本或明确前向兼容声明（列明迁移文件与兼容策略）"
+                "改动数据库迁移时必须提供可执行回滚脚本（deploy/rollback 或 .down.sql）"
+                "或明确前向兼容声明（列明迁移文件与兼容策略）"
             )
 
     if any(path.startswith("contracts/") for path in files):

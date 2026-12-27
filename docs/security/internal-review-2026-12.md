@@ -2,12 +2,25 @@
 
 | 项 | 内容 |
 |---|---|
-| 评审类型 | 内部安全评审（D8 选项 A：全部内部自查） |
-| 评审日期 | 2026-12-19 |
-| 评审范围 | M1 控制面、数据面、前端门户、接口契约、CI 与部署配置 |
+| 文档编号 | TCGP-SEC-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
 | 评审人 | 架构组、安全负责人 |
+| 发布日期 | 2026-12-19 |
+| 关联文档 | D8 外部复核资源、[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) |
+| 评审类型 | 内部安全评审（D8 选项 A：全部内部自查） |
+| 评审范围 | M1 控制面、数据面、前端门户、接口契约、CI 与部署配置 |
 | 关联 Issue | D8 外部复核资源、[#81](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/81)、[#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) |
 | 当前复核 | 2026-12-22：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #156～#168 与 PR #171），main CI run 50961638892 全绿；当前实现审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`。复核证据见 [final-acceptance.md](../final-acceptance.md)、[staging-k3s.md](../staging-k3s.md)（用户授权的本地单节点 K3s staging，不等同托管云）、[recovery-drill.md](../recovery-drill.md) 与 [perf-baseline.md](../perf-baseline.md)；本记录保留历史评审、当前复核结论与残余风险，不将外部未实现能力写成现状 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 评审方法
 

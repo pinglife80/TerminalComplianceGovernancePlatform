@@ -486,7 +486,7 @@ export default function DatasourcesPage() {
       title: tr("数据源"),
       width: 220,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{record.name}</Typography.Text>
           <Typography.Text code>{record.datasourceId}</Typography.Text>
           <Typography.Text type="secondary">sourceId: {record.sourceId}</Typography.Text>
@@ -508,7 +508,7 @@ export default function DatasourcesPage() {
       key: "endpoint",
       title: tr("端点与配置"),
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text>{record.endpoint || "—"}</Typography.Text>
           <Typography.Text type="secondary">
             {tr("配置键：")}{Object.keys(record.config ?? {}).sort().join(", ") || "—"}
@@ -521,7 +521,7 @@ export default function DatasourcesPage() {
       title: tr("限流 / 并发"),
       width: 160,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <span>{record.ratePerSecond} req/s</span>
           <Typography.Text type="secondary">
             burst {record.burst} · in-flight {record.maxInFlight}
@@ -534,7 +534,7 @@ export default function DatasourcesPage() {
       title: tr("状态"),
       width: 100,
       render: (record) => (
-        <Tag color={record.enabled ? "green" : "default"}>
+        <Tag color={record.enabled ? "success" : "default"}>
           {record.enabled ? tr("已启用") : tr("已停用")}
         </Tag>
       ),
@@ -544,7 +544,7 @@ export default function DatasourcesPage() {
       title: tr("版本 / 更新"),
       width: 180,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <span>v{record.version}</span>
           <Typography.Text type="secondary">
             {record.updatedBy} · {formatDateTime(record.updatedAt)}
@@ -584,7 +584,7 @@ export default function DatasourcesPage() {
       title: tr("采集任务"),
       width: 220,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{record.name}</Typography.Text>
           <Typography.Text code>{record.taskId}</Typography.Text>
         </Space>
@@ -595,7 +595,7 @@ export default function DatasourcesPage() {
       title: tr("Cron / 时区"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text code>{record.cron}</Typography.Text>
           <Typography.Text type="secondary">{record.timezone}</Typography.Text>
         </Space>
@@ -617,8 +617,8 @@ export default function DatasourcesPage() {
       title: tr("状态 / 调度"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
-          <Tag color={record.enabled ? "green" : "default"}>
+        <Space orientation="vertical" size={2}>
+          <Tag color={record.enabled ? "success" : "default"}>
             {record.enabled ? tr("已启用") : tr("已停用")}
           </Tag>
           <Typography.Text type="secondary">
@@ -661,7 +661,7 @@ export default function DatasourcesPage() {
       title: tr("执行记录"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text code>{record.runId}</Typography.Text>
           <Typography.Text type="secondary">
             {record.trigger} · attempt {record.attempt}
@@ -675,7 +675,7 @@ export default function DatasourcesPage() {
       title: tr("状态"),
       width: 110,
       render: (record) => (
-        <Tag color={record.status === "SUCCEEDED" ? "green" : "red"}>
+        <Tag color={record.status === "SUCCEEDED" ? "success" : "red"}>
           {record.status === "SUCCEEDED" ? tr("成功") : tr("失败")}
         </Tag>
       ),
@@ -685,7 +685,7 @@ export default function DatasourcesPage() {
       title: tr("事件 / 耗时"),
       width: 150,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <span>{record.eventsIngested}{tr(" 条")}</span>
           <Typography.Text type="secondary">{record.durationMs} ms</Typography.Text>
         </Space>
@@ -695,7 +695,7 @@ export default function DatasourcesPage() {
       key: "summary",
       title: tr("摘要 / 错误"),
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text>{record.summary}</Typography.Text>
           {record.errorCode ? (
             <Typography.Text type="danger">
@@ -732,7 +732,7 @@ export default function DatasourcesPage() {
   ];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.datasources"
         description={tr("数据源协议/模式/端点与连接级限流配置、连通性测试，以及采集任务 Cron 调度、批量参数、立即执行、执行记录与失败重试。")}
@@ -742,9 +742,9 @@ export default function DatasourcesPage() {
         }
       />
       {readOnly ? (
-        <Alert type="info" showIcon message={tr("当前角色只读：仅可查看数据源与采集任务。")} />
+        <Alert type="info" showIcon title={tr("当前角色只读：仅可查看数据源与采集任务。")} />
       ) : null}
-      {notice ? <Alert type="success" showIcon message={notice} /> : null}
+      {notice ? <Alert type="success" showIcon title={notice} /> : null}
 
       <Card title={tr("数据源")}>
         <AsyncPage
@@ -760,8 +760,10 @@ export default function DatasourcesPage() {
           }
           emptyTitle={tr("当前区域暂无数据源")}
           emptyDescription={tr("管理员/运营可点击「新建数据源」配置采集协议、端点与限流参数。")}
-          partial={false}
-          failedRegions={[]}
+          partial={Boolean((datasourcesQuery.data as { partial?: boolean } | undefined)?.partial)}
+          failedRegions={((
+            datasourcesQuery.data as { failedRegions?: string[] } | undefined
+          )?.failedRegions) ?? []}
           onRetry={() => {
             void datasourcesQuery.refetch();
           }}
@@ -795,7 +797,7 @@ export default function DatasourcesPage() {
             <Alert
               type="info"
               showIcon
-              message={tr("PUSH 模式数据源由采集端主动上报，不支持定时拉取任务。")}
+              title={tr("PUSH 模式数据源由采集端主动上报，不支持定时拉取任务。")}
             />
           ) : null}
           {tasksQuery.isPending ? (
@@ -847,7 +849,7 @@ export default function DatasourcesPage() {
         confirmLoading={createDatasourceMutation.isPending}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <div>
             <label htmlFor="datasource-name">{tr("数据源名称")}</label>
             <Input
@@ -955,7 +957,7 @@ export default function DatasourcesPage() {
               }
             />
           </div>
-          {datasourceError ? <Alert type="error" showIcon message={datasourceError} /> : null}
+          {datasourceError ? <Alert type="error" showIcon title={datasourceError} /> : null}
         </Space>
       </Modal>
 
@@ -968,7 +970,7 @@ export default function DatasourcesPage() {
         confirmLoading={createTaskMutation.isPending}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <div>
             <label htmlFor="task-name">{tr("任务名称")}</label>
             <Input
@@ -1010,7 +1012,7 @@ export default function DatasourcesPage() {
               }
             />
           </div>
-          {taskError ? <Alert type="error" showIcon message={taskError} /> : null}
+          {taskError ? <Alert type="error" showIcon title={taskError} /> : null}
         </Space>
       </Modal>
     </Space>

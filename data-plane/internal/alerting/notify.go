@@ -426,3 +426,29 @@ func (c *ChainAdapter) Send(ctx context.Context, notification Notification) erro
 	}
 	return errors.Join(errs...)
 }
+
+// Select 按升级渠道偏好（逗号分隔）返回仅包含命中渠道的链路；无命中时返回 nil 由调用方回退全局链路。
+func (c *ChainAdapter) Select(channels string) NotificationAdapter {
+	if c == nil {
+		return nil
+	}
+	allowed := map[string]bool{}
+	for _, part := range strings.Split(channels, ",") {
+		if name := strings.ToLower(strings.TrimSpace(part)); name != "" {
+			allowed[name] = true
+		}
+	}
+	if len(allowed) == 0 {
+		return nil
+	}
+	selected := make([]NotificationAdapter, 0, len(c.Adapters))
+	for _, adapter := range c.Adapters {
+		if adapter != nil && allowed[strings.ToLower(adapter.Name())] {
+			selected = append(selected, adapter)
+		}
+	}
+	if len(selected) == 0 {
+		return nil
+	}
+	return &ChainAdapter{Adapters: selected}
+}

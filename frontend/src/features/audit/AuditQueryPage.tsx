@@ -1,7 +1,7 @@
 import { tr } from "../../shared/portal/text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Descriptions, Input, Space, Tag, Typography, theme } from "antd";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   deleteExpiredAuditArchives,
@@ -23,6 +23,7 @@ import {
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { useDebouncedValue } from "../../shared/hooks/useDebouncedValue";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
@@ -48,7 +49,7 @@ const AUDIT_ACTION_OPTIONS = [
 ] as const;
 
 const DECISION_COLORS: Record<string, string> = {
-  ALLOW: "green",
+  ALLOW: "success",
   PUBLISH: "blue",
   APPROVE: "blue",
   ACK: "cyan",
@@ -196,6 +197,16 @@ export default function AuditQueryPage() {
   const resetFilters = () => {
     setSearchParams(new URLSearchParams(), { replace: true });
   };
+
+  const [keywordInput, setKeywordInput] = useState(keyword ?? "");
+  const debouncedKeyword = useDebouncedValue(keywordInput, 300);
+  useEffect(() => {
+    const normalized = debouncedKeyword.trim();
+    if (normalized !== (keyword ?? "")) {
+      updateParam("keyword", normalized || undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedKeyword]);
 
   const query = useQuery({
     queryKey: [
@@ -358,7 +369,7 @@ export default function AuditQueryPage() {
   };
 
   const filterField = (label: string, control: ReactNode) => (
-    <Space direction="vertical" size={2}>
+    <Space orientation="vertical" size={2}>
       <Typography.Text type="secondary">{label}</Typography.Text>
       {control}
     </Space>
@@ -480,7 +491,7 @@ export default function AuditQueryPage() {
             {tr("已删除 · ")}{record.deletionProofId ?? "—"}
           </Tag>
         ) : (
-          <Tag color="green">{tr("有效")}</Tag>
+          <Tag color="success">{tr("有效")}</Tag>
         ),
     },
   ];
@@ -585,11 +596,11 @@ export default function AuditQueryPage() {
     if (segment.recordCount === 0) {
       return <Tag>{tr("无记录")}</Tag>;
     }
-    return <Tag color="green">{tr("正常")}</Tag>;
+    return <Tag color="success">{tr("正常")}</Tag>;
   };
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.audit"
         description={tr("审计记录按区域链域隔离，查询行为本身也会写入审计。当前区域：__p0__。", { p0: region.name })}
@@ -678,8 +689,8 @@ export default function AuditQueryPage() {
               placeholder={tr("用户、动作、资源或摘要关键字")}
               allowClear
               style={{ width: 210 }}
-              value={keyword ?? ""}
-              onChange={(event) => updateParam("keyword", event.target.value || undefined)}
+              value={keywordInput}
+              onChange={(event) => setKeywordInput(event.target.value)}
             />,
           )}
           {filterField(
@@ -718,7 +729,7 @@ export default function AuditQueryPage() {
             <Alert
               type="warning"
               showIcon
-              message={tr("链校验暂时不可用")}
+              title={tr("链校验暂时不可用")}
               description={tr("请稍后刷新重试；若持续失败，按 runbook 检查审计服务与链域完整性。")}
             />
           ) : null}
@@ -726,7 +737,7 @@ export default function AuditQueryPage() {
             <Alert
               type="error"
               showIcon
-              message={tr("审计链校验未通过")}
+              title={tr("审计链校验未通过")}
               description={chain.failureReason ?? tr("链域存在断裂，请按 runbook 冻结相关审计写入。")}
               style={{ marginBottom: 12 }}
             />
@@ -740,7 +751,7 @@ export default function AuditQueryPage() {
                   key: "valid",
                   label: tr("校验结果"),
                   children: (
-                    <Tag color={chain.valid ? "green" : "red"}>
+                    <Tag color={chain.valid ? "success" : "red"}>
                       {chain.valid ? tr("通过") : tr("异常")}
                     </Tag>
                   ),
@@ -841,7 +852,7 @@ export default function AuditQueryPage() {
             <Alert
               type="success"
               showIcon
-              message={archiveNotice}
+              title={archiveNotice}
               style={{ marginBottom: 12 }}
             />
           ) : null}
@@ -849,17 +860,17 @@ export default function AuditQueryPage() {
             <Alert
               type="error"
               showIcon
-              message={tr("归档操作失败")}
+              title={tr("归档操作失败")}
               description={archiveError}
               style={{ marginBottom: 12 }}
             />
           ) : null}
 
-          <Space direction="vertical" size="small" style={{ width: "100%", marginBottom: 12 }}>
+          <Space orientation="vertical" size="small" style={{ width: "100%", marginBottom: 12 }}>
             {archiveVerify ? (
               <>
                 <Space wrap>
-                  <Tag color={archiveVerify.valid ? "green" : "red"}>
+                  <Tag color={archiveVerify.valid ? "success" : "red"}>
                     {archiveVerify.valid ? tr("归档校验通过") : tr("归档校验未通过")}
                   </Tag>
                   <Typography.Text type="secondary">
@@ -881,12 +892,12 @@ export default function AuditQueryPage() {
             )}
           </Space>
 
-          <Space direction="vertical" size="small" style={{ width: "100%", marginBottom: 12 }}>
+          <Space orientation="vertical" size="small" style={{ width: "100%", marginBottom: 12 }}>
             <Space wrap>
               <Typography.Text strong>{tr("区域根哈希锚点")}</Typography.Text>
               {regionAnchors ? (
                 <>
-                  <Tag color={regionAnchors.valid ? "green" : "red"}>
+                  <Tag color={regionAnchors.valid ? "success" : "red"}>
                     {regionAnchors.valid ? tr("锚点连续") : tr("锚点异常")}
                   </Tag>
                   <Typography.Text type="secondary">
@@ -915,7 +926,7 @@ export default function AuditQueryPage() {
             ) : null}
           </Space>
 
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
             {archivesQuery.isLoading ? (
               <Typography.Text type="secondary">{tr("正在加载归档清单…")}</Typography.Text>
             ) : archivesQuery.error ? (
@@ -1050,7 +1061,7 @@ export default function AuditQueryPage() {
                 {tr("导出沿用当前筛选条件；必须填写审批编号与用途，结果带水印与 HMAC-SHA256 签名，导出行为写入审计链。")}</Typography.Text>
               {activeExportResult ? (
                 <Space
-                  direction="vertical"
+                  orientation="vertical"
                   size="small"
                   style={{ width: "100%", marginTop: 12 }}
                 >
@@ -1128,7 +1139,7 @@ export default function AuditQueryPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("部分审计模块加载失败")}
+          title={tr("部分审计模块加载失败")}
           description={tr("哈希链校验暂时不可用，已成功加载的审计事件列表继续保留。")}
           action={
             <Button size="small" onClick={() => void chainQuery.refetch()}>

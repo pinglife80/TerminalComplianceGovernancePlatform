@@ -1060,6 +1060,8 @@ public class DataPlaneClient {
             String resource,
             String traceId,
             String deviceIdHash,
+            String decision,
+            String keyword,
             Instant from,
             Instant to) {
         return execute(() -> clientFor(regionId).get()
@@ -1072,6 +1074,8 @@ public class DataPlaneClient {
                     queryParam(builder, "resource", resource);
                     queryParam(builder, "traceId", traceId);
                     queryParam(builder, "deviceIdHash", deviceIdHash);
+                    queryParam(builder, "decision", decision);
+                    queryParam(builder, "keyword", keyword);
                     if (from != null) {
                         builder.queryParam("from", from);
                     }
@@ -1083,6 +1087,36 @@ public class DataPlaneClient {
                 .headers(headers -> applyContext(headers, context, tenantId, regionId))
                 .retrieve()
                 .body(new ParameterizedTypeReference<DataPlanePage<RegionAuditRecord>>() {}));
+    }
+
+    public DataPlanePage<RegionAuditRecord> listAuditRecords(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int page,
+            int pageSize,
+            String actor,
+            String action,
+            String resource,
+            String traceId,
+            String deviceIdHash,
+            Instant from,
+            Instant to) {
+        return listAuditRecords(
+                context,
+                tenantId,
+                regionId,
+                page,
+                pageSize,
+                actor,
+                action,
+                resource,
+                traceId,
+                deviceIdHash,
+                null,
+                null,
+                from,
+                to);
     }
 
     public RegionAuditChainVerification verifyAuditChain(
@@ -1573,6 +1607,11 @@ public class DataPlaneClient {
         headers.set("X-Region-Id", regionId.toString());
         headers.set("X-User-Id", context.userId());
         headers.set("X-Request-Id", context.requestId());
+        String traceId = context.requestId() == null ? "" : context.requestId().trim();
+        if (traceId.matches("[0-9a-f]{32}")) {
+            headers.set("X-Trace-Id", traceId);
+            headers.set("traceparent", "00-" + traceId + "-0000000000000001-01");
+        }
         String roles = context.roles().stream()
                 .map(Enum::name)
                 .sorted()

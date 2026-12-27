@@ -207,6 +207,21 @@ class RuleCompilerTest {
     }
 
     @Test
+    void evaluatesMetadataOnlyRegionListAsUnknownWithoutPlaintextEntries() {
+        RuleListCatalog metadataOnly = (ctx, name) -> "WL-SERVER".equals(name)
+                ? java.util.Optional.of(new RuleList(name, true, Set.of(), false))
+                : java.util.Optional.empty();
+        RuleCompiler regionCompiler = new RuleCompiler(RuleFixtures.MAPPER, metadataOnly);
+
+        CompiledRule compiled = regionCompiler.compile(context, RuleFixtures.ruleWithCondition(
+                "{ \"in_list\": { \"list\": \"WL-SERVER\", \"field\": \"device.ip\" } }"));
+
+        assertThat(compiled.predicate().evaluate(RuleExecutionContext.of(
+                RuleFixtures.json("{ \"device\": { \"ip\": \"192.0.2.2\" } }"))))
+                .isEqualTo(PredicateVerdict.UNKNOWN);
+    }
+
+    @Test
     void evaluatesAnyWithMatchNoMatchAndUnknownOperands() {
         String condition = """
                 { "any": [
@@ -584,6 +599,6 @@ class RuleCompilerTest {
     }
 
     private CompiledRule compile(JsonNode rule) {
-        return compiler.compile(context.tenantId(), rule);
+        return compiler.compile(context, rule);
     }
 }

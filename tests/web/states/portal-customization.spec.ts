@@ -12,6 +12,7 @@ test("@states @security 门户语言与时区切换并展示实时连接状态",
   await openMockedPage(page, "/devices");
 
   await expect(page.getByRole("heading", { level: 2, name: "设备资产", exact: true })).toBeVisible();
+  await page.locator(".user-menu summary").click();
   await expect(page.locator("#locale-switch")).toHaveValue("zh-CN");
   await expect(page.locator("#timezone-switch")).toHaveValue("Asia/Shanghai");
   await expect(page.getByText("实时连接中", { exact: true })).toBeVisible();

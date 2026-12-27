@@ -2,6 +2,7 @@ package alerting
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -74,9 +75,25 @@ func (s *platformRecordingStore) EscalateOverdue(
 }
 
 func (s *platformRecordingStore) ListAlerts(
-	context.Context, Scope, AlertFilter, Paging,
+	_ context.Context, _ Scope, filter AlertFilter, paging Paging,
 ) (AlertPage, error) {
-	return AlertPage{}, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := make([]Alert, 0, len(s.byDedupe))
+	for _, alert := range s.byDedupe {
+		if filter.State != "" && alert.State != filter.State {
+			continue
+		}
+		if filter.Level != "" && alert.Level != filter.Level {
+			continue
+		}
+		if filter.Source != "" && alert.Source != filter.Source {
+			continue
+		}
+		items = append(items, alert)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].AlertID < items[j].AlertID })
+	return AlertPage{Items: items, Page: paging.Page, PageSize: paging.PageSize, Total: len(items)}, nil
 }
 
 func (s *platformRecordingStore) GetAlert(context.Context, Scope, string) (Alert, error) {
@@ -325,6 +342,137 @@ func TestEvaluatePlatformHealthAutoRecoversWhenConditionClears_STD_ALT_04(t *tes
 	})
 	if err != nil || created != 0 || len(store.resolved) != 2 {
 		t.Fatalf("repeat recovered evaluate created=%d resolved=%v err=%v", created, store.resolved, err)
+	}
+}
+
+// G2-20 / FR-ALT-04：Outbox/DLQ/待发通知积压达到阈值进入统一告警中心，
+// 重复评估按去重键聚合，恢复后自动 RESOLVED。
+func TestEvaluatePlatformHealthBacklogAlertDedupeAndRecovery_G2_20(t *testing.T) {
+	store := newPlatformRecordingStore()
+	now := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
+	service := NewService(store, nil, ServiceOptions{Now: func() time.Time { return now }})
+	scope := Scope{TenantID: "tenant-a", RegionID: "region-a"}
+
+	backlog := BacklogSnapshot{
+		OutboxPending: 1200, IngestDeadLetters: 50, ActionDeadLetters: 10,
+		AlertNotificationsPending: 20,
+	}
+	created, err := service.EvaluatePlatformHealth(context.Background(), scope, PlatformHealthSnapshot{
+		Backlog: &backlog,
+	})
+	if err != nil || created != 1 {
+		t.Fatalf("backlog evaluate created=%d err=%v", created, err)
+	}
+	input := store.inputs[0]
+	if input.Kind != "PLATFORM_BACKLOG" || input.Source != SourceCapacity ||
+		input.Level != LevelHigh || input.DedupKey != "platform:backlog" ||
+		!strings.Contains(input.Message, "outbox=1200") {
+		t.Fatalf("backlog alert input=%+v", input)
+	}
+
+	now = now.Add(30 * time.Second)
+	critical := BacklogSnapshot{OutboxPending: 2100}
+	created, err = service.EvaluatePlatformHealth(context.Background(), scope, PlatformHealthSnapshot{
+		Backlog: &critical,
+	})
+	if err != nil || created != 0 {
+		t.Fatalf("repeat backlog evaluate created=%d err=%v", created, err)
+	}
+	if got := store.byDedupe["platform:backlog"].Occurrences; got != 2 {
+		t.Fatalf("backlog occurrences=%d want 2", got)
+	}
+	if last := store.inputs[len(store.inputs)-1]; last.Level != LevelCritical {
+		t.Fatalf("critical backlog level=%s want CRITICAL", last.Level)
+	}
+
+	now = now.Add(30 * time.Second)
+	recovered := BacklogSnapshot{OutboxPending: 10}
+	created, err = service.EvaluatePlatformHealth(context.Background(), scope, PlatformHealthSnapshot{
+		Backlog: &recovered,
+	})
+	if err != nil || created != 0 {
+		t.Fatalf("recovered backlog evaluate created=%d err=%v", created, err)
+	}
+	if store.byDedupe["platform:backlog"].State != StateResolved || len(store.resolved) != 1 {
+		t.Fatalf("backlog alert state=%s resolved=%v want RESOLVED",
+			store.byDedupe["platform:backlog"].State, store.resolved)
+	}
+}
+
+// G2-20 / FR-ALT-04：证书到期阈值分级、重复告警聚合与续期后自动恢复，巡检失败不误消警。
+func TestEvaluateCertificatesThresholdDedupeAndRecovery_G2_20(t *testing.T) {
+	store := newPlatformRecordingStore()
+	now := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
+	service := NewService(store, nil, ServiceOptions{Now: func() time.Time { return now }})
+	scope := Scope{TenantID: "tenant-a", RegionID: "region-a"}
+	warningCert := writeTestCertificate(t, now.Add(10*24*time.Hour))
+	criticalCert := writeTestCertificate(t, now.Add(3*24*time.Hour))
+	healthyCert := writeTestCertificate(t, now.Add(90*24*time.Hour))
+	targets := []CertificateTarget{
+		{Label: "cp-ingress", CertFile: warningCert},
+		{Label: "internal-mtls", CertFile: criticalCert},
+	}
+
+	created, err := service.EvaluateCertificates(
+		context.Background(), scope, targets, 30*24*time.Hour)
+	if err != nil || created != 2 {
+		t.Fatalf("certificate alerts created=%d err=%v", created, err)
+	}
+	levels := map[string]Level{}
+	for _, input := range store.inputs {
+		levels[certificateLabelFromDedupeKey(input.DedupKey)] = input.Level
+	}
+	if levels["cp-ingress"] != LevelHigh || levels["internal-mtls"] != LevelCritical {
+		t.Fatalf("certificate alert levels=%v", levels)
+	}
+
+	created, err = service.EvaluateCertificates(
+		context.Background(), scope, targets, 30*24*time.Hour)
+	if err != nil || created != 0 {
+		t.Fatalf("repeat certificate alerts created=%d err=%v", created, err)
+	}
+	for key, alert := range store.byDedupe {
+		if strings.HasPrefix(key, "certificate:") && alert.Occurrences != 2 {
+			t.Fatalf("certificate alert %s occurrences=%d want 2", key, alert.Occurrences)
+		}
+	}
+
+	// 续期后旧告警自动恢复；仍临近到期的另一目标保持活跃。
+	created, err = service.EvaluateCertificates(context.Background(), scope, []CertificateTarget{
+		{Label: "cp-ingress", CertFile: healthyCert},
+		{Label: "internal-mtls", CertFile: criticalCert},
+	}, 30*24*time.Hour)
+	if err != nil || created != 0 {
+		t.Fatalf("renewed certificate evaluate created=%d err=%v", created, err)
+	}
+	for key, alert := range store.byDedupe {
+		switch certificateLabelFromDedupeKey(key) {
+		case "cp-ingress":
+			if alert.State != StateResolved {
+				t.Fatalf("renewed certificate alert %s state=%s want RESOLVED", key, alert.State)
+			}
+		case "internal-mtls":
+			if alert.State != StateNew {
+				t.Fatalf("expiring certificate alert %s state=%s want NEW", key, alert.State)
+			}
+		}
+	}
+	if len(store.resolved) != 1 {
+		t.Fatalf("resolved=%v want 1 certificate recovery", store.resolved)
+	}
+
+	// 巡检失败（不可读/缺失）不得误消警。
+	created, err = service.EvaluateCertificates(context.Background(), scope, []CertificateTarget{
+		{Label: "cp-ingress", CertFile: writeTestCertificate(t, now.Add(90*24*time.Hour))},
+		{Label: "internal-mtls", CertFile: "/nonexistent/tcgp-cert.pem"},
+	}, 30*24*time.Hour)
+	if err == nil || created != 0 {
+		t.Fatalf("missing certificate evaluate created=%d err=%v", created, err)
+	}
+	for key, alert := range store.byDedupe {
+		if certificateLabelFromDedupeKey(key) == "internal-mtls" && alert.State != StateNew {
+			t.Fatalf("missing certificate must keep active alert, key=%s state=%s", key, alert.State)
+		}
 	}
 }
 

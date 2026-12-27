@@ -5,6 +5,7 @@ import com.tcgp.controlplane.audit.AuditSink;
 import com.tcgp.controlplane.security.AccessDeniedException;
 import com.tcgp.controlplane.security.Permission;
 import com.tcgp.controlplane.security.TenantContext;
+import com.tcgp.controlplane.slo.ReleaseFreezeGuard;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -40,11 +42,23 @@ public class PolicyService {
     private final PolicyStore store;
     private final AuditSink auditSink;
     private final Clock clock;
+    private ReleaseFreezeGuard releaseFreezeGuard;
 
     public PolicyService(PolicyStore store, AuditSink auditSink, Clock clock) {
         this.store = store;
         this.auditSink = auditSink;
         this.clock = clock;
+    }
+
+    @Autowired(required = false)
+    public void setReleaseFreezeGuard(ReleaseFreezeGuard releaseFreezeGuard) {
+        this.releaseFreezeGuard = releaseFreezeGuard;
+    }
+
+    private void ensureNotFrozen(TenantContext context, String action) {
+        if (releaseFreezeGuard != null) {
+            releaseFreezeGuard.ensureReleaseAllowed(context, action);
+        }
     }
 
     public PolicyPage list(TenantContext context, int page, int pageSize, String status) {
@@ -66,6 +80,7 @@ public class PolicyService {
     }
 
     public Policy create(TenantContext context, PolicyCreateRequest request) {
+        ensureNotFrozen(context, "policy.create");
         PolicySpec spec = validate(
                 request == null ? null : request.name(),
                 request == null ? null : request.description(),
@@ -111,6 +126,7 @@ public class PolicyService {
     }
 
     public Policy update(TenantContext context, String policyId, PolicyUpdateRequest request) {
+        ensureNotFrozen(context, "policy.update");
         Policy existing = load(context.tenantId(), policyId);
         requireBound(existing, context.regionId());
         PolicySpec spec = validate(
@@ -157,6 +173,7 @@ public class PolicyService {
 
     public Policy addBinding(
             TenantContext context, String policyId, PolicyBindingRequest request) {
+        ensureNotFrozen(context, "policy.binding");
         Policy existing = load(context.tenantId(), policyId);
         requireBound(existing, context.regionId());
         PolicyBinding binding = validateBinding(context, request);
@@ -285,6 +302,7 @@ public class PolicyService {
 
     /** 回滚到指定历史版本：生成新版本号并保留完整版本链，写 policy.rollback 审计。 */
     public Policy rollback(TenantContext context, String policyId, PolicyRollbackRequest request) {
+        ensureNotFrozen(context, "policy.rollback");
         Policy existing = load(context.tenantId(), policyId);
         requireBound(existing, context.regionId());
         if (request == null || request.version() == null || request.version() < 1) {

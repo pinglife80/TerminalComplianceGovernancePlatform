@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 // HTTPAnchorReporter 将区域每日根哈希锚点上报控制面 /api/v1/audit:region-anchors。
@@ -78,6 +80,7 @@ func (r *HTTPAnchorReporter) ReportAnchor(ctx context.Context, anchor Anchor) er
 	request.Header.Set("X-User-Id", "data-plane-audit-archive")
 	request.Header.Set("X-Roles", "ADMIN")
 	request.Header.Set("X-Request-Id", "audit-anchor-report")
+	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 	request.Header.Set("Idempotency-Key", fmt.Sprintf(
 		"audit-anchor-%s-%s-%d", r.RegionID, anchor.AnchorDate, anchor.ChainLength))
 	client := r.Client

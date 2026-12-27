@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ConfigProvider } from "antd";
+import { App as AntdApp, ConfigProvider } from "antd";
 import enUS from "antd/locale/en_US";
 import zhCN from "antd/locale/zh_CN";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -138,6 +138,16 @@ export function PortalAppearanceProvider({ children }: { children: ReactNode }) 
     [config.brandName, config.copy, locale],
   );
 
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const root = document.documentElement;
+    root.lang = locale;
+    root.dir = "ltr";
+    document.title = t("app.title");
+  }, [locale, t]);
+
   const setLocale = useCallback((next: PortalLocale) => {
     setLocaleOverride(PORTAL_LOCALES.includes(next) ? next : "zh-CN");
   }, []);
@@ -173,7 +183,7 @@ export function PortalAppearanceProvider({ children }: { children: ReactNode }) 
   return (
     <AppearanceContext.Provider value={value}>
       <ConfigProvider locale={locale === "en-US" ? enUS : zhCN} theme={theme}>
-        {children}
+        <AntdApp component={false}>{children}</AntdApp>
       </ConfigProvider>
     </AppearanceContext.Provider>
   );

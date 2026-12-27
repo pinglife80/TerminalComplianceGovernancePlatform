@@ -15,16 +15,6 @@ service:
   port: 8081
 
 containerPort: 8081
-extraPorts:
-  - name: syslog-tcp
-    port: 5514
-    containerPort: 5514
-    protocol: TCP
-  - name: syslog-udp
-    port: 5514
-    containerPort: 5514
-    protocol: UDP
-
 # 非敏感区域配置；租户/区域标识部署时按区域覆盖。
 env:
   REGION_ID: "22222222-2222-4222-8222-222222222222"
@@ -32,8 +22,12 @@ env:
 
 config:
   DATA_PLANE_ADDR: ":8081"
-  INGEST_SYSLOG_TCP_ADDR: ":5514"
-  INGEST_SYSLOG_UDP_ADDR: ":5514"
+  # 生产基线默认关闭明文 Syslog；按环境启用 TLS（6514）并挂载证书 Secret：
+  # INGEST_SYSLOG_TLS_ADDR: ":6514"
+  # INGEST_SYSLOG_TLS_CERT_FILE: /etc/tcgp/tls/syslog.crt
+  # INGEST_SYSLOG_TLS_KEY_FILE: /etc/tcgp/tls/syslog.key
+  INGEST_SYSLOG_TCP_ADDR: ""
+  INGEST_SYSLOG_UDP_ADDR: ""
   DETECTION_OUTBOX_TOPIC: detected.results
   # FR-AI-01/03/04（G-09）：默认启用区域行为基线服务，单次评分 100ms 超时后降级为仅规则判定；
   # 模型异常默认只告警不自动阻断（AUTO_BLOCK_BEHAVIOR_ANOMALY 必须保持 false）。

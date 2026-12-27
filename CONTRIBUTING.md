@@ -1,9 +1,28 @@
 # 开发约定
 
+| 项 | 内容 |
+|---|---|
+| 文档编号 | TCGP-CONTRIB-001 |
+| 版本 | V1.1 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-27） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.1 | 2026-12-27 | 项目配置前端技术栈同步为 React 19 / TypeScript 5 / Ant Design 6 / Vite 8（ADR-0017） | 开发者 | 开发约定 |
+
 ## 项目配置
 
 - 等级：L3
-- 前端：React 18 + TypeScript + Ant Design 5，pnpm
+- 前端：React 19 + TypeScript 5 + Ant Design 6 + Vite 8，pnpm
 - 控制面：Java 17 + Spring Boot 3.1，Maven（wrapper 生成后统一用 `./mvnw`）
 - 数据面：Go 1.26
 - 算法：Python 3.11，uv
@@ -17,7 +36,7 @@
 
 - 本地校验：`make verify`
 - 严格校验（缺工具链即失败）：`make verify-strict`
-- 前端：`pnpm --dir frontend lint && pnpm --dir frontend typecheck && pnpm --dir frontend test`
+- 前端：`pnpm --dir frontend gen:api && pnpm --dir frontend lint && pnpm --dir frontend typecheck && pnpm --dir frontend test && pnpm --dir frontend build && pnpm --dir frontend size:check && pnpm --dir frontend audit`
 - 控制面：`cd control-plane && ./mvnw -B verify`（有 wrapper 后）
 - 数据面：`cd data-plane && go test -race ./...`
 - 算法：`cd algorithm && uv sync --frozen && uv run pytest`

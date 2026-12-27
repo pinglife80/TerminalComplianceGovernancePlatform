@@ -6,9 +6,21 @@
 | 版本 | V2.0 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；十一份项目规范（五份基础规范 V1.1、六份专项规范 V1.0） |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-18 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 适用对象 | 1 人开发者 + 1 个 AI 编码助手 |
 | 项目等级 | L3 |
-| 发布日期 | 2026-12-18 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V2.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V2.0 | 2026-12-27 | 前端技术栈基线同步为 React 19 / Ant Design 6 / Vite 8（ADR-0017）并补充前端包体/审计门禁 | 开发者 | 工程基线 |
+| V2.0 | 2026-12-27 | 前端技术栈基线同步为 React 19 / Ant Design 6 / Vite 8（ADR-0017）并补充前端包体/审计门禁 | 开发者 | 工程基线 |
 
 > 本文件是操作手册，不是理念介绍。每个步骤都有前置条件、可复制命令、验收命令与失败处理。
 > V2.0 已从“Node 单包模板”改为“多语言 monorepo + 中心/区域部署 + L3 安全要求”，与当前项目技术栈和十一份规范对齐。
@@ -64,7 +76,7 @@
 
 | # | 问题 | 本项目答案 |
 |---|---|---|
-| 1 | 语言与框架 | 前端 React 18 + TypeScript + Ant Design 5；控制面 Java 17 + Spring Boot 3.1；数据面 Go 1.26；算法 Python 3.11 |
+| 1 | 语言与框架 | 前端 React 19 + TypeScript 5 + Ant Design 6 + Vite 8；控制面 Java 17 + Spring Boot 3.1；数据面 Go 1.26；算法 Python 3.11 |
 | 2 | 包管理器 | 前端 `pnpm`；控制面 Maven Wrapper；数据面 Go modules；算法 `uv` |
 | 3 | 仓库形态 | monorepo |
 | 4 | 是否有外部用户 | 有：安全运营、审计、区域运维、依赖方，因此定为 **L3** |
@@ -187,7 +199,7 @@ pre-commit --version
 | `README.md` | 定位 + 5 分钟跑起来 + 目录地图 |
 | `CONTRIBUTING.md` | 项目配置 + 分支/提交/本地命令约定 |
 | `CHANGELOG.md` | 自动生成，禁止手写 |
-| `frontend/` | React 18 + TS + AntD 5 门户 |
+| `frontend/` | React 19 + TS + AntD 6 + Vite 8 门户 |
 | `control-plane/` | Java 17 + Spring Boot 3.1 控制面 |
 | `data-plane/` | Go 1.26 数据面 |
 | `algorithm/` | Python 3.11 算法服务 |
@@ -1551,7 +1563,7 @@ Closes #
 
 ## 项目配置
 - 等级：L3
-- 前端：React 18 + TypeScript + Ant Design 5，pnpm
+- 前端：React 19 + TypeScript + Ant Design 6 + Vite 8，pnpm
 - 控制面：Java 17 + Spring Boot 3.1，Maven Wrapper
 - 数据面：Go 1.26
 - 算法：Python 3.11，uv

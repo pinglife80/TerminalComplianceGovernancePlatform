@@ -20,6 +20,8 @@ import {
   PortalValidationError,
   errorMessage,
 } from "../../shared/api/errors";
+import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
+import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
@@ -283,7 +285,20 @@ export default function FederationPage() {
       : null;
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <AsyncPage
+      loading={false}
+      error={null}
+      forbidden={!canRead}
+      forbiddenTitle={tr("无权限访问区域态势与联邦聚合")}
+      loadingLabel={tr("正在加载页面模块…")}
+      empty={false}
+      emptyTitle=""
+      emptyDescription=""
+      partial={false}
+      failedRegions={[]}
+      onRetry={() => undefined}
+    >
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.federation"
         description={tr("聚合查询下推到目标区域执行，仅返回聚合指标，设备/IP/MAC/主机名等明细不出域。当前数据范围：__p0__ / __p1__。", { p0: tenant.name, p1: region.name })}
@@ -304,9 +319,9 @@ export default function FederationPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("查询边界与审计")}
+        title={tr("查询边界与审计")}
         description={
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>
               {tr("查询必须限定在当前租户与当前区域上下文；跨区域/跨租户请求会返回 403 AUTHZ_403 并写 DENY 审计， 成功查询写入 federation.query 审计。页面不会请求或展示任何明细字段。")}</span>
             <Link to="/audit?action=federation.query">{tr("查看 federation.query 审计记录")}</Link>
@@ -314,14 +329,10 @@ export default function FederationPage() {
         }
       />
 
-      {!canRead ? (
-        <Alert type="warning" showIcon message={tr("当前角色无查询权限")} description={tr("发起联邦聚合查询需要 device:read 权限。")} />
-      ) : null}
-
       <Card size="small" title={tr("查询条件")}>
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           <Space wrap size={12}>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("目标区域")}</span>
               <FilterSelect
                 ariaLabel={tr("联邦查询目标区域")}
@@ -337,7 +348,7 @@ export default function FederationPage() {
                 width={220}
               />
             </Space>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("检测结论")}</span>
               <FilterSelect
                 ariaLabel={tr("检测结论")}
@@ -348,7 +359,7 @@ export default function FederationPage() {
                 width={170}
               />
             </Space>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("风险级别")}</span>
               <FilterSelect
                 ariaLabel={tr("风险级别")}
@@ -359,7 +370,7 @@ export default function FederationPage() {
                 width={170}
               />
             </Space>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("规则 ID（可选）")}</span>
               <Input
                 aria-label={tr("规则 ID")}
@@ -370,7 +381,7 @@ export default function FederationPage() {
                 maxLength={128}
               />
             </Space>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("起始时间（RFC3339，可选）")}</span>
               <Input
                 aria-label={tr("起始时间")}
@@ -380,7 +391,7 @@ export default function FederationPage() {
                 style={{ width: 220 }}
               />
             </Space>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("结束时间（RFC3339，可选）")}</span>
               <Input
                 aria-label={tr("结束时间")}
@@ -448,153 +459,166 @@ export default function FederationPage() {
         </Space>
       </Card>
 
-      {failure ? (
-        <Alert
-          type="error"
-          showIcon
-          message={failure.title}
-          description={
-            <Space direction="vertical" size={2}>
-              <span>{failure.description}</span>
-              {failure.auditLink ? <Link to={failure.auditLink}>{tr("查看访问拒绝审计")}</Link> : null}
-            </Space>
-          }
-        />
-      ) : null}
-
-      {deviceFailure ? (
-        <Alert
-          type="error"
-          showIcon
-          message={deviceFailure.title}
-          description={
-            <Space direction="vertical" size={2}>
-              <span>{deviceFailure.description}</span>
-              {deviceFailure.auditLink ? <Link to={deviceFailure.auditLink}>{tr("查看访问拒绝审计")}</Link> : null}
-            </Space>
-          }
-        />
-      ) : null}
-
-      {report ? (
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-          <Alert
-            type="success"
-            showIcon
-            message={tr("仅返回聚合结果")}
-            description={
-              <Space direction="vertical" size={2}>
-                <span>
-                  {tr("租户 ")}{report.tenantId}{tr(" / 区域 ")}{report.regionId}{tr("；报告由区域数据面在 RLS 只读事务内聚合计算。")}</span>
-                <Link
-                  to={`/audit?action=federation.query&resource=${encodeURIComponent(
-                    `region:${report.regionId}`,
-                  )}`}
-                >
-                  {tr("查看本次联邦查询审计")}</Link>
-              </Space>
-            }
-          />
-          <Card size="small" title={tr("聚合总览")}>
-            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} bordered>
-              <Descriptions.Item label={tr("总数")}>{report.total}</Descriptions.Item>
-              <Descriptions.Item label={tr("通过（PASS）")}>
-                <Tag color={VERDICT_COLORS.PASS}>PASS</Tag> {report.pass}
-              </Descriptions.Item>
-              <Descriptions.Item label={tr("不合规（FAIL）")}>
-                <Tag color={VERDICT_COLORS.FAIL}>FAIL</Tag> {report.fail}
-              </Descriptions.Item>
-              <Descriptions.Item label={tr("未知（UNKNOWN）")}>
-                <Tag color={VERDICT_COLORS.UNKNOWN}>UNKNOWN</Tag> {report.unknown}
-              </Descriptions.Item>
-            </Descriptions>
-          </Card>
-          <Card size="small" title={tr("按风险级别聚合")}>
-            <DataTable
-              caption={tr("联邦查询风险级别聚合")}
-              columns={riskColumns}
-              rows={report.byRiskLevel}
-              rowKey={(record) => record.riskLevel}
-              page={1}
-              pageSize={Math.max(report.byRiskLevel.length, 10)}
-              total={report.byRiskLevel.length}
-              onPageChange={() => undefined}
-            />
-          </Card>
-          <Card size="small" title={tr("按规则聚合")}>
-            <DataTable
-              caption={tr("联邦查询规则聚合")}
-              columns={ruleColumns}
-              rows={report.byRule}
-              rowKey={(record) => `${record.ruleId}:${record.ruleVersion}`}
-              page={1}
-              pageSize={Math.max(report.byRule.length, 10)}
-              total={report.byRule.length}
-              onPageChange={() => undefined}
-            />
-          </Card>
-        </Space>
-      ) : !failure ? (
-        <Card size="small">
-          <Typography.Text type="secondary">
-            {tr("选择目标区域与过滤条件后点击“查询聚合结果”。返回结果仅包含 total/pass/fail/unknown、 风险级别统计与规则聚合，不包含任何设备明细。")}</Typography.Text>
-        </Card>
-      ) : null}
-
-      {deviceReport ? (
-        <Card
-          size="small"
-          title={tr("设备级脱敏下钻（中心不落明细）")}
-          extra={
-            <Link
-              to={`/audit?action=federation.devices&resource=${encodeURIComponent(
-                `region:${targetRegionId}`,
-              )}`}
-            >
-              {tr("查看本次下钻审计")}</Link>
-          }
-        >
-          <Space direction="vertical" size="small" style={{ width: "100%" }}>
-            <Alert
-              type="info"
-              showIcon
-              message={tr("仅返回脱敏字段")}
-              description={tr("MAC 仅保留 OUI、IP 仅保留前两段、主机名保留首尾、账号仅保留首字符；查询下推到区域数据面执行，中心不落明细。共 __p0__ 台设备。", { p0: deviceReport.total })}
-            />
-            <DataTable
-              caption={tr("联邦设备级脱敏下钻结果")}
-              columns={deviceColumns}
-              rows={deviceReport.items}
-              rowKey={(record) => record.deviceIdHash}
-              page={1}
-              pageSize={Math.max(deviceReport.items.length, 10)}
-              total={deviceReport.items.length}
-              onPageChange={() => undefined}
-            />
-            {deviceReport.nextCursor ? (
-              <Button
-                loading={deviceMutation.isPending}
-                onClick={() =>
-                  deviceMutation.mutate({
-                    tenantId: tenant.id,
-                    regionId: region.id,
-                    role: role.id,
-                    targetRegionId,
-                    verdict,
-                    riskLevel,
-                    ruleId,
-                    startTime,
-                    endTime,
-                    cursor: deviceReport.nextCursor,
-                    pageSize: 20,
-                  })
+      <AsyncPage
+        loading={(mutation.isPending || deviceMutation.isPending) && !report && !deviceReport}
+        error={mutation.error ?? deviceMutation.error}
+        errorContent={
+          <>
+            {failure ? (
+              <ApiErrorNotice
+                error={mutation.error}
+                title={failure.title}
+                messageOverride={failure.description}
+                action={
+                  failure.auditLink ? (
+                    <Link to={failure.auditLink}>{tr("查看访问拒绝审计")}</Link>
+                  ) : undefined
                 }
-              >
-                {tr("下一页")}</Button>
+              />
             ) : null}
+            {deviceFailure ? (
+              <ApiErrorNotice
+                error={deviceMutation.error}
+                title={deviceFailure.title}
+                messageOverride={deviceFailure.description}
+                action={
+                  deviceFailure.auditLink ? (
+                    <Link to={deviceFailure.auditLink}>{tr("查看访问拒绝审计")}</Link>
+                  ) : undefined
+                }
+              />
+            ) : null}
+          </>
+        }
+        forbidden={false}
+        forbiddenTitle=""
+        loadingLabel={tr("正在查询联邦聚合结果…")}
+        empty={!report && !deviceReport && !failure && !deviceFailure}
+        emptyTitle={tr("尚未发起联邦查询")}
+        emptyDescription={tr("选择目标区域与过滤条件后点击“查询聚合结果”。返回结果仅包含 total/pass/fail/unknown、风险级别统计与规则聚合，不包含任何设备明细。")}
+        partial={false}
+        failedRegions={[]}
+        onRetry={() => {
+          mutation.reset();
+          deviceMutation.reset();
+        }}
+      >
+        {report ? (
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+            <Alert
+              type="success"
+              showIcon
+              title={tr("仅返回聚合结果")}
+              description={
+                <Space orientation="vertical" size={2}>
+                  <span>
+                    {tr("租户 ")}{report.tenantId}{tr(" / 区域 ")}{report.regionId}{tr("；报告由区域数据面在 RLS 只读事务内聚合计算。")}</span>
+                  <Link
+                    to={`/audit?action=federation.query&resource=${encodeURIComponent(
+                      `region:${report.regionId}`,
+                    )}`}
+                  >
+                    {tr("查看本次联邦查询审计")}</Link>
+                </Space>
+              }
+            />
+            <Card size="small" title={tr("聚合总览")}>
+              <Descriptions size="small" column={4} bordered>
+                <Descriptions.Item label={tr("总数")}>{report.total}</Descriptions.Item>
+                <Descriptions.Item label={tr("通过（PASS）")}>
+                  <Tag color={VERDICT_COLORS.PASS}>PASS</Tag> {report.pass}
+                </Descriptions.Item>
+                <Descriptions.Item label={tr("不合规（FAIL）")}>
+                  <Tag color={VERDICT_COLORS.FAIL}>FAIL</Tag> {report.fail}
+                </Descriptions.Item>
+                <Descriptions.Item label={tr("未知（UNKNOWN）")}>
+                  <Tag color={VERDICT_COLORS.UNKNOWN}>UNKNOWN</Tag> {report.unknown}
+                </Descriptions.Item>
+              </Descriptions>
+            </Card>
+            <Card size="small" title={tr("按风险级别聚合")}>
+              <DataTable
+                caption={tr("联邦查询风险级别聚合")}
+                columns={riskColumns}
+                rows={report.byRiskLevel}
+                rowKey={(record) => record.riskLevel}
+                page={1}
+                pageSize={Math.max(report.byRiskLevel.length, 10)}
+                total={report.byRiskLevel.length}
+                onPageChange={() => undefined}
+              />
+            </Card>
+            <Card size="small" title={tr("按规则聚合")}>
+              <DataTable
+                caption={tr("联邦查询规则聚合")}
+                columns={ruleColumns}
+                rows={report.byRule}
+                rowKey={(record) => `${record.ruleId}:${record.ruleVersion}`}
+                page={1}
+                pageSize={Math.max(report.byRule.length, 10)}
+                total={report.byRule.length}
+                onPageChange={() => undefined}
+              />
+            </Card>
           </Space>
-        </Card>
-      ) : null}
+        ) : null}
+
+        {deviceReport ? (
+          <Card
+            size="small"
+            title={tr("设备级脱敏下钻（中心不落明细）")}
+            extra={
+              <Link
+                to={`/audit?action=federation.devices&resource=${encodeURIComponent(
+                  `region:${targetRegionId}`,
+                )}`}
+              >
+                {tr("查看本次下钻审计")}</Link>
+            }
+          >
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
+              <Alert
+                type="info"
+                showIcon
+                title={tr("仅返回脱敏字段")}
+                description={tr("MAC 仅保留 OUI、IP 仅保留前两段、主机名保留首尾、账号仅保留首字符；查询下推到区域数据面执行，中心不落明细。共 __p0__ 台设备。", { p0: deviceReport.total })}
+              />
+              <DataTable
+                caption={tr("联邦设备级脱敏下钻结果")}
+                columns={deviceColumns}
+                rows={deviceReport.items}
+                rowKey={(record) => record.deviceIdHash}
+                page={1}
+                pageSize={Math.max(deviceReport.items.length, 10)}
+                total={deviceReport.items.length}
+                onPageChange={() => undefined}
+              />
+              {deviceReport.nextCursor ? (
+                <Button
+                  loading={deviceMutation.isPending}
+                  onClick={() =>
+                    deviceMutation.mutate({
+                      tenantId: tenant.id,
+                      regionId: region.id,
+                      role: role.id,
+                      targetRegionId,
+                      verdict,
+                      riskLevel,
+                      ruleId,
+                      startTime,
+                      endTime,
+                      cursor: deviceReport.nextCursor,
+                      pageSize: 20,
+                    })
+                  }
+                >
+                  {tr("下一页")}</Button>
+              ) : null}
+            </Space>
+          </Card>
+        ) : null}
+      </AsyncPage>
     </Space>
+    </AsyncPage>
   );
 }

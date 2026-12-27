@@ -2,11 +2,13 @@
 """文档与部署配置漂移检查。
 
 覆盖：规范索引完整性、相对链接可解析、Chart 版本 marker、
-禁止 latest 镜像标签、runbook 对发布脚本的覆盖、角色迁移同步与版本连续性。
+禁止 latest 镜像标签、runbook 对发布脚本的覆盖、角色迁移同步与版本连续性、
+STD-DOC-001 元数据与修订记录、ADR 结构。
 """
 
 from __future__ import annotations
 
+import datetime
 import re
 import sys
 from pathlib import Path
@@ -30,6 +32,28 @@ LATEST_PATTERNS = (
     re.compile(r"image:\s*\S+:latest\b"),
     re.compile(r"tag:\s*[\"']?latest[\"']?\s*$"),
 )
+METADATA_ROW = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|$")
+REVISION_HEADING = re.compile(r"^##\s+(?:\d+\.\s*)?(?:文档)?修订记录\s*$", re.MULTILINE)
+NEXT_SECTION = re.compile(r"^##\s", re.MULTILINE)
+SECTION_HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+ADR_FILE_NAME = re.compile(r"^\d{4}-.+\.md$")
+REQUIRED_METADATA = (
+    "文档编号",
+    "版本",
+    "状态",
+    "适用基线",
+    "归口人",
+    "作者",
+    "评审人",
+    "发布日期",
+    "关联文档",
+)
+ALLOWED_STATUSES = frozenset({"草稿", "评审中", "已批准", "已发布", "已废止"})
+VERSION_PATTERN = re.compile(r"^V\d+\.\d+$")
+REVISION_COLUMNS = ("版本", "日期", "修订内容", "修订人", "影响范围")
+ADR_REQUIRED_SECTIONS = ("背景", "决策", "后果")
+ADR_OPTION_SECTIONS = ("选项", "候选方案")
+EXCLUDED_DOCS = frozenset({"docs/adr/0000-template.md"})
 
 errors: list[str] = []
 
@@ -168,6 +192,129 @@ def check_relative_links() -> None:
                 errors.append(f"相对链接失效：{path.relative_to(ROOT)} -> {link}")
 
 
+def iter_formal_docs() -> list[Path]:
+    paths: list[Path] = []
+    docs_dir = ROOT / "docs"
+    if docs_dir.is_dir():
+        paths.extend(sorted(docs_dir.rglob("*.md")))
+    if SPEC_DIR.is_dir():
+        paths.extend(sorted(SPEC_DIR.glob("*.md")))
+    for name in ("README.md", "CONTRIBUTING.md", "AGENTS.md"):
+        path = ROOT / name
+        if path.is_file():
+            paths.append(path)
+    return [
+        path
+        for path in paths
+        if path.relative_to(ROOT).as_posix() not in EXCLUDED_DOCS
+    ]
+
+
+def _parse_header_metadata(text: str) -> dict[str, str]:
+    metadata: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("## "):
+            break
+        match = METADATA_ROW.match(line.strip())
+        if match is None:
+            continue
+        key, value = match.group(1).strip(), match.group(2).strip()
+        metadata.setdefault(key, value)
+    return metadata
+
+
+def _split_table_row(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _revision_rows(text: str, heading: re.Match[str]) -> list[list[str]] | None:
+    section = text[heading.end():]
+    next_section = NEXT_SECTION.search(section)
+    if next_section is not None:
+        section = section[:next_section.start()]
+    table_lines: list[str] = []
+    for line in section.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            table_lines.append(stripped)
+        elif table_lines:
+            break
+    if len(table_lines) < 3:
+        return None
+    return [_split_table_row(line) for line in table_lines]
+
+
+def check_doc_metadata() -> None:
+    """STD-DOC-001 §5.2/§6.2/§10：元数据字段、状态枚举、版本与修订记录、ADR 结构。"""
+    seen_ids: dict[str, list[str]] = {}
+    for path in iter_formal_docs():
+        rel = path.relative_to(ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        metadata = _parse_header_metadata(text)
+
+        for field in REQUIRED_METADATA:
+            if not metadata.get(field):
+                errors.append(f"文档缺少 STD-DOC-001 元数据字段 {field}：{rel}")
+
+        doc_id = metadata.get("文档编号", "")
+        if doc_id:
+            seen_ids.setdefault(doc_id, []).append(rel)
+
+        version = metadata.get("版本", "")
+        valid_version = bool(VERSION_PATTERN.fullmatch(version))
+        if version and not valid_version:
+            errors.append(f"文档版本格式非法（应为 V主.次）：{rel} -> {version}")
+
+        status = metadata.get("状态", "")
+        if status and status not in ALLOWED_STATUSES:
+            errors.append(f"文档状态不在 STD-DOC-001 枚举内：{rel} -> {status}")
+
+        published = metadata.get("发布日期", "")
+        if published:
+            try:
+                datetime.date.fromisoformat(published)
+            except ValueError:
+                errors.append(f"文档发布日期非 ISO 日期：{rel} -> {published}")
+
+        heading = REVISION_HEADING.search(text)
+        if heading is None:
+            errors.append(f"文档缺少修订记录章节：{rel}")
+        else:
+            rows = _revision_rows(text, heading)
+            if rows is None:
+                errors.append(f"文档修订记录缺少表格：{rel}")
+            else:
+                header_cells = rows[0]
+                missing_columns = [
+                    column for column in REVISION_COLUMNS if column not in header_cells
+                ]
+                if missing_columns:
+                    errors.append(
+                        f"文档修订记录缺少列 {', '.join(missing_columns)}：{rel}"
+                    )
+                elif valid_version:
+                    version_index = header_cells.index("版本")
+                    versions = {row[version_index] for row in rows[2:] if len(row) > version_index}
+                    if version not in versions:
+                        errors.append(f"文档修订记录缺少当前版本 {version} 行：{rel}")
+
+        if ADR_FILE_NAME.fullmatch(path.name):
+            headings = {match.group(1).strip() for match in SECTION_HEADING.finditer(text)}
+            missing_sections = [
+                section for section in ADR_REQUIRED_SECTIONS if section not in headings
+            ]
+            if not any(section in headings for section in ADR_OPTION_SECTIONS):
+                missing_sections.append("选项/候选方案")
+            if missing_sections:
+                errors.append(
+                    f"ADR 缺少 STD-DOC-001 必需章节 {', '.join(missing_sections)}：{rel}"
+                )
+
+    for doc_id, paths in sorted(seen_ids.items()):
+        if len(paths) > 1:
+            errors.append(f"文档编号重复：{doc_id}（{', '.join(paths)}）")
+
+
 def main() -> int:
     check_index_links()
     check_specs_registered()
@@ -176,6 +323,7 @@ def main() -> int:
     check_runbook_coverage()
     check_chart_migrations_sync()
     check_relative_links()
+    check_doc_metadata()
 
     if errors:
         for error in errors:
@@ -183,7 +331,10 @@ def main() -> int:
         print(f"check_docs: {len(errors)} 项失败")
         return 1
 
-    print("PASS: 规范索引、相对链接、Chart marker、latest 标签、runbook 覆盖、角色迁移同步与版本连续性均通过")
+    print(
+        "PASS: 规范索引、相对链接、Chart marker、latest 标签、runbook 覆盖、"
+        "角色迁移同步与版本连续性、STD-DOC-001 元数据与 ADR 结构均通过"
+    )
     return 0
 
 

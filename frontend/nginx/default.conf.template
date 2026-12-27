@@ -10,12 +10,25 @@ server {
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
-    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+    add_header Reporting-Endpoints "csp-endpoint=\"/csp-report\"" always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; report-to csp-endpoint; report-uri /csp-report" always;
 
     location = /healthz {
         access_log off;
         add_header Content-Type text/plain;
         return 200 "ok\n";
+    }
+
+    # CSP 违例仅接收 POST 并返回 204，避免污染页面响应与日志正文。
+    location = /csp-report {
+        limit_except POST {
+            deny all;
+        }
+        access_log off;
+        return 204;
     }
 
     location /api/ {

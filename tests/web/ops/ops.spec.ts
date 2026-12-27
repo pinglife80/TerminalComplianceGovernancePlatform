@@ -152,6 +152,7 @@ test("@states OIDC 刷新会话与退出登录", async ({ page }) => {
   });
 
   await expect(page.getByText("FIN-***-01", { exact: true })).toBeVisible();
+  await page.locator(".user-menu summary").click();
   await page.getByRole("button", { name: "刷新会话", exact: true }).click();
   await expect
     .poll(() =>

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 const (
@@ -242,6 +244,7 @@ func (c *HTTPClient) Fetch(ctx context.Context) (Snapshot, error) {
 	request.Header.Set("X-User-Id", "data-plane-emergency-stop")
 	request.Header.Set("X-Roles", "ADMIN")
 	request.Header.Set("X-Request-Id", "emergency-stop-sync")
+	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 	client := c.Client
 	if client == nil {
 		client = &http.Client{Timeout: 3 * time.Second}

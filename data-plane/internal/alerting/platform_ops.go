@@ -81,6 +81,7 @@ type PlatformHealthSnapshot struct {
 	Nodes    []NodeHealth
 	Disks    []DiskUsage
 	Counters PlatformCounters
+	Backlog  *BacklogSnapshot
 }
 
 // CollectDiskUsage 采集指定路径所在文件系统的使用率；非法或不可访问路径跳过。
@@ -183,6 +184,26 @@ func (s *Service) EvaluatePlatformHealth(
 				path, disk.UsedBytes, disk.TotalBytes, ratio),
 			DedupKey: "platform:disk-usage:" + path, OccurredAt: now, Actor: "system",
 		})
+	}
+	if snapshot.Backlog != nil {
+		if snapshot.Backlog.ThresholdBreached(0) {
+			level := LevelHigh
+			total := snapshot.Backlog.OutboxPending + snapshot.Backlog.IngestDeadLetters +
+				snapshot.Backlog.ActionDeadLetters + snapshot.Backlog.AlertNotificationsPending
+			if total >= 2000 {
+				level = LevelCritical
+			}
+			inputs = append(inputs, AlertInput{
+				Source: SourceCapacity, Kind: "PLATFORM_BACKLOG", Level: level,
+				Title: "平台队列积压超过阈值",
+				Message: fmt.Sprintf("outbox=%d ingest_dlq=%d action_dlq=%d notifications=%d threshold=1000",
+					snapshot.Backlog.OutboxPending, snapshot.Backlog.IngestDeadLetters,
+					snapshot.Backlog.ActionDeadLetters, snapshot.Backlog.AlertNotificationsPending),
+				DedupKey: "platform:backlog", OccurredAt: now, Actor: "system",
+			})
+		} else {
+			addRecovery("platform:backlog")
+		}
 	}
 	delta, hasBaseline := s.nextPlatformCounters(snapshot.Counters)
 	if hasBaseline {

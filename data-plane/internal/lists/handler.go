@@ -44,6 +44,8 @@ func NewHandler(service *Service) http.Handler {
 	mux.Handle("POST /api/v1/lists", NewListsHandler(service, false))
 	mux.Handle("POST /api/v1/lists:reclaim", NewReclaimHandler(service))
 	mux.Handle("GET /api/v1/lists/{listId}", NewListHandler(service))
+	mux.Handle("PUT /api/v1/lists/{listId}", NewUpdateListHandler(service))
+	mux.Handle("DELETE /api/v1/lists/{listId}", NewDisableListHandler(service))
 	mux.Handle("GET /api/v1/lists/{listId}/entries", NewListEntriesHandler(service))
 	mux.Handle("GET /api/v1/lists/{listId}/export", NewExportEntriesHandler(service))
 	mux.Handle("POST /api/v1/lists/{listId}/entries:batch", NewBatchEntriesHandler(service))
@@ -87,6 +89,93 @@ func NewListHandler(service *Service) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 		list, err := service.GetList(ctx, scope, listID)
+		if err != nil {
+			writeServiceError(w, err, "名单不存在")
+			return
+		}
+		writeListJSON(w, http.StatusOK, newListResponse(list))
+	})
+}
+
+// NewDisableListHandler 返回名单停用处理器 DELETE /api/v1/lists/{listId}（G2-18，软删除语义）。
+func NewDisableListHandler(service *Service) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			writeListError(w, http.StatusMethodNotAllowed, codeMethod, "仅支持 DELETE")
+			return
+		}
+		scope, ok := listScope(w, r)
+		if !ok {
+			return
+		}
+		actor, ok := listWriteActor(w, r)
+		if !ok {
+			return
+		}
+		listID, ok := listIDFromPath(w, r)
+		if !ok {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		list, err := service.DisableList(ctx, scope, actor, listID)
+		if err != nil {
+			writeServiceError(w, err, "名单不存在")
+			return
+		}
+		writeListJSON(w, http.StatusOK, newListResponse(list))
+	})
+}
+
+// NewUpdateListHandler 返回名单更新处理器 PUT /api/v1/lists/{listId}（G2-18）。
+func NewUpdateListHandler(service *Service) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			writeListError(w, http.StatusMethodNotAllowed, codeMethod, "仅支持 PUT")
+			return
+		}
+		scope, ok := listScope(w, r)
+		if !ok {
+			return
+		}
+		actor, ok := listWriteActor(w, r)
+		if !ok {
+			return
+		}
+		listID, ok := listIDFromPath(w, r)
+		if !ok {
+			return
+		}
+		var payload createListPayload
+		if !decodeListJSON(w, r, maxJSONBodyBytes, &payload) {
+			return
+		}
+		if payload.Name == nil || strings.TrimSpace(*payload.Name) == "" {
+			writeListError(w, http.StatusUnprocessableEntity, codeInvalidArgument, "name 为必填字段")
+			return
+		}
+		effectiveFrom, err := parseOptionalTime(payload.EffectiveFrom, "effectiveFrom")
+		if err != nil {
+			writeListError(w, http.StatusUnprocessableEntity, codeInvalidArgument, err.Error())
+			return
+		}
+		effectiveUntil, err := parseOptionalTime(payload.EffectiveUntil, "effectiveUntil")
+		if err != nil {
+			writeListError(w, http.StatusUnprocessableEntity, codeInvalidArgument, err.Error())
+			return
+		}
+		expireAt, err := parseOptionalTime(payload.ExpireAt, "expireAt")
+		if err != nil {
+			writeListError(w, http.StatusUnprocessableEntity, codeInvalidArgument, err.Error())
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		list, err := service.UpdateList(ctx, scope, actor, listID, UpdateListInput{
+			Name: strings.TrimSpace(*payload.Name), Description: stringValue(payload.Description),
+			Source: stringValue(payload.Source), EffectiveFrom: effectiveFrom,
+			EffectiveUntil: effectiveUntil, ExpireAt: expireAt,
+		})
 		if err != nil {
 			writeServiceError(w, err, "名单不存在")
 			return

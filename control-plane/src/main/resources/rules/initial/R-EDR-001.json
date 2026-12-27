@@ -1,0 +1,43 @@
+{
+  "id": "R-EDR-001",
+  "name": "终端未安装或未启用 EDR 代理",
+  "version": 1,
+  "dslVersion": 1,
+  "scope": {
+    "tenant": "*",
+    "region": "*",
+    "deviceGroup": "office"
+  },
+  "when": {
+    "all": [
+      {
+        "field": "device.type",
+        "op": "eq",
+        "value": "workstation"
+      },
+      {
+        "field": "event.type",
+        "op": "eq",
+        "value": "agent.heartbeat"
+      },
+      {
+        "field": "security.edr_installed",
+        "op": "eq",
+        "value": false
+      }
+    ]
+  },
+  "risk": "HIGH",
+  "action": {
+    "type": "BLOCK",
+    "target": "device",
+    "requireApproval": true
+  },
+  "window": {
+    "cooldown": "15m",
+    "effective": {
+      "from": "2026-01-01T00:00:00Z",
+      "to": "2027-12-31T23:59:59Z"
+    }
+  }
+}

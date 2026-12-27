@@ -100,7 +100,7 @@ func (s *PostgresStore) ResolveActiveByDedupe(
 	if err != nil {
 		return Alert{}, AlertEvent{}, false, err
 	}
-	if err := s.enqueueNotificationTx(ctx, tx, scope, updated, event, now); err != nil {
+	if err := s.enqueueNotificationTx(ctx, tx, scope, updated, event, now, "", "primary"); err != nil {
 		return Alert{}, AlertEvent{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {

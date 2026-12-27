@@ -3,21 +3,35 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M3-001 |
-| 版本 | V3.8 |
+| 版本 | V3.9 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 里程碑 | M3：多区域与自治、名单高级能力、审计归档、报表、准入联动（对应系统设计 R2），并补齐 M2 收口后识别的 R1/M3 门户运营页面缺口（M3-11、M3-12） |
 | 当前状态 | **dev-done**（2026-12-25 开发态收口；2026-12-23 启动，开发态先行：M3-01～M3-10、M3-12 按系统设计/规范/契约在开发与本地/专用测试环境推进，外部 3 区域环境、对象存储/WORM、现网 NAC、1 万终端负载等不再阻塞功能开发；安全、数据主权、性能、HA 与现场集成等生产级要求不降低，统一纳入 M6 生产级验收，不宣称生产验收通过；开发态验收报告见 [m3-acceptance.md](m3-acceptance.md)；M3-11 已完成） |
-| 当前事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），验收证据见 [m2-acceptance.md](m2-acceptance.md)；M1 已冻结（代码验证基线 `main@1787fb2`，边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)）；M3 已启动（活跃里程碑） |
+| 当前事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），验收证据见 [m2-acceptance.md](m2-acceptance.md)；M1 已冻结（代码验证基线 `main@1787fb2`，边界见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)）；M3 已于 2026-12-25 开发态收口（`dev-done`，代码基线 `main@2f324b0`，历史状态保留；2026-12-26 规划需求复审确认原 M3 遗留项已在 M4/M5 开发态补齐或归 M6 外部验收，G2-15 V11 清理归内部持续轨道计划，M3-06 live NAC/M3-07 WORM/M3-04 多 KEK 等目标环境验证归 M6） |
 | 目标 | 3 区域 / 1 万终端规模下，区域可断网自治 72 小时并完成对账，审计可归档追溯，关键能力具备准入联动与运营报表；同步补齐动作审批、告警生命周期、OIDC 登录/会话及 M3 治理运营页面，使门户与已验收的 M2 后端能力一致 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D4 新增设备档位按支持矩阵另行验收，D5 决定 WORM 归档口径，D7 联邦下推在 M3 落地，D8 按触发条件复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；系统设计 V1.4 §3.5、§5.12、§6.5、§7.5、§8.6、§10.3、§14.1；[m2-pilot-support-matrix.md](m2-pilot-support-matrix.md) §3.6；playbook V2.0 |
 | 来源说明 | 本清单承接原 V0.3《里程碑 2 Issue 清单（多区域与合规运营）》中的 R2 内容；M2 已重新基线化为 R1 产品化与单区域试点，旧编号映射见 §9；M3-11/M3-12 为 M2 收口后前端缺口 Issue 提案（2026-12-23） |
 | 修订记录 | 2026-12-23 V1.0 建立 M3 规划稿；2026-12-23 V1.1 同步 M2 验收通过并归档（`main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)），M3 保持 planned 待入口条件满足后进入 active；2026-12-23 V1.2 新增 M3-11/M3-12 门户运营页面缺口 Issue 提案，并同步支持矩阵与路线图；2026-12-23 V1.3 M3 进入 active（W0 + M3-11 先行），创建 M3-01～M3-10 Issue 并关联 M3 Milestone，外部阻塞项标 `status:blocked`；2026-12-23 V1.4 M3 开发态再基线：功能与契约在开发/本地测试环境先行，外部环境不再阻塞开发，生产级验收统一纳入 M6 生产级验收，不降低安全/数据主权/性能标准；2026-12-23 V1.5 M3-01～M3-05 开发态实现与本地验证进展补充（本地多区域渲染与路由、自治对账与 72h 确定性演练、灰度/定时、名单高级能力、联邦查询下推），目标环境生产级验收仍保持待完成；2026-12-24 V1.6 M3-12 开发态进展补充：规则治理页接入灰度/定时/生效窗口/PAUSED，新增名单管理、区域态势/联邦聚合、区域自治对账页面与控制面名单/自治 BFF 及 OpenAPI 契约，Compose 开发态启用 `LISTS_ENABLED/AUTONOMY_ENABLED`；报表/订阅与用户权限管理页面仍待 M3-08 与后端 API/IdP 豁免结论；2026-12-24 V1.7 M3-07 审计归档开发态进展补充：数据面归档/校验/WORM 替身/每日根哈希锚定/有界失败缓冲与告警、控制面锚点连续性校验与归档 BFF/审计导出，迁移 V13/V4 同步 Helm，Compose 开发态启用 `AUDIT_ARCHIVE_ENABLED`；目标对象存储/WORM 桶与到期删除审批仍纳入 M6 生产级验收；2026-12-24 V1.8 M3-08 报表与订阅开发态进展补充：数据面只读 RLS 聚合报表与 V14 规则维度处置归属，控制面报表 BFF、区域对比聚合快照、导出水印签名、订阅定时投递/失败重试/审计告警与迁移 V5，前端 `/reports` 页面及 Playwright/axe 回归；C4/容量、生产投递渠道与误报闭环仍待 M6 生产级验收；2026-12-24 V1.9 M3-06 准入联动开发态进展补充：数据面 `internal/admission` 协议替身（802.1X/MAB/Portal 事件、RFC 5176 RADIUS CoA/Disconnect、DHCPv4 强制/FORCERENEW）、隔离 VLAN 与恢复路径回读、编排审批/生效窗口/幂等/补偿与审计告警，控制面准入 BFF 与 OpenAPI 契约、Compose/本地 Helm 配置；现网 RADIUS/DHCP/802.1X 对接与目标环境验证仍纳入 M6 生产级验收；2026-12-24 V2.0 M3-09 开发态进展补充：10,000 终端稳态+3 倍突发合成负载脚本与阶段统计/门槛分析、四类混沌故障注入脚本（区域断网、Kafka、PostgreSQL 重启恢复、WORM 故障）与实测证据，完整 24h/目标环境验收纳入 M6 生产级验收；2026-12-24 V2.1 补齐 M3-09 最终实测（10,000 终端稳态+3 倍突发 13,000/13,000 零丢失、四类混沌含控制面数据库恢复断言全部 PASS、Syslog UDP 突发队列整改）与 M3-10 开发态验收预检报告（[m3-acceptance.md](m3-acceptance.md)）；正式验收硬指标与目标环境专项仍待执行，M3 保持 active；2026-12-24 V2.2 M3-12 开发态补齐用户与权限管理只读页 `/access` 与控制面 `GET /api/v1/auth/access`（`access:read` 仅 ADMIN，IdP 组映射只读角色矩阵/组映射，不提供用户 CRUD/口令存储）；正式 IdP 组映射豁免评审与目标环境 OIDC 现场联调仍待收口确认；2026-12-24 V2.3 落地 M3-09 复盘可靠性整改：Syslog UDP 队列指标/限频压力告警、控制面归档长超时客户端与数据库连接池 validation-timeout，均补回归测试；2026-12-24 V2.4 可靠性整改后按 `hash_scope=code-paths` 工作区哈希 `10c966de1168420b` 重跑性能基线（run `20261224042337-2441392`）与混沌演练（run `20261224043543-2570013`）均 PASS，性能与混沌证据绑定同一代码工作区快照并同步验收预检报告；2026-12-24 V2.5 补齐 M3-04 名单 PostgreSQL 持久化 Store 与 `V15__lists_persistence_rls.sql` 迁移（`POSTGRES_DSN` 时持久化名单/条目密文/区域封装 DEK/导入回执），新增 `TestPostgresStoreLifecycleAndRLSIsolation` 集成测试与 Compose 重启持久化冒烟；目标 KMS/多 KEK 与真实跨域/审计链现场仍纳入 M6 生产级验收；2026-12-24 V2.6 M3-04 名单变更审计接入区域 `audit_record` 哈希链（`lists.NewPostgresAuditLog`，复用 `regionaudit.Writer` 与 `/api/v1/audit-records:verify`），新增 `TestPostgresAuditLogPersistsRegionalChain`（明文/篡改/跨租户）与 Compose 审计链冒烟；目标环境 KMS/多 KEK、真实跨域与跨域审计链联合验证仍纳入 M6 生产级验收；2026-12-24 V2.7 M3-04/M3-05 改动后按 `hash_scope=code-paths` 工作区哈希 `bf87f63d4a129872` 重跑 M3-09 性能基线（run `20261224045940-2724204`）与混沌演练（run `20261224051147-2858775`）均 PASS，证据重新绑定当前代码快照；2026-12-24 V2.8 M3-04 补充 `LISTS_REGION_KEY_IDS` 区域 KEK 多映射配置（UUID/keyId 校验 fail-closed、显式映射>默认>regionId 回退、与 `LISTS_REGION_KEY_ID` 互斥），补 `TestParseRegionKeyIDs`/`TestServiceRegionKeyMappingAndFallback`/`TestLoadListsRegionKeyIDs`；目标环境 Vault/KMS 密钥域现场仍纳入 M6 生产级验收；改动后按 `hash_scope=code-paths` 新哈希 `293cd3c4fb875f8a` 重跑 M3-09 性能基线（run `20261224051613-2893777`）与混沌演练（run `20261224053116-3049157`）均 PASS；在 [m3-acceptance.md](m3-acceptance.md) §4.1 建立 #254 收尾检查清单与 M4 启动前冻结输入（逐项待外部资源勾选）；2026-12-24 V3.0 M3-07 到期删除审批与删除证明（V16、WORM 删除证明、热链检查点续验、`audit:archive:delete` BFF）、M3-08 独立误报标记闭环 UC-05（V17、复核/样例/改进项、名单误命中动态解封、区域审计链 `false_positive.marked`、控制面 `false_positive:read/write` BFF、`false-positives.yaml`、报表误报率独立标记口径、前端 `/compliance-results` 标记与闭环列表）开发态实现与本地验证完成；目标 WORM 桶/审批流/通知渠道/外部样例库与生产联调仍纳入 M6 生产级验收；2026-12-24 V3.1 M3-07/M3-08 改动后按 `hash_scope=code-paths` 新哈希 `a296cb8e3071cbbf` 重跑 M3-09：性能基线 run `20261224103704-309791` PASS（检测 P95 5598.94ms/P99 8379.349ms、处置 P95 392.144ms、突发后排空 9645ms、Syslog 丢弃 0）、四类混沌 run `20261224104906-447170` PASS，并同步 perf-m3-baseline.md/runbook §3.6.1/m3-acceptance.md/README；2026-12-24 V3.2 补齐 M3-06 准入状态持久化（数据面 `V18__admission_state.sql` + `admission.PostgresStateStore` 按租户/区域 RLS 恢复会话/事件幂等/DHCP 模拟租约与阻断/预快照，`TestAdmissionStatePersistsAcrossRestart`、PG 集成 `TestPostgresStateStorePersistsAndIsolates`、Compose 重启会话与 eventId 幂等冒烟通过，`test-migrations.sh` 5/18）与 M3-07 门户 `/audit` 归档/校验/删除证明/立即归档/到期删除审批/审计导出面板（权限、审批编号与用途、幂等/CSRF、单测与 Playwright states/axe 72 passed）；全量门禁（`make verify-strict`、`check_docs`、`contract_check --strict`、`helm lint`、`test-migrations.sh`、PG 集成）通过；改动后按 `hash_scope=code-paths` 新哈希 `e8ebc00133094d8c` 重跑 M3-09：性能 run `20261224111447-600884` PASS（检测 P95 5730.38ms/P99 8289.18ms、处置 P95 363.98ms、突发后排空 9046ms、Syslog 丢弃 0）、四类混沌 run `20261224112753-748514` PASS，同步文档与证据；生产级联调纳入 M6 生产级验收；2026-12-24 V3.3 补齐 M3-02 自治运行态持久化（`FileStateStore` 恢复离线计数/告警标记/最近报告/冲突队列含已确认项、`NewFileOfflineBuffer` 持久化离线缓冲、`TestAutonomyRuntimeStatePersistsAcrossRestart`/`TestFileOfflineBufferPersistsAcrossRestart`）与差异 CSV 导出全链路（数据面 `GET /api/v1/autonomy/diff` + 控制面 `GET /api/v1/regions/{regionId}/autonomy/diff` + `/autonomy`「导出差异 CSV」+ `autonomy.diff.export` 审计 + OpenAPI/单测/集成/Playwright），并补齐 `/audit` 区域根哈希锚点连续性面板（`audit:region-anchors`）；全量门禁（`make verify-strict`：前端 94 tests、控制面 300 tests、数据面/算法、契约 strict；`check_docs`；`test-migrations` 5/18；Playwright states 72 passed）通过；改动后按 `hash_scope=code-paths` 新哈希 `b9533b78450af972` 重跑 M3-09：性能 run `20261224114626-859015` PASS（检测 P95 5182.7ms/P99 7381.238ms、处置 P95 363.436ms、突发后排空 7955ms、Syslog 丢弃 0）、四类混沌 run `20261224120006-1009998` PASS，同步 perf-m3-baseline.md/runbook §3.6.1/§4.3/§4.7/m3-acceptance.md/README；生产级验证纳入 M6 生产级验收；2026-12-24 V3.4 完成 PR #260/#263 合并后证据再基线：在干净 `main@5705f9a07e8c7504614f34f332c3e1f213134e23` 复跑全量门禁（`make verify-strict` PASS）与 M3-09 性能/混沌——性能 run `20261224143211-1745389` PASS（检测 P95 5487.63ms/P99 8347.256ms、处置 P95 395.02ms、突发后排空 9367ms、Syslog 丢弃 0）、四类混沌 run `20261224144438-1881397` PASS，均绑定 `worktree_dirty=0`；同步 m3-acceptance.md/perf-m3-baseline.md/runbook §3.6.1/README/roadmap；新增 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)（T1～T10 目标环境执行步骤、证据目录模板、owner/窗口登记与实现缺口提示），目标环境生产验证纳入 M6 生产级验收；2026-12-25 V3.5 将生产级/目标环境相关验收表述统一改为“M6 生产级验收”，M3 验收限定为开发态功能与本地验证证据，并补充 M4-09 可选接入增强排期指向；2026-12-25 V3.6 完成 M3 开发态收口（dev-done）：整理开发态验证与 M3-09 性能/混沌证据，开发态关闭 M3-01～M3-12 对应 Issue #250～#254，复盘改进项建 Issue #269/#270/#271；生产级/目标环境验收继续统一纳入 M6 生产级验收；2026-12-25 V3.7 同步 M3 收口性能回归修复（PR #278 `ip:hostname` 匹配与 V33/V34、PR #280 快照审计去重/V35 Outbox 部分索引/终态核对降频、PR #282 findDevice 索引拆分与终态审计即时化）及干净 `main@2f324b0` 最终基线复测：10,000 终端稳态+3 倍突发 PASS（13,000/13,000、检测 P95 633.307ms/P99 743.765ms、突发 P95 736.554ms/P99 805.988ms、处置 P95 404.815ms、终态审计 10,000、Outbox 突发后排空 969ms）与四类混沌 PASS（run `20261225150835-2073982`），迁移计数 13/35 |
+| 版本说明 | V3.9（2026-12-26 规划需求复审同步：补充历史状态注记与 M6/内部整改落点，保留历史验收记录） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V3.9 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 里程碑验收标准
 
 > 2026-12-25 V3.8 里程碑体系重构：M3 推后的生产级/目标环境验收统一由新增的 [M6 生产级指标与目标环境验收](milestone-6-issues.md) 承接；开发测试环境 M1–M4 全量系统设计符合性验收由新增的 [M5 开发测试环境系统设计符合性验收](milestone-5-issues.md) 承担；M3 保持 `dev-done`，不重开 M3 验收口径。
 
-> 本清单原为 M3 规划，已于 2026-12-25 完成开发态收口（`dev-done`，代码基线 `main@2f324b0cc294c7e08d63d3c11354d2426f833a37`）；开发态功能、契约、本地/专用测试环境证据与逐项验收记录见 [m3-acceptance.md](m3-acceptance.md)，M3-01～M3-12 验收标准中的生产级/目标环境条款统一纳入 M6 生产级验收，不作为 M3 开发态未完成项；
+> 本清单原为 M3 规划，已于 2026-12-25 完成开发态收口（`dev-done`，代码基线 `main@2f324b0cc294c7e08d63d3c11354d2426f833a37`）；开发态功能、契约、本地/专用测试环境证据与逐项验收记录见 [m3-acceptance.md](m3-acceptance.md)，M3-01～M3-12 验收标准中的生产级/目标环境条款统一纳入 M6 生产级验收，不作为 M3 开发态未完成项。以下原立项验收 checkbox 保留未勾选形态仅作历史需求文本：M3-11/M3-12 页面、准入 live 模式、审计归档/删除证明、报表/订阅/误报闭环等开发态项已由 `m3-acceptance.md` 与各节进展记录验证满足；真实 3 区域/24h/72h/WORM 桶/现网 NAC/目标 KMS 等外部项归 M6；人员 CRUD 按 ADR-0011/ADR-0014 收敛为不在平台内提供；
 
 - [x] 多区域部署与容量：开发态完成多区域渲染、路由、隔离与回滚本地验证（M3-01），本地 1 万终端短时容量基线满足 §10.3（M3-09）；真实 3 区域部署与 24 小时稳态纳入 M6 生产级验收，不在 M3 验收范围。
   - 证据：本地多区域渲染/隔离/回滚输出、短时性能基线与边界说明。
@@ -241,12 +255,12 @@
 | 对应规范 | 系统设计 FR-POR-01、FR-GOV-03、FR-ENF-05、FR-ALT-01/02、§5.12；接口、数据安全、前端与测试规范；[m2-pilot-support-matrix.md](m2-pilot-support-matrix.md) §3.2/§3.4/§3.5/§3.6 |
 | 不做范围 | 不做门户品牌/主题/实时推送/国际化（M4-05）；不重写后端审批/告警/OIDC 引擎；不新增用户/权限管理后端 API（归 M3-12 后端前置）；不降低租户/区域隔离、L3 默认脱敏、审计与权限约束 |
 
-**验收标准**
+**验收标准（开发态已于 2026-12-24 满足，见下方进展；生产/目标环境条款归 M6）**
 
-- [ ] 处置页补齐全流程交互：待审批动作列表/详情、审批通过/拒绝、双人复核与单人替代（变更单号必填）、生效窗口/逾期状态展示、幂等重放与 403/409/422 错误处理；审批操作写审计并在页面可见。
-- [ ] 新增告警中心页面：告警列表/详情/生命周期操作（ACK/ESCALATE/RESOLVE/CLOSE）、非法迁移 409 处理、通知状态与失败告警展示；页面状态与审计口径一致。
-- [ ] 接入 OIDC 登录/登出/会话与刷新（`/api/v1/auth/login|callback|session|refresh|logout`）：生产按服务端会话取租户/区域/角色并忽略伪造身份头，写请求带 CSRF；未启用/401/503 与登录失败提示符合五态规范；本地 dev 可保留测试身份选择器但生产构建/部署不得误启用。
-- [ ] 角色矩阵、L3 脱敏、租户/区域隔离与 axe 无障碍回归通过；单测、Playwright 旅程覆盖加载/空/无权限/错误/部分失败状态；更新 README、runbook 与支持矩阵口径。
+- [x] 处置页补齐全流程交互：待审批动作列表/详情、审批通过/拒绝、双人复核与单人替代（变更单号必填）、生效窗口/逾期状态展示、幂等重放与 403/409/422 错误处理；审批操作写审计并在页面可见。
+- [x] 新增告警中心页面：告警列表/详情/生命周期操作（ACK/ESCALATE/RESOLVE/CLOSE）、非法迁移 409 处理、通知状态与失败告警展示；页面状态与审计口径一致。
+- [x] 接入 OIDC 登录/登出/会话与刷新（`/api/v1/auth/login|callback|session|refresh|logout`）：生产按服务端会话取租户/区域/角色并忽略伪造身份头，写请求带 CSRF；未启用/401/503 与登录失败提示符合五态规范；本地 dev 可保留测试身份选择器但生产构建/部署不得误启用。
+- [x] 角色矩阵、L3 脱敏、租户/区域隔离与 axe 无障碍回归通过；单测、Playwright 旅程覆盖加载/空/无权限/错误/部分失败状态；更新 README、runbook 与支持矩阵口径。
 
 ### M3-12 门户治理与运营页面（随 M3 后端能力分步补齐）
 
@@ -258,13 +272,13 @@
 | 对应规范 | 系统设计 FR-POR-01、§5.12、FR-GOV-05/07、FR-POL-03~06、FR-RPT-01/02；接口、数据安全、前端与测试规范 |
 | 不做范围 | 不展示跨区域明细；不做自定义 BI 建模（M3-08 不做）；不做门户品牌/主题/实时推送/国际化（M4-05）；行为基线/模型页面归 M4 规划，不在本 Issue 内承诺 |
 
-**验收标准**
+**验收标准（开发态已于 2026-12-24 满足，见下方进展；生产/目标环境条款归 M6）**
 
-- [ ] 策略/灰度/定时页面接入 M3-03 API，展示灰度比例、生效窗口、失败暂停/回滚与审计，保持审批与权限约束。
-- [ ] 名单高级能力页面接入 M3-04 API，支持批量导入错误回执、生效窗口、自动拉黑/解封与作用域展示，不跨域传输明文。
-- [ ] 区域态势/联邦查询页面仅展示聚合结果与权限内指标，明细不出域；越权 403、审计与跨租户隔离回归通过。
-- [ ] 报表/订阅页面接入 M3-08 API，按租户/区域/规则维度展示，时区、分页与脱敏口径与审计一致。
-- [ ] 用户/权限管理页面在后端 API 确认后接入（或经评审明确由 IdP 组映射管理并记录豁免）；租户/区域隔离、角色矩阵、L3 脱敏与 axe/Playwright 回归通过。
+- [x] 策略/灰度/定时页面接入 M3-03 API，展示灰度比例、生效窗口、失败暂停/回滚与审计，保持审批与权限约束。
+- [x] 名单高级能力页面接入 M3-04 API，支持批量导入错误回执、生效窗口、自动拉黑/解封与作用域展示，不跨域传输明文。
+- [x] 区域态势/联邦查询页面仅展示聚合结果与权限内指标，明细不出域；越权 403、审计与跨租户隔离回归通过。
+- [x] 报表/订阅页面接入 M3-08 API，按租户/区域/规则维度展示，时区、分页与脱敏口径与审计一致。
+- [x] 用户/权限管理页面在后端 API 确认后接入（或经评审明确由 IdP 组映射管理并记录豁免）；租户/区域隔离、角色矩阵、L3 脱敏与 axe/Playwright 回归通过。
 
 > **开发态进展（2026-12-24）**：规则治理页 `/rules` 已接入 M3-03 灰度/增量/定时、灰度比例与生效窗口，展示 `PAUSED` 自动暂停提示与 `rule.release.paused` 审计入口；新增名单管理页 `/lists`（仅脱敏占位/HMAC、创建作用域与窗口、CSV/TSV/JSON/XLSX 导入与逐行错误回执、解封、DEK 轮换、到期回收，`list:read/list:write`）；新增区域态势/联邦聚合页 `/federation`（仅聚合结果、无明细字段，403/422/503/504 与审计提示）；新增区域自治对账页 `/autonomy`（状态/差异/冲突人工确认/离线缓冲，`rule:read/rule:write`）。控制面新增名单与自治 BFF 控制器、`DataPlaneClient` 转发、`contracts/openapi/autonomy.yaml` 及跨租户/审计/幂等测试；Compose 开发态启用 `LISTS_ENABLED=true`（配置 `POSTGRES_DSN` 后使用 PostgreSQL Store（V12/V15），单 KEK 演示；见 M3-04 进展）与 `AUTONOMY_ENABLED=true`。新增用户与权限管理只读页 `/access`（IdP 组映射模式：展示当前身份/数据范围、内置权限点角色矩阵、OIDC 组→角色映射与 MFA 约束，不提供用户 CRUD/口令存储，不返回跨租户用户/令牌/L3 明文）；控制面新增 `Permission.ACCESS_READ`（`access:read`，仅 ADMIN）与 `GET /api/v1/auth/access`（`Cache-Control: no-store`、非 ADMIN 403 + DENY 审计），契约 `auth.yaml` 同步。未完成项：用户增删改/组成员由企业 IdP 管理，采用 IdP 组映射替代方案的正式评审豁免记录与后续用户管理 CRUD API（如需要）待 M3 收口/M4 确认；目标环境 OIDC IdP 现场联调待执行；M3-08 报表/订阅页面已通过 M3-08 在 `/reports` 接入（见 runbook §4.8）；M3-07 审计归档与导出已在既有 `/audit` 页面补齐归档清单/校验、区域根哈希锚点连续性、删除证明、立即归档、到期删除审批与带审批编号/用途的审计导出面板（见 runbook §4.7）；区域自治页面 `/autonomy` 已新增差异 CSV 导出（落实 M3-02「差异可导出」）。2026-12-24 系统设计功能补齐策略治理：控制面新增 `policy`/`policy_binding`（V8 迁移同步 Helm，`POLICY_STORE` 默认 postgres、demo/test memory）、`PolicyService`/`PolicyController`（`GET/POST /api/v1/policies`、`GET/PUT /api/v1/policies/{policyId}`、`POST /api/v1/policies/{policyId}/bindings`，`policy:read`/`policy:write`（仅 ADMIN），跨租户/区域 404/403，审计 `policy.create`/`policy.update`/`policy.binding.add`）、契约 `contracts/openapi/policies.yaml` 与 `rules.yaml` 期望状态新增 `policies`；前端新增策略管理页 `/policies`（列表/详情、创建/编辑、启停、区域设备组/生效窗口绑定、只读角色禁用、导航与路由）；`/api/v1/rules:desired-state` 下发当前区域 ACTIVE 策略，数据面 `rulesync` 拉取校验并热替换检测引擎策略（状态持久化支持离线恢复，非法策略保留上一生效版本），检测引擎按设备组/生效窗口/规则/风险匹配并执行优先级与拒绝优先于放行冲突裁决，`ALLOW` 输出动作 `ALLOW` 且处置消费端跳过不生成动作；单测/集成/契约/前端单测与 axe 场景覆盖。验证见 runbook §4.6 与 §4.11（前端 lint/typecheck/test/build、Playwright states/axe 覆盖 M3-12 页面与 OIDC 角色/CSRF/幂等、控制面 Maven、`contract_check --strict`、本地 Compose 冒烟）。（2026-12-24）
 
@@ -281,7 +295,7 @@
 | 现网 RADIUS/DHCP/802.1X | 外部环境 | 待提供 | 协议模拟器/NAC 测试替身与契约测试 | 对接窗口、实验环境与回滚方案就绪后现场联调 |
 | 对象存储与 WORM 能力 | 采购/存储 | 待提供 | 本地 S3 Object Lock 兼容/文件系统 WORM 抽象与归档校验 | 存储与保留策略确认，访问凭证通过 Secret 提供后复验 |
 | 多厂商设备档位 | 实验环境 | 仅单个华为 VRP 档位已验证 | 模拟适配器与已有真机档位回归 | 设备到位并按支持矩阵完成回读/补偿验收 |
-| 用户/权限管理后端 API | 内部规划前置 | 已实现只读概览 API `GET /api/v1/auth/access`（`access:read`）与 `/access` 页面（IdP 组映射模式）；用户 CRUD/口令/组成员仍由企业 IdP 管理 | M3-12 已按 IdP 组映射替代方案交付只读角色矩阵/组映射页面与契约；不持久化用户口令 | M6 生产级验收确认 IdP 组映射豁免记录；如需平台内用户 CRUD 再补后端 API/迁移（M4 规划输入） |
+| 用户/权限管理后端 API | 内部规划前置 | 已实现只读概览 API `GET /api/v1/auth/access`（`access:read`）与 `/access` 页面（IdP 组映射模式）；用户 CRUD/口令/组成员仍由企业 IdP 管理 | M3-12 已按 IdP 组映射替代方案交付只读角色矩阵/组映射页面与契约；不持久化用户口令 | M6 生产级验收确认 IdP 组映射豁免记录；人员 CRUD 已按 ADR-0011/ADR-0014 收敛为不在平台内提供（受控偏差，不再规划） |
 
 ### 4.2 解除阻塞需提供的信息
 
@@ -360,7 +374,7 @@
 - **M3-07 S3 Object Lock/WORM 适配器**：新增 `AUDIT_ARCHIVE_STORE=s3` 与 `internal/auditarchive/s3.go`（SigV4 手写签名、`If-None-Match: *` 条件写入、Object Lock mode/retain-until 头、同校验和幂等/不同内容 `ErrObjectExists`、GOVERNANCE/COMPLIANCE 模式、`EnsureBucket` 可选初始化、Secret/环境变量凭证）；fake S3 单测覆盖签名、不可变、保留期与删除语义；本地仍默认文件 WORM 替身。
 - **M3-08 报表订阅投递通道**：`ReportDeliveryService` 按系统设计 §6.5 为 `WEBHOOK`/`IM` 增加 `X-TCGP-Timestamp` + `X-TCGP-Signature`（HMAC-SHA256(secret, timestamp + "." + 原始请求体)），`REPORT_SUBSCRIPTION_WEBHOOK_SECRET` 缺失时 fail-closed；新增 `EMAIL` 通道（SMTP `SSL/STARTTLS/NONE`、AUTH LOGIN、多收件人校验、头部注入防御、正文仅聚合指标与规则维度、未配置 `REPORT_SUBSCRIPTION_SMTP_HOST` 时 fail-closed），`IM` 走签名 Webhook 并标记 `channel=IM`；控制面迁移 `V6__report_subscription_channels.sql` 扩展通道约束并同步 Helm/迁移测试（当前 7/18，含 V7 `api_key`），`contracts/openapi/reports.yaml`、前端 `/reports` 通道选项与 API 类型同步；保留默认最多 3 次重试与脱敏错误摘要。
 - **告警通知渠道（FR-ALT-02/§5.8）**：数据面告警新增 `EMAIL`（SMTP STARTTLS/AUTH PLAIN，告警摘要邮件）、`SMS`/`IM`（HTTP 网关 JSON + 可选 HMAC 签名）适配器与 `ChainAdapter` 顺序降级，配置 `ALERT_NOTIFY_CHANNELS` 控制渠道顺序，主渠道重试 3 次后失败降级到下一渠道并最终回落日志；新增环境变量 `ALERT_EMAIL_*`、`ALERT_SMS_*`、`ALERT_IM_*`（密钥/口令仅 Secret 注入）。
-- **M3-12 用户/权限管理豁免**：新增 [ADR-0011](adr/0011-user-management-idp-exemption.md)，正式记录采用企业 IdP 组映射只读概览（`/access`、`GET /api/v1/auth/access`），不持久化人员口令；平台内人员 CRUD 作为 M4 专项输入。
+- **M3-12 用户/权限管理豁免**：新增 [ADR-0011](adr/0011-user-management-idp-exemption.md) 与 [ADR-0014](adr/0014-builtin-roles-idp-mapping.md)，正式记录采用企业 IdP 组映射只读概览（`/access`、`GET /api/v1/auth/access`），不持久化人员口令；平台内人员 CRUD 与自定义角色 CRUD 收敛为不在平台内提供（受控偏差）。
 - **策略治理与名单导出（FR-POL-01/02/04、§5.6/§6.2）**：控制面新增 `policy`/`policy_binding`（V8 迁移同步 Helm，`POLICY_STORE`），`PolicyController` 提供策略列表/详情/创建/更新/设备组绑定（`policy:read`/`policy:write` 仅 ADMIN、审计 `policy.create/update/binding.add`、跨租户/区域 404/403），`/api/v1/rules:desired-state` 下发当前区域 ACTIVE 策略，`contracts/openapi/policies.yaml` 与 `rules.yaml` 同步；数据面 `detection` 新增策略编译/匹配/冲突裁决（优先级→拒绝优先于放行→最后修改时间）与 `Engine.ReplacePolicies` 热替换，`rulesync` 拉取/校验/持久化策略并支持离线恢复，`ALLOW` 策略在处置消费端跳过动作生成；前端新增 `/policies` 页面（列表/详情、创建/编辑、启停、绑定、只读禁用）并接入导航与 E2E fixtures/axe；名单新增 `GET /api/v1/lists/{listId}/export` 脱敏 CSV 导出（仅 `***` 与 HMAC、10000 条截断头、`list.entries.export`/`list.export` 审计）及前端下载按钮。
 - **机器身份 API Key（FR-GOV-03/§5.11/§6.1/§8.2/§8.4）**：控制面新增 `X-Api-Key` 认证路径（优先于 OIDC/测试头，忽略伪造身份头；密钥绑定租户/区域与角色 scope，跨租户/区域 403 并写 DENY 审计；默认 180 天强制过期；`AUTH_API_KEY_REQUIRE_MTLS=true` 时缺少 servlet 客户端证书 401 fail-closed）、`ApiKeyService`/`ApiKeyController` 与 `GET/POST /api/v1/auth/api-keys`、`POST .../{apiKeyId}:rotate|revoke`（`auth:api_key:manage` 仅 ADMIN，`Cache-Control: no-store`，明文仅创建/轮换响应返回一次，仅存 SHA-256 哈希与前缀，轮换原子吊销旧密钥、重复吊销幂等，创建/轮换/吊销写 `auth.api_key.*` 审计）；新增 `V7__api_key.sql`（同步 Helm 与迁移测试 7/18）；配置 `AUTH_API_KEY_ENABLED/STORE/TTL/REQUIRE_MTLS`（demo/test 使用 memory 并关闭 mTLS，生产默认 postgres+require-mtls）；`contracts/openapi/auth.yaml` 补充 `apiKeyAuth`、4 个操作与 ApiKey schema；`ApiKeyControllerIntegrationTest`、`ApiKeyMtlsIntegrationTest`、`ApiKeyServiceTest` 覆盖生命周期/哈希/scope/跨域/轮换/吊销/过期/mTLS；目标环境 mTLS 网关透传与现场轮换联调归 M6。
 - **策略治理（FR-POL-01/02/§5.6/§6.2）**：新增 `policy`/`policy_binding`（V8 迁移同步 Helm，`POLICY_STORE`）；控制面策略列表/详情/创建/更新/设备组绑定接口（优先级数值小者优先、冲突拒绝优先于放行、同优先级按最后修改时间、生效窗口）、`DesiredPolicy` 随 `/api/v1/rules:desired-state` 下发、契约 `policies.yaml` 与前端 `/policies` 页面；数据面 `detection.Engine.ReplacePolicies` 热替换与策略匹配/覆盖（`ALLOW` 跳过处置，`INHERIT` 可覆盖审批），`rulesync` 持久化策略并离线恢复，校验失败保留上一生效策略。

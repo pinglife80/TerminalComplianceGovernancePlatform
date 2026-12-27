@@ -98,7 +98,7 @@ class BffControllerIntegrationTest {
                         20,
                         1));
         when(dataPlaneClient.listAuditRecords(
-                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 200, 0));
         when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
                 .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
@@ -119,6 +119,8 @@ class BffControllerIntegrationTest {
                         eq("cmd-1"),
                         eq("trace-1"),
                         eq(deviceHash),
+                        isNull(),
+                        isNull(),
                         isNull(),
                         isNull()))
                 .thenReturn(new DataPlaneClient.DataPlanePage<>(
@@ -167,6 +169,8 @@ class BffControllerIntegrationTest {
                 eq("cmd-1"),
                 eq("trace-1"),
                 eq(deviceHash),
+                isNull(),
+                isNull(),
                 isNull(),
                 isNull());
     }

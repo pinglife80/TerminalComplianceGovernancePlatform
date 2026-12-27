@@ -29,7 +29,9 @@ import {
   type ModelRoutingView,
 } from "../../shared/api/bffClient";
 import { PortalApiError, errorMessage } from "../../shared/api/errors";
+import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { useUrlQueryState } from "../../shared/hooks/useUrlQueryState";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
@@ -47,7 +49,7 @@ const MODEL_STATUS_LABELS: Record<string, string> = localized({
 const MODEL_STATUS_COLORS: Record<string, string> = {
   CANDIDATE: "default",
   CANARY: "blue",
-  PRODUCTION: "green",
+  PRODUCTION: "success",
   RETIRED: "default",
 };
 
@@ -128,8 +130,11 @@ export default function ModelsPage() {
   const canWrite = can("model:write");
   const context = { tenantId: tenant.id, regionId: region.id, role: role.id };
 
-  const [listPage, setListPage] = useState(1);
-  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const urlState = useUrlQueryState();
+  const listPage = urlState.getNumber("page", 1);
+  const selectedName = urlState.get("model");
+  const setListPage = (next: number) => urlState.set("page", next > 1 ? next : undefined);
+  const setSelectedName = (name: string | null) => urlState.set("model", name ?? undefined);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [routingResult, setRoutingResult] = useState<ModelRoutingView | null>(null);
@@ -416,7 +421,7 @@ export default function ModelsPage() {
       title: tr("模型名称"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{record.name}</Typography.Text>
           {record.name === activeName ? <Tag color="blue">{tr("当前查看")}</Tag> : null}
         </Space>
@@ -564,7 +569,7 @@ export default function ModelsPage() {
       title: tr("是否越界"),
       width: 110,
       render: (record) => (
-        <Tag color={record.breached ? "red" : "green"}>{record.breached ? tr("越界") : tr("正常")}</Tag>
+        <Tag color={record.breached ? "red" : "success"}>{record.breached ? tr("越界") : tr("正常")}</Tag>
       ),
     },
     {
@@ -600,7 +605,7 @@ export default function ModelsPage() {
   const driftRecords = detail?.driftRecords ?? [];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.models"
         description={tr("行为基线模型的不可覆盖版本注册、按设备组/比例灰度、生产发布、回滚、PSI/KL 漂移与路由解析；模型异常默认仅告警/回滚模型版本，不直接阻断终端。当前数据范围：__p0__ / __p1__。", { p0: tenant.name, p1: region.name })}
@@ -619,9 +624,9 @@ export default function ModelsPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("模型治理边界")}
+        title={tr("模型治理边界")}
         description={
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>
               {tr("页面仅展示模型版本元数据、离线评估指标、路由与脱敏漂移记录，不包含训练明细与 L3 明文；写操作携带 Idempotency-Key 并写入 model.register/model.publish/model.rollback/model.drift.record 审计。")}</span>
             <span>
@@ -634,7 +639,7 @@ export default function ModelsPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("当前角色只读")}
+          title={tr("当前角色只读")}
           description={tr("当前角色仅可查看模型版本、路由与漂移记录；注册、发布、回滚与漂移记录需要 model:write（仅 ADMIN）。")}
         />
       ) : null}
@@ -672,7 +677,7 @@ export default function ModelsPage() {
           <Alert
             type="error"
             showIcon
-            message={tr("模型治理操作失败")}
+            title={tr("模型治理操作失败")}
             description={actionError}
             closable
             onClose={() => setActionError(null)}
@@ -683,7 +688,7 @@ export default function ModelsPage() {
           <Alert
             type={notice.kind === "drift" && notice.text.includes(tr("越界=是")) ? "warning" : "success"}
             showIcon
-            message={notice.text}
+            title={notice.text}
             description={
               <Link
                 to={`/audit?action=${
@@ -712,21 +717,18 @@ export default function ModelsPage() {
             }
           >
             {detailQuery.error ? (
-              <Alert
+              <ApiErrorNotice
                 type="warning"
-                showIcon
-                message={tr("模型详情加载失败")}
-                description={tr("__p0__；模型列表仍可查看，可重试加载详情。", { p0: actionErrorText(detailQuery.error) })}
-                action={
-                  <Button size="small" onClick={() => void detailQuery.refetch()}>
-                    {tr("重试")}</Button>
-                }
+                error={detailQuery.error}
+                title={tr("模型详情加载失败")}
+                messageOverride={tr("__p0__；模型列表仍可查看，可重试加载详情。", { p0: actionErrorText(detailQuery.error) })}
+                onRetry={() => void detailQuery.refetch()}
               />
             ) : detail ? (
-              <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+              <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
                 <Descriptions
                   size="small"
-                  column={{ xs: 1, sm: 2, lg: 4 }}
+                  column={4}
                   bordered
                   items={[
                     {
@@ -814,10 +816,10 @@ export default function ModelsPage() {
         ) : null}
 
         <Card size="small" title={tr("模型操作")}>
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
             <Card size="small" type="inner" title={tr("注册模型版本")}>
               <Space wrap size={12} align="end">
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-name">{tr("模型名称")}</label>
                   <Input
                     id="model-register-name"
@@ -829,7 +831,7 @@ export default function ModelsPage() {
                     style={{ width: 190 }}
                   />
                 </Space>
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-version">{tr("注册版本")}</label>
                   <Input
                     id="model-register-version"
@@ -842,7 +844,7 @@ export default function ModelsPage() {
                     style={{ width: 110 }}
                   />
                 </Space>
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-group">{tr("分组键")}</label>
                   <Input
                     id="model-register-group"
@@ -854,7 +856,7 @@ export default function ModelsPage() {
                     style={{ width: 150 }}
                   />
                 </Space>
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-feature">{tr("特征版本")}</label>
                   <Input
                     id="model-register-feature"
@@ -866,7 +868,7 @@ export default function ModelsPage() {
                     style={{ width: 140 }}
                   />
                 </Space>
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-checksum">{tr("校验和（64 位十六进制）")}</label>
                   <Input
                     id="model-register-checksum"
@@ -878,7 +880,7 @@ export default function ModelsPage() {
                     style={{ width: 260 }}
                   />
                 </Space>
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-signature">{tr("模型签名")}</label>
                   <Input
                     id="model-register-signature"
@@ -890,7 +892,7 @@ export default function ModelsPage() {
                     style={{ width: 190 }}
                   />
                 </Space>
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-owner">{tr("负责人")}</label>
                   <Input
                     id="model-register-owner"
@@ -902,7 +904,7 @@ export default function ModelsPage() {
                     style={{ width: 140 }}
                   />
                 </Space>
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-register-metrics">{tr("评估指标（JSON，可选）")}</label>
                   <Input
                     id="model-register-metrics"
@@ -927,9 +929,9 @@ export default function ModelsPage() {
             </Card>
 
             <Card size="small" type="inner" title={tr("发布与回滚（当前模型）")}>
-              <Space direction="vertical" size="small" style={{ width: "100%" }}>
+              <Space orientation="vertical" size="small" style={{ width: "100%" }}>
                 <Space wrap size={12} align="end">
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-publish-version">{tr("发布版本")}</label>
                     <Input
                       id="model-publish-version"
@@ -942,7 +944,7 @@ export default function ModelsPage() {
                       style={{ width: 110 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-publish-mode">{tr("发布模式")}</label>
                     <select
                       id="model-publish-mode"
@@ -958,7 +960,7 @@ export default function ModelsPage() {
                       <option value="PRODUCTION">{tr("晋升生产（PRODUCTION）")}</option>
                     </select>
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-publish-groups">{tr("灰度设备组（逗号分隔）")}</label>
                     <Input
                       id="model-publish-groups"
@@ -970,7 +972,7 @@ export default function ModelsPage() {
                       style={{ width: 200 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-publish-percent">{tr("灰度比例（%）")}</label>
                     <Input
                       id="model-publish-percent"
@@ -999,9 +1001,9 @@ export default function ModelsPage() {
             </Card>
 
             <Card size="small" type="inner" title={tr("回滚与漂移")}>
-              <Space direction="vertical" size="small" style={{ width: "100%" }}>
+              <Space orientation="vertical" size="small" style={{ width: "100%" }}>
                 <Space wrap size={12} align="end">
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-rollback-version">{tr("回滚目标版本（可选）")}</label>
                     <Input
                       id="model-rollback-version"
@@ -1014,7 +1016,7 @@ export default function ModelsPage() {
                       style={{ width: 220 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-rollback-reason">{tr("回滚原因")}</label>
                     <Input
                       id="model-rollback-reason"
@@ -1035,7 +1037,7 @@ export default function ModelsPage() {
                     {tr("回滚模型")}</Button>
                 </Space>
                 <Space wrap size={12} align="end">
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-drift-version">{tr("漂移版本")}</label>
                     <Input
                       id="model-drift-version"
@@ -1048,7 +1050,7 @@ export default function ModelsPage() {
                       style={{ width: 110 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-drift-psi">PSI</label>
                     <Input
                       id="model-drift-psi"
@@ -1060,7 +1062,7 @@ export default function ModelsPage() {
                       style={{ width: 100 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-drift-kl">KL</label>
                     <Input
                       id="model-drift-kl"
@@ -1072,7 +1074,7 @@ export default function ModelsPage() {
                       style={{ width: 100 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-drift-threshold-psi">{tr("PSI 阈值（可选）")}</label>
                     <Input
                       id="model-drift-threshold-psi"
@@ -1084,7 +1086,7 @@ export default function ModelsPage() {
                       style={{ width: 130 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-drift-threshold-kl">{tr("KL 阈值（可选）")}</label>
                     <Input
                       id="model-drift-threshold-kl"
@@ -1096,7 +1098,7 @@ export default function ModelsPage() {
                       style={{ width: 130 }}
                     />
                   </Space>
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <label htmlFor="model-drift-feature">{tr("特征版本（可选）")}</label>
                     <Input
                       id="model-drift-feature"
@@ -1120,7 +1122,7 @@ export default function ModelsPage() {
 
             <Card size="small" type="inner" title={tr("路由解析（只读）")}>
               <Space wrap size={12} align="end">
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <label htmlFor="model-routing-group">{tr("设备组（可选）")}</label>
                   <Input
                     id="model-routing-group"
@@ -1142,7 +1144,7 @@ export default function ModelsPage() {
               {routingResult ? (
                 <Descriptions
                   size="small"
-                  column={{ xs: 1, sm: 2, lg: 4 }}
+                  column={4}
                   bordered
                   style={{ marginTop: 12 }}
                   items={[

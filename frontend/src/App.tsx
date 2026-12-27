@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, useState, type ReactNode } from "react";
-import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
-import PortalLayout from "./app/PortalLayout";
-import { PageLoading } from "./shared/components/AsyncStates";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { PageLoading } from "./shared/components/LoadingState";
+import { PageErrorBoundary } from "./shared/components/PageErrorBoundary";
+import { trackPageView } from "./shared/observability/rum";
 import { PortalAppearanceProvider } from "./shared/portal/AppearanceContext";
 import { PortalProvider, usePortal } from "./shared/portal/PortalContext";
 import type { RoleId } from "./shared/portal/catalog";
 import { tr } from "./shared/portal/text";
 
+const PortalLayout = lazy(() => import("./app/PortalLayout"));
 const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
 const DeviceListPage = lazy(() => import("./features/devices/DeviceListPage"));
 const ComplianceResultsPage = lazy(() => import("./features/compliance/ComplianceResultsPage"));
@@ -57,11 +59,20 @@ export function AppProviders({ children, initialRole }: AppProvidersProps) {
 }
 
 function LazyPage({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<PageLoading label={tr("正在加载页面模块…")} />}>{children}</Suspense>;
+  const location = useLocation();
+  return (
+    <PageErrorBoundary resetKey={location.pathname}>
+      <Suspense fallback={<PageLoading label={tr("正在加载页面模块…")} />}>{children}</Suspense>
+    </PageErrorBoundary>
+  );
 }
 
 export function AppRoutes() {
   const { authStatus } = usePortal();
+  const location = useLocation();
+  useEffect(() => {
+    trackPageView(location.pathname);
+  }, [location.pathname]);
   const authenticated = authStatus === "authenticated" || authStatus === "dev-headers";
 
   if (!authenticated) {
@@ -74,7 +85,7 @@ export function AppRoutes() {
 
   return (
     <Routes>
-      <Route element={<PortalLayout />}>
+      <Route element={<LazyPage><PortalLayout /></LazyPage>}>
         <Route index element={<Navigate to="/devices" replace />} />
         <Route path="/login" element={<Navigate to="/devices" replace />} />
         <Route

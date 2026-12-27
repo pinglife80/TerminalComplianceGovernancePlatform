@@ -86,6 +86,48 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+    put:
+      operationId: updateList
+      tags: [lists]
+      description: 更新名单名称/描述/来源与生效窗口（matchType 与 targetRegions 创建后不可变；已停用名单返回 409）
+      parameters:
+        - {name: listId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateListRequest"}
+      responses:
+        "200":
+          description: 更新后的名单定义
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ListResponse"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: disableList
+      tags: [lists]
+      description: 停用名单（软删除语义，条目不物理删除；停用后不再参与匹配并写入审计）
+      parameters:
+        - {name: listId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 停用后的名单定义
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ListResponse"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
   /api/v1/lists/{listId}/entries:
     get:
       operationId: listListEntries
@@ -348,6 +390,17 @@ components:
           maxItems: 64
           items: {type: string, format: uuid}
           description: 目标生效区域；为空时默认为当前请求区域
+        source: {type: string, maxLength: 64}
+        description: {type: string, maxLength: 500}
+        effectiveFrom: {type: string, format: date-time, nullable: true}
+        effectiveUntil: {type: string, format: date-time, nullable: true}
+        expireAt: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    UpdateListRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
         source: {type: string, maxLength: 64}
         description: {type: string, maxLength: 500}
         effectiveFrom: {type: string, format: date-time, nullable: true}

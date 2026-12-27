@@ -57,18 +57,34 @@ func TestSyncConfigsValidatesWindowsChecksumsPersistsAndReconciles(t *testing.T)
 		},
 	}
 	var mu sync.Mutex
+	var configAcks []ConfigAckRequest
+	var configAckKeys []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path != "/api/v1/rules:desired-state" {
+		switch r.URL.Path {
+		case "/api/v1/rules:desired-state":
+			mu.Lock()
+			configs := append([]DesiredConfig(nil), current...)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(DesiredState{
+				TenantID: testTenant, RegionID: testRegion, Configs: configs,
+			})
+		case "/api/v1/configs:ack":
+			var ack ConfigAckRequest
+			if err := json.NewDecoder(r.Body).Decode(&ack); err != nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			configAcks = append(configAcks, ack)
+			configAckKeys = append(configAckKeys, r.Header.Get("Idempotency-Key"))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"accepted":1}`))
+		case "/api/v1/policies:ack":
+			_, _ = w.Write([]byte(`{"accepted":0}`))
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		mu.Lock()
-		configs := append([]DesiredConfig(nil), current...)
-		mu.Unlock()
-		_ = json.NewEncoder(w).Encode(DesiredState{
-			TenantID: testTenant, RegionID: testRegion, Configs: configs,
-		})
 	}))
 	defer server.Close()
 
@@ -160,6 +176,22 @@ func TestSyncConfigsValidatesWindowsChecksumsPersistsAndReconciles(t *testing.T)
 	actual = readActual(t, actualPath)
 	if len(actual.Configs) != 0 {
 		t.Fatalf("empty desired configs must clear actual snapshot: %+v", actual.Configs)
+	}
+	// G2-19 / FR-GOV-05：当前生效配置集合为空时仍上报空配置 ACK，供中心对账。
+	mu.Lock()
+	if len(configAcks) < 2 || len(configAcks[0].Items) != 1 {
+		mu.Unlock()
+		t.Fatalf("config acks=%+v want initial 1 item and empty final ack", configAcks)
+	}
+	lastIndex := len(configAcks) - 1
+	lastAck, emptyKey := configAcks[lastIndex], configAckKeys[lastIndex]
+	previousKey := configAckKeys[lastIndex-1]
+	mu.Unlock()
+	if len(lastAck.Items) != 0 {
+		t.Fatalf("empty desired configs must report empty ack, last=%+v", lastAck)
+	}
+	if emptyKey == "" || emptyKey == previousKey || len(emptyKey) > 200 {
+		t.Fatalf("empty config ack idempotency key=%q previous=%q", emptyKey, previousKey)
 	}
 }
 

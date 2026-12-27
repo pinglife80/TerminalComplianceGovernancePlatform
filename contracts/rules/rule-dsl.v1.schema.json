@@ -108,6 +108,11 @@
             "agg": {
               "type": "string",
               "enum": ["count", "sum", "distinct", "rate"]
+            },
+            "threshold": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "可选阈值：count/distinct 为次数、rate 为每秒次数、sum 为 bytes 累计值；缺省保持非空/正数语义"
             }
           }
         },

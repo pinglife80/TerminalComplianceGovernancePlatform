@@ -1,0 +1,23 @@
+{
+  "budgets": [
+    {
+      "resourceType": "script",
+      "budget": 300
+    },
+    {
+      "resourceType": "stylesheet",
+      "budget": 50
+    },
+    {
+      "resourceType": "total",
+      "budget": 500
+    }
+  ],
+  "performance": 85,
+  "accessibility": 100,
+  "categories": {
+    "accessibility": {
+      "minScore": 1
+    }
+  }
+}

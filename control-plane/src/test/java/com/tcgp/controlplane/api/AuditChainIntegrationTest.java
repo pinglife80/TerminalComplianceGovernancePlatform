@@ -63,7 +63,7 @@ class AuditChainIntegrationTest {
         auditSink.clear();
         alertSink.clear();
         when(dataPlaneClient.listAuditRecords(
-                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 200, 0));
         when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
                 .thenReturn(new DataPlaneClient.RegionAuditChainVerification(
@@ -199,6 +199,21 @@ class AuditChainIntegrationTest {
         AuditQueryResult caseInsensitive = auditQuery(
                 "/api/v1/audit?keyword=ALPHA&decision=success&page=1&pageSize=20");
         assertThat(caseInsensitive.total()).isEqualTo(3);
+    }
+
+    @Test
+    void traceIdMatchesControlPlaneRequestIdAndCombinesWithDecision() {
+        // FR-AUD-03 / G2-06：traceId 与控制面请求号统一映射，并参与组合过滤。
+        publish("R-AUD-204", "审计规则四", "trace-audit-4", "tcgb-agent/1.0");
+
+        AuditQueryResult result = auditQuery(
+                "/api/v1/audit?traceId=trace-audit-4&decision=PUBLISH&action=rule.release.publish");
+
+        assertThat(result.total()).isEqualTo(1);
+        assertThat(result.records()).singleElement().satisfies(record -> {
+            assertThat(record.requestId()).isEqualTo("trace-audit-4");
+            assertThat(record.decision()).isEqualTo("PUBLISH");
+        });
     }
 
     @Test

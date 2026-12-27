@@ -1,16 +1,14 @@
 import { tr } from "../portal/text";
-import { Alert, Button, Empty, Result, Skeleton, Space, Typography } from "antd";
+import { Alert, Button, Empty, Result, Space, Typography } from "antd";
 import type { ReactNode } from "react";
-import { PortalForbiddenError, PortalTimeoutError } from "../api/errors";
+import {
+  PortalForbiddenError,
+  PortalTimeoutError,
+} from "../api/errors";
+import { ApiErrorNotice } from "./ApiErrorNotice";
+import { PageLoading } from "./LoadingState";
 
-export function PageLoading({ label }: { label: string }) {
-  return (
-    <div role="status" aria-live="polite">
-      <Typography.Text type="secondary">{label}</Typography.Text>
-      <Skeleton active paragraph={{ rows: 6 }} />
-    </div>
-  );
-}
+export { PageLoading };
 
 export function ForbiddenState({ title }: { title: string }) {
   return (
@@ -24,28 +22,27 @@ export function ForbiddenState({ title }: { title: string }) {
 
 export function TimeoutState({ onRetry }: { onRetry: () => void }) {
   return (
-    <Result
-      status="warning"
+    <ApiErrorNotice
+      type="warning"
       title={tr("请求超时")}
-      subTitle={tr("BFF 在约定时限内未返回，可能是区域边缘节点不可达。已保留当前筛选条件，可安全重试。")}
-      extra={
-        <Button type="primary" onClick={onRetry}>
-          {tr("重试")}</Button>
-      }
+      error={new PortalTimeoutError()}
+      fallbackMessage={tr(
+        "BFF 在约定时限内未返回，可能是区域边缘节点不可达。已保留当前筛选条件，可安全重试。",
+      )}
+      onRetry={onRetry}
     />
   );
 }
 
-export function ErrorState({ onRetry }: { onRetry: () => void }) {
+export function ErrorState({ onRetry, error }: { onRetry: () => void; error?: unknown }) {
   return (
-    <Result
-      status="error"
+    <ApiErrorNotice
       title={tr("页面加载失败")}
-      subTitle={tr("BFF 返回了未预期的错误。请重试；若持续失败，请携带 traceId 联系平台管理员。")}
-      extra={
-        <Button type="primary" onClick={onRetry}>
-          {tr("重试")}</Button>
-      }
+      error={error}
+      fallbackMessage={tr(
+        "BFF 返回了未预期的错误。请重试；若持续失败，请携带 traceId 联系平台管理员。",
+      )}
+      onRetry={onRetry}
     />
   );
 }
@@ -54,7 +51,7 @@ export function EmptyState({ title, description }: { title: string; description:
   return (
     <Empty
       description={
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{title}</Typography.Text>
           <Typography.Text type="secondary">{description}</Typography.Text>
         </Space>
@@ -74,7 +71,7 @@ export function PartialFailureAlert({
     <Alert
       type="warning"
       showIcon
-      message={tr("部分区域数据加载失败")}
+      title={tr("部分区域数据加载失败")}
       description={tr("__p0__ 暂时不可达，以下仅展示已成功加载区域的数据。", { p0: failedRegions.join("、") })}
       action={
         <Button size="small" onClick={onRetry}>
@@ -96,6 +93,7 @@ interface AsyncPageProps {
   partial: boolean;
   failedRegions: string[];
   onRetry: () => void;
+  errorContent?: ReactNode;
   children: ReactNode;
 }
 
@@ -114,25 +112,36 @@ export function AsyncPage({
   partial,
   failedRegions,
   onRetry,
+  errorContent,
   children,
 }: AsyncPageProps) {
-  if (forbidden || error instanceof PortalForbiddenError) {
+  if (forbidden) {
     return <ForbiddenState title={forbiddenTitle} />;
   }
   if (loading) {
     return <PageLoading label={loadingLabel} />;
   }
-  if (error instanceof PortalTimeoutError) {
-    return <TimeoutState onRetry={onRetry} />;
-  }
   if (error) {
-    return <ErrorState onRetry={onRetry} />;
+    if (errorContent !== undefined) {
+      return (
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+          {errorContent}
+        </Space>
+      );
+    }
+    if (error instanceof PortalForbiddenError) {
+      return <ForbiddenState title={forbiddenTitle} />;
+    }
+    if (error instanceof PortalTimeoutError) {
+      return <TimeoutState onRetry={onRetry} />;
+    }
+    return <ErrorState onRetry={onRetry} error={error} />;
   }
   if (empty) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       {partial ? <PartialFailureAlert failedRegions={failedRegions} onRetry={onRetry} /> : null}
       {children}
     </Space>

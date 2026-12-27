@@ -10,8 +10,8 @@ repos:
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-yaml
-        # Helm 模板与 Compose override 含模板/自定义标签，由 helm lint 或 Compose 校验。
-        exclude: ^(deploy/helm/.*/templates/|tests/e2e/docker-compose\..*\.ya?ml$)
+        # Helm 模板、Argo 金丝雀多文档模板与 Compose override 含模板/自定义标签，由 helm lint、test_argocd 或 Compose 校验。
+        exclude: ^(deploy/helm/.*/templates/|deploy/argocd/rollout-canary-template\.yaml$|tests/e2e/docker-compose\..*\.ya?ml$)
       - id: check-json
       - id: check-toml
       - id: check-merge-conflict

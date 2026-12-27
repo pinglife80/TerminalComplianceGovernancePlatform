@@ -2,11 +2,26 @@
 
 | 项 | 内容 |
 |---|---|
+| 文档编号 | TCGP-M3-ACC-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-25 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 里程碑 | M3：多区域与自治、名单高级能力、审计归档、报表、准入联动及门户运营页面补齐 |
 | 报告性质 | **开发态验收（已收口，非生产验收）**；M3 开发态已于 2026-12-25 收口为 `dev-done`，不将开发态/替身/短时结果外推为生产验收通过；生产级数据安全、故障、灾备、性能与目标环境联调验收统一纳入 M6 生产级验收，不计入 M3 验收 |
-| 日期 | 2026-12-25（Asia/Shanghai；首次预检 2026-12-24，开发态收口更新 2026-12-25） |
 | 代码基线 | `main@2f324b0cc294c7e08d63d3c11354d2426f833a37`（PR #268/#272/#274/#276/#278/#280/#282 已合并，干净工作区 `worktree_dirty=0`，`worktree_hash=e3b0c44298fc1c14` 为空差异哈希）；M3-09 性能/混沌证据已按该基线重新运行并绑定（`hash_scope=code-paths`） |
-| 开发态验收结论 | 开发态功能、契约、迁移、前端与本地短时合成/混沌证据已聚合（M3-11 已完成；M3-01～M3-09/M3-12 开发态实现与验证落地；M3 开发态验收已收口为 `dev-done`，Issue #250～#254 按开发态关闭，改进项 Issue #269/#270/#271 已建）；**生产级/目标环境验收（真实 3 区域、1 万终端 24 小时稳态、72 小时断网现场演练、真实主备切换/对象存储/WORM、现网 NAC 与目标硬件容量）不纳入 M3 验收，统一纳入 M6 生产级验收**；本报告不胜任生产验收通过声明 |
+| 开发态验收结论 | 开发态功能、契约、迁移、前端与本地短时合成/混沌证据已聚合（M3-11 已完成；M3-01～M3-09/M3-12 开发态实现与验证落地；M3 开发态验收已收口为 `dev-done`，Issue #250～#254 按开发态关闭，改进项 Issue #269/#270/#271 已建）；**生产级/目标环境验收（真实 3 区域、1 万终端 24 小时稳态、72 小时断网现场演练、真实主备切换/对象存储/WORM、现网 NAC 与目标硬件容量）不纳入 M3 验收，统一纳入 M6 生产级验收**；本报告不胜任生产验收通过声明。2026-12-26 规划需求复审同步：M4/M5 已 dev-done，原 M3 遗留的 live NAC、WORM、名单多 KEK、报表渠道与人员只读收敛已由后续里程碑/ADR-0011/0014 对齐，迁移当前计数 24/38，V11 过渡列清理归内部持续轨道受控计划（G2-15）；历史基线结论保留 |
+| 日期说明 | 2026-12-25（Asia/Shanghai；首次预检 2026-12-24，开发态收口更新 2026-12-25） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 里程碑验收标准开发态逐项验收记录
 
@@ -24,7 +39,7 @@
 | 8 | 报表与订阅（租户/区域/规则维度、口径一致、权限分页时区脱敏、失败重试审计） | 数据面只读 RLS `GET /api/v1/reports/compliance` 与 V14 规则维度、控制面报表 BFF/同租户区域对比聚合快照/导出水印签名/订阅定时投递与指数退避重试/耗尽告警审计、V5/V6、`reports.yaml`、前端 `/reports` 页面与 axe/Playwright 回归；订阅支持 `LOG/WEBHOOK/EMAIL/IM`：WEBHOOK/IM 按系统设计 §6.5 使用 HMAC-SHA256 时间戳签名与密钥缺失 fail-closed，EMAIL 通过 SMTP（SSL/STARTTLS/NONE、AUTH LOGIN、多收件人校验、头部注入防御）发送仅含聚合指标的邮件且未配置 SMTP 时 fail-closed；新增 UC-05 独立误报标记闭环（V17 `false_positive_review`/`rule_sample`/`improvement_item` + `compliance_result` 独立误报字段、数据面 `false-positives`/`false-positive-samples`/`improvement-items` API、名单误命中动态解封并记原因、区域审计链 `false_positive.marked`、控制面 `false_positive:read/write` BFF 与审计、`contracts/openapi/false-positives.yaml`、前端 `/compliance-results` 标记弹窗与复核/样例/改进项列表、报表误报率改为「标记误报的 FAIL 数 / FAIL 总数」口径，单测/PG 集成/控制面集成/前端测试通过） | 目标环境真实 SMTP/IM 平台对接与 TLS 证书、大数据量/长周期离线预聚合与容量验证、生产签名密钥轮换、真实 IdP/生产环境现场联调 | 开发态完成 LOG/WEBHOOK/EMAIL/IM 通道与独立误报闭环；目标环境投递可达性与容量纳入 M6 生产级验收 |
 | 9 | 1 万终端稳态、3 倍突发、24 小时稳定性、故障注入与混沌达到 §10.3/§12/NFR | M3-09 短时基线 PASS（`main@2f324b0`，run `20261225145535-1933749`；10,000 终端稳态 600s + 3 倍突发 60s，13,000/13,000 事件零丢失，检测 P95 633.307ms/P99 743.765ms、处置 P95 404.815ms、成功率 1.0000、突发后排空 969ms）；四类混沌场景 PASS（run `20261225150835-2073982`：区域断网、Kafka 不可用、PostgreSQL 重启恢复、本地 WORM 故障） | 目标环境 24 小时稳态（或更长）稳定性演练；真实主备数据库自动切换、K8s 网络隔离/Chaos Mesh、真实对象存储/WORM 故障、目标硬件/网络资源基线与 10 分钟积压消化目标环境复测 | 开发态短时/替身完成；24h 与目标环境硬指标纳入 M6 生产级验收 |
 | 10 | 功能 P0 清零、无未处理高危漏洞、审计与文档齐备、完成验收报告与复盘 | 本次预检命令矩阵（§2）通过；文档/迁移/契约/Helm/前端/Go/Java/算法门禁证据齐备；本报告与改进项见 §5 | 最终 P0/安全扫描与发布制品门禁结论（镜像 Trivy 高/危门禁在发布工作流，未执行新发布）；目标环境验收正式签署；正式复盘会议与改进 Issue 建单确认 | 开发态验收完成；改进 Issue #269/#270/#271 已建；正式生产验收与项目收尾复盘纳入 M6 生产级验收 |
-| 11 | R1/M3 门户页面补齐（审批、告警、OIDC 登录/会话、策略/名单/联邦/报表/用户权限） | M3-11 已完成（`/actions`、`/alerts`、OIDC 登录/会话/刷新/登出，CSRF 与权限/脱敏/axe 回归）；M3-12 已交付 `/rules`、`/policies`（策略列表/详情、创建/编辑、启停、设备组与生效窗口绑定、只读禁用，控制面 `PolicyController` + V8 迁移 + 数据面 rulesync/检测策略热替换与覆盖）、`/lists`、`/federation`、`/autonomy`、`/reports` 页面与控制面 BFF；2026-12-24 新增用户与权限管理只读页 `/access` 与 `GET /api/v1/auth/access`（`access:read` 仅 ADMIN，IdP 组映射模式展示角色-权限矩阵与 OIDC 组映射，不提供用户 CRUD/口令存储；单测/Playwright states+axe/控制面集成与本地 Compose 冒烟通过）；`/audit` 页面补齐审计归档、区域根哈希锚点连续性、删除证明与导出面板（权限/审批编号/用途/幂等/CSRF 与 axe 回归）；`/autonomy` 页面补齐差异 CSV 导出与审计提示；2026-12-24 新增数据源与采集任务页 `/datasources`（数据源创建/连通性测试、采集任务创建/启停/立即执行/失败重试、执行记录，只读角色禁用，控制面 `IngestController` + `ingest.yaml` 契约）与配置版本页 `/configs`（类型/状态过滤、版本/校验和/发布轨迹、新建草稿、发布，只读角色禁用，控制面 `ConfigVersionController` + `configs.yaml` 契约）；设备资产页 `/devices` 新增身份治理列与合并/拆分弹窗（来源摘要、合并原因、已合并来源列表与拆分原因，只读禁用，控制面 `DeviceController` + 数据面 V22 合并历史 + `devices.yaml` 契约）以及配置快照列与弹窗（抓取/列表/比对当前/一键恢复、只读可查看不可执行，控制面 `DeviceConfigSnapshotController` + 数据面 V23 + `devices.yaml` 契约）与页头「指纹库」弹窗（准确率统计、规则新增/编辑、低置信度/误识别复核确认/纠正/忽略，只读可查看不可写，控制面 `FingerprintController` + 数据面 V24 + `fingerprints.yaml` 契约）以及「绑定历史」掩码弹窗、「IP 池」列表/创建弹窗与 `STALE/ARCHIVED` 状态（控制面 `DeviceController`/`IPPoolController` + 数据面 V25 + `devices.yaml` 契约）以及「身份冲突」待确认队列弹窗（掩码字段/来源/权重/时间/设备摘要、备注与确认/忽略，只读禁用，控制面 `IdentityConflictController` + 数据面 V26 + `devices.yaml` 契约）；控制面新增机器身份 API Key 认证（`X-Api-Key`）与管理接口（创建/列表/轮换/吊销，`auth:api_key:manage` 仅 ADMIN，V7 迁移，哈希存储、角色 scope、180 天强制轮换、默认 mTLS fail-closed） | 采用 IdP 组映射替代方案的正式豁免已记录于 ADR-0011；平台内人员 CRUD（如需要）与目标环境 OIDC IdP/mTLS 现场联调归 M4 专项 | 开发态完成（IdP 只读映射、策略页面/链路与机器 API Key 管理/认证，正式豁免 ADR-0011）；目标环境 OIDC/mTLS 现场联调纳入 M6 生产级验收 |
+| 11 | R1/M3 门户页面补齐（审批、告警、OIDC 登录/会话、策略/名单/联邦/报表/用户权限） | M3-11 已完成（`/actions`、`/alerts`、OIDC 登录/会话/刷新/登出，CSRF 与权限/脱敏/axe 回归）；M3-12 已交付 `/rules`、`/policies`（策略列表/详情、创建/编辑、启停、设备组与生效窗口绑定、只读禁用，控制面 `PolicyController` + V8 迁移 + 数据面 rulesync/检测策略热替换与覆盖）、`/lists`、`/federation`、`/autonomy`、`/reports` 页面与控制面 BFF；2026-12-24 新增用户与权限管理只读页 `/access` 与 `GET /api/v1/auth/access`（`access:read` 仅 ADMIN，IdP 组映射模式展示角色-权限矩阵与 OIDC 组映射，不提供用户 CRUD/口令存储；单测/Playwright states+axe/控制面集成与本地 Compose 冒烟通过）；`/audit` 页面补齐审计归档、区域根哈希锚点连续性、删除证明与导出面板（权限/审批编号/用途/幂等/CSRF 与 axe 回归）；`/autonomy` 页面补齐差异 CSV 导出与审计提示；2026-12-24 新增数据源与采集任务页 `/datasources`（数据源创建/连通性测试、采集任务创建/启停/立即执行/失败重试、执行记录，只读角色禁用，控制面 `IngestController` + `ingest.yaml` 契约）与配置版本页 `/configs`（类型/状态过滤、版本/校验和/发布轨迹、新建草稿、发布，只读角色禁用，控制面 `ConfigVersionController` + `configs.yaml` 契约）；设备资产页 `/devices` 新增身份治理列与合并/拆分弹窗（来源摘要、合并原因、已合并来源列表与拆分原因，只读禁用，控制面 `DeviceController` + 数据面 V22 合并历史 + `devices.yaml` 契约）以及配置快照列与弹窗（抓取/列表/比对当前/一键恢复、只读可查看不可执行，控制面 `DeviceConfigSnapshotController` + 数据面 V23 + `devices.yaml` 契约）与页头「指纹库」弹窗（准确率统计、规则新增/编辑、低置信度/误识别复核确认/纠正/忽略，只读可查看不可写，控制面 `FingerprintController` + 数据面 V24 + `fingerprints.yaml` 契约）以及「绑定历史」掩码弹窗、「IP 池」列表/创建弹窗与 `STALE/ARCHIVED` 状态（控制面 `DeviceController`/`IPPoolController` + 数据面 V25 + `devices.yaml` 契约）以及「身份冲突」待确认队列弹窗（掩码字段/来源/权重/时间/设备摘要、备注与确认/忽略，只读禁用，控制面 `IdentityConflictController` + 数据面 V26 + `devices.yaml` 契约）；控制面新增机器身份 API Key 认证（`X-Api-Key`）与管理接口（创建/列表/轮换/吊销，`auth:api_key:manage` 仅 ADMIN，V7 迁移，哈希存储、角色 scope、180 天强制轮换、默认 mTLS fail-closed） | 采用 IdP 组映射替代方案的正式豁免已记录于 ADR-0011；人员 CRUD 已按 ADR-0011/ADR-0014 收敛为不在平台内提供（受控偏差）；目标环境 OIDC IdP/mTLS 现场联调归 M6 生产级验收 | 开发态完成（IdP 只读映射、策略页面/链路与机器 API Key 管理/认证，正式豁免 ADR-0011）；目标环境 OIDC/mTLS 现场联调纳入 M6 生产级验收 |
 
 ## 2. 当前基线命令矩阵与证据（开发态）
 
@@ -185,7 +200,7 @@ M3-09 混沌演练四类场景结论（`main@2f324b0`，run `20261225150835-2073
 | 真实对象存储/WORM | 存储桶、Object Lock/保留策略、凭证（Secret） | 基于已实现的 `AUDIT_ARCHIVE_STORE=s3` S3 Object Lock/WORM 适配器（SigV4/条件写入/Object Lock 头/幂等与冲突拒绝/GOVERNANCE|COMPLIANCE）接入目标 WORM 桶并执行归档/校验/锚定/删除审批与恢复演练 | 保留 1/3 年可配、校验/锚定连续、不可篡改与删除审批证明完整 | 适配器已实现（开发态 fake S3 单测通过）；目标桶/策略/凭证联调待目标环境 |
 | 现网 NAC/RADIUS/DHCP/802.1X | 实验网段、账号（Secret）、变更窗口与回滚方案 | 基于已实现的 `ADMISSION_MODE=live`（RFC 5176 CoA 外部目标 + HMAC 签名外部 DHCP 网关强制/回读）与模拟器基线完成真实设备联调与回读/补偿 | 准入事件、CoA/Disconnect、DHCP 强制与隔离 VLAN 恢复回读通过且审计完整 | 外部目标模式已实现（开发态单测通过）；现网设备/网关兼容性与回读待目标环境 |
 | 安全与发布门禁 | 目标制品 SHA、Trivy/发布工作流、依赖审计 | 执行 `make release-check TAG=...`、镜像扫描与发布审批；记录 run URL/审批人/时间 | 无未处理高/危漏洞；SBOM/签名/digest 与审批证据齐备 | 待正式发布/验收执行 |
-| 用户/权限管理页面 | 控制面用户与权限 API 或 IdP 组映射豁免评审结论 | 补后端 API/页面并完成权限/脱敏/axe/Playwright 回归；或记录正式豁免 | 满足 M3-12 与 FR-POR-01；不得以页面占位替代 | 已按 IdP 组映射交付只读 `/access` 与 `GET /api/v1/auth/access`，正式豁免见 ADR-0011；机器 API Key 已实现控制面认证与管理 API（V7 迁移、哈希存储、轮换/吊销、scope、默认 mTLS），目标环境 mTLS 现场联调与如需要的人员 CRUD 归 M4 专项 |
+| 用户/权限管理页面 | 控制面用户与权限 API 或 IdP 组映射豁免评审结论 | 补后端 API/页面并完成权限/脱敏/axe/Playwright 回归；或记录正式豁免 | 满足 M3-12 与 FR-POR-01；不得以页面占位替代 | 已按 IdP 组映射交付只读 `/access` 与 `GET /api/v1/auth/access`，正式豁免见 ADR-0011；人员 CRUD 已按 ADR-0011/ADR-0014 收敛为不在平台内提供（受控偏差）；机器 API Key 已实现控制面认证与管理 API（V7 迁移、哈希存储、轮换/吊销、scope、默认 mTLS），目标环境 mTLS 现场联调归 M6 生产级验收 |
 
 ### 4.1 M6 生产级验收承接收尾清单（#254 开发态验收移交，由 M6 逐项勾选）
 
@@ -210,7 +225,7 @@ M3-09 混沌演练四类场景结论（`main@2f324b0`，run `20261225150835-2073
 - [ ] M3 开发态报告已确认（2026-12-25，见 [m3-acceptance.md](m3-acceptance.md)）、改进 Issue #269/#270/#271 已建；M6 生产级验收依据与目标环境原始证据未完项归档、复盘会议纪要仍待 M6 补充
 - [ ] M4/M5 支持矩阵、M4 开发态容量模型（10 万终端 / 50,000 EPS）与 M6 目标硬件/网络口径确认
 - [ ] M6-01 输入清单（目标形态与主机/集群、企业 IdP/KMS/APM、HA/备份恢复、SLO、单区域试点上线 Go/No-Go 窗口、逐环境风险接受）确认
-- [ ] M4-01～M4-07、M4-09 详细 Issue 拆分与 `milestone-4-issues.md` 升级为可执行规划稿；M5 详细 Issue 拆分（[milestone-5-issues.md](milestone-5-issues.md)）与 M6 详细 Issue/验收命令冻结（见 M6 §4）
+- [x] M4-01～M4-07、M4-09 详细 Issue 拆分与 `milestone-4-issues.md` 升级为可执行规划稿；M5 详细 Issue 拆分（[milestone-5-issues.md](milestone-5-issues.md)）（历史状态：M4/M5 已于 2026-12-25 开发态收口，见 [m4-acceptance.md](m4-acceptance.md)、[m5-acceptance.md](m5-acceptance.md)）；M6 详细 Issue/验收命令冻结（见 M6 §4，仍待外部输入就绪）
 
 ## 5. 复盘与改进项（1–3 条）
 
@@ -218,14 +233,14 @@ M3-09 混沌演练四类场景结论（`main@2f324b0`，run `20261225150835-2073
 
 1. **Syslog UDP 突发可靠性（已整改，持续跟踪目标硬件参数）**：M3-09 60 秒 50 EPS 突发暴露同步处理偶尔阻塞导致内核接收队列溢出。已解耦读取与处理并加入有界队列/读取缓冲与并发回归测试；2026-12-24 进一步在 `GET /api/v1/ingest/stats` 暴露 `syslog_enqueued/processed/dropped/queue_depth/queue_peak/queue_capacity`，队列深度 ≥ 容量 3/4 时按 5 秒限频触发 `SYSLOG_QUEUE_PRESSURE` 告警（不含原始报文），并通过采集/统计单测回归；目标硬件压测需复核队列容量与告警阈值（收尾 Issue #269）。
 2. **数据库恢复后控制面连接池与嵌套超时（已整改，目标环境复验）**：PostgreSQL 重启后控制面连接池恢复存在瞬时窗口，且控制面调用数据面（3s）与数据面回报控制面（3s）嵌套超时相等，可能在上报锚点恢复时产生 504/503 竞态。2026-12-24 已整改：控制面归档运行/校验改用独立长超时客户端（`app.data-plane.long-read-timeout-ms`，默认 30s），连接池增加 `validation-timeout: 1000ms`（< connection-timeout 3000ms）限制坏连接校验阻塞；演练保留控制面数据库读写恢复断言并清理跨轮 WORM/缓冲状态；目标环境仍需验证真实主备切换/连接池恢复参数并纳入运行手册值守项（收尾 Issue #270）。
-3. **收尾前置项与范围冻结**：用户/权限管理页面已以 IdP 组映射只读模式交付（`/access` 与 `GET /api/v1/auth/access`，无用户 CRUD/口令存储），正式豁免已记录于 [ADR-0011](adr/0011-user-management-idp-exemption.md)，机器 API Key 已补齐控制面认证与管理接口（哈希存储、轮换/吊销、scope、180 天过期、默认 mTLS）并纳入本轮开发态验证，目标环境 mTLS 证书透传与如需要的人员 CRUD API 归 M4 专项；规则下发执行链路、S3 Object Lock/WORM 适配器、报表订阅 WEBHOOK/IM/EMAIL 通道、告警 EMAIL/SMS/IM 通道、准入 live 外部目标模式与名单 LRU/Redis 失效事件已补齐代码与开发态验证，但真实对象存储/WORM 桶策略、现网 NAC/DHCP 网关兼容性与回读、目标通知渠道与目标环境 24h/72h 窗口均需明确 owner/输入/时间窗并在 M6 统一验收前逐项关闭；避免将进程内 Store、本地 WORM 替身、fake S3 或短时本地基线误写为生产完成。M6 生产级验收检查清单与 M4 启动前冻结输入已建立于本文 §4.1（外部 owner、输入与环境窗口仍待确认后逐项勾选；收尾 Issue #271）。
+3. **收尾前置项与范围冻结**：用户/权限管理页面已以 IdP 组映射只读模式交付（`/access` 与 `GET /api/v1/auth/access`，无用户 CRUD/口令存储），正式豁免已记录于 [ADR-0011](adr/0011-user-management-idp-exemption.md) 与 [ADR-0014](adr/0014-builtin-roles-idp-mapping.md)（人员 CRUD 收敛为不在平台内提供，不再作为 M4 排期项），机器 API Key 已补齐控制面认证与管理接口（哈希存储、轮换/吊销、scope、180 天过期、默认 mTLS）并纳入本轮开发态验证，目标环境 mTLS 证书透传归 M6 生产级验收；规则下发执行链路、S3 Object Lock/WORM 适配器、报表订阅 WEBHOOK/IM/EMAIL 通道、告警 EMAIL/SMS/IM 通道、准入 live 外部目标模式与名单 LRU/Redis 失效事件已补齐代码与开发态验证，但真实对象存储/WORM 桶策略、现网 NAC/DHCP 网关兼容性与回读、目标通知渠道与目标环境 24h/72h 窗口均需明确 owner/输入/时间窗并在 M6 统一验收前逐项关闭；避免将进程内 Store、本地 WORM 替身、fake S3 或短时本地基线误写为生产完成。M6 生产级验收检查清单已建立于本文 §4.1（外部 owner、输入与环境窗口仍待确认后逐项勾选；收尾 Issue #271）。
 
-## 6. 向 M4 详细规划冻结的输入
+## 6. 向 M4 详细规划冻结的输入（历史章节：M4/M5 已 dev-done，以下输入作为 M6 目标环境验收与持续改进背景保留）
 
 - **容量输入**：本地 8 vCPU 单机 10,000 终端稳态 + 3 倍突发短时基线中，Kafka（约 1.97 核/591 MiB）、PostgreSQL（约 1.08 核/255 MiB）与控制面（约 1.07 核/370 MiB）为主要资源消耗，突发检测 P95 余量约 9.3s；M4 10 万终端与目标环境容量模型需在目标硬件压测校正，不直接线性外推。
 - **可靠性与演练输入**：M3-09 四类混沌场景与 Syslog 突发整改已形成可重复脚本/断言；目标环境需补齐真实主备切换、K8s 网络隔离、真实 WORM 与 24h/72h 窗口。
-- **产品与运营输入**：报表通知渠道、生产环境误报闭环外部系统对接（样例库/改进项工单同步）、用户/权限管理人员 CRUD（如需要；只读组映射豁免、策略治理与机器 API Key 已实现）、门户品牌/国际化/实时推送等归 M4 规划；M3 不再扩张范围。
-- **安全与发布输入**：发布工作流 Trivy 高/危门禁与 SBOM/签名流程保持；M4 规划前需在正式制品上留存扫描与审批证据。
+- **产品与运营输入（历史）**：报表通知渠道、生产环境误报闭环外部系统对接（样例库/改进项工单同步）与门户品牌/国际化/实时推送已随 M4/M5 开发态实现；用户/权限管理人员 CRUD 已按 ADR-0011/ADR-0014 收敛为不在平台内提供（受控偏差）；目标环境外部通道、真实 WORM/现网 NAC 与生产误报运营归 M6。
+- **安全与发布输入**：发布工作流 Trivy 高/危门禁、SBOM/签名/digest、prod 审批与 `vulnerability-sla` 7 天高危阻断已实现并在 v0.9.0/v0.10.0 执行；目标最终发布版本与目标环境一致性复核归 M6-09。
 - **默认约束**：性能/安全/数据主权门槛不因开发态结果降低；任何豁免须正式评审并记录 ADR/Issue。
 
 ## 7. 文档与残余风险

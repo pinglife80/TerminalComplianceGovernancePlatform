@@ -58,7 +58,7 @@ const CHANNEL_OPTIONS = localized([
 ]);
 
 const SUBSCRIPTION_STATUS_COLORS: Record<string, string> = {
-  SUCCEEDED: "green",
+  SUCCEEDED: "success",
   RUNNING: "blue",
   RETRYING: "orange",
   FAILED: "red",
@@ -520,7 +520,7 @@ export default function ReportsPage() {
       title: tr("订阅名称"),
       width: 160,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text strong>{record.name}</Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {record.subscriptionId}
@@ -539,7 +539,7 @@ export default function ReportsPage() {
       title: tr("通道 / 规则"),
       width: 170,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>{record.channel}</span>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {record.ruleId ? tr("规则 __p0__", { p0: record.ruleId }) : tr("全部规则")}
@@ -552,7 +552,7 @@ export default function ReportsPage() {
       title: tr("状态"),
       width: 110,
       render: (record) => (
-        <Tag color={record.enabled ? "green" : "default"}>{record.enabled ? tr("启用") : tr("停用")}</Tag>
+        <Tag color={record.enabled ? "success" : "default"}>{record.enabled ? tr("启用") : tr("停用")}</Tag>
       ),
     },
     {
@@ -566,7 +566,7 @@ export default function ReportsPage() {
       title: tr("最近投递"),
       width: 190,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>{record.lastRunAt ? formatDateTime(record.lastRunAt) : "—"}</span>
           {record.lastRunStatus ? (
             <Tag color={SUBSCRIPTION_STATUS_COLORS[record.lastRunStatus] ?? "default"}>
@@ -669,7 +669,7 @@ export default function ReportsPage() {
   const runs = runsQuery.data?.items ?? [];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.reports"
         description={tr("按租户/区域/规则维度出具合规率、覆盖率、处置率与误报率，支持同租户区域对比聚合与定时订阅投递。当前数据范围：__p0__ / __p1__。", { p0: tenant.name, p1: region.name })}
@@ -687,9 +687,9 @@ export default function ReportsPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("报表口径与边界")}
+        title={tr("报表口径与边界")}
         description={
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>
               {tr("报表仅返回聚合指标与规则维度，不包含设备、IP、MAC、主机名等明细；误报率为独立误报标记口径 （被标记为误报的 FAIL 结果数 / FAIL 结果总数）。查询、导出与订阅投递均写入控制面审计；区域聚合在只读事务内按 RLS 执行。")}</span>
             <Link to="/audit?action=report.compliance.query">{tr("查看报表查询审计")}</Link>
@@ -701,7 +701,7 @@ export default function ReportsPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("当前角色无报表读取权限")}
+          title={tr("当前角色无报表读取权限")}
           description={tr("查询报表需要 report:read 权限。")}
         />
       ) : null}
@@ -710,9 +710,9 @@ export default function ReportsPage() {
         <Alert
           type="error"
           showIcon
-          message={failure.title}
+          title={failure.title}
           description={
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{failure.description}</span>
               {failure.auditLink ? (
                 <Link to={failure.auditLink}>{tr("查看访问拒绝审计")}</Link>
@@ -727,7 +727,7 @@ export default function ReportsPage() {
           type="success"
           showIcon
           closable
-          message={tr("最近一次报表操作")}
+          title={tr("最近一次报表操作")}
           description={notice}
           onClose={() => setNotice(null)}
         />
@@ -735,7 +735,7 @@ export default function ReportsPage() {
 
       <Card size="small" title={tr("查询条件")}>
         <Space wrap size={12}>
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>{tr("起始时间（RFC3339，可选）")}</span>
             <Input
               aria-label={tr("报表起始时间")}
@@ -745,7 +745,7 @@ export default function ReportsPage() {
               style={{ width: 220 }}
             />
           </Space>
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>{tr("结束时间（RFC3339，可选）")}</span>
             <Input
               aria-label={tr("报表结束时间")}
@@ -755,7 +755,7 @@ export default function ReportsPage() {
               style={{ width: 220 }}
             />
           </Space>
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>{tr("展示时区（IANA）")}</span>
             <Input
               aria-label={tr("报表时区")}
@@ -766,7 +766,7 @@ export default function ReportsPage() {
               maxLength={64}
             />
           </Space>
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>{tr("规则 ID（可选）")}</span>
             <Input
               aria-label={tr("报表规则 ID")}
@@ -777,7 +777,7 @@ export default function ReportsPage() {
               maxLength={128}
             />
           </Space>
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>{tr("每页规则行数")}</span>
             <FilterSelect
               ariaLabel={tr("每页规则行数")}
@@ -792,7 +792,7 @@ export default function ReportsPage() {
               width={110}
             />
           </Space>
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>&nbsp;</span>
             <Button
               type="primary"
@@ -806,15 +806,15 @@ export default function ReportsPage() {
       </Card>
 
       {report ? (
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Alert
             type="success"
             showIcon
-            message={tr("仅返回聚合指标")}
+            title={tr("仅返回聚合指标")}
             description={tr("租户 __p0__ / 区域 __p1__；时区 __p2__；本地时间窗口 __p3__ 至 __p4__；生成时间 __p5__。", { p0: report.tenantId, p1: regionName(report.regionId), p2: report.timezone, p3: report.fromLocal, p4: report.toLocal, p5: formatDateTime(report.generatedAt) })}
           />
           <Card size="small" title={tr("汇总指标")}>
-            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} bordered>
+            <Descriptions size="small" column={4} bordered>
               <Descriptions.Item label={tr("合规率")}>
                 {formatRate(report.summary.complianceRate)}
               </Descriptions.Item>
@@ -849,7 +849,7 @@ export default function ReportsPage() {
                 {formatDateTime(report.from)} — {formatDateTime(report.to)}
               </Descriptions.Item>
             </Descriptions>
-            <Space direction="vertical" size={2} style={{ marginTop: 12 }}>
+            <Space orientation="vertical" size={2} style={{ marginTop: 12 }}>
               {Object.entries(report.metricDefinitions).map(([key, definition]) => (
                 <Typography.Text key={key} type="secondary">
                   {tr("口径 ")}{key}：{definition}
@@ -889,7 +889,7 @@ export default function ReportsPage() {
             {tr("刷新区域对比")}</Button>
         }
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           <Typography.Text type="secondary">
             {tr("对比数据来自同租户各区域的聚合快照，仅含指标不含明细；非 ADMIN 仅可见当前会话区域，ADMIN 可见同租户其他区域聚合快照。")}</Typography.Text>
           {comparison ? (
@@ -919,17 +919,17 @@ export default function ReportsPage() {
         size="small"
         title={tr("报表导出（审批、用途、水印与签名）")}
       >
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           {!canExport ? (
             <Alert
               type="warning"
               showIcon
-              message={tr("当前角色无报表导出权限")}
+              title={tr("当前角色无报表导出权限")}
               description={tr("报表导出需要 report:export 权限（对应 AUDITOR 或 ADMIN 角色）。")}
             />
           ) : null}
           <Space wrap size={12}>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("审批编号")}</span>
               <Input
                 aria-label={tr("导出审批编号")}
@@ -941,7 +941,7 @@ export default function ReportsPage() {
                 disabled={!canExport}
               />
             </Space>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>{tr("导出用途")}</span>
               <Input
                 aria-label={tr("导出用途")}
@@ -953,7 +953,7 @@ export default function ReportsPage() {
                 disabled={!canExport}
               />
             </Space>
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <span>&nbsp;</span>
               <Button
                 disabled={!canExport}
@@ -967,9 +967,9 @@ export default function ReportsPage() {
             <Alert
               type="success"
               showIcon
-              message={tr("报表导出成功")}
+              title={tr("报表导出成功")}
               description={
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <span>
                     exportId：{exported.exportId}{tr("；审批编号：")}{exported.approvalId}{tr("；用途：")}{exported.purpose}{tr("；导出人：")}{exported.exportedBy}
                   </span>
@@ -988,19 +988,19 @@ export default function ReportsPage() {
       </Card>
 
       <Card size="small" title={tr("报表订阅与定时投递")}>
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           {!canWrite ? (
             <Alert
               type="warning"
               showIcon
-              message={tr("当前角色只读")}
+              title={tr("当前角色只读")}
               description={tr("创建/编辑订阅、启停与手动投递需要 report:write 权限（对应 OPERATOR 或 ADMIN 角色）。")}
             />
           ) : null}
 
           <Card size="small" type="inner" title={editingId ? tr("编辑订阅") : tr("新建订阅")}>
             <Space wrap size={12}>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("订阅名称")}</span>
                 <Input
                   aria-label={tr("订阅名称")}
@@ -1012,7 +1012,7 @@ export default function ReportsPage() {
                   disabled={!canWrite}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("调度周期")}</span>
                 <FilterSelect
                   ariaLabel={tr("调度周期")}
@@ -1023,7 +1023,7 @@ export default function ReportsPage() {
                   width={180}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("时区（IANA）")}</span>
                 <Input
                   aria-label={tr("订阅时区")}
@@ -1035,7 +1035,7 @@ export default function ReportsPage() {
                   disabled={!canWrite}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("规则 ID（可选）")}</span>
                 <Input
                   aria-label={tr("订阅规则 ID")}
@@ -1047,7 +1047,7 @@ export default function ReportsPage() {
                   disabled={!canWrite}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("投递通道")}</span>
                 <FilterSelect
                   ariaLabel={tr("投递通道")}
@@ -1058,7 +1058,7 @@ export default function ReportsPage() {
                   width={220}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>
                   {subChannel === "EMAIL"
                     ? tr("邮箱收件人（EMAIL 必填，逗号分隔）")
@@ -1088,7 +1088,7 @@ export default function ReportsPage() {
                   disabled={!canWrite || subChannel === "LOG"}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("启用状态")}</span>
                 <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                   <input
@@ -1126,8 +1126,8 @@ export default function ReportsPage() {
             empty={!subscriptionsQuery.isLoading && subscriptions.length === 0}
             emptyTitle={tr("当前数据范围暂无报表订阅")}
             emptyDescription={tr("点击上方“创建订阅”配置定时投递聚合报表。")}
-            partial={false}
-            failedRegions={[]}
+            partial={Boolean((subscriptionsQuery.data as { partial?: boolean } | undefined)?.partial)}
+            failedRegions={((subscriptionsQuery.data as { failedRegions?: string[] } | undefined)?.failedRegions) ?? []}
             onRetry={() => void subscriptionsQuery.refetch()}
           >
             <DataTable<ReportSubscription>
@@ -1164,7 +1164,7 @@ export default function ReportsPage() {
                 <Alert
                   type="error"
                   showIcon
-                  message={tr("投递运行记录加载失败")}
+                  title={tr("投递运行记录加载失败")}
                   description={reportFailure(runsQuery.error).description}
                 />
               ) : (

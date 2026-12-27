@@ -1,0 +1,38 @@
+{
+  "id": "R-PORT-001",
+  "name": "终端访问高危明文管理端口",
+  "version": 1,
+  "dslVersion": 1,
+  "scope": {
+    "tenant": "*",
+    "region": "*",
+    "deviceGroup": "office"
+  },
+  "when": {
+    "all": [
+      {
+        "field": "event.dst_port",
+        "op": "in",
+        "value": [21, 23, 3389]
+      },
+      {
+        "field": "device.type",
+        "op": "ne",
+        "value": "server"
+      }
+    ]
+  },
+  "risk": "HIGH",
+  "action": {
+    "type": "PORT_ISOLATE",
+    "target": "switch-port",
+    "requireApproval": true
+  },
+  "window": {
+    "cooldown": "10m",
+    "effective": {
+      "from": "2026-01-01T00:00:00Z",
+      "to": "2027-12-31T23:59:59Z"
+    }
+  }
+}

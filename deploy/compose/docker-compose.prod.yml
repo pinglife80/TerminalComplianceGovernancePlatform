@@ -169,6 +169,12 @@ services:
       - ./prod/control-plane-entrypoint.sh:/scripts/entrypoint.sh:ro
     entrypoint: ["/bin/sh", "/scripts/entrypoint.sh"]
     command: ["java", "-jar", "/app/app.jar"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && grep -q \"\\\"status\\\":\\\"UP\\\"\" <&3'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     deploy:
       resources:
         limits:
@@ -220,7 +226,7 @@ services:
     restart: unless-stopped
     depends_on:
       control-plane:
-        condition: service_started
+        condition: service_healthy
     environment:
       CONTROL_PLANE_URL: http://control-plane:8080
     healthcheck:

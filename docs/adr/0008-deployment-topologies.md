@@ -2,12 +2,25 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | accepted（2026-12-23 确认） |
-| 日期 | 2026-12-23 |
+| 文档编号 | ADR-0008 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 系统设计方案 V1.4 第 12 章；ADR-0005、ADR-0007 |
+| 归口人 | 架构组 |
+| 作者 | 架构组 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-23 |
+| 关联文档 | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179) |
 | 决策者 | 项目负责人 |
 | 关联 Issue | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179) |
-| 适用基线 | 系统设计方案 V1.4 第 12 章；ADR-0005、ADR-0007 |
 | 修订记录 | 2026-12-23：[ADR-0009](0009-compose-single-host.md) 新增 Compose 单机受限部署形态 D；[ADR-0010](0010-minimal-production-modes.md) 定义 Compose D 与 K3s 单节点 E 为最小规模生产形态并明确逐环境风险接受标准；同日按 M2 重新基线，D/E 明确为单区域试点默认最小规模生产形态，原 M2-01/03/05/07/08 的目标生产环境部署与验证迁移至 M6，M2 仅验证本地/标准组件可复现的部署配置与代码路径 |
+| 状态说明 | accepted（2026-12-23 确认） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 背景
 

@@ -7,6 +7,8 @@ import com.tcgp.controlplane.compliance.ComplianceModels.RuleTemplate;
 import com.tcgp.controlplane.compliance.ComplianceModels.Standard;
 import com.tcgp.controlplane.rule.RuleDslValidator;
 import com.tcgp.controlplane.rule.RuleValidationError;
+import com.tcgp.controlplane.security.Role;
+import com.tcgp.controlplane.security.TenantContext;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,12 +66,18 @@ class ComplianceSeedTest {
 
     @Test
     void everySeedTemplateRendersWithDefaultsAndPassesRuleDslValidation() {
-        RuleDslValidator validator = new RuleDslValidator((tenantId, name) -> Optional.empty());
+        RuleDslValidator validator = new RuleDslValidator((context, name) -> Optional.empty());
         TemplateRenderer renderer = new TemplateRenderer(MAPPER);
         UUID tenantId = UUID.fromString("11111111-1111-4111-8111-111111111111");
+        TenantContext context = new TenantContext(
+                tenantId,
+                UUID.fromString("22222222-2222-4222-8222-222222222222"),
+                "compliance-seed",
+                Set.of(Role.ADMIN),
+                "compliance-seed-test");
         for (RuleTemplate template : ComplianceSeed.templates()) {
             JsonNode rendered = renderer.render(template, Map.of());
-            List<RuleValidationError> errors = validator.validate(tenantId, rendered);
+            List<RuleValidationError> errors = validator.validate(context, rendered);
             assertThat(errors)
                     .as("模板 %s/%s 渲染后的规则 DSL 必须通过校验", template.standardCode(), template.templateKey())
                     .isEmpty();

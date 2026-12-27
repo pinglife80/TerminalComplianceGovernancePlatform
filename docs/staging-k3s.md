@@ -3,6 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-STG-K3S-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 验证日期 | M1：2026-12-22；M2-01 当前基线复验：2026-12-23；M5-02 当前基线复验（#318）：2026-12-25；v0.9.0 开发态收尾复验（#338）：2026-12-26（Asia/Shanghai） |
 | 代码验证基线 | M1：`main@1787fb2691169465b870bbc0251f6bc267f24f6d`；M2-01 复验：`main@454b479e97a4627e8601df194c6de761319dcac5`（PR #233，含 staging 发现缺陷 #232 修复）；M5-02 复验：`main@6e3ca369373916490f1367f9a2d6bb7d452e5492`（详见 §11、§12）；v0.9.0 复验：`main@8a2c383`（详见 §13） |
 | 代码基线 CI | M1：main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892)；M2-01：#233 CI run [51258567384](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51258567384) 全绿；v0.9.0 Release 流水线 run [51898805896](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51898805896) 全绿 |
@@ -10,6 +18,12 @@
 | 集群 | k3d v5.9.0 创建 `tcgp-staging` 集群；K3s `v1.35.5+k3s1`，1 个 server 节点、0 个 agent；kubectl v1.38.0；Helm v3.16.4；宿主机 Linux 6.8.0 x86_64、8 vCPU、30 GiB |
 | 部署入口 | `scripts/release/deploy-staging.sh`（三角色 Helm release、不可变 digest、迁移 hook、四类真实 staging smoke） |
 | 结论 | 本地单节点 K3s staging 部署、迁移、服务发现、NetworkPolicy、四类 smoke、重复迁移与生产 profile 前端 HPA/PDB/拓扑配置均验证通过；M2-01 与 M5-02（#318）在当前基线的复验见 §11、§12；v0.9.0 开发态收尾复验见 §13（`main@8a2c383`，控制面 23 / 数据面 38 迁移与四类 smoke PASS）；单节点等环境限制见 §8 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 环境准备与集群拓扑
 

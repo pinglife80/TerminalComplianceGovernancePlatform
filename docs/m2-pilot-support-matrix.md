@@ -3,12 +3,20 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-SCOPE-001 |
-| 版本 | V1.22 |
-| 状态 | M2 冻结/验收基线（V1.22 同步本地 Compose 显式 dev 认证构建开关口径，不改变 M2 验收结论；最终验收结论见 [m2-acceptance.md](m2-acceptance.md)） |
+| 版本 | V1.23 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#184](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/184)（M2-08）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 关联 Issue | [#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)（M2-04）、[#184](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/184)（M2-08）、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)（M2 跟踪） |
 | 事实基线 | M2 代码验证基线 `main@a94ea85`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`）；M1 历史证据基线 `main@1787fb2` |
 | 适用阶段 | M2：R1 功能完备与生产级代码路径就绪（2026-12-23 验收通过并归档；目标生产环境验证归 M6） |
 | 参考基线 | [roadmap.md](roadmap.md) §5.2；[milestone-2-issues.md](milestone-2-issues.md) M2-04/M2-08；[m2-acceptance.md](m2-acceptance.md)；系统设计 V1.4 §3、§5、§12、§15；[final-acceptance.md](final-acceptance.md) |
+| 版本说明 | V1.23（2026-12-26 规划需求复审：保留 M2 历史基线并注明后续 M3/M4/M5 已补齐项；V1.22 同步本地 Compose 显式 dev 认证构建开关口径） |
+| 状态说明 | M2 历史冻结/验收基线（表中“未支持/部分支持”表示 M2 当时状态，后续协议、质量分、名单、灰度、快照、审计导出、WORM、报表、页面、实时推送/双语等已由 M3/M4/M5 开发态补齐；当前结论以系统设计 §15 与 m5-acceptance/m5-traceability 及 2026-12-26 复审整改为准；最终验收结论见 [m2-acceptance.md](m2-acceptance.md)） |
 
 ## 1. 目的与口径
 
@@ -149,7 +157,7 @@
 | GAP-M2-04-03 | 告警生命周期状态机与通知闭环 | FR-ALT-01/02 | 告警不可完整确认、升级、关闭，外部通道未闭环 | 已关闭：[#190](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/190)（#204/#205），见 V10 迁移、[runbook.md](runbook.md) 告警配置与主链 E2E；外部通道 M2-03 |
 | GAP-M2-04-04 | 试点接入字段字典与脱敏样例回归 | FR-NRM-01/04、FR-ING-01 | 真实试点报文字段差异可能导致解析失败或口径漂移 | 已关闭：[#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191)，见 [m2-pilot-ingest-field-dictionary.md](m2-pilot-ingest-field-dictionary.md) |
 
-M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码路径）、M2-01/05/07（本地配置、备份脚本、容量回归）与 M2-06（供应链）由独立工作包承接，不在本表重复建 Issue；目标环境现场接入、HA/灾备、容量/SLO 与试点上线验证由 [M6](milestone-4-issues.md) 承接。
+M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码路径）、M2-01/05/07（本地配置、备份脚本、容量回归）与 M2-06（供应链）由独立工作包承接，不在本表重复建 Issue；目标环境现场接入、HA/灾备、容量/SLO 与试点上线验证由 [M6](milestone-6-issues.md) 承接。
 
 > 门户前端缺口说明（V1.20）：动作审批、告警中心/生命周期、OIDC 登录/会话页面以及 M3 治理运营页面为 M2 收口后识别的 R1/M3 门户缺口，不属于 M2-04 的 P0 缺口、未计入 M2 完成范围；已纳入 [milestone-3-issues.md](milestone-3-issues.md) V1.2 的 M3-11（[#242](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/242)）/M3-12（[#243](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/243)）Issue 提案，门户定制/实时推送/国际化仍归 M4-05。
 
@@ -175,28 +183,29 @@ M2-02（真实身份/KMS 本地适配）、M2-03（可观测/告警本地代码�
 
 ## 7. 修订记录
 
-| 版本 | 日期 | 说明 |
-|---|---|---|
-| V1.0 | 2026-12-22 | 首次冻结 M2 单区域试点范围、R1 支持矩阵、P0 缺口与承接 Issue（#188～#191） |
-| V1.1 | 2026-12-22 | #191 字段字典与合成样例回归完成，更新 Syslog/HTTP Pull 字段字典状态并关闭 GAP-M2-04-04 |
-| V1.2 | 2026-12-22 | #188 Syslog TLS 与 HTTP Pull TLS/mTLS 实现并测试通过，更新支持矩阵并关闭 GAP-M2-04-01 |
-| V1.3 | 2026-12-22 | #199 规则动作/审批要求传递到检测结果与契约，更新高风险审批状态；#189 执行闭环继续开放 |
-| V1.4 | 2026-12-22 | #201/#202 完成动作审批状态机、双人复核/单人替代声明、审批 API、生效窗口与自动到期、审计与主链 E2E；冻结试点“默认关闭未经审批自动阻断”口径并关闭 GAP-M2-04-02 |
-| V1.5 | 2026-12-22 | #204/#205 完成告警状态机、去重聚合、自动升级、通知重试/降级/失败告警、查询与处理 API、审计与主链 E2E；关闭 GAP-M2-04-03，外部通知通道验证留 M2-03 |
-| V1.6 | 2026-12-22 | #207/#208 完成 M2-02 本地 OIDC 技术准备（PKCE、JWKS 校验/轮换、组映射/最小权限/ADMIN 独占/MFA 声明拒绝、会话 Cookie/CSRF/登出/刷新轮换与租户区域校验）并经本地标准 OIDC 测试 IdP 验证；真实 IdP/AD、break-glass 与外部 KMS/Vault 仍外部阻塞 |
-| V1.7 | 2026-12-22 | #210 补齐外部 KMS/Vault 与 break-glass 接入清单（runbook §7.3.1）、ADR-0001 镜像流水线暂不拆分评估结论与 D8 M2 复核记录；未改变外部阻塞口径 |
-| V1.8 | 2026-12-22 | #212 补齐 Helm ServiceMonitor 模板与静态正反例；#213 补齐生产部署预检脚本与检查清单；#214 补齐 Release 解析/产物校验脚本回归测试并接入 CI；#215 补齐目标环境备份/恢复/故障切换 runbook 操作清单；目标环境接入、演练与发布验收仍外部阻塞 |
-| V1.9 | 2026-12-23 | M2 重新基线：M2 聚焦 R1 功能与本地/标准组件可验证代码路径，目标生产环境验证与单区域试点上线归 M6；D/E 明确为单区域试点默认最小规模生产形态 |
-| V1.10 | 2026-12-23 | M2-02 数据面 Vault Transit KMS 适配器实现并通过本地契约测试（配置/启动 fail-closed、轮换/历史读取/懒重加密、故障与鉴权反例）；企业 Vault 现场接入与 HMAC 盐 KDF 改造仍待后续 |
-| V1.11 | 2026-12-23 | M2-02 HMAC 盐 KDF 改造完成：KMS `DeriveHMACSalt` 按 `KDF(租户主密钥, region_id)` 派生（fake 与 Vault Transit hmac 语义一致），身份派生器内存缓存并在启动时 fail-closed，不落库/不导出；盐轮换双写/索引重建与企业 Vault 现场接入仍待后续 |
-| V1.12 | 2026-12-23 | M2-02 HMAC 盐轮换双写窗口与索引重建完成：KMS 盐派生产出支持版本（fake `RotateHMACKey` / Vault Transit `key_version`），`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启双写窗口，V11 新增过渡列并双写双读，`dataplane rebuild-hmac` 分批校验重建且不可映射 fail-closed；本地契约与 PostgreSQL 集成测试通过；企业 Vault 现场接入与过渡列 contract 清理仍待后续 |
-| V1.13 | 2026-12-23 | M2-02 break-glass 应急账号完成本地代码路径：PBKDF2 校验器 Secret 文件、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、登录与全操作强制审计和 P1（CRITICAL）告警、紧急吊销即时失效；启动断言要求 OIDC 启用且测试请求头关闭；本地标准 OIDC 端到端与状态机单测通过；多副本共享状态与离线审批现场流程归 M6 |
-| V1.14 | 2026-12-23 | M2-07 在 `main@1b78954` 完成 2,000 终端本地主链回归（含 M2-04 审批链路合成审批）、容量模型草稿与本地 SLO 基线说明；更新来源限流/背压与目标环境容量/SLO 状态口径，目标环境验收仍归 M6 |
-| V1.15 | 2026-12-23 | M2-01 在 `main@454b479` 完成本地 k3d staging 复验（镜像 digest、迁移 8→11、重复部署幂等、四类 smoke）并修复审批中断恢复缺陷 #232；M2-05 完成本地 k3d 备份-恢复演练并修复 K3s 备份/恢复脚本 FORCE RLS 账号与 `--dbname` 缺陷；更新相关支持矩阵状态与 runbook §5.4/§5.5 F-06 风险清单，目标环境验收仍归 M6 |
-| V1.16 | 2026-12-23 | M2-03 完成本地可观测与告警代码路径验证：维护窗口延迟通知、Webhook HMAC 签名与失败降级、容量类 Prometheus 告警规则、Compose 演练（trace/日志/指标脱敏、死信告警 firing、Alertmanager 静默）、本地 k3d ServiceMonitor 模板对象验证；更新 §3.5/§3.6 证据与边界，外部 APM/通道/目标集群采集仍归 M6 |
-| V1.17 | 2026-12-23 | M2-06 补齐发布供应链门禁与验证：Trivy 高危阻断、SPDX SBOM attestation、finalize 自校验、verify-release 镜像签名/架构/attestation 正反例、release workflow 静态测试接入 CI；GitHub 高危漏洞/密钥/Code Scanning 清零与 prod 审批环境核对；更新 §3.7 供应链状态，正式 Release 资产待发布 PR 与人工审批 |
-| V1.18 | 2026-12-23 | M2-06 完成正式 v0.6.1 Release：修复 v0.6.0 演练暴露的镜像基础漏洞/Tomcat CVE 与 Chart 打包问题后，7 个资产、4 镜像不可变 digest、cosign 签名/SPDX SBOM attestation、多架构校验通过；更新 §3.7 供应链状态与边界（目标环境发布/回滚仍归 M6） |
-| V1.19 | 2026-12-23 | M2-08 收口：更新事实基线为 M2 代码验证基线 `main@a94ea85` 与 M2 冻结/验收状态；同步 M2-02 本地 OIDC/KMS 与 M2-06 供应链已完成口径（#182 关闭、D8/F-07 完成、目标环境/发布回滚仍归 M6）；引用 [m2-acceptance.md](m2-acceptance.md) 验收报告 |
-| V1.20 | 2026-12-23 | M2 收口后前端缺口规划同步：在 §3.6/§4/§5 记录审批、告警中心、OIDC 登录/会话与治理运营页面缺口，归属 M3-11/M3-12（Issue 提案）与 M4-05（门户定制/实时推送/国际化）；不改变 M2 验收结论 |
-| V1.21 | 2026-12-23 | M3-11 门户运营页面本地/测试验证同步：更新 §3.6 门户七页、动作审批交互、告警中心生命周期/通知失败告警与 OIDC 登录/会话/刷新/登出及本地 DEV 测试身份边界；角色矩阵/L3/租户区域隔离/axe/Playwright 回归通过；不改变 M2 验收结论，目标环境与真实企业 IdP 联调仍归 M6 |
-| V1.22 | 2026-12-23 | 本地 Compose 开发前端显式传入 `VITE_AUTH_MODE=dev-headers` 构建参数，修复生产构建默认不启用测试身份选择器导致本地 Compose 无法登录的问题；生产发布流水线默认不传该参数，并增加静态门禁校验；不改变 M2 验收结论 |
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-22 | 首次冻结 M2 单区域试点范围、R1 支持矩阵、P0 缺口与承接 Issue（#188～#191） | 开发者 | M2 范围/支持矩阵基线 |
+| V1.1 | 2026-12-22 | #191 字段字典与合成样例回归完成，更新 Syslog/HTTP Pull 字段字典状态并关闭 GAP-M2-04-04 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.2 | 2026-12-22 | #188 Syslog TLS 与 HTTP Pull TLS/mTLS 实现并测试通过，更新支持矩阵并关闭 GAP-M2-04-01 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.3 | 2026-12-22 | #199 规则动作/审批要求传递到检测结果与契约，更新高风险审批状态；#189 执行闭环继续开放 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.4 | 2026-12-22 | #201/#202 完成动作审批状态机、双人复核/单人替代声明、审批 API、生效窗口与自动到期、审计与主链 E2E；冻结试点“默认关闭未经审批自动阻断”口径并关闭 GAP-M2-04-02 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.5 | 2026-12-22 | #204/#205 完成告警状态机、去重聚合、自动升级、通知重试/降级/失败告警、查询与处理 API、审计与主链 E2E；关闭 GAP-M2-04-03，外部通知通道验证留 M2-03 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.6 | 2026-12-22 | #207/#208 完成 M2-02 本地 OIDC 技术准备（PKCE、JWKS 校验/轮换、组映射/最小权限/ADMIN 独占/MFA 声明拒绝、会话 Cookie/CSRF/登出/刷新轮换与租户区域校验）并经本地标准 OIDC 测试 IdP 验证；真实 IdP/AD、break-glass 与外部 KMS/Vault 仍外部阻塞 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.7 | 2026-12-22 | #210 补齐外部 KMS/Vault 与 break-glass 接入清单（runbook §7.3.1）、ADR-0001 镜像流水线暂不拆分评估结论与 D8 M2 复核记录；未改变外部阻塞口径 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.8 | 2026-12-22 | #212 补齐 Helm ServiceMonitor 模板与静态正反例；#213 补齐生产部署预检脚本与检查清单；#214 补齐 Release 解析/产物校验脚本回归测试并接入 CI；#215 补齐目标环境备份/恢复/故障切换 runbook 操作清单；目标环境接入、演练与发布验收仍外部阻塞 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.9 | 2026-12-23 | M2 重新基线：M2 聚焦 R1 功能与本地/标准组件可验证代码路径，目标生产环境验证与单区域试点上线归 M6；D/E 明确为单区域试点默认最小规模生产形态 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.10 | 2026-12-23 | M2-02 数据面 Vault Transit KMS 适配器实现并通过本地契约测试（配置/启动 fail-closed、轮换/历史读取/懒重加密、故障与鉴权反例）；企业 Vault 现场接入与 HMAC 盐 KDF 改造仍待后续 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.11 | 2026-12-23 | M2-02 HMAC 盐 KDF 改造完成：KMS `DeriveHMACSalt` 按 `KDF(租户主密钥, region_id)` 派生（fake 与 Vault Transit hmac 语义一致），身份派生器内存缓存并在启动时 fail-closed，不落库/不导出；盐轮换双写/索引重建与企业 Vault 现场接入仍待后续 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.12 | 2026-12-23 | M2-02 HMAC 盐轮换双写窗口与索引重建完成：KMS 盐派生产出支持版本（fake `RotateHMACKey` / Vault Transit `key_version`），`L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启双写窗口，V11 新增过渡列并双写双读，`dataplane rebuild-hmac` 分批校验重建且不可映射 fail-closed；本地契约与 PostgreSQL 集成测试通过；企业 Vault 现场接入与过渡列 contract 清理仍待后续 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.13 | 2026-12-23 | M2-02 break-glass 应急账号完成本地代码路径：PBKDF2 校验器 Secret 文件、OIDC ADMIN 双人审批（请求人不可自批）、24h TTL/过期、登录与全操作强制审计和 P1（CRITICAL）告警、紧急吊销即时失效；启动断言要求 OIDC 启用且测试请求头关闭；本地标准 OIDC 端到端与状态机单测通过；多副本共享状态与离线审批现场流程归 M6 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.14 | 2026-12-23 | M2-07 在 `main@1b78954` 完成 2,000 终端本地主链回归（含 M2-04 审批链路合成审批）、容量模型草稿与本地 SLO 基线说明；更新来源限流/背压与目标环境容量/SLO 状态口径，目标环境验收仍归 M6 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.15 | 2026-12-23 | M2-01 在 `main@454b479` 完成本地 k3d staging 复验（镜像 digest、迁移 8→11、重复部署幂等、四类 smoke）并修复审批中断恢复缺陷 #232；M2-05 完成本地 k3d 备份-恢复演练并修复 K3s 备份/恢复脚本 FORCE RLS 账号与 `--dbname` 缺陷；更新相关支持矩阵状态与 runbook §5.4/§5.5 F-06 风险清单，目标环境验收仍归 M6 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.16 | 2026-12-23 | M2-03 完成本地可观测与告警代码路径验证：维护窗口延迟通知、Webhook HMAC 签名与失败降级、容量类 Prometheus 告警规则、Compose 演练（trace/日志/指标脱敏、死信告警 firing、Alertmanager 静默）、本地 k3d ServiceMonitor 模板对象验证；更新 §3.5/§3.6 证据与边界，外部 APM/通道/目标集群采集仍归 M6 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.17 | 2026-12-23 | M2-06 补齐发布供应链门禁与验证：Trivy 高危阻断、SPDX SBOM attestation、finalize 自校验、verify-release 镜像签名/架构/attestation 正反例、release workflow 静态测试接入 CI；GitHub 高危漏洞/密钥/Code Scanning 清零与 prod 审批环境核对；更新 §3.7 供应链状态，正式 Release 资产待发布 PR 与人工审批 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.18 | 2026-12-23 | M2-06 完成正式 v0.6.1 Release：修复 v0.6.0 演练暴露的镜像基础漏洞/Tomcat CVE 与 Chart 打包问题后，7 个资产、4 镜像不可变 digest、cosign 签名/SPDX SBOM attestation、多架构校验通过；更新 §3.7 供应链状态与边界（目标环境发布/回滚仍归 M6） | 开发者 | M2 范围/支持矩阵基线 |
+| V1.19 | 2026-12-23 | M2-08 收口：更新事实基线为 M2 代码验证基线 `main@a94ea85` 与 M2 冻结/验收状态；同步 M2-02 本地 OIDC/KMS 与 M2-06 供应链已完成口径（#182 关闭、D8/F-07 完成、目标环境/发布回滚仍归 M6）；引用 [m2-acceptance.md](m2-acceptance.md) 验收报告 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.20 | 2026-12-23 | M2 收口后前端缺口规划同步：在 §3.6/§4/§5 记录审批、告警中心、OIDC 登录/会话与治理运营页面缺口，归属 M3-11/M3-12（Issue 提案）与 M4-05（门户定制/实时推送/国际化）；不改变 M2 验收结论 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.21 | 2026-12-23 | M3-11 门户运营页面本地/测试验证同步：更新 §3.6 门户七页、动作审批交互、告警中心生命周期/通知失败告警与 OIDC 登录/会话/刷新/登出及本地 DEV 测试身份边界；角色矩阵/L3/租户区域隔离/axe/Playwright 回归通过；不改变 M2 验收结论，目标环境与真实企业 IdP 联调仍归 M6 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.22 | 2026-12-23 | 本地 Compose 开发前端显式传入 `VITE_AUTH_MODE=dev-headers` 构建参数，修复生产构建默认不启用测试身份选择器导致本地 Compose 无法登录的问题；生产发布流水线默认不传该参数，并增加静态门禁校验；不改变 M2 验收结论 | 开发者 | M2 范围/支持矩阵基线 |
+| V1.23 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |

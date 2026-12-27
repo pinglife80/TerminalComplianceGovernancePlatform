@@ -3,12 +3,26 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M1-ACC-001 |
-| 记录日期 | 2026-12-22（Asia/Shanghai） |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-22 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 代码验证基线 | `main@1787fb2691169465b870bbc0251f6bc267f24f6d`（PR #171 squash 合并；含 PR #156～#168 全部整改及本地 K3s staging 实测修复与四类集群 smoke） |
 | 代码基线 CI | main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892)（`headSha=1787fb2`）全绿：`verify`、`secret-scan`、`docs`、`db-migration`、`isolation-redaction`、`e2e-mainline`、`coverage` 全部 success；整体结论 success |
 | 文档同步提交 | 本文件所在 docs-only PR（合并后关闭 #154/#155；不改变可执行代码，证据绑定代码基线 `1787fb2`；合并后 main CI 与合并 SHA 见 #154/#155 评论） |
 | 环境 | Linux 6.8.0 x86_64，8 vCPU，30 GiB 内存；Docker Engine 29.4.1；Go 1.22.2 / 1.26 工具链；Python 3.11/3.12；pnpm、Maven、uv；kubectl v1.38.0、Helm v3.16.4、k3d v5.9.0、K3s `v1.35.5+k3s1`（本地单节点） |
 | 验收口径 | 系统设计 §14.1 R1“单区域 2,000 终端验收通过”、NFR-PERF-01/02/04、覆盖率 ≥70%、复验 Checklist 要求当前 SHA/可重复命令/原始证据；#148 真实 Kubernetes staging 按用户授权以本地单节点 k3d/K3s 执行并如实标注边界 |
+| 日期说明 | 2026-12-22（Asia/Shanghai） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 最终命令矩阵（代码基线 `1787fb2`）
 

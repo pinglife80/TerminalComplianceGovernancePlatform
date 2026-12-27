@@ -202,6 +202,15 @@ class ComposeProdConfigTest(ComposeProdTestBase):
         self.assertIn("syslog_tls_cert", secret_sources(services["data-plane"]))
         self.assertIn("db_app_password", secret_sources(services["control-plane"]))
 
+        control_healthcheck = services["control-plane"].get("healthcheck")
+        self.assertIsNotNone(control_healthcheck, "control-plane 必须配置健康检查")
+        self.assertIn("/api/v1/health", " ".join(control_healthcheck["test"]))
+        self.assertEqual(
+            services["frontend"]["depends_on"]["control-plane"]["condition"],
+            "service_healthy",
+            "frontend 必须等待 control-plane 健康后再启动",
+        )
+
         nginx_conf = (PROD_DIR / "gateway-nginx.conf").read_text(encoding="utf-8")
         self.assertIn("ssl_certificate /run/secrets/tls_cert;", nginx_conf)
         self.assertIn("ssl_certificate_key /run/secrets/tls_key;", nginx_conf)

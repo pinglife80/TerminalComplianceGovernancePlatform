@@ -65,8 +65,10 @@ func NewPostgresEventSink(pool *pgxpool.Pool, deriver *identity.Deriver, cipher 
 }
 
 func (s *PostgresEventSink) Emit(ctx context.Context, event ingest.NormalizedEvent) error {
+	deviceAttested, natObserved := identity.ObservationFlags(event.Fields)
 	derived, err := s.deriver.DeriveContext(ctx, identity.Input{
 		TenantID: s.tenantID, RegionID: s.regionID, Keys: event.DeviceKeys,
+		DeviceAttested: deviceAttested, NATObserved: natObserved,
 	})
 	if errors.Is(err, identity.ErrNoStableKey) {
 		return s.emitNext(ctx, event)

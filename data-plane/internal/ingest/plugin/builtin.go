@@ -95,13 +95,14 @@ func RegisterBuiltins(m *Manager, stats *ingest.Stats, alerts ingest.Alerter, lo
 }
 
 type syslogPluginConfig struct {
-	UDPAddr     string
-	TCPAddr     string
-	TLSAddr     string
-	SourceID    string
-	TLSCertFile string
-	TLSKeyFile  string
-	TLSClientCA string
+	UDPAddr        string
+	TCPAddr        string
+	TLSAddr        string
+	SourceID       string
+	TLSCertFile    string
+	TLSKeyFile     string
+	TLSClientCA    string
+	MaxConnections int
 }
 
 func parseSyslogPluginConfig(cfg map[string]any) (syslogPluginConfig, error) {
@@ -127,6 +128,12 @@ func parseSyslogPluginConfig(cfg map[string]any) (syslogPluginConfig, error) {
 	}
 	if config.TLSClientCA, err = configString(cfg, "tlsClientCAFile", ""); err != nil {
 		return config, err
+	}
+	if config.MaxConnections, err = configInteger(cfg, "maxConnections", ingest.DefaultMaxConnections); err != nil {
+		return config, err
+	}
+	if config.MaxConnections < 1 || config.MaxConnections > 100000 {
+		return config, errors.New("syslog plugin: maxConnections must be between 1 and 100000")
 	}
 	if config.UDPAddr == "" && config.TCPAddr == "" && config.TLSAddr == "" {
 		return config, errors.New("syslog plugin: at least one of udpAddr/tcpAddr/tlsAddr is required")
@@ -260,6 +267,7 @@ func (p *SyslogPlugin) Start(ctx context.Context, handler ingest.Handler) error 
 		if cfg.TCPAddr != "" {
 			server := &syslog.TCPServer{
 				Addr: cfg.TCPAddr, SourceID: cfg.SourceID, Handler: handler, Logger: p.logger,
+				MaxConnections: cfg.MaxConnections,
 			}
 			startServer(server.ListenAndServe)
 		}
@@ -272,7 +280,7 @@ func (p *SyslogPlugin) Start(ctx context.Context, handler ingest.Handler) error 
 			}
 			server := &syslog.TLSServer{
 				Addr: cfg.TLSAddr, SourceID: cfg.SourceID, Handler: handler,
-				TLSConfig: tlsConfig, Logger: p.logger,
+				TLSConfig: tlsConfig, Logger: p.logger, MaxConnections: cfg.MaxConnections,
 			}
 			startServer(server.ListenAndServe)
 		}

@@ -111,5 +111,166 @@ class CheckChartMigrationsSyncTest(unittest.TestCase):
         )
 
 
+class CheckDocMetadataTest(unittest.TestCase):
+    """STD-DOC-001 §5.2/§6.2/§10：元数据、状态枚举、修订记录与 ADR 结构检查。"""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.root = Path(self.temp_dir.name)
+        self.spec_dir = self.root / "规范"
+        self.spec_dir.mkdir()
+        self.errors: list[str] = []
+        patchers = (
+            mock.patch.object(check_docs, "ROOT", self.root),
+            mock.patch.object(check_docs, "SPEC_DIR", self.spec_dir),
+            mock.patch.object(check_docs, "errors", self.errors),
+        )
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_doc(self, rel: str, content: str) -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def valid_doc(
+        self,
+        doc_id: str,
+        *,
+        version: str = "V1.0",
+        status: str = "已发布",
+        published: str = "2026-12-26",
+        revision_rows: str = "| V1.0 | 2026-12-26 | 首次发布 | 开发者 | 文档治理 |",
+        revision_columns: str = "| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |",
+    ) -> str:
+        return f"""# 测试文档
+
+| 项 | 内容 |
+|---|---|
+| 文档编号 | {doc_id} |
+| 版本 | {version} |
+| 状态 | {status} |
+| 适用基线 | 系统设计 V1.4 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | {published} |
+| 关联文档 | docs/design/system-design.md |
+
+## 修订记录
+
+{revision_columns}
+|---|---|---|---|---|
+{revision_rows}
+"""
+
+    def valid_adr(self, doc_id: str) -> str:
+        return self.valid_doc(doc_id) + """
+## 背景
+
+测试背景。
+
+## 选项
+
+1. 选项 A：采用。
+
+## 决策
+
+采用选项 A。
+
+## 后果
+
+- 正面：可测试。
+"""
+
+    def test_std_doc_001_valid_docs_and_adr_pass(self) -> None:
+        self.write_doc("docs/normal.md", self.valid_doc("TCGP-TEST-001"))
+        self.write_doc("规范/示例规范.md", self.valid_doc("STD-TEST-001"))
+        self.write_doc("README.md", self.valid_doc("TCGP-README-001"))
+        self.write_doc("docs/adr/0001-test.md", self.valid_adr("ADR-0001"))
+        self.write_doc("docs/adr/0000-template.md", "# ADR-XXXX 模板\n\n| 状态 | proposed |\n")
+
+        check_docs.check_doc_metadata()
+
+        self.assertEqual(self.errors, [])
+
+    def test_std_doc_001_missing_field_and_invalid_values_are_rejected(self) -> None:
+        content = self.valid_doc("TCGP-TEST-001", status="生效", version="1.0", published="2026/12/26")
+        content = content.replace("| 评审人 | 自审 + AI 复核（2026-12-26） |\n", "")
+        self.write_doc("docs/bad.md", content)
+
+        check_docs.check_doc_metadata()
+
+        self.assertEqual(
+            self.errors,
+            [
+                "文档缺少 STD-DOC-001 元数据字段 评审人：docs/bad.md",
+                "文档版本格式非法（应为 V主.次）：docs/bad.md -> 1.0",
+                "文档状态不在 STD-DOC-001 枚举内：docs/bad.md -> 生效",
+                "文档发布日期非 ISO 日期：docs/bad.md -> 2026/12/26",
+            ],
+        )
+
+    def test_std_doc_001_duplicate_doc_id_is_rejected(self) -> None:
+        self.write_doc("docs/a.md", self.valid_doc("TCGP-DUP-001"))
+        self.write_doc("docs/b.md", self.valid_doc("TCGP-DUP-001"))
+
+        check_docs.check_doc_metadata()
+
+        self.assertEqual(
+            self.errors,
+            ["文档编号重复：TCGP-DUP-001（docs/a.md, docs/b.md）"],
+        )
+
+    def test_std_doc_001_revision_columns_and_current_version_required(self) -> None:
+        self.write_doc(
+            "docs/missing-column.md",
+            self.valid_doc(
+                "TCGP-REV-001",
+                revision_columns="| 版本 | 日期 | 修订内容 | 修订人 |",
+            ),
+        )
+        self.write_doc(
+            "docs/missing-version.md",
+            self.valid_doc(
+                "TCGP-REV-002",
+                version="V1.1",
+                revision_rows="| V1.0 | 2026-12-26 | 首次发布 | 开发者 | 文档治理 |",
+            ),
+        )
+        self.write_doc(
+            "docs/no-table.md",
+            self.valid_doc("TCGP-REV-003").split("## 修订记录")[0] + "## 修订记录\n\n待补充。\n",
+        )
+
+        check_docs.check_doc_metadata()
+
+        self.assertEqual(
+            self.errors,
+            [
+                "文档修订记录缺少列 影响范围：docs/missing-column.md",
+                "文档修订记录缺少当前版本 V1.1 行：docs/missing-version.md",
+                "文档修订记录缺少表格：docs/no-table.md",
+            ],
+        )
+
+    def test_std_doc_001_adr_requires_sections(self) -> None:
+        adr = self.valid_doc("ADR-0002") + "\n## 背景\n\n仅背景。\n"
+        self.write_doc("docs/adr/0002-incomplete.md", adr)
+
+        check_docs.check_doc_metadata()
+
+        self.assertEqual(
+            self.errors,
+            [
+                "ADR 缺少 STD-DOC-001 必需章节 决策, 后果, 选项/候选方案："
+                "docs/adr/0002-incomplete.md"
+            ],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

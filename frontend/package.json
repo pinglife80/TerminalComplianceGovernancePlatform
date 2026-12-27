@@ -8,29 +8,32 @@
     "gen:api": "bash scripts/gen-api.sh",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint src --max-warnings 0",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "lint": "bash scripts/gen-api.sh && eslint src --max-warnings 0",
+    "typecheck": "bash scripts/gen-api.sh && tsc --noEmit",
+    "test": "bash scripts/gen-api.sh && vitest run",
     "test:e2e:states": "playwright test --config=../tests/web/playwright.config.ts",
     "test:e2e:journey": "playwright test --config=../tests/web/playwright.journey.config.ts",
-    "test:e2e": "pnpm test:e2e:states && pnpm test:e2e:journey"
+    "test:e2e": "pnpm test:e2e:states && pnpm test:e2e:journey",
+    "size:check": "node scripts/check-bundle-size.mjs",
+    "audit": "pnpm audit --prod --audit-level high",
+    "test:e2e:visual": "playwright test --config=../tests/web/playwright.visual.config.ts",
+    "test:e2e:matrix": "playwright test --config=../tests/web/playwright.matrix.config.ts"
   },
   "dependencies": {
-    "@ant-design/v5-patch-for-react-19": "1.0.3",
-    "@tanstack/react-query": "5",
+    "@tanstack/react-query": "5.108.9",
     "antd": "6.7.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router-dom": "7"
+    "react-router-dom": "7.18.8"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.11.1",
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
-    "@playwright/test": "^1.58.2",
+    "@playwright/test": "1.66.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
-    "@types/jest-axe": "^3.5.9",
+    "@types/jest-axe": "3.5.9",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@typescript-eslint/eslint-plugin": "8.77.0",
@@ -40,10 +43,10 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.1",
     "jsdom": "31.3.0",
-    "openapi-typescript": "7",
+    "openapi-typescript": "7.13.0",
     "typescript": "5.9.3",
     "vite": "8.4.5",
     "vitest": "5.1.2",
-    "vitest-axe": "^0.1.0"
+    "vitest-axe": "0.1.0"
   }
 }

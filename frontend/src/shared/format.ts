@@ -9,7 +9,7 @@ export const RISK_LEVEL_LABELS: Record<RiskLevel, string> = localized({
 });
 
 export const RISK_LEVEL_COLORS: Record<RiskLevel, string> = {
-  LOW: "green",
+  LOW: "success",
   MEDIUM: "blue",
   HIGH: "red",
   CRITICAL: "red",
@@ -22,7 +22,7 @@ export const VERDICT_LABELS: Record<Verdict, string> = localized({
 });
 
 export const VERDICT_COLORS: Record<Verdict, string> = {
-  PASS: "green",
+  PASS: "success",
   FAIL: "red",
   UNKNOWN: "default",
 };
@@ -38,7 +38,7 @@ export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = localized({
 });
 
 export const DEVICE_STATUS_COLORS: Record<DeviceStatus, string> = {
-  ONLINE: "green",
+  ONLINE: "success",
   STALE: "orange",
   OFFLINE: "default",
   ARCHIVED: "default",
@@ -70,7 +70,7 @@ export const ACTION_STATE_COLORS: Record<ActionState, string> = {
   REJECTED: "default",
   DISPATCHING: "geekblue",
   VERIFYING: "purple",
-  EFFECTIVE: "green",
+  EFFECTIVE: "success",
   RETRYING: "blue",
   COMPENSATING: "red",
   ROLLED_BACK: "default",
@@ -154,6 +154,41 @@ export function formatDateTime(isoValue: string): string {
     return "—";
   }
   return `${dateTimeFormatter().format(value)}（${timeZoneLabel(formatting.timeZone)}）`;
+}
+
+let cachedNumberFormatter: { key: string; formatter: Intl.NumberFormat } | null = null;
+
+function numberFormatter(): Intl.NumberFormat {
+  const key = formatting.locale;
+  if (!cachedNumberFormatter || cachedNumberFormatter.key !== key) {
+    cachedNumberFormatter = {
+      key,
+      formatter: new Intl.NumberFormat(formatting.locale),
+    };
+  }
+  return cachedNumberFormatter.formatter;
+}
+
+export function formatNumber(value: number): string {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  return numberFormatter().format(value);
+}
+
+export function formatCurrency(value: number, currency = "CNY"): string {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  try {
+    return new Intl.NumberFormat(formatting.locale, {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return "—";
+  }
 }
 
 export function truncateHash(hash: string): string {

@@ -228,6 +228,7 @@ type Alerting struct {
 	EscalateHighSecond            time.Duration
 	EscalateCriticalSecond        time.Duration
 	EscalationTargets             string
+	EscalationChannels            string
 	NotifyMaxAttempts             int
 	NotifyBackoff                 time.Duration
 	NotifyChannels                string
@@ -257,6 +258,7 @@ type Alerting struct {
 	CapacityBackpressureThreshold uint64
 	CapacityDeadLetterThreshold   uint64
 	CertWarning                   time.Duration
+	CertFiles                     string
 	PlatformOpsInterval           time.Duration
 	DiskPaths                     string
 	DiskWarningRatio              float64
@@ -286,6 +288,8 @@ type Detection struct {
 	P95Budget      time.Duration
 	RuleTimeout    time.Duration
 	RiskWindow     time.Duration
+	// ShadowMode 为 true 时仅评估与落结果/审计，不生成任何自动处置动作（附录 E 影子模式）。
+	ShadowMode bool
 }
 
 // L3 配置区域 L3 信封加密的 KMS provider；支持 fake（仅本地/测试）与 vault（Vault Transit）。
@@ -574,6 +578,7 @@ func Load() Config {
 			P95Budget:      durationEnv("DETECTION_P95_BUDGET", 100*time.Millisecond),
 			RuleTimeout:    durationEnv("DETECTION_RULE_TIMEOUT", 200*time.Millisecond),
 			RiskWindow:     durationEnv("DETECTION_RISK_WINDOW", 5*time.Minute),
+			ShadowMode:     envBool("DETECTION_SHADOW_MODE", false),
 		},
 		L3: L3{
 			Provider:                env("L3_KMS_PROVIDER", "fake"),
@@ -641,6 +646,7 @@ func Load() Config {
 			EscalateHighSecond:            durationEnv("ALERT_ESCALATE_HIGH_SECOND", 30*time.Minute),
 			EscalateCriticalSecond:        durationEnv("ALERT_ESCALATE_CRITICAL_SECOND", 15*time.Minute),
 			EscalationTargets:             env("ALERT_ESCALATION_TARGETS", ""),
+			EscalationChannels:            env("ALERT_ESCALATION_CHANNELS", ""),
 			NotifyMaxAttempts:             intEnv("ALERT_NOTIFY_MAX_ATTEMPTS", 3),
 			NotifyBackoff:                 durationEnv("ALERT_NOTIFY_BACKOFF", time.Second),
 			NotifyChannels:                env("ALERT_NOTIFY_CHANNELS", ""),
@@ -670,6 +676,7 @@ func Load() Config {
 			CapacityBackpressureThreshold: uint64(intEnv("ALERT_CAPACITY_BACKPRESSURE_THRESHOLD", 1000)),
 			CapacityDeadLetterThreshold:   uint64(intEnv("ALERT_CAPACITY_DLQ_THRESHOLD", 100)),
 			CertWarning:                   durationEnv("ALERT_CERT_WARNING", 720*time.Hour),
+			CertFiles:                     env("ALERT_CERT_FILES", ""),
 			PlatformOpsInterval:           durationEnv("ALERT_PLATFORM_OPS_INTERVAL", 30*time.Second),
 			DiskPaths:                     env("ALERT_DISK_PATHS", ""),
 			DiskWarningRatio:              floatEnv("ALERT_DISK_WARNING_RATIO", 0.80),

@@ -88,6 +88,24 @@ class CheckPrTest(unittest.TestCase):
         )
         self.assertEqual(errors, [])
 
+    def test_migration_change_with_rollback_asset_is_accepted(self):
+        errors, _ = check_pr.validate(
+            human_payload(
+                files=[
+                    {"path": "data-plane/migrations/V9__action_approval.sql"},
+                    {"path": "deploy/rollback/data-plane/V9__action_approval.down.sql"},
+                ],
+                labels=[{"name": "risk:high"}],
+                body=(
+                    "Closes #1\n\n设计章节：系统设计 §5\n规范条款：STD-DB-001\n\n"
+                    "## 证据\n\n`make verify`\n\n## G4 自查\n\n- [x] 无调试代码\n\n"
+                    "## 回滚方案\n\n破坏性迁移提供 deploy/rollback/data-plane/V9__action_approval.down.sql"
+                    "（IRREVERSIBLE 人工回滚脚本，按 runbook §回滚执行）。\n"
+                ),
+            )
+        )
+        self.assertEqual(errors, [])
+
     def test_dependabot_allowed_paths_pass_without_human_template(self):
         errors, bot = check_pr.validate(
             {

@@ -142,6 +142,10 @@ describe("策略管理页", () => {
     expect(rollbackButtons).toHaveLength(2);
     expect(rollbackButtons[0]).toBeDisabled();
     fireEvent.click(rollbackButtons[1]);
+    fireEvent.change(await screen.findByLabelText("操作原因"), {
+      target: { value: "E2E 策略回滚" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /确认回滚/ }));
 
     await waitFor(() => expect(captured.filter((item) => item.method === "POST")).toHaveLength(1));
     const rollbackCall = captured.find((item) => item.method === "POST");

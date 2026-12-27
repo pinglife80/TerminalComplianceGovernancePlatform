@@ -147,6 +147,10 @@ describe("配置版本管理页", () => {
 
     const publishButtons = screen.getAllByRole("button", { name: /发\s*布/ });
     fireEvent.click(publishButtons[0]);
+    fireEvent.change(await screen.findByLabelText("操作原因"), {
+      target: { value: "E2E 配置发布" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /确认发布/ }));
     await waitFor(() =>
       expect(captured.some((item) => item.url.endsWith(":publish"))).toBe(true),
     );
@@ -212,6 +216,10 @@ describe("配置版本管理页", () => {
     const rollbackButtons = await screen.findAllByRole("button", { name: "回滚到此版本" });
     expect(rollbackButtons.every((button) => !button.getAttribute("disabled"))).toBe(true);
     fireEvent.click(rollbackButtons[rollbackButtons.length - 1]);
+    fireEvent.change(await screen.findByLabelText("操作原因"), {
+      target: { value: "E2E 配置回滚" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /确认回滚/ }));
     await waitFor(() =>
       expect(captured.some((item) => item.url.endsWith(":rollback"))).toBe(true),
     );

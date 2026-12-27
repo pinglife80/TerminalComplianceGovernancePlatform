@@ -1,6 +1,6 @@
 # 生产 Compose Secret 文件模板（形态 D）
 
-> 本目录仅说明 secret 文件要求，不包含真实凭证。实际文件放在 `TCGP_SECRETS_DIR`（默认 `deploy/compose/prod/secrets/`，已被 `.gitignore` 忽略）或 `/etc/tcgp/secrets`，目录权限建议 `0700`、文件权限 `0600`，不得提交到 Git、Issue、日志或镜像。
+> 本目录仅说明 secret 文件要求，不包含真实凭证。实际文件放在 `TCGP_SECRETS_DIR`（默认 `deploy/compose/prod/secrets/`，已被 `.gitignore` 忽略）或 `/etc/tcgp/secrets`。宿主机目录权限应为 `0700`；Docker Compose 文件形式的 secret 会按宿主机文件权限挂载到容器，而控制面（UID 10001）、网关（UID 101）与数据面（nonroot）均以非 root 运行，因此目录内 secret 文件需设为 `0644` 以保证容器可读，`0600` 会导致容器读取 `/run/secrets/*` 时 `Permission denied`。禁止提交到 Git、Issue、日志或镜像。
 
 ## 必需文件
 
@@ -25,9 +25,9 @@ install -d -m 700 /etc/tcgp/secrets
 openssl rand -hex 32 > /etc/tcgp/secrets/postgres_admin_password
 openssl rand -hex 32 > /etc/tcgp/secrets/db_migrate_password
 openssl rand -hex 32 > /etc/tcgp/secrets/db_app_password
-install -m 600 /dev/null /etc/tcgp/secrets/oidc_client_secret
-install -m 600 /dev/null /etc/tcgp/secrets/break_glass_credential
-install -m 600 /dev/null /etc/tcgp/secrets/vault_token
+install -m 644 /dev/null /etc/tcgp/secrets/oidc_client_secret
+install -m 644 /dev/null /etc/tcgp/secrets/break_glass_credential
+install -m 644 /dev/null /etc/tcgp/secrets/vault_token
 
 # 启用 break-glass 时在受控终端生成 PBKDF2-SHA256 校验器（不保存明文口令；口令只在内存/输入过程）：
 # python3 - <<'PY'
@@ -39,7 +39,7 @@ install -m 600 /dev/null /etc/tcgp/secrets/vault_token
 #   "accountId": "break-glass", "salt": base64.b64encode(salt).decode(),
 #   "verifier": base64.b64encode(verifier).decode(), "iterations": 210000}))
 # PY
-# chmod 600 /etc/tcgp/secrets/break_glass_credential
+# chmod 644 /etc/tcgp/secrets/break_glass_credential
 
 # 证书：真实环境使用企业 CA/ACME；以下自签命令仅用于隔离本地测试，不得用于正式生产
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
@@ -49,11 +49,12 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -subj "/CN=syslog.tcgp.local" \
   -keyout /etc/tcgp/secrets/syslog_tls_key -out /etc/tcgp/secrets/syslog_tls_cert
 
-chmod 600 /etc/tcgp/secrets/*
+# 目录 0700 限制本机其他用户遍历；文件 0644 供非 root 容器读取挂载的 secret
+chmod 644 /etc/tcgp/secrets/*
 ```
 
 注意：
 
-- `POSTGRES_DSN`（在 `data-plane.env`）中的口令必须与 `db_app_password` 一致；当前数据面二进制不支持 `*_FILE` 环境变量，因此该文件必须以 `0600` 保护并由 Vault/密钥系统生成。
+- `POSTGRES_DSN`（在 `data-plane.env`）中的口令必须与 `db_app_password` 一致；当前数据面二进制不支持 `*_FILE` 环境变量，因此该文件必须位于 `0700` 目录内、设为 `0644` 供非 root 容器读取，并由 Vault/密钥系统生成。
 - TLS 私钥与数据库口令不得写入 `compose.env.example`、helm values、Git 或镜像；备份 secret 时单独加密保存，不与数据库备份混放。
 - 生产 profile 禁止 `L3_FAKE_KMS_*`、`DEMO_MODE=true`、测试身份请求头；数据面通过 Vault Transit 适配器（M2-02）接入外部 KMS，`vault_token` 为空或 Vault 不可用时 fail-closed 退出，目标环境 Vault 配置与联调归 M6。

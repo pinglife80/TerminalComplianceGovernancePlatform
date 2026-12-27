@@ -48,7 +48,7 @@ public class RuleRegressionService {
             throw new RuleValidationException(errors);
         }
 
-        CompiledRule compiled = compiler.compile(context.tenantId(), request.rule());
+        CompiledRule compiled = compiler.compile(context, request.rule());
         int passed = 0;
         List<RegressionDiff> diffs = new ArrayList<>();
         for (int i = 0; i < samples.size(); i++) {

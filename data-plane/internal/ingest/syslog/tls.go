@@ -16,12 +16,13 @@ import (
 // TLSServer 接收 RFC5424 over TLS 报文（换行分隔）。证书与私钥只能通过文件注入，
 // 不接受跳过证书校验；配置 client CA 时强制验证客户端证书（mTLS）。
 type TLSServer struct {
-	Addr      string
-	SourceID  string
-	Handler   ingest.Handler
-	TLSConfig *tls.Config
-	Now       func() time.Time
-	Logger    *log.Logger
+	Addr           string
+	SourceID       string
+	Handler        ingest.Handler
+	TLSConfig      *tls.Config
+	Now            func() time.Time
+	Logger         *log.Logger
+	MaxConnections int
 }
 
 // NewTLSConfig 从文件加载服务端证书与私钥；clientCAFile 非空时要求客户端 mTLS。
@@ -62,7 +63,8 @@ func (s *TLSServer) ListenAndServe(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("syslog tls listen: %w", err)
 	}
-	listener := tls.NewListener(rawListener, s.TLSConfig.Clone())
+	limited := ingest.NewLimitedListener(rawListener, s.MaxConnections)
+	listener := tls.NewListener(limited, s.TLSConfig.Clone())
 	return s.Serve(ctx, listener)
 }
 

@@ -230,7 +230,7 @@ class HelmReleaseTest(unittest.TestCase):
             "ConfigMap",
             "tcgp-data-plane-migrations",
         )["data"]
-        self.assertEqual(len(control), 23)
+        self.assertEqual(len(control), 24)
         self.assertIn("V14__compliance_standard_library.sql", control)
         self.assertIn("V15__model_governance.sql", control)
         self.assertIn("V16__slo_release_freeze.sql", control)
@@ -238,6 +238,7 @@ class HelmReleaseTest(unittest.TestCase):
         self.assertIn("V20__rule_release_disable.sql", control)
         self.assertIn("V22__config_region_state.sql", control)
         self.assertIn("V23__portal_config_versions.sql", control)
+        self.assertIn("V24__api_idempotency.sql", control)
         self.assertEqual(len(data), 38)
         self.assertIn("V8__task4_persistence_and_rls.sql", data)
         self.assertIn("V9__action_approval.sql", data)
@@ -386,8 +387,15 @@ class HelmReleaseTest(unittest.TestCase):
             for rule in data_policy["ingress"]
             for port in rule.get("ports", [])
         }
-        self.assertIn((5514, "TCP"), syslog)
-        self.assertIn((5514, "UDP"), syslog)
+        # G2-08 / NFR-SEC：生产基线默认关闭明文 Syslog 5514，需按环境显式启用 TLS 6514。
+        self.assertNotIn((5514, "TCP"), syslog)
+        self.assertNotIn((5514, "UDP"), syslog)
+        prod_values = Path(
+            "deploy/helm/tcgp/values/region-data-plane.yaml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('INGEST_SYSLOG_TCP_ADDR: ""', prod_values)
+        self.assertIn('INGEST_SYSLOG_UDP_ADDR: ""', prod_values)
+        self.assertNotIn('INGEST_SYSLOG_TCP_ADDR: ":5514"', prod_values)
 
     def test_staging_control_plane_egress_allows_same_namespace_data_plane(self) -> None:
         policy = document(
@@ -676,12 +684,15 @@ class HelmReleaseTest(unittest.TestCase):
         )
 
         approval = jobs["approval"]
-        self.assertEqual(approval["needs"], "release-meta")
+        self.assertEqual(set(approval["needs"]), {"release-meta", "vulnerability-sla"})
         self.assertEqual(approval["environment"], "prod")
         self.assertIn(
             "needs.release-meta.outputs.should_publish == 'true'",
             approval["if"],
         )
+        vuln_sla = jobs["vulnerability-sla"]
+        self.assertIn("release-meta", vuln_sla["needs"])
+        self.assertIn("scripts/security/vuln_sla.py", str(vuln_sla["steps"]))
 
         for name in ("publish-images", "publish-frontend", "publish-chart"):
             with self.subTest(job=name):
@@ -978,6 +989,38 @@ esac
         self.assertEqual(data_config["BEHAVIOR_BASELINE_URL"], "http://tcgp-algorithm:8082")
         self.assertEqual(data_config["BEHAVIOR_TIMEOUT"], "100ms")
         self.assertEqual(data_config["AUTO_BLOCK_BEHAVIOR_ANOMALY"], "false")
+
+    def test_algorithm_optional_drift_cronjob_renders_only_when_enabled(self) -> None:
+        """G2-21：漂移评估 CronJob 默认关闭，显式开启后渲染读取 ConfigMap 的定时任务。"""
+        default_documents = render("algorithm", settings=valid_settings("algorithm"))
+        self.assertFalse(
+            any(
+                doc.get("kind") == "CronJob" and doc.get("metadata", {}).get("name") == "tcgp-algorithm-drift"
+                for doc in default_documents
+            )
+        )
+        documents = render(
+            "algorithm",
+            settings=valid_settings("algorithm") + (("drift.enabled", "true"),),
+        )
+        cronjob = document(documents, "CronJob", "tcgp-algorithm-drift")
+        self.assertEqual(cronjob["spec"]["schedule"], "0 3 * * *")
+        pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        container = pod_spec["containers"][0]
+        self.assertEqual(
+            container["command"],
+            [
+                "python",
+                "-m",
+                "tcgp_algorithm.drift",
+                "--input",
+                "/etc/tcgp/drift/drift-config.json",
+            ],
+        )
+        drift_volume = next(
+            volume for volume in pod_spec["volumes"] if volume["name"] == "drift-config"
+        )
+        self.assertEqual(drift_volume["configMap"]["name"], "tcgp-algorithm-drift")
 
     def test_algorithm_role_guards_production_requirements(self) -> None:
         """G-09：algorithm 缺失签名密钥/持久卷/非法迁移或指标配置必须渲染失败。"""

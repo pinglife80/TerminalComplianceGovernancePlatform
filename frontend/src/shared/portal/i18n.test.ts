@@ -97,6 +97,56 @@ describe("门户国际化与文案覆盖（NFR-I18N-01、FR-POR-03）", () => {
     }
   });
 
+  it("中英门户词典键集合完全对齐（NFR-I18N-01）", () => {
+    const zhKeys = Object.keys(MESSAGES["zh-CN"]);
+    const enKeys = Object.keys(MESSAGES["en-US"]);
+    expect([...zhKeys].sort()).toEqual([...enKeys].sort());
+    for (const key of enKeys) {
+      if (key !== "notice.banner") {
+        expect(MESSAGES["en-US"][key].trim(), key).not.toBe("");
+      }
+      expect(/[\u4e00-\u9fff]/.test(MESSAGES["en-US"][key]), key).toBe(false);
+    }
+  });
+
+  it("动态翻译前缀与 t() 静态键均在双语词典定义", () => {
+    const zhKeys = new Set(Object.keys(MESSAGES["zh-CN"]));
+    const enKeys = new Set(Object.keys(MESSAGES["en-US"]));
+    const dynamicPrefixes = new Set<string>();
+    const missingT = new Set<string>();
+    for (const [file, source] of Object.entries(sourceModules)) {
+      if (
+        file.endsWith(".test.ts") ||
+        file.endsWith(".test.tsx") ||
+        file.includes("/api/generated/") ||
+        file.endsWith("messages-en.ts")
+      ) {
+        continue;
+      }
+      for (const match of source.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)) {
+        if (!zhKeys.has(match[1]) || !enKeys.has(match[1])) {
+          missingT.add(`${file}: ${match[1]}`);
+        }
+      }
+      for (const match of source.matchAll(/\bt\(\s*`([A-Za-z0-9_.]+)\.\$\{/g)) {
+        dynamicPrefixes.add(match[1]);
+      }
+    }
+    expect([...missingT]).toEqual([]);
+    expect([...dynamicPrefixes].sort()).toEqual([
+      "nav",
+      "page",
+      "portal.copyKey",
+      "portal.versionStatus",
+      "realtime",
+    ]);
+    for (const prefix of dynamicPrefixes) {
+      const prefixWithDot = `${prefix}.`;
+      expect([...zhKeys].some((key) => key.startsWith(prefixWithDot)), prefix).toBe(true);
+      expect([...enKeys].some((key) => key.startsWith(prefixWithDot)), prefix).toBe(true);
+    }
+  });
+
   it("源码中全部 tr() 业务文案 key 均在英文词典覆盖（#306）", () => {
     const missing = new Set<string>();
     let scanned = 0;
@@ -109,15 +159,83 @@ describe("门户国际化与文案覆盖（NFR-I18N-01、FR-POR-03）", () => {
       ) {
         continue;
       }
-      for (const match of source.matchAll(/\btr\(\s*"((?:[^"\\]|\\.)*)"/g)) {
-        scanned += 1;
-        const key = (JSON.parse(`"${match[1]}"`) as string).trim();
-        if (key && !(key in EN_TEXT)) {
-          missing.add(`${file}: ${key}`);
+      const patterns = [
+        /\btr\(\s*"((?:[^"\\]|\\.)*)"/g,
+        /\btr\(\s*'((?:[^'\\]|\\.)*)'/g,
+        /\btr\(\s*`((?:[^`\\$]|\\.)*)`/g,
+      ];
+      for (const pattern of patterns) {
+        for (const match of source.matchAll(pattern)) {
+          scanned += 1;
+          const raw = match[1];
+          const key = raw.replace(/\\n/g, "\n").replace(/\\t/g, "\t").trim();
+          if (key && !(key in EN_TEXT)) {
+            missing.add(`${file}: ${key}`);
+          }
         }
       }
     }
     expect(scanned).toBeGreaterThan(1700);
+    expect([...missing]).toEqual([]);
+  });
+
+  it("localized() 包装的模块级中文文案均在英文词典覆盖（#306）", () => {
+    const missing = new Set<string>();
+    let scanned = 0;
+    const extractLocalizedStrings = (source: string, openIndex: number): string[] => {
+      const values: string[] = [];
+      let depth = 0;
+      let index = openIndex;
+      while (index < source.length) {
+        const char = source[index];
+        if (char === '"' || char === "'" || char === "`") {
+          const end = source.indexOf(char, index + 1);
+          if (end < 0) {
+            break;
+          }
+          const literal = source.slice(index, end + 1);
+          if (!(char === "`" && literal.includes("${"))) {
+            values.push(literal);
+          }
+          index = end + 1;
+          continue;
+        }
+        if (char === "(") {
+          depth += 1;
+        } else if (char === ")") {
+          depth -= 1;
+          if (depth === 0) {
+            break;
+          }
+        }
+        index += 1;
+      }
+      return values;
+    };
+    for (const [file, source] of Object.entries(sourceModules)) {
+      if (
+        file.endsWith(".test.ts") ||
+        file.endsWith(".test.tsx") ||
+        file.includes("/api/generated/") ||
+        file.endsWith("messages-en.ts")
+      ) {
+        continue;
+      }
+      for (const match of source.matchAll(/\blocalized\(/g)) {
+        const openIndex = (match.index ?? 0) + match[0].length - 1;
+        for (const literal of extractLocalizedStrings(source, openIndex)) {
+          const inner = literal.slice(1, -1);
+          if (!/[\u4e00-\u9fff]/.test(inner)) {
+            continue;
+          }
+          scanned += 1;
+          if (!(inner in EN_TEXT)) {
+            missing.add(`${file}: ${inner}`);
+          }
+        }
+      }
+    }
+    expect(scanned).toBeGreaterThan(100);
     expect([...missing]).toEqual([]);
   });
 

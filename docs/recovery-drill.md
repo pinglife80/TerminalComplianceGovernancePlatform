@@ -2,6 +2,15 @@
 
 | 项 | 内容 |
 |---|---|
+| 文档编号 | TCGP-RECOVERY-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 被验证基线 | #152 迁移/重启/DLQ/审计演练：`1787fb2691169465b870bbc0251f6bc267f24f6d`；M2-05 本地单节点 K3s 备份-恢复演练：`454b479e97a4627e8601df194c6de761319dcac5`（见 §4） |
 | 执行日期 | 2026-12-22（#152，Asia/Shanghai）；2026-12-23（M2-05） |
 | 执行环境 | #152：Linux 6.8.0 x86_64，8 vCPU，30 GiB RAM，Docker 29.4.1，Go 1.22.2，Python 3；M2-05：同一宿主机本地单节点 k3d/K3s `tcgp-staging`（K3s v1.35.5+k3s1，命名空间 `tcgp-staging`，单副本 PostgreSQL 16/Kafka 3.7） |
@@ -9,6 +18,12 @@
 | 可重复命令 | #152：`bash scripts/release/recovery-drill.sh`；M2-05：`backup-k3s-single.sh` / `restore-k3s-single.sh` 操作序列见 §4 与 [runbook.md](runbook.md) §5.4 |
 | 原始产物 | #152：`.artifacts/recovery/` 与 `.artifacts/final-1787fb2/recovery-drill.log`（run `drill-20261222114818-4140122.log`）；M2-05：`.artifacts/m2-05-k3s/`、`.artifacts/m2-05-k3s-drill.log` |
 | 结论 | #152 本地 Compose 真实主链恢复项与 M2-05 本地 K3s 备份-恢复演练全部 PASS；本地单节点 K3s staging 部署复验另见 [staging-k3s.md](staging-k3s.md)，不由本报告替代 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 逐项记录
 

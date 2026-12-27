@@ -2,6 +2,15 @@
 
 | 项 | 内容 |
 |---|---|
+| 文档编号 | TCGP-PERF-M2-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 被验证基线 | `1b78954c05fad310b7d85053146dd32087b41616`（M2 阶段，含 V9 审批闭环、V10 告警生命周期、V11 HMAC 盐轮换过渡列与 break-glass） |
 | 执行日期 | 2026-12-23（Asia/Shanghai） |
 | 执行环境 | Linux 6.8.0 x86_64，8 vCPU，30 GiB 内存；Docker Engine 29.4.1；独立 Compose 项目 `tcgp-perf-baseline`（控制面 28280 demo Profile、数据面 28281、Syslog UDP 11534、PostgreSQL 16、Kafka 3.7.0、HTTP Pull fixture 9000，均在本机单机） |
@@ -9,6 +18,12 @@
 | 可重复命令 | `PERF_ARTIFACT_DIR="$PWD/.artifacts/perf-m2-1b78954" bash scripts/release/perf-baseline.sh`（不设 `PERF_ARTIFACT_DIR` 时默认写入 `.artifacts/perf/`；设备数/端口/窗口通过 `PERF_*` 覆盖） |
 | 原始产物 | `.artifacts/perf-m2-1b78954/`：`perf-events.csv`（2,000 行逐事件明细）、`timeseries.csv`、`resources.csv`、`http-inventory.csv`、`syslog-send-times.csv`、`data-plane-metrics.json`、`ingest-stats.json`、`detection-stats.json`、`enforcement-stats.json`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`compose-<run>.log`、`approver.log`；命令日志副本 `.artifacts/perf-m2-1b78954.log` |
 | 结论 | 当前代码基线上本地真实主链 2,000 终端基线 PASS；本地单节点 K3s staging 的部署/主链/授权/Web/恢复验证另见 [staging-k3s.md](staging-k3s.md)，本性能报告不代表 NFR-PERF-03 50,000 EPS 目标、M3 1 万终端或 M6 目标环境容量结论 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 实测结果（基线 `1b78954`）
 

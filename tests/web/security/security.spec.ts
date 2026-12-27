@@ -37,7 +37,7 @@ test("@states @security 四种角色透传服务端角色并约束 L3 与写操�
   await expect(page.getByText("当前角色只读", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "发布规则", exact: true })).toBeDisabled();
 
-  await page.getByRole("link", { name: "M1 运行验证", exact: true }).click();
+  await page.getByRole("link", { name: "运行与应急", exact: true }).click();
   await expect(page.getByRole("button", { name: "运行演示链路", exact: true })).toBeDisabled();
   await page.locator("#role-switch").selectOption("operator");
   await expect(page.getByRole("button", { name: "运行演示链路", exact: true })).toBeEnabled();
