@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.11.0...v0.11.1) (2026-12-27)
+
+
+### 修复
+
+* **ci:** 修复发布工作流非 push 事件下游作业条件 ([#350](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/350)) ([5f9e556](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/5f9e5568dae692600d494a914c52d8950933d004)), refs [#349](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/349)
+* **ci:** 修正 vulnerability-sla 读取 Dependabot 告警权限 ([#347](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/347)) ([0643fd5](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/0643fd5decee344d0bd91a3cf8549d0d255331c7)), refs [#346](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/346)
+
 ## [0.11.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.10.0...v0.11.0) (2026-12-27)
 
 
