@@ -3,14 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-FE-AUDIT-001 |
-| 版本 | V1.2 |
+| 版本 | V1.3 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0；[前端设计最佳实践规范.md](../规范/前端设计最佳实践规范.md) V1.2 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
 | 评审人 | 自审 + AI 复核（2026-12-27，整改复核） |
 | 发布日期 | 2026-12-27 |
-| 关联文档 | [前端设计最佳实践规范.md](../规范/前端设计最佳实践规范.md)；[system-design.md](design/system-design.md)；[playbook.md](playbook.md)；[runbook.md](runbook.md)；[ADR-0012](adr/0012-portal-realtime-sse.md)；[frontend-comprehensive-audit-plan.md](../.trae/documents/frontend-comprehensive-audit-plan.md) |
+| 关联文档 | [前端设计最佳实践规范.md](../规范/前端设计最佳实践规范.md)；[system-design.md](design/system-design.md)；[playbook.md](playbook.md)；[runbook.md](runbook.md)；[ADR-0012](adr/0012-portal-realtime-sse.md)；本地工作区审查计划 `.trae/documents/frontend-comprehensive-audit-plan.md`（不随仓库发布） |
 
 ## 修订记录
 
@@ -19,6 +19,7 @@
 | V1.0 | 2026-12-27 | 首次发布前端设计全面审查报告（STD-FE-001 全条款对照、技能审查、动态走查与整改建议） | 开发者 | 前端审查 |
 | V1.1 | 2026-12-27 | 追加第 9 节整改实施状态与验证证据（F-01～F-20 全部关闭/记录边界） | 开发者 | 前端审查整改 |
 | V1.2 | 2026-12-27 | 追加 9.1 最终复验证据（单测/Playwright/视觉/形态 D 走查/make verify-strict）并同步规范基线版本 | 开发者 | 前端审查整改 |
+| V1.3 | 2026-12-27 | 将本地 `.trae` 审查计划链接改为工作区路径说明，修复 CI 相对链接检查 | 开发者 | 文档治理 |
 
 ## 1. 摘要与总体结论
 
@@ -41,7 +42,7 @@
 | 工程门禁 | `Makefile`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`、`.pre-commit-config.yaml` |
 | 规范依据 | [前端设计最佳实践规范.md](../规范/前端设计最佳实践规范.md) §2–§12、附录 A；[system-design.md](design/system-design.md) §5.12/§6.1/§8.3/§8.6/§11.2；[playbook.md](playbook.md) 前端门禁与 P5；[ADR-0012](adr/0012-portal-realtime-sse.md) |
 | 调用技能 | `frontend-skill`（产品型应用视觉层级/克制/密度/品牌/utility copy/动效）；`web-design-guidelines`（获取 191 行最新 Web Interface Guidelines 并对照交互/表单/焦点/可访问性/响应式/排版/动效等规则） |
-| 计划文件 | [frontend-comprehensive-audit-plan.md](../.trae/documents/frontend-comprehensive-audit-plan.md) |
+| 计划文件 | 本地工作区 `.trae/documents/frontend-comprehensive-audit-plan.md`（不随仓库发布） |
 
 ### 2.2 审查环境与基线
 

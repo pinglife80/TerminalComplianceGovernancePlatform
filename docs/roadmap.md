@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RM-001 |
-| 版本 | V3.15 |
+| 版本 | V3.16 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4、[playbook](playbook.md) V2.0、`规范/` 11 份工程规范 |
 | 归口人 | 开发者 |
@@ -11,10 +11,10 @@
 | 评审人 | 自审 + AI 复核（2026-12-26） |
 | 发布日期 | 2026-12-26 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
-| 当前事实基线 | M2 已完成（2026-12-23 验收通过，代码验证基线 `main@a94ea85`；证据见 [m2-acceptance.md](m2-acceptance.md)）；M1 已冻结（2026-12-22 重新验收，代码验证基线 `main@1787fb2`；证据见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)、[recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)）；M3 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，代码基线 `main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)；#318 本地 K3s staging 复验基线 `main@6e3ca36`，[staging-k3s.md](staging-k3s.md) §12）**；2026-12-26 开发态收尾：应用代码基线 `main@8a2c383`（Release v0.9.0，含 #335 G-01～G-17 与 #337 依赖批处理），本地 K3s staging 复验基线 `main@8a2c383`（[staging-k3s.md](staging-k3s.md) §13，控制面 23 / 数据面 38 迁移与四类 smoke PASS，Issue #338）；当前 HEAD 为 `main@d84b14f`（Release v0.10.0）；2026-12-26 规划需求复审（[spec.md](../.trae/specs/audit-planning-gaps-recheck/spec.md)）确认内部缺口 32 项与文档漂移，复审整改在本地工作区完成并在提交后以新 SHA 绑定；阶段性结论先修正为 60 条符合 / 21 条部分符合（16 条内部缺口 + 5 条 M6 外部依赖），整改后为 75 条符合 / 6 条部分符合（5 条 M6 外部依赖 + FR-ING-06 TCP 磁盘缓冲受控边界） |
+| 当前事实基线 | M2 已完成（2026-12-23 验收通过，代码验证基线 `main@a94ea85`；证据见 [m2-acceptance.md](m2-acceptance.md)）；M1 已冻结（2026-12-22 重新验收，代码验证基线 `main@1787fb2`；证据见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)、[recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)）；M3 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，代码基线 `main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)；#318 本地 K3s staging 复验基线 `main@6e3ca36`，[staging-k3s.md](staging-k3s.md) §12）**；2026-12-26 开发态收尾：应用代码基线 `main@8a2c383`（Release v0.9.0，含 #335 G-01～G-17 与 #337 依赖批处理），本地 K3s staging 复验基线 `main@8a2c383`（[staging-k3s.md](staging-k3s.md) §13，控制面 23 / 数据面 38 迁移与四类 smoke PASS，Issue #338）；当前 HEAD 为 `main@d84b14f`（Release v0.10.0）；2026-12-26 规划需求复审（本地工作区 `.trae/specs/audit-planning-gaps-recheck/spec.md`，不随仓库发布）确认内部缺口 32 项与文档漂移，复审整改在本地工作区完成并在提交后以新 SHA 绑定；阶段性结论先修正为 60 条符合 / 21 条部分符合（16 条内部缺口 + 5 条 M6 外部依赖），整改后为 75 条符合 / 6 条部分符合（5 条 M6 外部依赖 + FR-ING-06 TCP 磁盘缓冲受控边界） |
 | 当前活跃里程碑 | M3 已于 2026-12-25 开发态收口（dev-done，`main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)；81 条 FR/NFR 逐条追溯；2026-12-26 规划需求复审整改后口径为 75 条符合 / 6 条部分符合（5 条 M6 外部依赖 + FR-ING-06 TCP 磁盘缓冲受控边界），M6 外部依赖仍由 #307/#319 承接；#306/#317/#318 已关闭；Issue #309～#316 已关闭）**；2026-12-26 开发态收尾完成（v0.9.0/v0.10.0 发布、文档基线同步、本地 staging 控制面 23 / 数据面 38 迁移与四类 smoke 复验，Issue #338 关闭）；M6（生产级指标与目标环境验收，承接原 M3 推后生产级验收与原 M4-08）为 planned 且受外部依赖阻塞，M6-01 输入冻结前不进入 active；安全/数据主权/性能等生产级与目标环境验收统一归 M6，不混入 M4/M5 |
 | 维护方式 | 通过 PR 更新；调整里程碑边界或退出条件须说明理由、影响与验证方式，并更新修订记录 |
-| 版本说明 | V3.15（2026-12-26 规划需求复审整改同步：原工作区 5 个开发态未提交文件仍保留说明；发布 v0.10.0 `main@d84b14f`，复审整改在本地工作区完成，待提交后以新 SHA 更新） |
+| 版本说明 | V3.16（2026-12-27 将本地 `.trae` 复审记录链接改为工作区路径说明并修复 CI 文档检查；其余基线口径不变） |
 | 状态说明 | 生效 |
 
 ## 1. 目的与边界
@@ -358,3 +358,4 @@ M1 之后不能直接进入原 M2 的多区域与 1 万终端建设。需要先�
 | V3.13 | 2026-12-26 | M5 逐条符合性补口复核（分支 `feat/m5-requirements-closure`，[ADR-0013](adr/0013-m5-requirements-closure.md)、runbook §4.64）补齐 FR-POL-05 自动拉黑链路（行为异常触发默认关闭遵守 FR-AI-04）、FR-ALT-03 可配置告警抑制（V36）、FR-DET-03 相对时间/算子（契约+双端）、FR-GOV-05 策略版本/回滚/灰度/定时/对账（V18）、FR-AUD-01 会话指纹/变更字段（V19）与 #306 边缘 i18n/源码 key 扫描；门禁重放 PASS（迁移 19/36、前端 157 tests/27 files、控制面 369 tests/80 classes、数据面全绿、算法 23 tests）；需求结论保持 76 条符合/5 条部分符合（剩余 #307/#319 属 M6/外部依赖） | 开发者 | 路线图基线 |
 | V3.14 | 2026-12-26 | 开发态收尾完成（Issue #338）：文档基线同步到 `main@8a2c383`（Release v0.9.0），记录 #335 G-01～G-17 内部缺口与 #337 依赖/基础镜像批处理已合并；在 `main@8a2c383` 本地单节点 K3s staging 上以不可变 digest（control-plane `sha256:22cf4e97…`、data-plane `sha256:d6d4dbdd…`、frontend devheaders `sha256:e432e986…`）完成控制面 17→23 / 数据面 35→38 迁移升级、重复升级幂等（23/38 validated + up to date）与主链/授权（14 项）/Web（旅程 6 + 五态 101）/恢复四类 smoke PASS（`DEPLOY_RC=0`，[staging-k3s.md](staging-k3s.md) §13）；归档 v0.9.0 发布 run 51898805896、prod 审批 `pinglife80` 与 `verify-release` PASS 记录（runbook §4.66）；同步 README、m5-acceptance、m5-traceability、milestone-5-issues；M5 验收口径与 M6 外部依赖阻塞结论不变 | 开发者 | 路线图基线 |
 | V3.15 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V3.16 | 2026-12-27 | 将本地 `.trae` 复审记录链接改为工作区路径说明，修复 CI 文档相对链接检查 | 开发者 | 文档治理 |

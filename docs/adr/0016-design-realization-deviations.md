@@ -3,14 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | ADR-0016 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
 | 归口人 | 架构组 |
 | 作者 | 架构组 |
 | 评审人 | 自审 + AI 复核（2026-12-26） |
 | 发布日期 | 2026-12-26 |
-| 关联文档 | FR-IDN-01、FR-ENF-01/07、FR-ING-01/06、FR-POL-04/05、FR-NRM-04、FR-DET-01/03、NFR-SEC-01；[system-design.md](../design/system-design.md) §5.1/§5.3/§5.7、[runbook.md](../runbook.md) §7.3、[audit-current-design-gaps](../../.trae/specs/audit-current-design-gaps/spec.md) |
+| 关联文档 | FR-IDN-01、FR-ENF-01/07、FR-ING-01/06、FR-POL-04/05、FR-NRM-04、FR-DET-01/03、NFR-SEC-01；[system-design.md](../design/system-design.md) §5.1/§5.3/§5.7、[runbook.md](../runbook.md) §7.3、本地工作区审计记录 `.trae/specs/audit-current-design-gaps/spec.md`（不随仓库发布） |
 | 关联需求 | FR-IDN-01、FR-ENF-01/07、FR-ING-01/06、FR-POL-04/05、FR-NRM-04、FR-DET-01/03、NFR-SEC-01 |
 | 范围边界 | 开发/标准组件实现口径；目标环境 Vault/KMS、真实设备配置面与多厂商协议联调仍归 M6；同时记录 2026-12-26 规划需求复审整改的受控边界（见第 6–13 项） |
 | 状态说明 | accepted（2026-12-26 规划需求复审整改） |
@@ -20,6 +20,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.1 | 2026-12-27 | 将本地 `.trae` 审计记录链接改为工作区路径说明，修复 CI 相对链接检查 | 开发者 | 文档治理 |
 
 ## 背景
 
