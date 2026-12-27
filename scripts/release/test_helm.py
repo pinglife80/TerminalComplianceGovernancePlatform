@@ -647,6 +647,18 @@ class HelmReleaseTest(unittest.TestCase):
                 "should_publish=true\ntag=v0.6.3\n",
             )
 
+    def test_scheduled_vulnerability_sla_workflow_can_read_dependabot_alerts(
+        self,
+    ) -> None:
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/vulnerability-sla.yml").read_text(
+                encoding="utf-8"
+            )
+        )
+        permissions = workflow.get("permissions") or {}
+        self.assertEqual(permissions.get("contents"), "read")
+        self.assertEqual(permissions.get("vulnerability-alerts"), "read")
+
     def test_release_workflow_auto_enters_prod_approval_after_release_please(self) -> None:
         workflow = yaml.safe_load(
             (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -692,6 +704,10 @@ class HelmReleaseTest(unittest.TestCase):
         )
         vuln_sla = jobs["vulnerability-sla"]
         self.assertIn("release-meta", vuln_sla["needs"])
+        self.assertEqual(vuln_sla["permissions"].get("contents"), "read")
+        self.assertEqual(
+            vuln_sla["permissions"].get("vulnerability-alerts"), "read"
+        )
         self.assertIn("scripts/security/vuln_sla.py", str(vuln_sla["steps"]))
 
         for name in ("publish-images", "publish-frontend", "publish-chart"):
