@@ -702,8 +702,11 @@ class HelmReleaseTest(unittest.TestCase):
             "needs.release-meta.outputs.should_publish == 'true'",
             approval["if"],
         )
+        self.assertIn("!cancelled()", approval["if"])
+        self.assertIn("needs.vulnerability-sla.result == 'success'", approval["if"])
         vuln_sla = jobs["vulnerability-sla"]
         self.assertIn("release-meta", vuln_sla["needs"])
+        self.assertIn("!cancelled()", vuln_sla["if"])
         self.assertEqual(vuln_sla["permissions"].get("contents"), "read")
         self.assertEqual(
             vuln_sla["permissions"].get("vulnerability-alerts"), "read"
@@ -717,6 +720,8 @@ class HelmReleaseTest(unittest.TestCase):
                 self.assertIn(
                     "needs.release-meta.outputs.should_publish == 'true'", job["if"]
                 )
+                self.assertIn("!cancelled()", job["if"])
+                self.assertIn("needs.approval.result == 'success'", job["if"])
                 self.assertEqual(
                     job["env"]["TAG"], "${{ needs.release-meta.outputs.tag }}"
                 )
@@ -731,8 +736,10 @@ class HelmReleaseTest(unittest.TestCase):
 
         finalize = jobs["finalize-release"]
         self.assertIn("release-meta", finalize["needs"])
+        self.assertIn("!cancelled()", finalize["if"])
         for name in ("publish-images", "publish-frontend", "publish-chart"):
             self.assertIn(name, finalize["needs"])
+            self.assertIn(f"needs.{name}.result == 'success'", finalize["if"])
         self.assertEqual(
             finalize["env"]["TAG"], "${{ needs.release-meta.outputs.tag }}"
         )

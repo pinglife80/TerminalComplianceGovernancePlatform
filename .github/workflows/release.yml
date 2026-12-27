@@ -57,7 +57,7 @@ jobs:
   vulnerability-sla:
     # NFR-SEC-02 / G-15：发布前校验开放高危/严重漏洞 7 天修复 SLA，超期阻断发布。
     needs: release-meta
-    if: needs.release-meta.outputs.should_publish == 'true'
+    if: ${{ !cancelled() && needs.release-meta.outputs.should_publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -100,7 +100,7 @@ jobs:
   approval:
     # 制品发布前必须人工确认；prod Environment 配置 required reviewers。
     needs: [release-meta, vulnerability-sla]
-    if: needs.release-meta.outputs.should_publish == 'true'
+    if: ${{ !cancelled() && needs.release-meta.outputs.should_publish == 'true' && needs.vulnerability-sla.result == 'success' }}
     runs-on: ubuntu-latest
     environment: prod
     steps:
@@ -111,7 +111,7 @@ jobs:
 
   publish-images:
     needs: [release-meta, approval]
-    if: needs.release-meta.outputs.should_publish == 'true'
+    if: ${{ !cancelled() && needs.release-meta.outputs.should_publish == 'true' && needs.approval.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.release-meta.outputs.tag }}
@@ -217,7 +217,7 @@ jobs:
 
   publish-frontend:
     needs: [release-meta, approval]
-    if: needs.release-meta.outputs.should_publish == 'true'
+    if: ${{ !cancelled() && needs.release-meta.outputs.should_publish == 'true' && needs.approval.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.release-meta.outputs.tag }}
@@ -256,7 +256,7 @@ jobs:
 
   publish-chart:
     needs: [release-meta, approval]
-    if: needs.release-meta.outputs.should_publish == 'true'
+    if: ${{ !cancelled() && needs.release-meta.outputs.should_publish == 'true' && needs.approval.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.release-meta.outputs.tag }}
@@ -295,7 +295,7 @@ jobs:
 
   finalize-release:
     needs: [release-meta, publish-images, publish-frontend, publish-chart]
-    if: needs.release-meta.outputs.should_publish == 'true'
+    if: ${{ !cancelled() && needs.release-meta.outputs.should_publish == 'true' && needs.publish-images.result == 'success' && needs.publish-frontend.result == 'success' && needs.publish-chart.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.release-meta.outputs.tag }}
