@@ -99,7 +99,7 @@ func (s *PostgresStore) CloseRelatedByDeviceRule(
 		if err != nil || !found {
 			return nil, fmt.Errorf("alerting: reload closed alert: %w", err)
 		}
-		if err := s.enqueueNotificationTx(ctx, tx, scope, updated, closedEvent, now); err != nil {
+		if err := s.enqueueNotificationTx(ctx, tx, scope, updated, closedEvent, now, "", "primary"); err != nil {
 			return nil, err
 		}
 		closures = append(closures, RelatedAlertClosure{

@@ -1,0 +1,38 @@
+{
+  "id": "R-TRUST-001",
+  "name": "非可信终端发起认证登录",
+  "version": 1,
+  "dslVersion": 1,
+  "scope": {
+    "tenant": "*",
+    "region": "*",
+    "deviceGroup": "office"
+  },
+  "when": {
+    "all": [
+      {
+        "field": "device.trusted",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "event.type",
+        "op": "eq",
+        "value": "auth.login"
+      }
+    ]
+  },
+  "risk": "MEDIUM",
+  "action": {
+    "type": "QUARANTINE",
+    "target": "vlan-999",
+    "requireApproval": true
+  },
+  "window": {
+    "cooldown": "15m",
+    "effective": {
+      "from": "2026-01-01T00:00:00Z",
+      "to": "2027-12-31T23:59:59Z"
+    }
+  }
+}

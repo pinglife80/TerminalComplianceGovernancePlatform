@@ -19,11 +19,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -40,12 +45,20 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
     private static final Duration TTL = Duration.ofHours(24);
     private static final String HEADER = "Idempotency-Key";
+    private static final int MAX_STORED_BODY_BYTES = 1 << 20;
+    private static final Logger LOG = LoggerFactory.getLogger(IdempotencyFilter.class);
 
     private final ConcurrentHashMap<String, InFlight> requests = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper;
+    private IdempotencyStore idempotencyStore;
 
     public IdempotencyFilter(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    public void setIdempotencyStore(IdempotencyStore idempotencyStore) {
+        this.idempotencyStore = idempotencyStore;
     }
 
     @Override
@@ -78,9 +91,33 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
         byte[] body = request.getInputStream().readAllBytes();
         CachedBodyRequest wrappedRequest = new CachedBodyRequest(request, body);
-        String cacheKey = cacheKey(request, idempotencyKey.trim());
+        String trimmedKey = idempotencyKey.trim();
+        String cacheKey = cacheKey(request, trimmedKey);
         String fingerprint = fingerprint(request, body);
         Instant now = Instant.now();
+        IdempotencyStore.Key storeKey = storeKey(request, trimmedKey);
+        if (idempotencyStore != null && storeKey != null) {
+            Optional<IdempotencyStore.StoredResponse> stored = persistedFind(storeKey);
+            if (stored.isPresent()) {
+                IdempotencyStore.StoredResponse storedResponse = stored.get();
+                if (!storedResponse.fingerprint().equals(fingerprint)) {
+                    writeError(
+                            request,
+                            response,
+                            HttpStatus.CONFLICT,
+                            "CONFLICT_409",
+                            "同一幂等键不能用于不同请求",
+                            HEADER,
+                            "请求摘要与首次请求不一致");
+                    return;
+                }
+                if (storedResponse.expiresAt().isAfter(now)) {
+                    replayStored(storedResponse, response);
+                    return;
+                }
+                persistedDelete(storeKey);
+            }
+        }
         requests.entrySet().removeIf(entry -> entry.getValue().expiresAt().isBefore(now)
                 && entry.getValue().result().isDone());
 
@@ -108,10 +145,21 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             filterChain.doFilter(wrappedRequest, wrappedResponse);
             cacheResult = wrappedResponse.getStatus() < 500;
             if (cacheResult) {
+                byte[] cachedBody = wrappedResponse.getContentAsByteArray();
                 inFlight.result().complete(new CachedResponse(
                         wrappedResponse.getStatus(),
                         wrappedResponse.getContentType(),
-                        wrappedResponse.getContentAsByteArray()));
+                        cachedBody));
+                if (idempotencyStore != null
+                        && storeKey != null
+                        && cachedBody.length <= MAX_STORED_BODY_BYTES) {
+                    persistedSave(storeKey, new IdempotencyStore.StoredResponse(
+                            fingerprint,
+                            wrappedResponse.getStatus(),
+                            wrappedResponse.getContentType(),
+                            cachedBody,
+                            now.plus(TTL)));
+                }
             }
         } finally {
             if (!cacheResult) {
@@ -120,6 +168,70 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             }
             wrappedResponse.copyBodyToResponse();
         }
+    }
+
+    private void replayStored(
+            IdempotencyStore.StoredResponse cached, HttpServletResponse response) throws IOException {
+        response.setStatus(cached.status());
+        if (cached.contentType() != null) {
+            response.setContentType(cached.contentType());
+        }
+        response.setHeader("Idempotency-Replayed", "true");
+        response.getOutputStream().write(cached.body());
+    }
+
+    private Optional<IdempotencyStore.StoredResponse> persistedFind(IdempotencyStore.Key key) {
+        try {
+            return idempotencyStore.find(key);
+        } catch (RuntimeException ex) {
+            LOG.warn("幂等持久化查询失败，降级为进程内幂等: {}", ex.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    private void persistedSave(IdempotencyStore.Key key, IdempotencyStore.StoredResponse stored) {
+        try {
+            idempotencyStore.save(key, stored);
+        } catch (RuntimeException ex) {
+            LOG.warn("幂等结果持久化失败，保留进程内幂等: {}", ex.getClass().getSimpleName());
+        }
+    }
+
+    private void persistedDelete(IdempotencyStore.Key key) {
+        try {
+            idempotencyStore.delete(key);
+        } catch (RuntimeException ex) {
+            LOG.warn("幂等过期记录清理失败: {}", ex.getClass().getSimpleName());
+        }
+    }
+
+    private static IdempotencyStore.Key storeKey(HttpServletRequest request, String idempotencyKey) {
+        TenantContext context = (TenantContext) request.getAttribute(TenantContext.ATTRIBUTE);
+        String tenant = context != null
+                ? context.tenantId().toString()
+                : request.getHeader("X-Tenant-Id");
+        String region = context != null
+                ? context.regionId().toString()
+                : request.getHeader("X-Region-Id");
+        String user = context != null
+                ? context.userId()
+                : request.getHeader("X-User-Id");
+        if (tenant == null || region == null || user == null || user.isBlank()) {
+            return null;
+        }
+        try {
+            UUID.fromString(tenant);
+            UUID.fromString(region);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+        return new IdempotencyStore.Key(
+                tenant,
+                region,
+                user.trim(),
+                request.getMethod(),
+                request.getRequestURI(),
+                idempotencyKey);
     }
 
     private void replay(InFlight existing, HttpServletRequest request, HttpServletResponse response)

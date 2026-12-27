@@ -288,6 +288,18 @@ func main() {
 		enforcementSnap := enforcementStats.Snapshot()
 		snapshot.Counters.EnforcementTotal = enforcementSnap.Total
 		snapshot.Counters.EnforcementFailed = enforcementSnap.Failed + enforcementSnap.RolledBack
+		if pool != nil && isUUID(cfg.Detection.TenantID) && isUUID(cfg.RegionID) {
+			backlogCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			backlog, backlogErr := alerting.LoadPostgresBacklog(backlogCtx, pool, cfg.Detection.TenantID, cfg.RegionID)
+			cancel()
+			if backlogErr != nil {
+				if ctx.Err() == nil {
+					log.Printf("alert worker load backlog failed: %v", backlogErr)
+				}
+			} else {
+				snapshot.Backlog = &backlog
+			}
+		}
 		return snapshot
 	}
 	alertRuntime, err := buildAlerting(cfg, pool,
@@ -611,6 +623,32 @@ func main() {
 	}
 	mux.Handle("/api/v1/health", health.NewHandler(cfg.RegionID, cfg.Version))
 	mux.Handle("/api/v1/ingest/stats", ingest.NewStatsHandler(processor.Stats(), processor.DeadLetters()))
+	if pool != nil {
+		dlqStore := ingest.NewPostgresDeadLetterStore(pool, cfg.Ingest.MaxSampleBytes)
+		replayer := ingest.NewDeadLetterReplayer(dlqStore, processor, 30*time.Second)
+		var dlqAuditor func(context.Context, ingest.Scope, string, string, string, string, map[string]any) error
+		if auditWriter := regionaudit.NewWriter(pool); auditWriter != nil {
+			dlqAuditor = func(auditCtx context.Context, scope ingest.Scope, actor, action, result, resource string, detail map[string]any) error {
+				after, err := json.Marshal(detail)
+				if err != nil {
+					return err
+				}
+				return auditWriter.Append(auditCtx, regionaudit.Entry{
+					Scope:    regionaudit.Scope{TenantID: scope.TenantID, RegionID: scope.RegionID},
+					Actor:    actor,
+					Action:   action,
+					Resource: resource,
+					After:    after,
+					Result:   result,
+				})
+			}
+		}
+		dlqHandler := ingest.NewDeadLetterHandler(dlqStore, replayer,
+			cfg.Detection.TenantID, cfg.RegionID, dlqAuditor)
+		mux.Handle("/api/v1/ingest/dead-letters", dlqHandler)
+		mux.Handle("/api/v1/ingest/dead-letters/", dlqHandler)
+		log.Print("ingest dead-letter endpoints enabled: dead-letters, dead-letters/{eventId}, dead-letters/{eventId}:replay (FR-NRM-04)")
+	}
 	pluginHandler := plugin.NewHandler(ingestPluginManager, cfg.Detection.TenantID, cfg.RegionID)
 	mux.Handle("/api/v1/ingest/plugins", pluginHandler)
 	mux.Handle("/api/v1/ingest/plugins/", pluginHandler)
@@ -636,6 +674,8 @@ func main() {
 			mux.Handle("POST /api/v1/actions/", approvalHandler)
 		}
 		mux.Handle("GET /api/v1/events", query.NewEventsHandler(store))
+		mux.Handle("POST /api/v1/rule-samples:extract", query.NewRuleSampleExtractHandler(
+			store, sampleAuditSink{writer: regionaudit.NewWriter(pool)}))
 		mux.Handle("GET /api/v1/audit-records", query.NewAuditRecordsHandler(store))
 		mux.Handle("GET /api/v1/audit-records:verify", query.NewAuditVerifyHandler(store))
 		federationStore := federation.NewPostgresStore(pool,
@@ -933,6 +973,51 @@ func main() {
 				return cacheSync.Run(ctx, serviceRef.InvalidateCachedIndex)
 			})
 		}
+		if isUUID(cfg.Detection.TenantID) && isUUID(cfg.RegionID) {
+			reclaimScope := lists.Scope{TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID}
+			serviceRef := listService
+			start("lists-expiry-reclaim", func(runCtx context.Context) error {
+				ticker := time.NewTicker(30 * time.Second)
+				defer ticker.Stop()
+				reclaim := func() {
+					if _, err := serviceRef.ReclaimExpired(runCtx, reclaimScope, "system"); err != nil && runCtx.Err() == nil {
+						log.Printf("lists expiry reclaim failed: %v", err)
+					}
+				}
+				reclaim()
+				for {
+					select {
+					case <-runCtx.Done():
+						return nil
+					case <-ticker.C:
+						reclaim()
+					}
+				}
+			})
+		}
+		if detectionEngine != nil && isUUID(cfg.Detection.TenantID) && isUUID(cfg.RegionID) {
+			catalog := lists.NewDetectionCatalog(listService, lists.Scope{
+				TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID,
+			})
+			if err := catalog.Refresh(ctx); err != nil {
+				log.Printf("initial list detection catalog refresh failed: %v", err)
+			}
+			detectionEngine.SetListCatalog(catalog)
+			start("lists-detection-catalog", func(runCtx context.Context) error {
+				ticker := time.NewTicker(15 * time.Second)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-runCtx.Done():
+						return nil
+					case <-ticker.C:
+						if err := catalog.Refresh(runCtx); err != nil && runCtx.Err() == nil {
+							log.Printf("list detection catalog refresh failed: %v", err)
+						}
+					}
+				}
+			})
+		}
 		listHandler := lists.NewHandler(listService)
 		mux.Handle("/api/v1/lists", listHandler)
 		mux.Handle("/api/v1/lists/", listHandler)
@@ -977,6 +1062,7 @@ func main() {
 		dsService, err := datasource.NewService(dsStore, datasource.Options{
 			Audit:       dsAudit,
 			HTTPTimeout: cfg.Datasource.HTTPTimeout,
+			Handler:     processor,
 		})
 		if err != nil {
 			log.Fatalf("configure datasource service: %v", err)
@@ -1596,6 +1682,7 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 		ApprovalAudit: auditWriter,
 		Policy:        policy,
 		EmergencyStop: emergencyStop,
+		ShadowMode:    cfg.Detection.ShadowMode,
 	})
 	worker := func(ctx context.Context) error {
 		interval := cfg.Enforcement.WorkerInterval
@@ -1799,11 +1886,8 @@ func buildAlerting(
 	for _, name := range order {
 		selected = append(selected, adapters[name])
 	}
-	primary := selected[0]
+	primary := alerting.NotificationAdapter(&alerting.ChainAdapter{Adapters: selected})
 	fallback := alerting.NotificationAdapter(logAdapter)
-	if len(selected) > 1 {
-		fallback = &alerting.ChainAdapter{Adapters: selected[1:]}
-	}
 	windowsRaw := cfg.Alerting.MaintenanceWindows
 	if cfg.Alerting.MaintenanceWindowsFile != "" {
 		if strings.TrimSpace(windowsRaw) != "" {
@@ -1823,6 +1907,10 @@ func buildAlerting(
 	if err != nil {
 		return nil, err
 	}
+	firstChannels, secondChannels, err := alerting.ParseEscalationChannels(cfg.Alerting.EscalationChannels)
+	if err != nil {
+		return nil, err
+	}
 	service := alerting.NewService(store, regionaudit.NewWriter(pool), alerting.ServiceOptions{
 		EscalationPolicy: alerting.EscalationPolicy{
 			Thresholds: map[alerting.Level]time.Duration{
@@ -1833,8 +1921,10 @@ func buildAlerting(
 				alerting.LevelCritical: cfg.Alerting.EscalateCriticalSecond,
 				alerting.LevelHigh:     cfg.Alerting.EscalateHighSecond,
 			},
-			Targets:       firstTargets,
-			SecondTargets: secondTargets,
+			Targets:        firstTargets,
+			SecondTargets:  secondTargets,
+			Channels:       firstChannels,
+			SecondChannels: secondChannels,
 		},
 		NotificationPolicy: alerting.NotificationPolicy{
 			MaxAttempts: cfg.Alerting.NotifyMaxAttempts,
@@ -1871,6 +1961,15 @@ func buildAlerting(
 	if cfg.Ingest.PullClientCertFile != "" {
 		targets = append(targets, alerting.CertificateTarget{
 			Label: "http-pull-client", CertFile: cfg.Ingest.PullClientCertFile,
+		})
+	}
+	for index, rawPath := range strings.Split(cfg.Alerting.CertFiles, ",") {
+		path := strings.TrimSpace(rawPath)
+		if path == "" {
+			continue
+		}
+		targets = append(targets, alerting.CertificateTarget{
+			Label: fmt.Sprintf("configured-%d", index+1), CertFile: path,
 		})
 	}
 	scope := alerting.Scope{TenantID: cfg.Detection.TenantID, RegionID: cfg.RegionID}
@@ -2073,6 +2172,7 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 			RegionID:    cfg.RegionID,
 			Rules:       rules,
 			Deriver:     deriver,
+			History:     detection.NewMemoryHistory(512),
 			Budget:      cfg.Detection.Budget,
 			RuleTimeout: cfg.Detection.RuleTimeout,
 		})
@@ -2147,8 +2247,10 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 	}
 
 	var persistentDeadLetters ingest.PersistentDeadLetterQueue
+	var deadLetterStore *ingest.PostgresDeadLetterStore
 	if pool != nil {
-		persistentDeadLetters = ingest.NewPostgresDeadLetterStore(pool, cfg.Ingest.MaxSampleBytes)
+		deadLetterStore = ingest.NewPostgresDeadLetterStore(pool, cfg.Ingest.MaxSampleBytes)
+		persistentDeadLetters = deadLetterStore
 	}
 	normalizer := normalize.New()
 	if normalizationRegistry != nil {
@@ -2570,4 +2672,32 @@ func (logAlertSink) Escalate(_ context.Context, alert autonomy.EscalationAlert) 
 	log.Printf("autonomy escalation tenant=%s region=%s kind=%s attempts=%d message=%s",
 		alert.TenantID, alert.RegionID, alert.Kind, alert.Attempts, alert.Message)
 	return nil
+}
+
+type sampleAuditSink struct {
+	writer *regionaudit.Writer
+}
+
+// RecordSampleExtraction 将规则样本抽取写入区域审计链（G2-11：不含 L3 明文）。
+func (s sampleAuditSink) RecordSampleExtraction(
+	ctx context.Context, scope query.Scope, actor, ruleID, verdict string, limit, returned int,
+) error {
+	if s.writer == nil {
+		return fmt.Errorf("sample audit writer is not configured")
+	}
+	after, err := json.Marshal(map[string]any{
+		"ruleId": ruleID, "verdict": verdict, "limit": limit, "returned": returned,
+	})
+	if err != nil {
+		return err
+	}
+	return s.writer.Append(ctx, regionaudit.Entry{
+		Scope:      regionaudit.Scope{TenantID: scope.TenantID, RegionID: scope.RegionID},
+		Actor:      actor,
+		Action:     "rule.sample.extract",
+		Resource:   "rule:" + ruleID,
+		After:      after,
+		Result:     "SUCCESS",
+		OccurredAt: time.Now().UTC(),
+	})
 }

@@ -1,6 +1,6 @@
 import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Input, Modal, Space, Tag, Typography, message } from "antd";
+import { App, Alert, Button, Card, Input, Space, Tag, Typography, message } from "antd";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -23,10 +23,14 @@ import {
   type RuleReleaseStatus,
   type RuleValidationResponse,
 } from "../../shared/api/bffClient";
+import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
+import { AuditHint } from "../../shared/components/AuditHint";
+import { confirmDanger } from "../../shared/components/DangerConfirm";
 import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
+import { useUnsavedChanges } from "../../shared/hooks/useUnsavedChanges";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
 
@@ -80,7 +84,7 @@ const RELEASE_STATUS_COLORS: Record<RuleReleaseStatus, string> = {
   VALIDATED: "blue",
   DISTRIBUTING: "blue",
   ACKED: "cyan",
-  ACTIVE: "green",
+  ACTIVE: "success",
   PAUSED: "blue",
   FAILED: "red",
   ROLLED_BACK: "default",
@@ -132,15 +136,11 @@ function RuleQueryCard({
       {query.isLoading ? (
         <PageLoading label={tr("正在加载__p0__…", { p0: title })} />
       ) : query.error ? (
-        <Alert
-          type="error"
-          showIcon
-          message={tr("__p0__加载失败", { p0: title })}
-          description={errorText(query.error, tr("请稍后重试"))}
-          action={
-            <Button size="small" onClick={onRetry}>
-              {tr("重试")}</Button>
-          }
+        <ApiErrorNotice
+          error={query.error}
+          title={tr("__p0__加载失败", { p0: title })}
+          messageOverride={errorText(query.error, tr("请稍后重试"))}
+          onRetry={onRetry}
         />
       ) : (
         children
@@ -150,11 +150,13 @@ function RuleQueryCard({
 }
 
 export default function RulesPage() {
+  const { modal } = App.useApp();
   const { tenant, region, role, can } = usePortal();
   const queryClient = useQueryClient();
   const canRead = can("rule:read");
   const canWrite = can("rule:write");
   const [editorValue, setEditorValue] = useState(SAMPLE_RULE);
+  useUnsavedChanges(editorValue !== SAMPLE_RULE);
   const [validation, setValidation] = useState<RuleValidationResponse | null>(null);
   const [lastMessage, setLastMessage] = useState<string | null>(null);
   const [impactSamplesValue, setImpactSamplesValue] = useState(SAMPLE_IMPACT_SAMPLES);
@@ -417,34 +419,52 @@ export default function RulesPage() {
         return;
       }
     }
-    releaseMutation.mutate({
-      rule,
-      rolloutMode,
-      canaryPercent: percent,
-      effectiveFrom: fromText || undefined,
-      effectiveUntil: untilText || undefined,
+    confirmDanger(modal, {
+      title: tr("确认发布规则 __p0__？", { p0: String((rule as { ruleId?: unknown }).ruleId ?? "—") }),
+      impact: tr("发布模式：__p0__；灰度比例：__p1__；生效窗口：__p2__ ~ __p3__。发布将生成新的不可变期望版本并写入审计链。", {
+        p0: rolloutMode,
+        p1: canaryMode ? `${percent ?? 0}%` : tr("全量"),
+        p2: fromText || tr("立即"),
+        p3: untilText || tr("长期"),
+      }),
+      auditAction: "rule.release",
+      okText: tr("确认发布"),
+      reasonRequired: true,
+      onConfirm: async () => {
+        await releaseMutation.mutateAsync({
+          rule,
+          rolloutMode,
+          canaryPercent: percent,
+          effectiveFrom: fromText || undefined,
+          effectiveUntil: untilText || undefined,
+        });
+      },
     });
   };
 
   const handleDisable = (record: RuleRelease) => {
-    Modal.confirm({
+    confirmDanger(modal, {
       title: tr("确认停用规则 __p0__？", { p0: record.ruleId }),
-      content: tr("停用后区域将卸载该规则并回报 DISABLED ACK；历史版本与回滚能力保留，操作会写入审计链。"),
+      impact: tr("停用后区域将卸载该规则并回报 DISABLED ACK；历史版本与回滚能力保留，操作会写入审计链。"),
+      auditAction: "rule.disable",
       okText: tr("确认停用"),
-      okButtonProps: { danger: true },
-      cancelText: tr("取消"),
-      onOk: () => disableMutation.mutateAsync(record.ruleId),
+      reasonRequired: true,
+      onConfirm: async () => {
+        await disableMutation.mutateAsync(record.ruleId);
+      },
     });
   };
 
   const handleRollback = (record: RuleRelease) => {
-    Modal.confirm({
+    confirmDanger(modal, {
       title: tr("确认回滚规则 __p0__？", { p0: record.ruleId }),
-      content: tr("将回滚到上一不可变版本，并生成新的 DISTRIBUTING 期望版本。该操作会写入审计链。"),
+      impact: tr("将回滚到上一不可变版本，并生成新的 DISTRIBUTING 期望版本。该操作会写入审计链。"),
+      auditAction: "rule.rollback",
       okText: tr("确认回滚"),
-      okButtonProps: { danger: true },
-      cancelText: tr("取消"),
-      onOk: () => rollbackMutation.mutateAsync(record.ruleId),
+      reasonRequired: true,
+      onConfirm: async () => {
+        await rollbackMutation.mutateAsync(record.ruleId);
+      },
     });
   };
 
@@ -573,7 +593,7 @@ export default function RulesPage() {
       title: tr("对账结果"),
       width: 100,
       render: (record) => (
-        <Tag color={record.inSync ? "green" : "red"}>{record.inSync ? tr("已同步") : tr("未同步")}</Tag>
+        <Tag color={record.inSync ? "success" : "red"}>{record.inSync ? tr("已同步") : tr("未同步")}</Tag>
       ),
     },
     {
@@ -706,7 +726,7 @@ export default function RulesPage() {
   };
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.rules"
         description={tr("规则 DSL 校验、发布审批、灰度/定时下发、生效窗口、期望状态对账、区域 ACK 与版本回滚。当前区域：__p0__。", { p0: region.name })}
@@ -719,7 +739,7 @@ export default function RulesPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("操作审计提示")}
+        title={tr("操作审计提示")}
         description={tr("规则校验、发布（含灰度/定时与生效窗口）、审批、ACK、自动暂停与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。")}
       />
 
@@ -727,7 +747,7 @@ export default function RulesPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("当前角色只读")}
+          title={tr("当前角色只读")}
           description={tr("发布、审批、ACK 与回滚需要 rule:write 权限（对应 ADMIN 角色），请切换到“中心管理员”后操作。")}
         />
       ) : null}
@@ -736,7 +756,7 @@ export default function RulesPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("存在自动暂停的发布（PAUSED）")}
+          title={tr("存在自动暂停的发布（PAUSED）")}
           description={tr("灰度或增量下发收到 FAILED ACK 后会自动暂停；暂停后晚到的成功 ACK 不会自动恢复，需人工回滚或重新发布。相关审计动作：rule.release.paused。")}
           action={<Link to="/audit?action=rule.release.paused">{tr("查看暂停审计")}</Link>}
         />
@@ -746,7 +766,7 @@ export default function RulesPage() {
         <Alert
           type="warning"
           showIcon
-          message={tr("部分规则模块加载失败")}
+          title={tr("部分规则模块加载失败")}
           description={tr("__p0__请求失败，已成功加载的模块继续保留。", { p0: failedModules.join("、") })}
           action={
             <Button size="small" onClick={onRetry}>
@@ -772,7 +792,7 @@ export default function RulesPage() {
           <Alert
             type="info"
             showIcon
-            message={tr("当前数据范围暂无规则发布")}
+            title={tr("当前数据范围暂无规则发布")}
             description={tr("__p0__ / __p1__ 尚未发布任何规则，可在下方编辑器校验并发布示例规则。", { p0: tenant.name, p1: region.name })}
           />
         ) : null}
@@ -803,11 +823,11 @@ export default function RulesPage() {
             </Space>
           }
         >
-          <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="small" style={{ width: "100%" }}>
             <Typography.Text type="secondary">
               {tr("修改规则内容（例如名称追加 v2）并将版本号改为 2 可发布新版本，用于验证审批、ACK 与回滚流程。 灰度/增量下发需填写比例，定时下发需填写生效开始时间（RFC3339 UTC，例如 2026-12-24T00:00:00Z）。")}</Typography.Text>
             <Space wrap size={12} align="end">
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("下发模式")}</span>
                 <FilterSelect
                   ariaLabel={tr("下发模式")}
@@ -818,7 +838,7 @@ export default function RulesPage() {
                   width={190}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("灰度比例（%）")}</span>
                 <Input
                   aria-label={tr("灰度比例（%）")}
@@ -829,7 +849,7 @@ export default function RulesPage() {
                   style={{ width: 120 }}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("生效开始时间（RFC3339）")}</span>
                 <Input
                   aria-label={tr("生效开始时间（RFC3339）")}
@@ -839,7 +859,7 @@ export default function RulesPage() {
                   style={{ width: 230 }}
                 />
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("生效结束时间（RFC3339）")}</span>
                 <Input
                   aria-label={tr("生效结束时间（RFC3339）")}
@@ -860,7 +880,7 @@ export default function RulesPage() {
             <Typography.Text type="secondary">
               {tr("影响面评估样本（脱敏 JSON 数组，每条包含 deviceId 与 device/event 事件对象；可选填写目标设备总数按样本命中率外推）。")}</Typography.Text>
             <Space wrap size={12} align="end">
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <span>{tr("影响面设备总数（可选）")}</span>
                 <Input
                   aria-label={tr("影响面设备总数（可选）")}
@@ -882,20 +902,21 @@ export default function RulesPage() {
               <Alert
                 type="info"
                 showIcon
-                message={tr("影响面评估结果：预计命中设备数 __p0__", { p0: impactReport.estimatedDeviceCount })}
+                title={tr("影响面评估结果：预计命中设备数 __p0__", { p0: impactReport.estimatedDeviceCount })}
                 description={tr("样本 __p0__ 条 / __p1__ 台设备；命中 __p2__ 条 / __p3__ 台；命中率 __p4__%__p5__。", { p0: impactReport.sampleSize, p1: impactReport.sampledDevices, p2: impactReport.matchedSamples, p3: impactReport.matchedDevices, p4: (impactReport.hitRate * 100).toFixed(2), p5: impactReport.totalDevices == null ? tr("；未提供目标设备总数，按样本命中设备数展示") : tr("；目标设备总数 __p0__", { p0: impactReport.totalDevices }) })}
               />
             ) : null}
+            <AuditHint action="rule.release" />
             {validation ? (
               validation.valid ? (
-                <Alert type="success" showIcon message={tr("DSL 校验通过")} />
+                <Alert type="success" showIcon title={tr("DSL 校验通过")} />
               ) : (
                 <Alert
                   type="error"
                   showIcon
-                  message={tr("DSL 校验未通过")}
+                  title={tr("DSL 校验未通过")}
                   description={
-                    <Space direction="vertical" size={2}>
+                    <Space orientation="vertical" size={2}>
                       {validation.errors.map((item, index) => (
                         <Typography.Text key={`${item.path}-${item.code}-${index}`}>
                           <Typography.Text code>{item.path}</Typography.Text> [{item.code}]{""}
@@ -907,7 +928,7 @@ export default function RulesPage() {
                 />
               )
             ) : null}
-            {lastMessage ? <Alert type="info" showIcon message={lastMessage} /> : null}
+            {lastMessage ? <Alert type="info" showIcon title={lastMessage} /> : null}
           </Space>
         </Card>
 

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/tcgp/data-plane/internal/observability"
 )
 
 const maxDesiredResponseBytes = 4 << 20
@@ -143,13 +145,14 @@ func NewClient(baseURL, tenantID, regionID string, timeout time.Duration) (*Clie
 	}, nil
 }
 
-func (c *Client) headers(request *http.Request) {
+func (c *Client) headers(ctx context.Context, request *http.Request) {
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("X-Tenant-Id", c.TenantID)
 	request.Header.Set("X-Region-Id", c.RegionID)
 	request.Header.Set("X-User-Id", c.UserID)
 	request.Header.Set("X-Roles", "ADMIN")
 	request.Header.Set("X-Request-Id", "rule-sync")
+	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 }
 
 // Fetch 拉取当前区域期望规则状态。
@@ -158,7 +161,7 @@ func (c *Client) Fetch(ctx context.Context) (DesiredState, error) {
 	if err != nil {
 		return DesiredState{}, fmt.Errorf("rulesync: build desired-state request: %w", err)
 	}
-	c.headers(request)
+	c.headers(ctx, request)
 	response, err := c.HTTP.Do(request)
 	if err != nil {
 		return DesiredState{}, fmt.Errorf("rulesync: fetch desired-state: %w", err)
@@ -204,7 +207,7 @@ func (c *Client) Ack(ctx context.Context, ack AckRequest, idempotencyKey string)
 	if err != nil {
 		return fmt.Errorf("rulesync: build ack request: %w", err)
 	}
-	c.headers(request)
+	c.headers(ctx, request)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", idempotencyKey)
 	response, err := c.HTTP.Do(request)
@@ -229,7 +232,7 @@ func (c *Client) AckPolicies(ctx context.Context, ack PolicyAckRequest, idempote
 	if err != nil {
 		return fmt.Errorf("rulesync: build policy ack request: %w", err)
 	}
-	c.headers(request)
+	c.headers(ctx, request)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", idempotencyKey)
 	response, err := c.HTTP.Do(request)
@@ -254,7 +257,7 @@ func (c *Client) AckConfigs(ctx context.Context, ack ConfigAckRequest, idempoten
 	if err != nil {
 		return fmt.Errorf("rulesync: build config ack request: %w", err)
 	}
-	c.headers(request)
+	c.headers(ctx, request)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", idempotencyKey)
 	response, err := c.HTTP.Do(request)

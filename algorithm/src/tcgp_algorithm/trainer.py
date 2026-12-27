@@ -18,6 +18,7 @@ from tcgp_algorithm.features import (
     FeatureExtractionError,
     extract_feature_vector,
     group_key,
+    parent_group_keys,
 )
 from tcgp_algorithm.registry import ModelRegistry, RegistryError
 
@@ -59,9 +60,6 @@ def train_model(
         raise ValueError("version 必须为非负整数") from exc
     if requested_version < 0:
         raise ValueError("version 必须为非负整数")
-    samples = config.get("samples")
-    if not isinstance(samples, list) or len(samples) < 8:
-        raise ValueError("训练样本不足（至少 8 个窗口）")
     group = str(
         config.get("groupKey")
         or group_key(
@@ -70,6 +68,27 @@ def train_model(
     )
     if not group:
         raise ValueError("groupKey 不能为空")
+    min_samples = int(config.get("minSamples", 8))
+    samples = config.get("samples")
+    fallback_group: str | None = None
+    if not isinstance(samples, list) or len(samples) < min_samples:
+        # G2-21：本组样本不足时回退到上级组样本训练，并在训练范围/模型卡中留痕。
+        fallback_samples = config.get("fallbackSamples")
+        own_samples = len(samples) if isinstance(samples, list) else 0
+        if isinstance(fallback_samples, list) and len(fallback_samples) >= min_samples:
+            samples = fallback_samples
+            fallback_group = str(
+                config.get("fallbackGroupKey")
+                or (
+                    parent_group_keys(group)[0]
+                    if parent_group_keys(group)
+                    else "unknown|unknown|unknown"
+                )
+            )
+        else:
+            raise ValueError("训练样本不足（至少 8 个窗口）")
+    else:
+        own_samples = len(samples)
     registry = ModelRegistry(registry_dir)
     if skip_existing and requested_version > 0:
         try:
@@ -101,7 +120,7 @@ def train_model(
     model = BehaviorBaselineModel(
         model_name=model_name,
         model_version=version,
-        group_key_value=group,
+        group_key_value=fallback_group or group,
         feature_version=FEATURE_VERSION,
     )
     model.fit(
@@ -113,17 +132,35 @@ def train_model(
         epochs=int(config.get("epochs", 60)),
         n_trees=int(config.get("trees", 16)),
         threshold_quantile=float(config.get("thresholdQuantile", 0.95)),
-        training_range=dict(
-            config.get("trainingRange")
-            or {
-                "samples": len(rows) + len(validation_rows),
-                "trainingSamples": len(rows),
-                "validationSamples": len(validation_rows),
-                "featureVersion": FEATURE_VERSION,
-            }
-        ),
+        training_range={
+            **dict(
+                config.get("trainingRange")
+                or {
+                    "samples": len(rows) + len(validation_rows),
+                    "trainingSamples": len(rows),
+                    "validationSamples": len(validation_rows),
+                    "featureVersion": FEATURE_VERSION,
+                }
+            ),
+            **(
+                {
+                    "ownSamples": own_samples,
+                    "requestedGroup": group,
+                    "fallbackFromGroup": fallback_group,
+                }
+                if fallback_group
+                else {}
+            ),
+        },
         owner=str(config.get("owner") or "system"),
-        model_card=dict(config.get("modelCard") or {}),
+        model_card={
+            **dict(config.get("modelCard") or {}),
+            **(
+                {"requestedGroup": group, "fallbackFromGroup": fallback_group}
+                if fallback_group
+                else {}
+            ),
+        },
     )
     return registry.register(
         model,

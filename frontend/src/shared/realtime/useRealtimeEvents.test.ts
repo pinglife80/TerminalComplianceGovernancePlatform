@@ -112,6 +112,8 @@ describe("门户实时事件流（FR-POR-03）", () => {
     expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(["alert", "action"]);
     expect(onFallback).not.toHaveBeenCalled();
     expect(result.current.lastEventAt).not.toBeNull();
+    expect(result.current.lastEventId).toBe("e4");
+    expect(result.current.lastEventId).toBe("e4");
 
     const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0];
     expect(url).toBe("/api/v1/bff/events");
@@ -216,6 +218,138 @@ describe("门户实时事件流（FR-POR-03）", () => {
     expect(fallback.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(vi.mocked(globalThis.fetch).mock.calls.length).toBeGreaterThanOrEqual(5);
     failing.unmount();
+  });
+
+  it("重连时携带 Last-Event-ID 续传并保留最近事件 ID", async () => {
+    vi.useFakeTimers();
+    let call = 0;
+    vi.mocked(globalThis.fetch).mockImplementation(async (_input, init) => {
+      call += 1;
+      const encoder = new TextEncoder();
+      const signal = init?.signal;
+      if (call === 1) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'event: alert\nid: evt-42\ndata: {"type":"alert","tenantId":"11111111-1111-4111-8111-111111111111","regionId":"22222222-2222-4222-8222-222222222222"}\n\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'event: ready\ndata: {"eventId":"evt-43","type":"ready","tenantId":"11111111-1111-4111-8111-111111111111","regionId":"22222222-2222-4222-8222-222222222222"}\n\n',
+            ),
+          );
+          signal?.addEventListener("abort", () => {
+            try {
+              controller.error(new DOMException("Aborted", "AbortError"));
+            } catch {
+              // 流已关闭
+            }
+          });
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    });
+    const { result, unmount } = renderHook(() =>
+      useRealtimeEvents({
+        context: CONTEXT,
+        enabled: true,
+        onEvent: vi.fn(),
+        onFallback: vi.fn(),
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.lastEventId).toBe("evt-42");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const calls = vi.mocked(globalThis.fetch).mock.calls;
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    const reconnectHeaders = (calls[1][1]?.headers ?? {}) as Record<string, string>;
+    expect(reconnectHeaders["Last-Event-ID"]).toBe("evt-42");
+    unmount();
+  });
+
+  it("重连时携带 Last-Event-ID 续传并保留最近事件 ID", async () => {
+    vi.useFakeTimers();
+    let call = 0;
+    vi.mocked(globalThis.fetch).mockImplementation(async (_input, init) => {
+      call += 1;
+      const encoder = new TextEncoder();
+      const signal = init?.signal;
+      if (call === 1) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'event: alert\nid: evt-42\ndata: {"type":"alert","tenantId":"11111111-1111-4111-8111-111111111111","regionId":"22222222-2222-4222-8222-222222222222"}\n\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'event: ready\ndata: {"eventId":"evt-43","type":"ready","tenantId":"11111111-1111-4111-8111-111111111111","regionId":"22222222-2222-4222-8222-222222222222"}\n\n',
+            ),
+          );
+          signal?.addEventListener("abort", () => {
+            try {
+              controller.error(new DOMException("Aborted", "AbortError"));
+            } catch {
+              // 流已关闭
+            }
+          });
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    });
+    const { result, unmount } = renderHook(() =>
+      useRealtimeEvents({
+        context: CONTEXT,
+        enabled: true,
+        onEvent: vi.fn(),
+        onFallback: vi.fn(),
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.lastEventId).toBe("evt-42");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const calls = vi.mocked(globalThis.fetch).mock.calls;
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    const reconnectHeaders = (calls[1][1]?.headers ?? {}) as Record<string, string>;
+    expect(reconnectHeaders["Last-Event-ID"]).toBe("evt-42");
+    unmount();
   });
 
   it("未启用时不建立连接并返回 disabled", () => {

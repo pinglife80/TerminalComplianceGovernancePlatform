@@ -87,7 +87,7 @@ class AuditArchiveControllerIntegrationTest {
         when(dataPlaneClient.listAuditDeletionProofs(any(), any(), any()))
                 .thenReturn(Map.of("items", List.of(Map.of("proofId", "del-1"))));
         when(dataPlaneClient.listAuditRecords(
-                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DataPlanePage<>(List.of(), 1, 200, 0));
         when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
                 .thenReturn(new RegionAuditChainVerification(

@@ -37,7 +37,7 @@ class AuditExportServiceTest {
         auditSink = new InMemoryAuditSink();
         dataPlaneClient = mock(DataPlaneClient.class);
         when(dataPlaneClient.listAuditRecords(
-                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DataPlanePage<>(List.of(), 1, 200, 0));
         when(dataPlaneClient.verifyAuditChain(any(), eq(TENANT), eq(REGION)))
                 .thenReturn(new RegionAuditChainVerification(

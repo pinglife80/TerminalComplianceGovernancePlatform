@@ -120,6 +120,9 @@ class ObservabilityConfigTest(unittest.TestCase):
         jobs = {job["job_name"]: job for job in prometheus.get("scrape_configs", [])}
         self.assertEqual(jobs["data-plane"]["metrics_path"], "/metrics")
         self.assertEqual(jobs["data-plane"]["static_configs"][0]["targets"], ["data-plane:8081"])
+        # G2-07：主机与容器 USE 资源指标抓取模板（node-exporter / cAdvisor）。
+        self.assertEqual(jobs["node-exporter"]["static_configs"][0]["targets"], ["node-exporter:9100"])
+        self.assertEqual(jobs["cadvisor"]["static_configs"][0]["targets"], ["cadvisor:8080"])
         self.assertEqual(jobs["control-plane-runtime"]["metrics_path"], "/actuator/prometheus")
         business = jobs["control-plane-business"]
         self.assertEqual(business["metrics_path"], "/api/v1/metrics:prometheus")

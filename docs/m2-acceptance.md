@@ -4,12 +4,25 @@
 |---|---|
 | 文档编号 | TCGP-M2-ACC-001 |
 | 版本 | V1.0 |
-| 记录日期 | 2026-12-23（Asia/Shanghai） |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-23 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 代码验证基线 | `main@a94ea85df1019685c664e0b233dc591d3296d66f`（`docs(m2): 记录 M2-06 v0.6.1 正式发布与供应链验收证据 (#239)`；可执行代码等价于正式 Release v0.6.1 的 `main@6ec88e3`，本基线仅新增文档/证据记录） |
 | 代码基线 CI | main CI run [51291509044](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/51291509044)（`headSha=a94ea85`）success；`main` 分支保护 8 项必需检查继续生效 |
 | 环境 | Linux 6.8.0 x86_64，8 vCPU，30 GiB 内存；Docker Engine 29.4.1；Go 1.22.2；Java 17.0.21.1；Node v22.24.0；k3d v5.9.0；Helm v3.16.4；本地 Compose 与本地单节点 k3d（K3s） |
 | 验收口径 | [milestone-2-issues.md](milestone-2-issues.md) G-M2-01～G-M2-08、§6/§7；[roadmap.md](roadmap.md) §5.2/§6；[m2-pilot-support-matrix.md](m2-pilot-support-matrix.md) V1.19；系统设计 §12.4/§13/§14.1；playbook G5/G6 |
-| 验收范围 | M2 功能与生产级代码路径在本地/标准组件环境的可复现证据；目标生产环境部署、企业 IdP/KMS/APM 现场接入、HA/灾备、容量/SLO 与单区域试点上线 Go/No-Go 不在本报告验收范围内（归 [M6](milestone-4-issues.md)） |
+| 验收范围 | M2 功能与生产级代码路径在本地/标准组件环境的可复现证据；目标生产环境部署、企业 IdP/KMS/APM 现场接入、HA/灾备、容量/SLO 与单区域试点上线 Go/No-Go 不在本报告验收范围内（归 [M6](milestone-6-issues.md)） |
+| 日期说明 | 2026-12-23（Asia/Shanghai） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 验收结论（Go/No-Go）
 
@@ -135,7 +148,7 @@
 
 ## 6. 向 M6 移交的生产就绪输入清单
 
-M2-08 不执行目标环境验收；以下输入移交 [milestone-4-issues.md](milestone-4-issues.md) M6，现场验收前保持未验证状态：
+M2-08 不执行目标环境验收；以下输入移交 [milestone-6-issues.md](milestone-6-issues.md) M6，现场验收前保持未验证状态：
 
 | 类别 | 移交内容 | 来源/边界 |
 |---|---|---|
@@ -165,7 +178,7 @@ M2-08 不执行目标环境验收；以下输入移交 [milestone-4-issues.md](m
 
 - **M2 缺陷**：无未关闭 M2 缺陷；M2 周期发现并修复的 #232（审批中断恢复）、#236/#237（镜像高危漏洞/Tomcat CVE/Chart digest）、#188～#191 等已关闭并纳入当前代码基线。
 - **M3**：多区域部署与联邦查询、72 小时自治对账、灰度/定时下发、高级名单、准入联动、WORM 归档、报表订阅、1 万终端与混沌演练，按 [milestone-3-issues.md](milestone-3-issues.md) M3-01～M3-10 在 M2 收口后按 [roadmap.md](roadmap.md) §8 创建 Issue 并进入准备。
-- **M4（含 M6）**：10 万终端/50,000 EPS、行为基线、合规标准库、SLO/灾备完整化、门户定制/实时推送/国际化、成本优化按 M4 规划；目标环境部署、企业 IdP/KMS/APM/外部告警、HA/灾备、目标环境容量/SLO 与单区域试点上线 Go/No-Go 及 V11 过渡列清理按 [milestone-4-issues.md](milestone-4-issues.md) M6/后续迁移管理，M4 启动前冻结 Issue。
+- **M4/M5 与 M6**：10 万终端/50,000 EPS、行为基线、合规标准库、SLO/灾备完整化、门户定制/实时推送/国际化、成本优化已随 M4/M5 开发态收口（各 0.9.0/0.10.0 发布与门禁证据见 [m5-acceptance.md](m5-acceptance.md)）；目标环境部署、企业 IdP/KMS/APM/外部告警、HA/灾备、目标环境容量/SLO 与单区域试点上线 Go/No-Go 按 [milestone-6-issues.md](milestone-6-issues.md) M6 管理；V11 过渡列清理已登记为内部持续轨道受控计划（`data-plane/migrations-contract/V39__hmac_contract_cleanup.sql`，G2-15，不依赖 M6 外部）。
 - **持续轨道**：D8 触发条件复核、F-05/F-06 残余风险跟踪、依赖/漏洞与文档证据保鲜按 [roadmap.md](roadmap.md) §5.5 持续执行。
 
 ## 9. 复盘与改进项

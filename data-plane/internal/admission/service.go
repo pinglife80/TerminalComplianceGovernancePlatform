@@ -648,6 +648,13 @@ func (s *Service) Apply(ctx context.Context, action enforcement.Action) (enforce
 		result.Message = fmt.Sprintf("action type %q is not supported", action.ActionType)
 		return result, fmt.Errorf("%w: %s", enforcement.ErrUnsupported, action.ActionType)
 	}
+	if action.ActionType == enforcement.ActionRateLimit {
+		// 准入适配器能力仅覆盖 BLOCK/PORT_ISOLATE/QUARANTINE/VLAN_MOVE，限速不能伪成功。
+		result.Status = enforcement.StatusUnsupported
+		result.ErrorKind = enforcement.ErrorKindUnsupported
+		result.Message = "admission adapter does not support RATE_LIMIT"
+		return result, fmt.Errorf("%w: %s", enforcement.ErrUnsupported, action.ActionType)
+	}
 	desired, err := desiredState(action)
 	if err != nil || len(desired) != 1 {
 		result.Message = "unsupported action desired state"

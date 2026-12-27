@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tcgp/data-plane/internal/ingest"
 	"github.com/tcgp/data-plane/internal/regionaudit"
 )
 
@@ -35,6 +36,8 @@ type Options struct {
 	Now         func() time.Time
 	IDGenerator func(prefix string) string
 	HTTPTimeout time.Duration
+	// Handler 是任务拉取记录进入标准化/检测主链的处理接口；为空时仅统计记录数。
+	Handler ingest.Handler
 }
 
 // Service 实现数据源与采集任务管理。
@@ -62,7 +65,9 @@ func NewService(store Store, options Options) (*Service, error) {
 		if timeout <= 0 {
 			timeout = 10 * time.Second
 		}
-		options.Runner = NewHTTPRunner(&http.Client{Timeout: timeout})
+		httpRunner := NewHTTPRunner(&http.Client{Timeout: timeout})
+		httpRunner.handler = options.Handler
+		options.Runner = httpRunner
 	}
 	return &Service{
 		store:  store,
@@ -875,6 +880,7 @@ func truncate(value string, limit int) string {
 type HTTPRunner struct {
 	client       *http.Client
 	maxBodyBytes int64
+	handler      ingest.Handler
 }
 
 // NewHTTPRunner 创建 HTTP 拉取执行器。
@@ -965,12 +971,45 @@ func (r *HTTPRunner) Execute(
 			ErrorMessage: fmt.Sprintf("响应体超过 %d 字节上限", r.maxBodyBytes),
 		}
 	}
-	count := countRecords(body, response.Header.Get("Content-Type"))
+	payloads := extractRecordPayloads(body, response.Header.Get("Content-Type"))
+	count := len(payloads)
+	if count == 0 && bytes.TrimSpace(body) != nil {
+		count = countRecords(body, response.Header.Get("Content-Type"))
+	}
+	ingested := count
+	if r.handler != nil && len(payloads) > 0 {
+		ingested = 0
+		for _, payload := range payloads {
+			rawEvent := ingest.RawEvent{
+				EventID:    ingest.StableEventID(datasource.SourceID, payload),
+				SourceID:   datasource.SourceID,
+				SourceType: ingest.SourceTypeHTTPPull,
+				Protocol:   "http_pull",
+				ReceivedAt: time.Now().UTC(),
+				Payload:    payload,
+			}
+			outcome, handleErr := r.handler.Handle(ctx, rawEvent)
+			if handleErr != nil {
+				return ExecutionResult{
+					EventsIngested: ingested,
+					Summary:        fmt.Sprintf("拉取后处理失败，已处理 %d/%d 条记录", ingested, count),
+					ErrorCode:      "INGEST_PIPELINE_ERROR",
+					ErrorMessage:   truncate(handleErr.Error(), maxDescriptionLength),
+				}
+			}
+			if outcome == ingest.OutcomeEmitted || outcome == ingest.OutcomeDeadLettered {
+				ingested++
+			}
+		}
+	}
 	summary := fmt.Sprintf("拉取成功，解析 %d 条记录", count)
+	if r.handler != nil {
+		summary += fmt.Sprintf("，进入处理管线 %d 条", ingested)
+	}
 	if len(task.BatchParams) > 0 {
 		summary += fmt.Sprintf("（批量参数 %d 项）", len(task.BatchParams))
 	}
-	return ExecutionResult{EventsIngested: count, Summary: summary}
+	return ExecutionResult{EventsIngested: ingested, Summary: summary}
 }
 
 func buildPullURL(endpoint string, batchParams map[string]string) (string, error) {
@@ -993,6 +1032,52 @@ func buildPullURL(endpoint string, batchParams map[string]string) (string, error
 		parsed.RawQuery = query.Encode()
 	}
 	return parsed.String(), nil
+}
+
+func extractRecordPayloads(body []byte, contentType string) [][]byte {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	lowerType := strings.ToLower(contentType)
+	if strings.Contains(lowerType, "json") || trimmed[0] == '[' || trimmed[0] == '{' {
+		var parsed any
+		if err := json.Unmarshal(trimmed, &parsed); err == nil {
+			switch typed := parsed.(type) {
+			case []any:
+				out := make([][]byte, 0, len(typed))
+				for _, item := range typed {
+					payload, marshalErr := json.Marshal(item)
+					if marshalErr == nil {
+						out = append(out, payload)
+					}
+				}
+				return out
+			case map[string]any:
+				for _, key := range []string{"events", "items", "records", "data"} {
+					if list, ok := typed[key].([]any); ok {
+						out := make([][]byte, 0, len(list))
+						for _, item := range list {
+							payload, marshalErr := json.Marshal(item)
+							if marshalErr == nil {
+								out = append(out, payload)
+							}
+						}
+						return out
+					}
+				}
+				return [][]byte{trimmed}
+			}
+		}
+	}
+	lines := make([][]byte, 0)
+	for _, line := range strings.Split(string(trimmed), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		lines = append(lines, []byte(line))
+	}
+	return lines
 }
 
 func countRecords(body []byte, contentType string) int {

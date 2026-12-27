@@ -454,10 +454,16 @@ func (s *Service) EvaluateCertificates(
 	now := s.now().UTC()
 	createdCount := 0
 	var errs []error
+	expiringKeys := map[string]bool{}
+	healthyLabels := map[string]bool{}
 	for _, target := range targets {
 		certFile := strings.TrimSpace(target.CertFile)
 		if certFile == "" {
 			continue
+		}
+		label := strings.TrimSpace(target.Label)
+		if label == "" {
+			label = "certificate"
 		}
 		notAfter, err := certificateNotAfter(certFile)
 		if err != nil {
@@ -465,17 +471,15 @@ func (s *Service) EvaluateCertificates(
 			continue
 		}
 		if notAfter.After(now.Add(warning)) {
+			healthyLabels[label] = true
 			continue
 		}
 		level := LevelHigh
 		if !notAfter.After(now) || notAfter.Sub(now) <= 7*24*time.Hour {
 			level = LevelCritical
 		}
-		label := strings.TrimSpace(target.Label)
-		if label == "" {
-			label = "certificate"
-		}
 		key := fmt.Sprintf("certificate:%s:%s", label, notAfter.UTC().Format(time.RFC3339))
+		expiringKeys[key] = true
 		remaining := notAfter.Sub(now)
 		message := fmt.Sprintf("证书 %s 将于 %s 到期（剩余 %s）",
 			label, notAfter.UTC().Format(time.RFC3339), remaining.Truncate(time.Second))
@@ -495,7 +499,74 @@ func (s *Service) EvaluateCertificates(
 			createdCount++
 		}
 	}
+	if len(healthyLabels) > 0 {
+		if err := s.resolveRecoveredCertificates(
+			ctx, scope, healthyLabels, expiringKeys, now); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return createdCount, errors.Join(errs...)
+}
+
+// resolveRecoveredCertificates 将已续期/不再临近到期的证书告警自动迁移到 RESOLVED；
+// 文件不可读或已移除的目标保持原告警，避免因巡检失败误消警。
+func (s *Service) resolveRecoveredCertificates(
+	ctx context.Context, scope Scope,
+	healthyLabels, expiringKeys map[string]bool, now time.Time,
+) error {
+	resolver, ok := s.store.(DedupeRecoveryStore)
+	if !ok {
+		return nil
+	}
+	var errs []error
+	const pageSize = 200
+	for page := 1; page <= 50; page++ {
+		result, err := s.store.ListAlerts(
+			ctx, scope, AlertFilter{Source: SourceCertificate}, Paging{Page: page, PageSize: pageSize})
+		if err != nil {
+			return err
+		}
+		for _, alert := range result.Items {
+			if !alert.State.Active() || alert.Kind != "CERTIFICATE_EXPIRING" ||
+				expiringKeys[alert.DedupKey] {
+				continue
+			}
+			label := certificateLabelFromDedupeKey(alert.DedupKey)
+			if label == "" || !healthyLabels[label] {
+				continue
+			}
+			const note = "certificate renewed or no longer expiring"
+			resolvedAlert, event, resolved, err := resolver.ResolveActiveByDedupe(
+				ctx, scope, alert.DedupKey, "system", note, now)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if resolved && s.audit != nil {
+				if auditErr := s.auditEvent(
+					ctx, scope, event, resolvedAlert.AlertID, "system", note, ""); auditErr != nil {
+					errs = append(errs, auditErr)
+				}
+			}
+		}
+		if len(result.Items) == 0 || page*pageSize >= result.Total {
+			break
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func certificateLabelFromDedupeKey(key string) string {
+	const prefix = "certificate:"
+	const timestampLength = 20 // RFC3339 UTC 秒级时间戳
+	if !strings.HasPrefix(key, prefix) {
+		return ""
+	}
+	rest := strings.TrimPrefix(key, prefix)
+	if len(rest) <= timestampLength+1 || rest[len(rest)-timestampLength-1] != ':' {
+		return ""
+	}
+	return rest[:len(rest)-timestampLength-1]
 }
 
 func certificateNotAfter(path string) (time.Time, error) {
@@ -512,6 +583,21 @@ func certificateNotAfter(path string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return certificate.NotAfter.UTC(), nil
+}
+
+// notificationAdapter 根据升级渠道偏好选择链路；非 primary 且在链路中无命中时回退全局 primary。
+func (s *Service) notificationAdapter(notification Notification) NotificationAdapter {
+	channel := strings.TrimSpace(notification.Channel)
+	if channel != "" && !strings.EqualFold(channel, "primary") {
+		if selector, ok := s.primary.(interface {
+			Select(string) NotificationAdapter
+		}); ok {
+			if selected := selector.Select(channel); selected != nil {
+				return selected
+			}
+		}
+	}
+	return s.primary
 }
 
 // ProcessNotifications 处理到期通知：失败重试、降级并产生失败告警与审计。
@@ -566,7 +652,7 @@ func (s *Service) ProcessNotifications(ctx context.Context, scope Scope) (int, e
 			deferredDue = append(deferredDue, notification)
 			continue
 		}
-		adapter := s.primary
+		adapter := s.notificationAdapter(notification)
 		if adapter == nil {
 			adapter = s.fallback
 		}

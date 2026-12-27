@@ -48,7 +48,7 @@ class DemoAuditControllerIntegrationTest {
     void clear() {
         auditSink.clear();
         when(dataPlaneClient.listAuditRecords(
-                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any()))
+                        any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DataPlaneClient.DataPlanePage<>(List.of(), 1, 200, 0));
         when(dataPlaneClient.verifyAuditChain(any(), any(), any()))
                 .thenReturn(new DataPlaneClient.RegionAuditChainVerification(

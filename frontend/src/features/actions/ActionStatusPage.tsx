@@ -32,6 +32,7 @@ import {
   type PortalApiError,
 } from "../../shared/api/errors";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
 import { PageHeader } from "../../shared/components/PageHeader";
@@ -62,7 +63,7 @@ const APPROVAL_STATE_LABELS: Record<NonNullable<Action["approvalState"]>, string
 const APPROVAL_STATE_COLORS: Record<NonNullable<Action["approvalState"]>, string> = {
   NOT_REQUIRED: "default",
   PENDING: "blue",
-  APPROVED: "green",
+  APPROVED: "success",
   REJECTED: "red",
   EXPIRED: "red",
 };
@@ -363,7 +364,7 @@ export default function ActionStatusPage() {
       title: tr("动作"),
       width: 130,
       render: (record) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text>{ACTION_TYPE_LABELS[record.actionType]}</Typography.Text>
           {record.target ? (
             <Typography.Text type="secondary">{tr("目标：")}{record.target}</Typography.Text>
@@ -391,7 +392,7 @@ export default function ActionStatusPage() {
         const expired =
           approvalState === "PENDING" && isExpired(record.approvalExpiresAt);
         return (
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <Space size={4} wrap>
               <Tag color={APPROVAL_STATE_COLORS[approvalState]}>
                 {APPROVAL_STATE_LABELS[approvalState]}
@@ -473,7 +474,7 @@ export default function ActionStatusPage() {
     : "/audit";
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.actions"
         description={tr("跟踪异步处置指令状态机与审批流程：待审批动作、双人复核/单人替代、生效窗口与逾期状态。当前区域：__p0__。", { p0: region.name })}
@@ -505,7 +506,7 @@ export default function ActionStatusPage() {
         <Alert
           type="info"
           showIcon
-          message={tr("待审批视图")}
+          title={tr("待审批视图")}
           description={tr("待审批动作以状态 CREATED 查询并在当前页按 approvalState=PENDING 过滤；审批通过或拒绝后请刷新列表。")}
         />
       ) : null}
@@ -556,14 +557,14 @@ export default function ActionStatusPage() {
         destroyOnHidden
       >
         {selectedAction ? (
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
             {outcomeNotice ? (
               <Alert
                 type="success"
                 showIcon
-                message={replayedOutcome ? tr("审批已处理（幂等重放）") : tr("审批操作已完成")}
+                title={replayedOutcome ? tr("审批已处理（幂等重放）") : tr("审批操作已完成")}
                 description={
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     <span>{outcomeNotice}</span>
                     <span>
                       {tr("操作已写入控制面审计（action.approve，含操作人、时间、决定、意见与变更单号）。")}</span>
@@ -574,18 +575,10 @@ export default function ActionStatusPage() {
             ) : null}
 
             {approvalFailure ? (
-              <Alert
-                type="error"
-                showIcon
-                message={approvalFailure.title}
-                description={
-                  <Space direction="vertical" size={2}>
-                    <span>{approvalFailure.description}</span>
-                    {approvalFailure.traceId ? (
-                      <Typography.Text code>traceId: {approvalFailure.traceId}</Typography.Text>
-                    ) : null}
-                  </Space>
-                }
+              <ApiErrorNotice
+                error={approvalMutation.error}
+                title={approvalFailure.title}
+                messageOverride={approvalFailure.description}
               />
             ) : null}
 
@@ -665,7 +658,7 @@ export default function ActionStatusPage() {
                   {approvalRecords.map((record) => (
                     <li key={`${record.approver}-${record.decidedAt}`}>
                       <Space wrap size={6}>
-                        <Tag color={record.decision === "APPROVED" ? "green" : "red"}>
+                        <Tag color={record.decision === "APPROVED" ? "success" : "red"}>
                           {DECISION_LABELS[record.decision]}
                         </Tag>
                         <Typography.Text strong>{record.approver}</Typography.Text>
@@ -688,13 +681,13 @@ export default function ActionStatusPage() {
 
             {selectedAction.approvalState === "PENDING" ? (
               <Card size="small" title={tr("审批决定")}>
-                <Space direction="vertical" size="small" style={{ width: "100%" }}>
+                <Space orientation="vertical" size="small" style={{ width: "100%" }}>
                   <Typography.Text type="secondary">
                     {tr("审批决定、意见与变更单号将写入审批记录与控制面审计链；未审批通过不会显示为已生效。")}</Typography.Text>
                   {decision ? (
                     <>
                       <Space wrap size={12}>
-                        <Tag color={decision === "approve" ? "green" : "red"}>
+                        <Tag color={decision === "approve" ? "success" : "red"}>
                           {decision === "approve" ? tr("准备通过") : tr("准备拒绝")}
                         </Tag>
                         <Button size="small" onClick={() => setDecision(null)}>
@@ -738,7 +731,7 @@ export default function ActionStatusPage() {
                         </>
                       ) : null}
                       {formError ? (
-                        <Alert type="warning" showIcon message={formError} />
+                        <Alert type="warning" showIcon title={formError} />
                       ) : null}
                       <Space>
                         <Button
@@ -790,7 +783,7 @@ export default function ActionStatusPage() {
               <Alert
                 type="info"
                 showIcon
-                message={
+                title={
                   selectedAction.approvalState === "EXPIRED"
                     ? tr("审批已逾期，动作不可执行。")
                     : tr("该动作当前无需审批操作。")

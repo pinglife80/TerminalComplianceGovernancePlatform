@@ -17,18 +17,23 @@ const HASH = "b".repeat(64);
 export interface PageFixture {
   path: string;
   title: string;
+  titleEn: string;
   loading: string;
   empty: string;
   forbidden: string;
-  partial: string;
+  partial?: string;
   tables: readonly string[];
   retainedTables: readonly string[];
+  states?: "async" | "query-form";
+  authMode?: AuthMode;
+  oidcRoles?: string[];
 }
 
 export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/overview",
     title: "态势总览",
+    titleEn: "Situation Overview",
     loading: "正在聚合态势指标、分布与实时告警…",
     empty: "当前数据范围暂无态势数据",
     forbidden: "无权限访问态势总览",
@@ -39,6 +44,7 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/devices",
     title: "设备资产",
+    titleEn: "Devices",
     loading: "正在加载设备资产…",
     empty: "当前数据范围暂无设备",
     forbidden: "无权限访问设备资产",
@@ -49,6 +55,7 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/compliance-results",
     title: "检测结果",
+    titleEn: "Compliance Results",
     loading: "正在加载检测结果…",
     empty: "当前数据范围暂无检测结果",
     forbidden: "无权限访问检测结果",
@@ -59,6 +66,7 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/actions",
     title: "处置状态",
+    titleEn: "Enforcement Status",
     loading: "正在加载处置状态…",
     empty: "当前数据范围暂无处置指令",
     forbidden: "无权限访问处置状态",
@@ -69,6 +77,7 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/alerts",
     title: "告警中心",
+    titleEn: "Alert Center",
     loading: "正在加载告警…",
     empty: "当前数据范围暂无告警",
     forbidden: "无权限访问告警中心",
@@ -79,6 +88,7 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/rules",
     title: "规则治理",
+    titleEn: "Rule Governance",
     loading: "正在加载规则发布、期望状态与差异…",
     empty: "当前数据范围暂无规则发布",
     forbidden: "无权限访问规则治理",
@@ -89,6 +99,7 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/audit",
     title: "审计查询",
+    titleEn: "Audit Query",
     loading: "正在加载审计事件…",
     empty: "当前数据范围暂无审计事件",
     forbidden: "无权限访问审计查询",
@@ -98,10 +109,11 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   },
   {
     path: "/runtime",
-    title: "M1 运行验证",
+    title: "运行与应急",
+    titleEn: "Runtime & Emergency",
     loading: "正在聚合控制面与数据面运行状态…",
     empty: "暂无运行数据",
-    forbidden: "无权限访问运行验证",
+    forbidden: "无权限访问运行与应急",
     partial: "部分区域数据加载失败",
     tables: [],
     retainedTables: [],
@@ -109,12 +121,114 @@ export const PAGE_FIXTURES: readonly PageFixture[] = [
   {
     path: "/models",
     title: "模型治理",
+    titleEn: "Model Governance",
     loading: "正在加载模型治理数据…",
     empty: "当前数据范围暂无模型版本",
     forbidden: "无权限访问模型治理",
     partial: "模型详情加载失败",
     tables: ["模型治理列表", "模型版本列表", "模型漂移记录"],
     retainedTables: ["模型治理列表"],
+  },
+  {
+    path: "/policies",
+    title: "策略管理",
+    titleEn: "Policy Management",
+    loading: "正在加载策略列表…",
+    empty: "当前区域暂无策略",
+    forbidden: "无权限访问策略管理",
+    partial: "部分区域数据加载失败",
+    tables: ["策略列表"],
+    retainedTables: ["策略列表"],
+  },
+  {
+    path: "/configs",
+    title: "配置版本管理",
+    titleEn: "Configuration Versions",
+    loading: "正在加载配置版本…",
+    empty: "当前区域暂无配置版本",
+    forbidden: "无权限访问配置版本管理",
+    partial: "部分区域数据加载失败",
+    tables: ["配置版本列表"],
+    retainedTables: ["配置版本列表"],
+  },
+  {
+    path: "/lists",
+    title: "名单管理",
+    titleEn: "Lists",
+    loading: "正在加载名单与脱敏条目…",
+    empty: "当前数据范围暂无名单",
+    forbidden: "无权限访问名单管理",
+    partial: "部分区域数据加载失败",
+    tables: ["名单列表"],
+    retainedTables: ["名单列表"],
+  },
+  {
+    path: "/federation",
+    title: "区域态势与联邦聚合",
+    titleEn: "Region Overview & Federation",
+    loading: "正在查询联邦聚合结果…",
+    empty: "尚未发起联邦查询",
+    forbidden: "无权限访问区域态势与联邦聚合",
+    tables: ["联邦查询风险级别聚合", "联邦查询规则聚合", "联邦设备级脱敏下钻结果"],
+    retainedTables: [],
+    states: "query-form",
+  },
+  {
+    path: "/autonomy",
+    title: "区域自治对账",
+    titleEn: "Region Autonomy Reconciliation",
+    loading: "正在加载区域自治对账状态…",
+    empty: "暂无对账记录",
+    forbidden: "无权限访问区域自治对账",
+    partial: "部分区域数据加载失败",
+    tables: ["区域自治对账差异", "区域自治待确认冲突"],
+    retainedTables: ["区域自治对账差异"],
+  },
+  {
+    path: "/reports",
+    title: "运营报表与订阅",
+    titleEn: "Reports & Subscriptions",
+    loading: "正在加载报表订阅…",
+    empty: "当前数据范围暂无报表订阅",
+    forbidden: "无权限访问报表订阅",
+    partial: "部分区域数据加载失败",
+    tables: ["合规报表规则维度", "区域对比聚合", "报表订阅列表"],
+    retainedTables: ["报表订阅列表"],
+  },
+  {
+    path: "/access",
+    title: "用户与权限管理",
+    titleEn: "Users & Permissions",
+    loading: "正在加载用户与权限只读概览…",
+    empty: "暂无可展示的权限信息",
+    forbidden: "无权限访问用户与权限管理",
+    partial: "部分区域数据加载失败",
+    tables: ["角色权限矩阵", "OIDC 组映射"],
+    retainedTables: ["角色权限矩阵"],
+    authMode: "oidc",
+    oidcRoles: ["ADMIN"],
+  },
+  {
+    path: "/datasources",
+    title: "数据源与采集任务",
+    titleEn: "Data Sources & Tasks",
+    loading: "正在加载数据源与采集任务…",
+    empty: "当前区域暂无数据源",
+    forbidden: "无权限访问数据源与采集任务",
+    partial: "部分区域数据加载失败",
+    tables: ["数据源列表", "采集任务列表", "执行记录列表"],
+    retainedTables: ["数据源列表"],
+  },
+  {
+    path: "/settings",
+    title: "系统设置",
+    titleEn: "Settings",
+    loading: "正在加载租户与区域治理配置…",
+    empty: "暂无租户治理配置",
+    forbidden: "无权限访问系统设置",
+    partial: "部分区域数据加载失败",
+    tables: ["区域治理配置"],
+    retainedTables: ["区域治理配置"],
   },
 ];
 
@@ -1691,13 +1805,37 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
     const headers = request.headers();
     options.onRequest?.(path, headers["x-roles"], headers, method);
 
+    const shellEndpoint =
+      ["/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/callback", "/api/v1/auth/refresh", "/api/v1/auth/logout"].includes(path) ||
+      path === "/api/v1/portal/config" ||
+      path === "/api/v1/portal/config:reset" ||
+      path === "/api/v1/bff/events" ||
+      path === "/api/v1/portal/config:versions";
+    if (!shellEndpoint) {
+      if (mode === "loading") await gate;
+      if (mode === "forbidden") {
+        await fulfill(route, 403, { message: "forbidden by HTTP fixture" });
+        return;
+      }
+      if (mode === "timeout") {
+        await fulfill(route, 504, { message: "timeout by HTTP fixture" });
+        return;
+      }
+    }
+
     if (path === "/api/v1/configs" && method === "GET") {
       await fulfill(
         route,
         200,
         mode === "empty"
           ? { items: [], page: 1, pageSize: 100, total: 0 }
-          : { items: [configVersionFixture()], page: 1, pageSize: 100, total: 1 },
+          : {
+              items: [configVersionFixture()],
+              page: 1,
+              pageSize: 100,
+              total: 1,
+              ...(mode === "partial" ? { partial: true, failedRegions: ["edge-region-2"] } : {}),
+            },
       );
       return;
     }
@@ -1752,7 +1890,13 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         200,
         mode === "empty"
           ? { items: [], page: 1, pageSize: 50, total: 0 }
-          : { items: [datasourceFixture()], page: 1, pageSize: 50, total: 1 },
+          : {
+              items: [datasourceFixture()],
+              page: 1,
+              pageSize: 50,
+              total: 1,
+              ...(mode === "partial" ? { partial: true, failedRegions: ["edge-region-2"] } : {}),
+            },
       );
       return;
     }
@@ -1892,7 +2036,13 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         200,
         mode === "empty"
           ? { items: [], page: 1, pageSize: 20, total: 0 }
-          : { items: [tenantGovernanceFixture()], page: 1, pageSize: 20, total: 1 },
+          : {
+              items: [tenantGovernanceFixture()],
+              page: 1,
+              pageSize: 20,
+              total: 1,
+              ...(mode === "partial" ? { partial: true, failedRegions: ["edge-region-2"] } : {}),
+            },
       );
       return;
     }
@@ -2000,7 +2150,11 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
           await fulfill(route, 403, apiErrorBody("AUTHZ_403", "无权限访问用户与权限管理", "access"));
           return;
         }
-        await fulfill(route, 200, accessOverviewFixture(headers["x-region-id"] ?? REGION_ID));
+        await fulfill(route, 200, {
+          ...accessOverviewFixture(headers["x-region-id"] ?? REGION_ID),
+          ...(mode === "empty" ? { roleMatrix: [], groupMappings: [] } : {}),
+          ...(mode === "partial" ? { partial: true, failedRegions: ["edge-region-2"] } : {}),
+        });
         return;
       }
       if (path === "/api/v1/auth/refresh" && method === "POST") {
@@ -2116,8 +2270,6 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
       return;
     }
 
-    if (mode === "loading") await gate;
-
     const approveMatch = path.match(/^\/api\/v1\/actions\/([^/]+):approve$/);
     if (approveMatch && method === "POST") {
       const failure = mutationError(mutationMode);
@@ -2224,14 +2376,6 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
       return;
     }
 
-    if (mode === "forbidden") {
-      await fulfill(route, 403, { message: "forbidden by HTTP fixture" });
-      return;
-    }
-    if (mode === "timeout") {
-      await fulfill(route, 504, { message: "timeout by HTTP fixture" });
-      return;
-    }
     if (mode === "partial" && path === "/api/v1/rules:diff") {
       await fulfill(route, 503, { message: "rule diff unavailable" });
       return;
@@ -2608,6 +2752,7 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         page,
         pageSize,
         total: items.length,
+        ...(mode === "partial" ? { partial: true, failedRegions: ["edge-region-2"] } : {}),
       });
       return;
     }
@@ -2762,7 +2907,7 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
     }
 
     if (path === "/api/v1/policies" && method === "GET") {
-      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [policyRecord()]));
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [policyRecord()], mode === "partial"));
       return;
     }
     if (path === "/api/v1/policies" && method === "POST") {
@@ -2881,7 +3026,7 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
       return;
     }
     if (path === "/api/v1/lists" && method === "GET") {
-      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [listRecord()]));
+      await fulfill(route, 200, pageBody(mode === "empty" ? [] : [listRecord()], mode === "partial"));
       return;
     }
     if (path === "/api/v1/lists" && method === "POST") {
@@ -2994,7 +3139,11 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
         );
         return;
       }
-      await fulfill(route, 200, autonomyStatus(mode === "empty"));
+      await fulfill(route, 200, {
+        ...autonomyStatus(mode === "empty"),
+        ...(mode === "empty" ? { report: null } : {}),
+        ...(mode === "partial" ? { partial: true, failedRegions: ["edge-region-2"] } : {}),
+      });
       return;
     }
     const autonomyDiffMatch = path.match(/^\/api\/v1\/regions\/([^/]+)\/autonomy\/diff$/);

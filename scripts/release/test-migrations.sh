@@ -99,7 +99,7 @@ assert_column() {
 migrate_twice control-plane tcgp_control
 migrate_twice data-plane tcgp_data
 
-assert_migration_count tcgp_control 23
+assert_migration_count tcgp_control 24
 assert_migration_count tcgp_data 38
 assert_column tcgp_control portal_config notification_templates t
 assert_column tcgp_control portal_config glossary t
@@ -146,4 +146,4 @@ for table in rule_version rule_release audit_chain_anchor audit_pending_event re
   assert_table tcgp_data "${table}" f
 done
 
-echo "PASS control-plane/data-plane 空库迁移执行两次，角色表隔离且迁移数保持 23/38"
+echo "PASS control-plane/data-plane 空库迁移执行两次，角色表隔离且迁移数保持 24/38"

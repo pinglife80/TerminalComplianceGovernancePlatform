@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.UUID;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -46,17 +45,11 @@ public class RuleDslValidator {
 
     /**
      * 完整校验。作用域租户与请求上下文不一致时抛出 403，并在全局异常处理中写审计。
+     * 名单引用按请求上下文的租户/区域解析，确保与真实名单存储及规则发布范围一致。
      */
     public List<RuleValidationError> validate(TenantContext context, JsonNode rule) {
         requireSameTenant(context, rule);
         requireSameRegion(context, rule);
-        return validate(context.tenantId(), rule);
-    }
-
-    /**
-     * 仅做语法与语义校验，用于已知租户的内部流程。
-     */
-    public List<RuleValidationError> validate(UUID tenantId, JsonNode rule) {
         if (rule == null || !rule.isObject()) {
             return List.of(new RuleValidationError(
                     "$", "SCHEMA_TYPE", "规则必须是 JSON 对象"));
@@ -67,7 +60,7 @@ public class RuleDslValidator {
         }
 
         List<RuleValidationError> errors = new ArrayList<>();
-        validateCondition(rule.get("when"), tenantId, 1, "$.when", errors);
+        validateCondition(rule.get("when"), context, 1, "$.when", errors);
         validateWindow(rule.get("window"), errors);
         return List.copyOf(errors);
     }
@@ -152,7 +145,7 @@ public class RuleDslValidator {
     }
 
     private void validateCondition(
-            JsonNode condition, UUID tenantId, int depth, String path, List<RuleValidationError> errors) {
+            JsonNode condition, TenantContext context, int depth, String path, List<RuleValidationError> errors) {
         if (condition == null || !condition.isObject()) {
             return;
         }
@@ -193,16 +186,16 @@ public class RuleDslValidator {
             String key = condition.has("all") ? "all" : "any";
             JsonNode children = condition.get(key);
             for (int i = 0; i < children.size(); i++) {
-                validateCondition(children.get(i), tenantId, depth + 1, path + "." + key + "[" + i + "]", errors);
+                validateCondition(children.get(i), context, depth + 1, path + "." + key + "[" + i + "]", errors);
             }
             return;
         }
         if (condition.has("not")) {
-            validateCondition(condition.get("not"), tenantId, depth + 1, path + ".not", errors);
+            validateCondition(condition.get("not"), context, depth + 1, path + ".not", errors);
             return;
         }
         if (condition.has("in_list")) {
-            validateInList(condition.get("in_list"), tenantId, path + ".in_list", errors);
+            validateInList(condition.get("in_list"), context, path + ".in_list", errors);
             return;
         }
         if (condition.has("time_window")) {
@@ -374,7 +367,7 @@ public class RuleDslValidator {
     }
 
     private void validateInList(
-            JsonNode inList, UUID tenantId, String path, List<RuleValidationError> errors) {
+            JsonNode inList, TenantContext context, String path, List<RuleValidationError> errors) {
         JsonNode fieldNode = inList.get("field");
         String fieldPath = fieldNode == null ? "" : fieldNode.asText();
         if (RuleField.fromPath(fieldPath).isEmpty()) {
@@ -382,7 +375,7 @@ public class RuleDslValidator {
                     path + ".field", "UNKNOWN_FIELD", "字段不在字段字典白名单中: " + fieldPath));
         }
         String listName = inList.get("list").asText();
-        Optional<RuleList> list = listCatalog.find(tenantId, listName);
+        Optional<RuleList> list = listCatalog.find(context, listName);
         if (list.isEmpty()) {
             errors.add(new RuleValidationError(
                     path + ".list", "LIST_NOT_FOUND", "名单不存在或不属于当前租户: " + listName));
@@ -398,6 +391,10 @@ public class RuleDslValidator {
             errors.add(new RuleValidationError(path + ".size", "INVALID_DURATION", "时间窗时长格式非法"));
         } else if (size.get().compareTo(MAX_TIME_WINDOW) > 0) {
             errors.add(new RuleValidationError(path + ".size", "DURATION_TOO_LONG", "时间窗不得超过 24 小时"));
+        }
+        JsonNode threshold = window.get("threshold");
+        if (threshold != null && threshold.isNumber() && threshold.decimalValue().signum() <= 0) {
+            errors.add(new RuleValidationError(path + ".threshold", "INVALID_THRESHOLD", "时间窗阈值必须为正数"));
         }
     }
 

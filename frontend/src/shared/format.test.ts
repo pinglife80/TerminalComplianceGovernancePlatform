@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { configureFormatting, formatDateTime, resetFormatting, timeZoneLabel } from "./format";
+import {
+  configureFormatting,
+  formatCurrency,
+  formatDateTime,
+  formatNumber,
+  resetFormatting,
+  timeZoneLabel,
+} from "./format";
 import { buildPortalTheme } from "../app/theme";
 
 afterEach(() => {
@@ -23,6 +30,17 @@ describe("门户时区与主题格式化（NFR-I18N-01、FR-POR-02）", () => {
     const newYork = formatDateTime("2026-12-21T12:00:00Z");
     expect(newYork).toContain("07:00:00");
     expect(newYork).toContain("UTC-5");
+  });
+
+  it("数字与货币按当前 locale 格式化（NFR-I18N-01）", () => {
+    configureFormatting({ locale: "zh-CN", timeZone: "Asia/Shanghai" });
+    expect(formatNumber(1234567.89)).toBe("1,234,567.89");
+    expect(formatCurrency(1234.5, "CNY")).toContain("1,234.5");
+    configureFormatting({ locale: "en-US", timeZone: "UTC" });
+    expect(formatNumber(1234567.89)).toBe("1,234,567.89");
+    expect(formatCurrency(1234.5, "USD")).toBe("$1,234.50");
+    expect(formatNumber(Number.NaN)).toBe("—");
+    expect(formatCurrency(Number.POSITIVE_INFINITY, "USD")).toBe("—");
   });
 
   it("非法时间返回占位符", () => {

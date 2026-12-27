@@ -2,12 +2,26 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 真机已到位；TC-D4-01~08 已在本型号/固件上验证通过；仅该档位受支持 |
+| 文档编号 | TCGP-DEV-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-21 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 决策 | D4 选项 B：模拟适配器 + 1 台真实交换机 |
 | 厂商与系统 | 华为 VRP |
 | 跟踪 Issue | [#86](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/86) |
 | 适配器实现 Issue | [#134](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/134) |
-| 更新日期 | 2026-12-21 |
+| 状态说明 | 真机已到位；TC-D4-01~08 已在本型号/固件上验证通过；仅该档位受支持 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 设备清单
 

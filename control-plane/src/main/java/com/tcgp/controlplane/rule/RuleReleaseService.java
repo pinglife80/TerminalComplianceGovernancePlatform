@@ -116,7 +116,7 @@ public class RuleReleaseService {
         }
 
         RuleVersionStore.PublishedRule published = versionStore.publish(context, rule);
-        CompiledRule compiled = compiler.compile(context.tenantId(), published.dsl());
+        CompiledRule compiled = compiler.compile(context, published.dsl());
         boolean requiresApproval = compiled.requireApproval()
                 || BLOCKING_ACTIONS.contains(compiled.actionType());
         boolean approved = !requiresApproval || hasApproval(request);

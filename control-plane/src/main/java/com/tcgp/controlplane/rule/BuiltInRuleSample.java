@@ -52,7 +52,7 @@ public class BuiltInRuleSample {
         if (!errors.isEmpty()) {
             throw new IllegalStateException("内置规则样例校验失败: " + errors);
         }
-        compiled = compiler.compile(SAMPLE_TENANT, dsl);
+        compiled = compiler.compile(context, dsl);
     }
 
     public JsonNode dsl() {

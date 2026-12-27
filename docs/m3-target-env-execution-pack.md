@@ -3,11 +3,24 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M3-EXEC-001 |
-| 版本 | V1.4（2026-12-25，里程碑体系重构：执行包正式归属 M6 生产级验收，T1–T10 对应 M6-02～M6-10） |
-| 适用基线 | `main@2f324b0cc294c7e08d63d3c11354d2426f833a37`（M3 开发态已收口，`dev-done`）（开发态验收证据见 [m3-acceptance.md](m3-acceptance.md) 与 [perf-m3-baseline.md](perf-m3-baseline.md)；目标环境执行前须重新确认本次发布 SHA/不可变镜像 digest） |
+| 版本 | V1.5 |
+| 状态 | 已发布 |
+| 适用基线 | `main@d84b14f`（v0.10.0）后的 2026-12-26 复审整改工作区；M3 开发态已收口 `dev-done`（历史代码基线 `main@2f324b0`），M4/M5 已 dev-done（v0.9.0/v0.10.0）；开发态验收证据见 [m3-acceptance.md](m3-acceptance.md)、[m5-acceptance.md](m5-acceptance.md) 与 [perf-m3-baseline.md](perf-m3-baseline.md)；目标环境执行前须重新确认本次发布 SHA/不可变镜像 digest |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 适用阶段 | M6 生产级指标与目标环境验收（不计入 M3 验收，权威工作包与验收方向见 [milestone-6-issues.md](milestone-6-issues.md)）；M3 开发态已收口为 `dev-done`，不构成生产验收通过声明 |
 | 使用方式 | 按 §2 逐项执行，每项完成须填写 owner、执行日期、变更单号、证据路径与结论；未附目标环境原始证据的条目不得在 M6 统一验收中计为完成 |
 | 不做范围 | 不替代本地/替身验证；不降低系统设计 §10.3、§12、NFR 与数据主权门槛；不允许把本地 WORM 替身、协议模拟器、Compose 短时基线或 PostgreSQL 重启写成目标环境完成 |
+| 版本说明 | V1.5（2026-12-26，规划需求复审整改同步：迁移计数 24/38、live NAC/ADR-0014 口径、canary/发布门禁与目标环境 M6 收口说明） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.5 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 通用前置与证据规范
 
@@ -91,7 +104,7 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
    python3 -m unittest scripts/release/test_m3_multi_region.py -v
    helm lint deploy/helm/tcgp
    ```
-3. 通过批准发布流水线/Helm/Argo CD 部署中心与 3 区域；确认各区域迁移 Job 成功（控制面 5、数据面 18）且应用账号非超级用户、FORCE RLS 生效。
+3. 通过批准发布流水线/Helm/Argo CD 部署中心与 3 区域；确认各区域迁移 Job 成功（当前控制面 24、数据面 38；以本次发布 Chart 迁移副本与 `test-migrations.sh` 输出为准）且应用账号非超级用户、FORCE RLS 生效。
 4. 记录 `kubectl get pods,svc,jobs,networkpolicy -A` 与镜像 digest；检查跨命名空间/区域仅放行控制/事件通道。
 5. 路由与鉴权反例：使用区域合法租户/角色访问各区域 BFF 成功；跨区域/跨租户请求返回 403 `AUTHZ_403` 且控制面写入 DENY 审计；抽查 `GET /api/v1/audit:verify` 为 `valid=true`。
 6. 重复部署幂等：再次执行相同不可变清单/流水线，确认无额外迁移、无 Pod 异常漂移；记录差异说明。
@@ -227,22 +240,23 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
 1. 按 [runbook.md](runbook.md) §3 配置 `AUTH_OIDC_*`、回调 URL、Cookie `Secure/HttpOnly/SameSite`、CSRF 与刷新/登出；验证未登录 401/登录页、OIDC 失败/503 状态与登录失败提示符合五态规范。
 2. 使用目标 IdP 测试账号完成登录/会话/刷新/登出、ADMIN/OPERATOR/AUDITOR/VIEWER 组映射与角色矩阵核对（`GET /api/v1/auth/session`、`/api/v1/auth/access`），确认租户/区域/角色仅取自服务端会话。
 3. 验证越权、伪造身份头、CSRF 缺失、跨区域访问均被拒绝并写审计；MFA/会话超时策略与目标 IdP 配置一致。
-4. 用户/权限管理采用 IdP 组映射只读模式，正式豁免记录见 ADR-0011（`docs/adr/0011-user-management-idp-exemption.md`）；目标环境联调时核对 `/access` 与 `GET /api/v1/auth/access` 返回的组映射/角色矩阵与企业 IdP 配置一致。机器 API Key 已实现控制面 `X-Api-Key` 认证与管理接口（`/api/v1/auth/api-keys`、V7 迁移、哈希存储、轮换/吊销、scope、180 天强制过期，生产默认 `AUTH_API_KEY_REQUIRE_MTLS=true`），目标环境需验证 mTLS 终止网关客户端证书透传、密钥轮换与吊销现场流程；若需要平台内人员 CRUD 另按 M4 变更排期，不在验收中以只读页面替代。
+4. 用户/权限管理采用 IdP 组映射只读模式，正式豁免记录见 ADR-0011（`docs/adr/0011-user-management-idp-exemption.md`）；目标环境联调时核对 `/access` 与 `GET /api/v1/auth/access` 返回的组映射/角色矩阵与企业 IdP 配置一致。机器 API Key 已实现控制面 `X-Api-Key` 认证与管理接口（`/api/v1/auth/api-keys`、V7 迁移、哈希存储、轮换/吊销、scope、180 天强制过期，生产默认 `AUTH_API_KEY_REQUIRE_MTLS=true`），目标环境需验证 mTLS 终止网关客户端证书透传、密钥轮换与吊销现场流程；平台内人员 CRUD 已按 ADR-0011/ADR-0014 收敛为 IdP 组映射只读模式与内置 4 角色（受控偏差，不另行排期 CRUD），不在验收中以只读页面替代。
 
-**通过标准**：企业 OIDC 登录/会话/刷新/登出与组映射联调通过；安全头/CSRF/越域拒绝生效；正式豁免评审或 CRUD 计划有书面记录；无测试身份头降级。
+**通过标准**：企业 OIDC 登录/会话/刷新/登出与组映射联调通过；安全头/CSRF/越域拒绝生效；正式豁免评审（ADR-0011/ADR-0014）有书面记录；无测试身份头降级。
 
 **证据模板**：`T9-oidc/` 保存脱敏配置摘要、登录/会话/权限回归日志、安全反例与豁免评审记录。
 
 ### T10 安全与发布门禁（Trivy/SBOM/签名/digest/审批）
 
-**前置输入**：拟发布 tag/SHA、正式发布工作流审批（prod Environment）、Trivy/依赖审计/SBOM/cosign 产物与发布审批记录。
+**前置输入**：拟发布 tag/SHA、正式发布工作流审批（prod Environment）、Trivy/依赖审计/SBOM/cosign 产物与发布审批记录。发布门禁链路（含 `vulnerability-sla` 7 天高危漏洞阻断作业）已在 v0.9.0/v0.10.0 实际执行通过（见 [m5-acceptance.md](m5-acceptance.md) §9 与 runbook §4.66）；本项聚焦目标最终发布版本与目标环境运行制品一致性复核、超期高危漏洞 SLA 数据与 D8 触发条件记录。
 
 **执行步骤**：
 
-1. 按 [runbook.md](runbook.md) §3 执行 `make release-check TAG=vX.Y.Z`；如发布工作流未产出制品，先通过 `workflow_dispatch -f tag=vX.Y.Z` 走完审批与发布。
+1. 按 [runbook.md](runbook.md) §3 执行 `make release-check TAG=vX.Y.Z`；发布工作流支持 release-please 自动 tag、`push` tag 与 `workflow_dispatch -f tag=vX.Y.Z` 三种触发入口，任何入口均必须经过 `prod` Environment 人工审批与 `vulnerability-sla` 作业；核对 `scripts/security/vuln_sla.py` 报告无超期高危/严重漏洞。
 2. 执行 `bash scripts/release/verify-release.sh vX.Y.Z`（必要时 `CHECK_IMAGES=1` 验证镜像架构与签名），核对 4 个镜像 digest、4 份 SBOM、前端包、Chart 与 `release-digests.txt`。
 3. 复核镜像 Trivy 高/危漏洞门禁与依赖审计结果；记录 run URL、审批人、审批时间；任何人工补产物须记录 Issue/PR 并补自动化。
 4. 确认目标环境部署清单使用验证过的不可变 digest，禁止 `latest`、明文密钥或测试桩配置。
+5. 交付层金丝雀/自动回滚演练按 `deploy/argocd/rollout-canary-template.yaml`（G2-29）准备，结合目标集群 Prometheus 指标验证越界自动中止并回滚上一副本；不降低 prod 审批与不可变 digest 门禁（M6-09/M6-06 输入）。
 
 **通过标准**：无未处理高/危漏洞；SBOM/签名/digest 与发布审批证据齐备；目标环境运行制品与验证 digest 一致；`release-check` 与 `verify-release.sh` 通过。
 
@@ -250,4 +264,4 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
 
 ## 3. 收口与正式验收移交
 
-每项完成后，在 [m3-acceptance.md](m3-acceptance.md) §4.1 对应复选框补充证据路径、owner、执行日期与通过结论，并同步 [milestone-3-issues.md](milestone-3-issues.md) 与 [roadmap.md](roadmap.md)。全部目标环境验收项关闭后，方可启动 M3 正式验收签署、复盘会议纪要与 M4 详细规划冻结；在此之前 M3 保持 `active`，任何未执行项不得写成已完成，正式验收结论保持 No-Go。
+每项完成后，在 [m3-acceptance.md](m3-acceptance.md) §4.1 对应复选框补充证据路径、owner、执行日期与通过结论，并同步 [milestone-6-issues.md](milestone-6-issues.md) 与 [roadmap.md](roadmap.md)。M3 开发态已收口为 `dev-done`，M4/M5 亦已 dev-done（[m4-acceptance.md](m4-acceptance.md)、[m5-acceptance.md](m5-acceptance.md)）；本执行包 T1–T10 作为 M6 生产级目标环境验收输入执行，全部关闭后由 M6-10 形成单区域试点 Go/No-Go 与生产级验收报告；任何未执行项不得写成已完成，目标环境验收结论在证据齐全前保持未通过。

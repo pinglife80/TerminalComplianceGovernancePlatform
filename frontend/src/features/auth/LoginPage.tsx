@@ -1,5 +1,5 @@
 import { tr } from "../../shared/portal/text";
-import { Alert, Button, Card, Result, Space, Tag, Typography, theme } from "antd";
+import { Button, Card, Result, Space, Tag, Typography, theme } from "antd";
 import { useState } from "react";
 import { startOidcLogin } from "../../shared/api/bffClient";
 import {
@@ -10,7 +10,8 @@ import {
   errorMessage,
   hasApiDetail,
 } from "../../shared/api/errors";
-import { PageLoading } from "../../shared/components/AsyncStates";
+import { PageLoading } from "../../shared/components/LoadingState";
+import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
 import { useAppearance } from "../../shared/portal/AppearanceContext";
 import { usePortal } from "../../shared/portal/PortalContext";
 
@@ -72,14 +73,17 @@ export default function LoginPage() {
   const { token } = theme.useToken();
   const [loginPending, setLoginPending] = useState(false);
   const [loginFailure, setLoginFailure] = useState<LoginFailure | null>(null);
+  const [loginError, setLoginError] = useState<unknown>(null);
 
   const handleLogin = async () => {
     setLoginPending(true);
     setLoginFailure(null);
+    setLoginError(null);
     try {
       await startOidcLogin();
     } catch (error) {
       setLoginFailure(loginFailureOf(error));
+      setLoginError(error);
     } finally {
       setLoginPending(false);
     }
@@ -100,7 +104,7 @@ export default function LoginPage() {
           status="warning"
           title={tr("OIDC 认证未启用（503）")}
           subTitle={
-            <Space direction="vertical" size={4}>
+            <Space orientation="vertical" size={4}>
               <span>
                 {authMessage ?? tr("控制面尚未启用 OIDC 认证。")}
               </span>
@@ -120,7 +124,7 @@ export default function LoginPage() {
           status="warning"
           title={tr("认证依赖暂时不可用（503）")}
           subTitle={
-            <Space direction="vertical" size={4}>
+            <Space orientation="vertical" size={4}>
               <span>
                 {authMessage ?? tr("会话接口或 IdP 暂时不可用，请稍后重试。")}
               </span>
@@ -141,7 +145,7 @@ export default function LoginPage() {
           status="error"
           title={tr("无法确认登录会话")}
           subTitle={
-            <Space direction="vertical" size={4}>
+            <Space orientation="vertical" size={4}>
               <span>{errorMessage(authError, tr("会话查询失败，请稍后重试。"))}</span>
               {traceId ? <Typography.Text code>traceId: {traceId}</Typography.Text> : null}
             </Space>
@@ -159,7 +163,7 @@ export default function LoginPage() {
         title={tr("未登录或会话已过期")}
         subTitle={authMessage ?? t("login.subtitle")}
         extra={
-          <Space direction="vertical" size={12}>
+          <Space orientation="vertical" size={12}>
             <Button type="primary" loading={loginPending} onClick={() => void handleLogin()}>
               {t("login.button")}
             </Button>
@@ -173,8 +177,8 @@ export default function LoginPage() {
   return (
     <main style={{ minHeight: "100vh", background: token.colorBgLayout, padding: "48px 16px" }}>
       <Card style={{ maxWidth: 720, margin: "0 auto" }}>
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-          <Space direction="vertical" size={4}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+          <Space orientation="vertical" size={4}>
             <Typography.Title level={1} style={{ margin: 0, fontSize: 24 }}>
               {t("login.title")}
             </Typography.Title>
@@ -184,18 +188,11 @@ export default function LoginPage() {
             </Space>
           </Space>
           {loginFailure ? (
-            <Alert
+            <ApiErrorNotice
               type={loginFailure.type}
-              showIcon
-              message={loginFailure.title}
-              description={
-                <Space direction="vertical" size={2}>
-                  <span>{loginFailure.description}</span>
-                  {loginFailure.traceId ? (
-                    <Typography.Text code>traceId: {loginFailure.traceId}</Typography.Text>
-                  ) : null}
-                </Space>
-              }
+              error={loginError}
+              title={loginFailure.title}
+              messageOverride={loginFailure.description}
             />
           ) : null}
           {resultOfStatus()}

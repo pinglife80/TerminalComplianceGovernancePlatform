@@ -218,6 +218,8 @@ test.describe("M3-12 治理运营页面", () => {
     await page.getByLabel("生效开始时间（RFC3339）", { exact: true }).fill("2026-12-24T00:00:00Z");
     await page.getByLabel("生效结束时间（RFC3339）", { exact: true }).fill("2026-12-25T00:00:00Z");
     await page.getByRole("button", { name: "发布规则", exact: true }).click();
+    await page.getByRole("dialog").getByLabel("操作原因", { exact: true }).fill("E2E 规则灰度发布");
+    await page.getByRole("button", { name: "确认发布", exact: true }).click();
 
     await expect(page.getByText(/已提交发布/)).toBeVisible();
     const releaseRequest = captured.find(
@@ -406,6 +408,8 @@ test.describe("M3-12 治理运营页面", () => {
     });
 
     await page.getByRole("button", { name: /发\s*布/ }).first().click();
+    await page.getByRole("dialog").getByLabel("操作原因", { exact: true }).fill("E2E 配置发布");
+    await page.getByRole("button", { name: "确认发布", exact: true }).click();
     await expect(page.getByText(/已写入 config\.publish 审计/)).toBeVisible();
     const publishRequest = captured.find(
       (item) => item.method === "POST" && item.path.endsWith(":publish"),
@@ -666,7 +670,7 @@ const AXE_PAGES = [
 ] as const;
 
 for (const target of AXE_PAGES) {
-  test(`@states @axe ${target.title} 无 WCAG 2.1 A/AA 违规`, async ({ page }, testInfo) => {
+  test(`@states @axe ${target.title} 无 WCAG 2.2 AA 违规`, async ({ page }, testInfo) => {
     await openMockedPage(
       page,
       target.path,
@@ -682,7 +686,7 @@ for (const target of AXE_PAGES) {
     }
 
     const result = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     await testInfo.attach(`${target.title}-axe.json`, {
       contentType: "application/json",

@@ -4,13 +4,26 @@
 |---|---|
 | 文档编号 | TCGP-M2-001 |
 | 版本 | V2.6 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 里程碑 | M2：R1 功能完备与生产级代码路径就绪（对应系统设计 R1 能力收口；目标生产环境验证与单区域试点上线归 M6） |
 | 当前状态 | **已完成**（2026-12-23 验收通过；代码验证基线 `main@a94ea85`，main CI run 51291509044 全绿；G-M2-01～G-M2-08 全部满足，验收报告见 [m2-acceptance.md](m2-acceptance.md)；#184 随验收报告 PR 合并关闭；M3 保持 planned，目标生产环境与单区域试点上线仍归 M6） |
 | 当前事实基线 | M2 代码验证基线 `main@a94ea85df1019685c664e0b233dc591d3296d66f`（可执行代码等价正式 Release v0.6.1 `main@6ec88e3`），验收报告与证据矩阵见 [m2-acceptance.md](m2-acceptance.md)；M1 历史基线 `main@1787fb2` 见 [final-acceptance.md](final-acceptance.md)；边界见 [roadmap.md](roadmap.md) |
 | 目标 | 关闭 R1 试点支持矩阵内 P0 功能缺口，并补齐可在本地/标准组件环境验证的生产级代码与配置路径（真实 OIDC/AD 适配、外部 KMS/Vault 适配、生产 profile fail-closed、可观测与告警规则、备份恢复脚本、供应链门禁、本地容量回归基线），D/E 最小规模生产配置与脚本就绪；目标主机/集群、企业 IdP/KMS/APM 现场接入、HA/灾备演练、目标环境容量/SLO 与单区域试点上线 Go/No-Go 统一归 M6 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D1/D3 已由 ADR-0008 修订为支持 A/B/C，并由 ADR-0009/ADR-0010 明确 Compose D 与 K3s E 为最小规模生产形态、D/E 为单区域试点默认最小试点形态；D2/D5 按 ADR-0006 与合规基线落地；D8 在 M2 门禁复核触发条件 |
-| 参考基线 | [roadmap.md](roadmap.md)；[milestone-4-issues.md](milestone-4-issues.md) M6；系统设计 V1.4 §3、§11、§12、§14.1、§15；playbook V2.0；规范/ 11 份工程规范 |
+| 参考基线 | [roadmap.md](roadmap.md)；[milestone-6-issues.md](milestone-6-issues.md) M6；系统设计 V1.4 §3、§11、§12、§14.1、§15；playbook V2.0；规范/ 11 份工程规范 |
 | 修订记录 | 2026-12-22 V1.0 首次建立；2026-12-23 V2.0 按项目决策重新基线：M2 仅保留功能完备与本地可验证生产级代码路径，原 M2-01/03/05/07/08 中依赖目标生产环境的外部验证迁移至 M6，安全与数据主权底线不下移 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V2.6 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 > 本清单取代原 V0.3“多区域与合规运营”规划。原 M2 尚未实施的 R2 内容已迁移至 [milestone-3-issues.md](milestone-3-issues.md)，旧编号映射见该文件附录。原 M2-01/M2-02 已关闭事项仅在本文件 §4.1 保留历史记录，不重新打开。
 >
@@ -49,7 +62,7 @@
 | W3 本地回归基线 | M2-07 | 依赖 M2-01、M2-02、M2-03 的本地/标准组件能力 |
 | W4 M2 收口 | M2-08 | 依赖 M2-01 ~ M2-07 全部本地可验证证据，并移交 M6 输入清单 |
 
-> 目标生产环境相关的依赖与验证统一列入 [milestone-4-issues.md](milestone-4-issues.md) M6，不再作为 M2 波次阻塞。
+> 目标生产环境相关的依赖与验证统一列入 [milestone-6-issues.md](milestone-6-issues.md) M6，不再作为 M2 波次阻塞。
 
 ## 3. Issue 列表
 
@@ -193,7 +206,7 @@
 - [x] 按 G-M2-01 ~ G-M2-07 完成 M2 Go/No-Go 评审，输出验收报告与复盘；遗留项建 Issue 并标注归属 M2 缺陷、M3、M4（含 M6）或持续轨道；向 M6 移交生产就绪输入清单。
 - [x] 更新 [roadmap.md](roadmap.md)、[milestone-2-issues.md](milestone-2-issues.md) 与 README 状态，确认 M2 退出条件无静默豁免。
 
-当前进展（2026-12-23，`main@a94ea85`，M2-08 已完成）：在代码验证基线 `main@a94ea85` 重跑 `make verify-strict`、docs/静态/发布/可观测/Helm/Compose/K3s 测试（11 + 58 项）、`make smoke` 真实 Syslog+HTTP Pull 主链，并在运行中栈完成人工抽查（health、双链审计校验、审计 trace 查询、VIEWER 敏感字段 403、OPERATOR L3 脱敏读取与审计、告警列表、敏感访问后双链仍 valid），全部 PASS；原始证据归档 `.artifacts/m2-08/`。验收报告 [m2-acceptance.md](m2-acceptance.md) 给出 G-M2-01～G-M2-08 结论、Go/No-Go（M2 功能与代码基线 Go；目标环境/试点上线仍 No-Go 未验证）、残余风险与 M6 输入移交清单；复盘改进项 R-M2-01～R-M2-04 与遗留项归属见 §7 与报告 §8/§9。M3 保持 planned，M6 按 [milestone-4-issues.md](milestone-4-issues.md) 承接目标环境验证。
+当前进展（2026-12-23，`main@a94ea85`，M2-08 已完成）：在代码验证基线 `main@a94ea85` 重跑 `make verify-strict`、docs/静态/发布/可观测/Helm/Compose/K3s 测试（11 + 58 项）、`make smoke` 真实 Syslog+HTTP Pull 主链，并在运行中栈完成人工抽查（health、双链审计校验、审计 trace 查询、VIEWER 敏感字段 403、OPERATOR L3 脱敏读取与审计、告警列表、敏感访问后双链仍 valid），全部 PASS；原始证据归档 `.artifacts/m2-08/`。验收报告 [m2-acceptance.md](m2-acceptance.md) 给出 G-M2-01～G-M2-08 结论、Go/No-Go（M2 功能与代码基线 Go；目标环境/试点上线仍 No-Go 未验证）、残余风险与 M6 输入移交清单；复盘改进项 R-M2-01～R-M2-04 与遗留项归属见 §7 与报告 §8/§9。M3 保持 planned，M6 按 [milestone-6-issues.md](milestone-6-issues.md) 承接目标环境验证。
 
 ## 4. 历史关闭事项与 M6 承接的外部项
 
@@ -269,7 +282,7 @@
 | R-M2-03 | `make smoke` 产物目录固定挂载导致自定义 `E2E_ARTIFACT_DIR` 失败；人工抽查脚本误用 `items` 字段名 | 在 runbook §3.7 固化 `make smoke` 产物路径与清理命令；抽检脚本按响应 schema 校验 `records` 并输出响应 keys | 已记录于 [m2-acceptance.md](m2-acceptance.md) 与 runbook；持续轨道维护 |
 | R-M2-04 | M2 重新基线后各工作包证据位于不同冻结 SHA | 采用“当前基线回归 + 工作包冻结 SHA/边界”双轨证据矩阵（[m2-acceptance.md](m2-acceptance.md) §3），M3-10/M4-07 验收沿用 | 已在本报告落地；M3/M4 验收模板沿用 |
 
-遗留项归属：无未关闭 M2 缺陷；R2/M3 能力按 [milestone-3-issues.md](milestone-3-issues.md) M3-01～M3-10 在 M2 收口后创建 Issue；R3/M4 与 M6 目标环境项按 [milestone-4-issues.md](milestone-4-issues.md) 在 M4 启动前冻结 Issue；D8/F-05/F-06 与依赖/文档保鲜由持续轨道跟踪。
+遗留项归属：无未关闭 M2 缺陷；R2/M3 能力按 [milestone-3-issues.md](milestone-3-issues.md) M3-01～M3-10 在 M2 收口后创建 Issue；R3/M4 与 M6 目标环境项按 [milestone-6-issues.md](milestone-6-issues.md) 在 M4 启动前冻结 Issue；D8/F-05/F-06 与依赖/文档保鲜由持续轨道跟踪。
 
 ## 8. 决策落实
 

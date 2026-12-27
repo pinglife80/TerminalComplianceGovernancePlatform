@@ -78,6 +78,24 @@ class DataPlaneClientTest {
     }
 
     @Test
+    void propagatesTraceContextHeadersWithSameTraceId_G2_07() {
+        String traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        server.expect(requestTo("http://data-plane/api/v1/devices?page=1&pageSize=20"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Trace-Id", traceId))
+                .andExpect(header("traceparent", "00-" + traceId + "-0000000000000001-01"))
+                .andRespond(withSuccess(
+                        "{\"items\":[],\"page\":1,\"pageSize\":20,\"total\":0}",
+                        MediaType.APPLICATION_JSON));
+        TenantContext context = new TenantContext(
+                TENANT_ID, REGION_ID, "alice", Set.of(Role.VIEWER), traceId);
+
+        client.listDevices(context, TENANT_ID, REGION_ID, 1, 20, null, null);
+
+        server.verify();
+    }
+
+    @Test
     void forwardsDeviceGroupsHeaderAndExplicitFilter_FR_GOV_01() {
         server.expect(requestTo(
                         "http://data-plane/api/v1/devices?page=1&pageSize=20&deviceGroup=office"))

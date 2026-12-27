@@ -37,7 +37,7 @@ frontend-verify:
 	@if command -v pnpm >/dev/null 2>&1; then \
 		cd frontend && \
 		if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi && \
-		pnpm lint && pnpm typecheck && pnpm test && pnpm build || exit 1; \
+		pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm size:check && pnpm audit --prod --audit-level high || exit 1; \
 	else \
 		if [ "$(STRICT)" = "1" ]; then echo "ERROR: pnpm 未安装"; exit 1; else echo "SKIP: pnpm 未安装"; fi; \
 	fi

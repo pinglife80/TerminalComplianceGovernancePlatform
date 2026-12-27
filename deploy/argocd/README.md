@@ -6,6 +6,7 @@ GitOps 应用清单目录。生产开启漂移检测但关闭自动 prune，删�
 
 - `application-center.yaml`：中心 Application，多源 Helm 渲染 `tcgp-control-plane` 与 `tcgp-frontend` 两个 release。
 - `application-region-template.yaml`：区域 Application 模板，复制后替换 `__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`。
+- `rollout-canary-template.yaml`：可选 Argo Rollouts 金丝雀 + Prometheus 指标越界自动中止/回滚模板（G2-29），仅作为 M6-09/M6-06 目标环境演练输入；需替换全部 `__PLACEHOLDER__` 且固定不可变 `__IMAGE_DIGEST__`，不替代现有 prod 审批与 digest 门禁。静态结构由 `python3 -m unittest scripts/release/test_argocd.py` 校验。
 
 ## 约定
 

@@ -251,10 +251,10 @@ export default function PortalAppearancePanel() {
       title={t("portal.title")}
       extra={<Typography.Text type="secondary">{`${t("portal.version")}: v${config.version}`}</Typography.Text>}
     >
-      <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
         <Typography.Text type="secondary">{t("portal.description")}</Typography.Text>
-        {!canWrite ? <Alert type="info" showIcon message={t("portal.readonly")} /> : null}
-        {notice ? <Alert type="success" showIcon message={notice} /> : null}
+        {!canWrite ? <Alert type="info" showIcon title={t("portal.readonly")} /> : null}
+        {notice ? <Alert type="success" showIcon title={notice} /> : null}
         <div
           style={{
             display: "grid",
@@ -455,7 +455,7 @@ export default function PortalAppearancePanel() {
           </Space>
         ) : null}
         {versions.length > 0 ? (
-          <Space direction="vertical" size="small" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="small" style={{ width: "100%" }}>
             <Typography.Text strong>{t("portal.versions")}</Typography.Text>
             {versions.map((item) => (
               <div key={item.version} data-testid={`portal-version-${item.version}`}>

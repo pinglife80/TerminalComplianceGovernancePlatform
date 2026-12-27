@@ -11,7 +11,7 @@ from threading import Thread
 
 import pytest
 
-from tcgp_algorithm import service, trainer
+from tcgp_algorithm import drift, service, trainer
 from tcgp_algorithm.behavior_model import (
     BehaviorBaselineModel,
     ModelArtifactError,
@@ -26,6 +26,7 @@ from tcgp_algorithm.features import (
     extract_feature_vector,
     group_key,
     kl_divergence,
+    parent_group_keys,
     psi,
 )
 from tcgp_algorithm.registry import ModelRegistry, RegistryError
@@ -595,6 +596,60 @@ def test_trainer_auto_version_skip_existing_publish_and_cli(
         "behavior-baseline", 3, signing_key=SIGNING_KEY
     )
     assert loaded.model_version == 3
+
+
+def test_parent_group_fallback_training_and_resolution_G2_21(tmp_path):
+    """G2-21：上级组链、样本不足回退上级组样本训练、组解析与漂移定时评估。"""
+    assert parent_group_keys("laptop|employee|cn-east") == (
+        "laptop|employee|unknown",
+        "laptop|unknown|unknown",
+        "unknown|unknown|unknown",
+    )
+    config = _small_trainer_config(1)
+    fallback_config = {
+        **config,
+        "samples": config["samples"][:2],
+        "fallbackSamples": config["samples"],
+        "fallbackGroupKey": "laptop|employee|unknown",
+    }
+    registry_dir = tmp_path / "fallback-registry"
+    metadata = train_model(fallback_config, registry_dir=registry_dir, signing_key=SIGNING_KEY)
+    assert metadata["modelCard"]["fallbackFromGroup"] == "laptop|employee|unknown"
+    assert metadata["trainingRange"]["ownSamples"] == 2
+    assert metadata["trainingRange"]["fallbackFromGroup"] == "laptop|employee|unknown"
+
+    # 精确组不存在时，按上级组链解析到父组基线模型。
+    registry = ModelRegistry(registry_dir)
+    registry.publish("behavior-baseline", 1, mode="PRODUCTION", actor="admin")
+    version, resolved_group = registry.resolve_version_with_fallback(
+        "behavior-baseline", "laptop|employee|cn-south"
+    )
+    assert version == 1
+    assert resolved_group == "laptop|employee|unknown"
+
+    # 漂移定时评估：平稳向量不越界，显著漂移触发告警/回滚标记并存审计记录。
+    stable = drift.evaluate_drift(
+        {
+            "modelName": "behavior-baseline",
+            "version": 1,
+            "referenceVectors": [[0.0] * 14, [0.1] * 14],
+            "currentVectors": [[0.0] * 14, [0.1] * 14],
+        },
+        registry_dir=registry_dir,
+    )
+    assert stable["breached"] is False
+    breached = drift.evaluate_drift(
+        {
+            "modelName": "behavior-baseline",
+            "version": 1,
+            "referenceVectors": [[0.0] * 14],
+            "currentVectors": [[10.0] * 14],
+        },
+        registry_dir=registry_dir,
+    )
+    assert breached["breached"] is True
+    assert breached["alertNeeded"] is True
+    assert len(ModelRegistry(registry_dir).list_drift("behavior-baseline")) == 2
 
 
 def test_behavior_score_fails_closed_on_signature_mismatch(behavior_server):

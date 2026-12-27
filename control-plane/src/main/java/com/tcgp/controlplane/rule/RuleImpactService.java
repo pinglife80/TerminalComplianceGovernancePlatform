@@ -100,7 +100,7 @@ public class RuleImpactService {
             throw new RuleValidationException(errors);
         }
 
-        CompiledRule compiled = compiler.compile(context.tenantId(), request.rule());
+        CompiledRule compiled = compiler.compile(context, request.rule());
         int matchedSamples = 0;
         Set<String> matchedDevices = new HashSet<>();
         for (ImpactSample sample : samples) {

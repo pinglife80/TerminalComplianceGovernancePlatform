@@ -48,6 +48,14 @@ training:
   existingConfigMap: tcgp-algorithm-training
   configKey: training-config.json
 
+# 漂移定时评估（G2-21）：读取脱敏参考/当前特征向量 ConfigMap（键 drift-config.json），
+# 越界时由注册表自动回滚灰度/生产版本并输出 alertNeeded=true；默认关闭，需运维准备 ConfigMap 后显式开启。
+drift:
+  enabled: false
+  schedule: "0 3 * * *"
+  existingConfigMap: tcgp-algorithm-drift
+  configKey: drift-config.json
+
 resources:
   requests:
     cpu: 250m

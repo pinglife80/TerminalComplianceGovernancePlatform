@@ -2,6 +2,15 @@
 
 | 项 | 内容 |
 |---|---|
+| 文档编号 | TCGP-PERF-M4-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 对应规范 | NFR-PERF-01/02/03/04/05；系统设计 §10.1–§10.3、§14.1；STD-QA-001 |
 | 容量模型 | [capacity-model-m4.md](capacity-model-m4.md)（100,000 终端/区域、50,000 EPS 目标、分区/存储/连接池/资源余量/瓶颈/灵敏度） |
 | 代码基线 | `d5fef1bbcb3c52d1fed25e8e6b7d3120844cd303`（两次运行均在 clean worktree：`worktree_dirty=0`、`worktree_hash=e3b0c44298fc1c14`，`hash_scope=code-paths`） |
@@ -10,6 +19,12 @@
 | 负载脚本 | `tests/e2e/m3_load.py`（新增 `--rate-eps`，兼容 `--devices`/`--syslog-devices`/`--steady-ms`/`--burst-ms`/`--burst-multiplier`/`--soak-cycles`）、`scripts/release/perf-m3-baseline.sh`（`M3_DEVICES`/`M3_RATE_EPS`/`M3_STEADY_MS`/`M3_BURST_MS`/`M3_BURST_MULTIPLIER`/`M3_SOAK_CYCLES`） |
 | 原始产物 | `.artifacts/perf-m4-baseline/`（基线 run `20261225201256-3735767`）、`.artifacts/perf-m4-probe/`（速率探测 run `20261225201509-3758338`），均未纳入 Git；含逐事件明细 `perf-events.csv`、`m3-schedule.csv`、`timeseries.csv`、`resources.csv`、`perf-summary.json`、`perf-report.md`、`git-info.txt`、`environment.txt` |
 | 结论边界 | 本文仅为本地开发态短时合成负载结果与瓶颈定位输入，不代表 100,000 终端/50,000 EPS 已在目标环境验证，不用于硬件采购承诺；目标环境容量与 50,000 EPS 验收归 M6-05 |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 开发态验证结果
 

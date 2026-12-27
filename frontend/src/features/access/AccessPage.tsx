@@ -88,7 +88,7 @@ export default function AccessPage() {
       title: tr("平台角色"),
       width: 200,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{roleLabel(record.role)}</Typography.Text>
           <Typography.Text code>{record.role}</Typography.Text>
         </Space>
@@ -148,7 +148,7 @@ export default function AccessPage() {
   ];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.access"
         description={tr("企业 IdP 管理用户与组成员，平台按 OIDC 组映射授权；本页只读展示当前租户/区域的角色-权限矩阵与组映射。当前数据范围：__p0__ / __p1__。", { p0: tenant.name, p1: region.name })}
@@ -157,9 +157,9 @@ export default function AccessPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("IdP 组映射模式（只读）")}
+        title={tr("IdP 组映射模式（只读）")}
         description={
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>
               {tr("平台不持久化用户口令与成员列表，用户增删改、组成员关系与登录认证由企业 IdP 负责； 平台仅按组映射授予内置角色，未匹配组默认拒绝，ADMIN 组必须独占，ADMIN/AUDITOR 需要 MFA 强认证声明。")}</span>
             <span>{tr("本页不请求或展示跨租户用户、用户口令/令牌、会话 Cookie 或 L3 字段明文。")}</span>
@@ -173,11 +173,11 @@ export default function AccessPage() {
         forbidden={!canRead}
         forbiddenTitle={tr("无权限访问用户与权限管理")}
         loadingLabel={tr("正在加载用户与权限只读概览…")}
-        empty={false}
+        empty={!query.isLoading && !query.error && Boolean(overview) && (overview?.roleMatrix?.length ?? 0) === 0}
         emptyTitle={tr("暂无可展示的权限信息")}
         emptyDescription={tr("当前数据范围暂无角色与组映射信息。")}
-        partial={false}
-        failedRegions={[]}
+        partial={Boolean((query.data as { partial?: boolean } | undefined)?.partial)}
+        failedRegions={((query.data as { failedRegions?: string[] } | undefined)?.failedRegions) ?? []}
         onRetry={() => void query.refetch()}
       >
         {overview ? (
@@ -225,7 +225,7 @@ export default function AccessPage() {
                     key: "oidc",
                     label: tr("OIDC 状态"),
                     children: overview.oidcEnabled ? (
-                      <Tag color="green">{tr("已启用")}</Tag>
+                      <Tag color="success">{tr("已启用")}</Tag>
                     ) : (
                       <Tag color="orange">{tr("当前环境未启用（开发/测试受信任请求头）")}</Tag>
                     ),
@@ -284,7 +284,7 @@ export default function AccessPage() {
             <Alert
               type="warning"
               showIcon
-              message={tr("权限边界与审计")}
+              title={tr("权限边界与审计")}
               description={overview.boundary}
             />
           </>

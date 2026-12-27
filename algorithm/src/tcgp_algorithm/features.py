@@ -67,6 +67,25 @@ def group_key(device_type: str | None, role: str | None, region: str | None) -> 
     )
 
 
+def parent_group_keys(group_key_value: str) -> tuple[str, ...]:
+    """返回分组键的上级组链（G2-21）：逐级将最细粒度维度降为 unknown。
+
+    例如 ``laptop|employee|cn-east`` 依次回退到
+    ``laptop|employee|unknown``、``laptop|unknown|unknown``、``unknown|unknown|unknown``。
+    """
+    parts = [part.strip() or "unknown" for part in (group_key_value or "").split("|")]
+    if len(parts) <= 1:
+        return ()
+    parents: list[str] = []
+    candidate = list(parts)
+    for index in range(len(parts) - 1, -1, -1):
+        candidate[index] = "unknown"
+        value = "|".join(candidate)
+        if value != group_key_value and value not in parents:
+            parents.append(value)
+    return tuple(parents)
+
+
 def _parse_timestamp(value: Any) -> float:
     if isinstance(value, bool):
         raise FeatureExtractionError("timestamp 非法")

@@ -2,6 +2,15 @@
 
 | 项 | 内容 |
 |---|---|
+| 文档编号 | TCGP-PERF-M3-001 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 被验证基线 | `main@2f324b0cc294c7e08d63d3c11354d2426f833a37`（干净工作区 `worktree_dirty=0`，`worktree_hash=e3b0c44298fc1c14` 为空差异哈希；`hash_scope=code-paths` 覆盖 `control-plane data-plane algorithm frontend/src frontend/package.json frontend/pnpm-lock.yaml contracts deploy tests/e2e tests/web scripts Makefile`，不含 `docs/README`；运行时刻清单与哈希见产物 `.artifacts/perf-m3/git-info.txt`） |
 | 执行日期 | 2026-12-25（Asia/Shanghai），runId `20261225145535-1933749`（PR #278/#280/#282 性能回归修复后的干净 `main@2f324b0` 基线复测） |
 | 执行环境 | Linux 6.8.0-51-generic x86_64，8 vCPU，30 GiB 内存；Docker Engine 29.4.1；独立 Compose 项目 `tcgp-m3-perf-baseline`；控制面 28380、数据面 28381、Syslog UDP 11544、PostgreSQL 16、Kafka、HTTP Pull fixture 均在本机单机 |
@@ -10,6 +19,12 @@
 | 可重复命令 | `M3_PERF_ARTIFACT_DIR="$PWD/.artifacts/perf-m3" bash scripts/release/perf-m3-baseline.sh`（设备数/阶段窗口/端口/产物目录通过 `M3_*` 环境变量覆盖） |
 | 原始产物 | `.artifacts/perf-m3/`：`perf-events.csv`（13,000 行逐事件明细）、`timeseries.csv`、`resources.csv`、`api-latency.csv`、`m3-schedule.csv`、`m3-phases.json`、`syslog-send-times.csv`、`data-plane-metrics.json`、`ingest-stats.json`、`detection-stats.json`、`enforcement-stats.json`、`db-summary.json`、`perf-summary.json`、`perf-report.md`、`git-info.txt`、`environment.txt`、`run-params.json`、`compose-<run>.log`、`approver.log` |
 | 结论 | 当前已合入的 `main@2f324b0` 本地真实主链 10,000 终端稳态 + 3 倍突发短时基线 PASS；不代表 24 小时稳定性、目标环境硬件/网络、真实主备切换、真实对象存储/WORM 或 50,000 EPS 已验收，上述纳入 M6 生产级验收（执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 实测结果（基线 `main@2f324b0`，run `20261225145535-1933749`）
 

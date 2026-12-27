@@ -24,7 +24,9 @@ export function buildPortalTheme(input: PortalThemeInput = DEFAULT_THEME): Theme
     token: {
       colorPrimary: primaryColor,
       colorInfo: primaryColor,
-      colorSuccess: "#15803d",
+      colorSuccess: "#14532d",
+      colorSuccessBg: "#ecfdf5",
+      colorSuccessBorder: "#86efac",
       colorWarning: "#b45309",
       colorError: "#b91c1c",
       colorTextSecondary: "#595959",

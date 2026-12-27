@@ -51,6 +51,28 @@ func TestHTTPMiddlewarePropagatesTrace(t *testing.T) {
 	}
 }
 
+func TestInjectHTTPPropagatesTraceParentAndXTtraceID(t *testing.T) {
+	traceID := observability.NewTraceID()
+	header := http.Header{}
+	observability.InjectHTTP(header, traceID)
+
+	if got := header.Get(observability.HeaderTraceID); got != traceID {
+		t.Fatalf("X-Trace-Id = %q, want %q", got, traceID)
+	}
+	if got := observability.ParseTraceParent(header.Get(observability.HeaderTraceParent)); got != traceID {
+		t.Fatalf("traceparent trace id = %q, want %q", got, traceID)
+	}
+	if got := observability.ExtractHTTPTraceID(header); got != traceID {
+		t.Fatalf("extracted trace id = %q, want %q", got, traceID)
+	}
+
+	invalid := http.Header{}
+	observability.InjectHTTP(invalid, "not-a-trace")
+	if invalid.Get(observability.HeaderTraceID) != "" || invalid.Get(observability.HeaderTraceParent) != "" {
+		t.Fatalf("invalid trace id must not inject headers: %v", invalid)
+	}
+}
+
 func TestGRPCMetadataPropagation(t *testing.T) {
 	traceID := observability.NewTraceID()
 	incoming := metadata.NewIncomingContext(context.Background(), metadata.Pairs(

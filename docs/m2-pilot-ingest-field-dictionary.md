@@ -3,18 +3,32 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-DICT-001 |
-| 版本 | V1.0 |
-| 状态 | M2-04 试点基线（覆盖 Syslog RFC5424 与 HTTP Pull 当前实现） |
+| 版本 | V1.1 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 开发者 |
+| 作者 | 开发者 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191)、[#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179) |
 | 关联 Issue | [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191)、[#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179) |
-| 事实基线 | 文档/代码 `main@6d7b3f6`；M1 证据基线 `main@1787fb2` |
+| 事实基线 | 文档/代码 `main@6d7b3f6` 历史基线；当前实现状态以 `main@d84b14f`（v0.10.0）后的 2026-12-26 复审整改与 runbook 为准 |
 | 参考规范 | STD-BE-001 §5/§7/§11；STD-API-001 §5/§6；STD-DATA-001 §6/§10；STD-QA-001 §6–§9/§12 |
 | 适用模块 | 数据面 `internal/ingest/syslog`、`internal/ingest/httppull`、`internal/normalize`、`internal/pipeline`、`internal/ingest` DLQ |
+| 版本说明 | V1.1（2026-12-26 规划需求复审同步：多协议边界与生产 TLS 口径） |
+| 状态说明 | M2-04 试点字段字典（仅冻结 Syslog RFC5424 与 HTTP Pull 字段映射；其他协议另见 runbook） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.1 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 1. 目的与范围
 
 本文件冻结 M2 单区域试点中 Syslog RFC5424 与 HTTP Pull 两种采集入口的字段字典、映射规则、类型转换、失败降级与脱敏样例，作为后续真实试点报文接入、解析失败排查和规则字段使用的共同基线。
 
-覆盖范围仅限当前已实现的两种入口；TLS 传输由 [`#188`](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/188) 承接，其他协议不因本文档而获得支持。不得将本字典外推到 SNMP、DHCP、DNS、RADIUS、NetFlow 等未实现协议。
+本文件仅冻结 M2 试点两种基础入口（Syslog RFC5424 与 HTTP Pull）的字段字典；TLS/mTLS 传输已实现（原 #188 已关闭），生产基线默认关闭明文 Syslog、按环境启用 TLS 6514。M3/M4 已新增 SNMP/DHCP/DNS/RADIUS/TACACS/NetFlow/IPFIX/sFlow/Beats/Fluent/OTLP/Prometheus 等协议插件，其字段与边界见 [runbook.md](runbook.md) 对应章节；不得将本字典外推为其他协议的字段契约。
 
 ## 2. 原始事件信封（RawEvent）
 
@@ -31,7 +45,7 @@
 
 ## 3. Syslog RFC5424 字段映射
 
-输入为单条 RFC5424 报文（UDP 单报文、TCP 按行分隔，或 TLS 按行分隔）。TLS/mTLS 传输加密已实现并由 #188 覆盖，配置与证书注入约束见 [runbook.md](runbook.md) 环境变量表；生产试点应关闭明文监听并使用 TLS。
+输入为单条 RFC5424 报文（UDP 单报文、TCP 按行分隔，或 TLS 按行分隔）。TLS/mTLS 传输加密已实现（最低 TLS 1.3，证书通过文件/Secret 注入），配置约束见 [runbook.md](runbook.md) 环境变量表；生产 `region-data-plane.yaml` 基线默认关闭明文 Syslog，按环境显式启用 TLS 6514。
 
 | Syslog 来源 | 标准化归属 | 规则字段可引用 | 说明 |
 |---|---|---|---|

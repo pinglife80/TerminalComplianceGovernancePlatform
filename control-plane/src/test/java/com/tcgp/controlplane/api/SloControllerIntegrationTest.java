@@ -157,6 +157,14 @@ class SloControllerIntegrationTest {
         assertThat(blockedRule.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(blockedRule.getBody()).contains("RELEASE_FROZEN");
 
+        // G2-26：策略创建/更新/绑定/回滚同样受发布冻结闸门约束。
+        ResponseEntity<String> blockedPolicy = exchange(
+                HttpMethod.POST, "/api/v1/policies",
+                Map.of("name", "frozen-policy", "actionType", "BLOCK"),
+                "ADMIN", tenantId, regionId);
+        assertThat(blockedPolicy.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(blockedPolicy.getBody()).contains("RELEASE_FROZEN");
+
         // 模型发布同样被拦截。
         String modelName = "slo-freeze-model-" + UUID.randomUUID().toString().substring(0, 6);
         Map<String, Object> modelRegister = new LinkedHashMap<>();

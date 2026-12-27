@@ -108,7 +108,9 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         try:
-            version = registry.resolve_version(model_name, device_group)
+            version, resolved_group = registry.resolve_version_with_fallback(
+                model_name, device_group
+            )
             if version is None:
                 self._json(
                     200,
@@ -156,6 +158,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "degraded": False,
                 "modelName": model_name,
                 "modelVersion": version,
+                **({"resolvedGroup": resolved_group} if resolved_group else {}),
                 "featureVersion": feature_vector.feature_version,
                 "score": result.score,
                 "threshold": result.threshold,

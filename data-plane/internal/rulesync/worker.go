@@ -525,9 +525,6 @@ func (w *Worker) SyncOnce(ctx context.Context) error {
 // ackAppliedPolicies 向中心上报当前区域实际生效策略版本（FR-GOV-05 对账）；
 // 上报失败不阻塞规则同步，下一周期会按幂等键重试。
 func (w *Worker) ackAppliedPolicies(ctx context.Context) {
-	if len(w.policies) == 0 {
-		return
-	}
 	keys := make([]string, 0, len(w.policies))
 	for key := range w.policies {
 		keys = append(keys, key)
@@ -547,24 +544,25 @@ func (w *Worker) ackAppliedPolicies(ctx context.Context) {
 		signature.WriteString(strconv.Itoa(item.Version))
 		signature.WriteString("\n")
 	}
-	if signature.String() == w.policyAck {
+	signatureValue := signature.String()
+	if len(w.policies) == 0 {
+		signatureValue = "<empty>"
+	}
+	if signatureValue == w.policyAck {
 		return
 	}
-	sum := sha256.Sum256([]byte("policy-ack|" + w.client.RegionID + "|" + signature.String()))
+	sum := sha256.Sum256([]byte("policy-ack|" + w.client.RegionID + "|" + signatureValue))
 	key := "policy-ack-" + hex.EncodeToString(sum[:12])
 	if err := w.client.AckPolicies(ctx, PolicyAckRequest{Items: items}, key); err != nil {
 		w.logger.Printf("policy ack failed: %v", err)
 		return
 	}
-	w.policyAck = signature.String()
+	w.policyAck = signatureValue
 }
 
 // ackAppliedConfigs 向中心上报当前区域实际生效配置版本与灰度摘要（FR-GOV-05 对账）；
 // 上报失败不阻塞规则同步，下一周期会按幂等键重试。
 func (w *Worker) ackAppliedConfigs(ctx context.Context) {
-	if len(w.configs) == 0 {
-		return
-	}
 	keys := make([]string, 0, len(w.configs))
 	for key := range w.configs {
 		keys = append(keys, key)
@@ -583,16 +581,20 @@ func (w *Worker) ackAppliedConfigs(ctx context.Context) {
 		signature.WriteString(item.Type + "|" + item.Scope + "|" + strconv.Itoa(item.Version) +
 			"|" + item.Checksum + "|" + item.RolloutMode + "|" + item.RolloutSummary + "\n")
 	}
-	if signature.String() == w.configAck {
+	signatureValue := signature.String()
+	if len(w.configs) == 0 {
+		signatureValue = "<empty>"
+	}
+	if signatureValue == w.configAck {
 		return
 	}
-	sum := sha256.Sum256([]byte("config-ack|" + w.client.RegionID + "|" + signature.String()))
+	sum := sha256.Sum256([]byte("config-ack|" + w.client.RegionID + "|" + signatureValue))
 	key := "config-ack-" + hex.EncodeToString(sum[:12])
 	if err := w.client.AckConfigs(ctx, ConfigAckRequest{Items: items}, key); err != nil {
 		w.logger.Printf("config ack failed: %v", err)
 		return
 	}
-	w.configAck = signature.String()
+	w.configAck = signatureValue
 	if err := w.persistState(w.acked); err != nil {
 		w.logger.Printf("persist config ack state failed: %v", err)
 	}

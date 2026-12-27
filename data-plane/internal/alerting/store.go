@@ -255,7 +255,7 @@ func (s *PostgresStore) Record(
 		return Alert{}, AlertEvent{}, false, err
 	}
 	if !input.SuppressNotification {
-		if err := s.enqueueNotificationTx(ctx, tx, scope, created, event, occurred); err != nil {
+		if err := s.enqueueNotificationTx(ctx, tx, scope, created, event, occurred, "", "primary"); err != nil {
 			return Alert{}, AlertEvent{}, false, err
 		}
 	}
@@ -440,22 +440,42 @@ func insertAlertEventTx(
 
 func (s *PostgresStore) enqueueNotificationTx(
 	ctx context.Context, tx pgx.Tx, scope Scope, alert Alert, event AlertEvent, now time.Time,
+	target, channel string,
 ) error {
-	payload, err := json.Marshal(map[string]any{
+	payloadMap := map[string]any{
 		"alert_id": alert.AlertID, "event_type": event.EventType,
 		"source": alert.Source, "kind": alert.Kind, "level": alert.Level,
 		"state": alert.State, "title": alert.Title, "message": alert.Message,
 		"occurrences": alert.Occurrences, "event_id": event.ID,
-	})
+	}
+	if trimmedTarget := strings.TrimSpace(target); trimmedTarget != "" {
+		payloadMap["target"] = trimmedTarget
+		payloadMap["escalation_target"] = trimmedTarget
+	}
+	if normalizedChannel := strings.TrimSpace(channel); normalizedChannel != "" && !strings.EqualFold(normalizedChannel, "primary") {
+		payloadMap["channels"] = normalizedChannel
+	}
+	payload, err := json.Marshal(payloadMap)
 	if err != nil {
 		return fmt.Errorf("alerting: encode notification payload: %w", err)
+	}
+	if strings.TrimSpace(channel) == "" {
+		channel = "primary"
+	}
+	if len(channel) > 32 {
+		channel = channel[:32]
+	}
+	var targetValue any
+	if trimmed := strings.TrimSpace(target); trimmed != "" {
+		targetValue = trimmed
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO alert_notification (
 			tenant_id, region_id, alert_id, alert_event_id, channel, target,
 			state, attempts, max_attempts, next_attempt_at, payload, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, 'primary', NULL, 'PENDING', 0, $5, $6, $7, $6, $6)`,
-		scope.TenantID, scope.RegionID, alert.ID, event.ID, s.maxNotifyAttempts, now.UTC(), payload)
+		) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', 0, $7, $8, $9, $8, $8)`,
+		scope.TenantID, scope.RegionID, alert.ID, event.ID, channel, targetValue,
+		s.maxNotifyAttempts, now.UTC(), payload)
 	if err != nil {
 		return fmt.Errorf("alerting: enqueue alert notification: %w", err)
 	}
@@ -535,7 +555,7 @@ func (s *PostgresStore) Transition(
 	if err != nil {
 		return Alert{}, AlertEvent{}, err
 	}
-	if err := s.enqueueNotificationTx(ctx, tx, scope, updated, event, now); err != nil {
+	if err := s.enqueueNotificationTx(ctx, tx, scope, updated, event, now, "", "primary"); err != nil {
 		return Alert{}, AlertEvent{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -584,6 +604,10 @@ func (s *PostgresStore) EscalateOverdue(
 		}
 		cutoff := now.Add(-threshold)
 		targetAlias := strings.TrimSpace(policy.Targets[level])
+		channel := strings.TrimSpace(policy.Channels[level])
+		if channel == "" {
+			channel = "primary"
+		}
 		rows, err := tx.Query(ctx, `
 			WITH candidate AS (
 				SELECT id FROM alert
@@ -633,7 +657,7 @@ func (s *PostgresStore) EscalateOverdue(
 			if err != nil {
 				return nil, err
 			}
-			if err := s.enqueueNotificationTx(ctx, tx, scope, alert, event, now); err != nil {
+			if err := s.enqueueNotificationTx(ctx, tx, scope, alert, event, now, targetAlias, channel); err != nil {
 				return nil, err
 			}
 			results = append(results, AlertEscalation{Alert: alert, Event: event})
@@ -646,6 +670,10 @@ func (s *PostgresStore) EscalateOverdue(
 		}
 		cutoff := now.Add(-secondThreshold)
 		targetAlias := strings.TrimSpace(policy.SecondTargets[level])
+		channel := strings.TrimSpace(policy.SecondChannels[level])
+		if channel == "" {
+			channel = "primary"
+		}
 		rows, err := tx.Query(ctx, `
 			WITH candidate AS (
 				SELECT id FROM alert
@@ -695,7 +723,7 @@ func (s *PostgresStore) EscalateOverdue(
 			if err != nil {
 				return nil, err
 			}
-			if err := s.enqueueNotificationTx(ctx, tx, scope, alert, event, now); err != nil {
+			if err := s.enqueueNotificationTx(ctx, tx, scope, alert, event, now, targetAlias, channel); err != nil {
 				return nil, err
 			}
 			results = append(results, AlertEscalation{Alert: alert, Event: event})
@@ -911,14 +939,15 @@ func (s *PostgresStore) ClaimNotification(
 			RETURNING target.*
 		)
 		SELECT claimed.id::text, claimed.tenant_id::text, claimed.region_id::text,
-		       claimed.alert_id::text, claimed.channel, claimed.attempts, claimed.max_attempts,
+		       claimed.alert_id::text, claimed.channel, COALESCE(claimed.target, ''),
+		       claimed.attempts, claimed.max_attempts,
 		       claimed.payload, parent.alert_id, parent.title, parent.level, parent.state,
 		       parent.message, COALESCE(ev.event_type, ''), parent.source, parent.kind
 		FROM claimed
 		JOIN alert AS parent ON parent.id = claimed.alert_id
 		LEFT JOIN alert_event AS ev ON ev.id = claimed.alert_event_id`,
 		scope.TenantID, scope.RegionID, now, owner, now.Add(lease)).Scan(
-		&notification.ID, &tenantID, &regionID, &alertUUID, &channel,
+		&notification.ID, &tenantID, &regionID, &alertUUID, &channel, &notification.Target,
 		&notification.Attempts, &notification.MaxAttempts, &payload,
 		&parentAlertID, &title, &level, &state, &message, &eventType, &source, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {

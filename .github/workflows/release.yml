@@ -54,9 +54,52 @@ jobs:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: bash scripts/release/resolve-release-tag.sh >> "$GITHUB_OUTPUT"
 
+  vulnerability-sla:
+    # NFR-SEC-02 / G-15：发布前校验开放高危/严重漏洞 7 天修复 SLA，超期阻断发布。
+    needs: release-meta
+    if: needs.release-meta.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-meta.outputs.tag }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Collect open Dependabot high/critical alerts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p .artifacts/security
+          gh api --paginate \
+            "repos/${GH_REPO}/dependabot/alerts?state=open&severity=high,critical" \
+            > .artifacts/security/dependabot-alerts.json
+      - uses: actions/cache@v4
+        with:
+          path: .artifacts/security/vuln-sla-state.json
+          key: vuln-sla-state-${{ github.run_id }}
+          restore-keys: vuln-sla-state-
+      - name: Enforce 7-day remediation SLA
+        run: |
+          python3 scripts/security/vuln_sla.py \
+            --input .artifacts/security/dependabot-alerts.json \
+            --state .artifacts/security/vuln-sla-state.json \
+            --report .artifacts/security/vuln-sla-report.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vulnerability-sla-release-report
+          path: .artifacts/security/vuln-sla-report.json
+          retention-days: 30
+
   approval:
     # 制品发布前必须人工确认；prod Environment 配置 required reviewers。
-    needs: release-meta
+    needs: [release-meta, vulnerability-sla]
     if: needs.release-meta.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     environment: prod
@@ -196,7 +239,12 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm gen:api
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm audit --prod --audit-level high
           pnpm build
+          pnpm size:check
 
       - name: Package frontend
         run: tar -czf "tcgp-frontend-${TAG}.tar.gz" -C frontend/dist .

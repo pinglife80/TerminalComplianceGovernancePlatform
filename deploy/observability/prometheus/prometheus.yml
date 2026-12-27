@@ -15,6 +15,17 @@ alerting:
         - targets: ["alertmanager:9093"]
 
 scrape_configs:
+  # 主机 USE 资源指标（CPU/内存/磁盘/网络）：目标主机部署 node-exporter 后抓取。
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # 容器 USE 资源指标：目标 Kubernetes/Compose 环境部署 cAdvisor 后抓取。
+  - job_name: cadvisor
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
   # 数据面业务指标：吞吐、检测时延直方图、处置成功率与对账差异。
   - job_name: data-plane
     metrics_path: /metrics

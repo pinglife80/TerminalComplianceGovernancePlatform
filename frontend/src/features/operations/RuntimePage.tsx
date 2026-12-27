@@ -61,7 +61,7 @@ function StatsCard({ title, data }: { title: string; data?: Record<string, unkno
   return (
     <Card size="small" title={title}>
       {error ? (
-        <Alert type="error" showIcon message={tr("加载失败")} description={error} />
+        <Alert type="error" showIcon title={tr("加载失败")} description={error} />
       ) : entries.length === 0 ? (
         <Typography.Text type="secondary">{tr("暂无数据")}</Typography.Text>
       ) : (
@@ -229,7 +229,7 @@ export default function RuntimePage() {
       title: tr("结果"),
       width: 90,
       render: (record) => (
-        <Tag color={record.status === "PASS" ? "green" : "red"}>{record.status ?? "UNKNOWN"}</Tag>
+        <Tag color={record.status === "PASS" ? "success" : "red"}>{record.status ?? "UNKNOWN"}</Tag>
       ),
     },
     {
@@ -240,10 +240,10 @@ export default function RuntimePage() {
   ];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.runtime"
-        description={tr("聚合控制面与区域数据面的健康、采集、检测、处置、指标与审计能力，并可从 Web 触发端到端演示链路。当前区域：__p0__。", { p0: region.name })}
+        description={tr("聚合控制面与区域数据面的健康、采集、检测、处置、指标与审计能力，并提供运行状态与应急控制。当前区域：__p0__。", { p0: region.name })}
         extra={
           <Button onClick={() => void query.refetch()} disabled={!canRead}>
             {tr("刷新")}</Button>
@@ -253,15 +253,15 @@ export default function RuntimePage() {
       <Alert
         type="info"
         showIcon
-        message={tr("M1 能力验收入口")}
-        description={tr("本页展示数据面 /api/v1/health、ingest、detection、enforcement、metrics 与演示旅程结果；可在下方运行链路后跳转设备资产、检测结果、处置状态与审计查询联调验证。")}
+        title={tr("运行状态与应急控制入口")}
+        description={tr("本页展示数据面 /api/v1/health、ingest、detection、enforcement、metrics 与运行状态；在具备权限时可执行急停、只读模式与区域摘流，demo 环境下提供端到端演示链路。")}
       />
 
       <AsyncPage
         loading={query.isLoading}
         error={query.error}
         forbidden={!canRead}
-        forbiddenTitle={tr("无权限访问运行验证")}
+        forbiddenTitle={tr("无权限访问运行与应急")}
         loadingLabel={tr("正在聚合控制面与数据面运行状态…")}
         empty={empty}
         emptyTitle={tr("暂无运行数据")}
@@ -270,14 +270,14 @@ export default function RuntimePage() {
         failedRegions={partial ? [tr("区域边缘聚合节点")] : []}
         onRetry={() => void query.refetch()}
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Card
             size="small"
             title={tr("急停开关（停止自动处置）")}
             extra={
               canEmergencyStop ? (
                 <Space size={8}>
-                  <Tag color={emergencyEffective?.stopped ? "red" : "green"}>
+                  <Tag color={emergencyEffective?.stopped ? "red" : "success"}>
                     {emergencyEffective?.stopped ? tr("自动处置已停止") : tr("自动处置运行中")}
                   </Tag>
                   <Tag color={emergencyStatus?.readOnly ? "red" : "default"}>
@@ -296,15 +296,15 @@ export default function RuntimePage() {
               <Alert
                 type="info"
                 showIcon
-                message={tr("当前角色不可操作急停开关")}
+                title={tr("当前角色不可操作急停开关")}
                 description={tr("急停开关需 control:emergency_stop 权限（OPERATOR 可操作当前区域/设备组，GLOBAL 仅 ADMIN）。")}
               />
             ) : (
-              <Space direction="vertical" size="small" style={{ width: "100%" }}>
+              <Space orientation="vertical" size="small" style={{ width: "100%" }}>
                 <Alert
                   type={emergencyEffective?.stopped ? "error" : "warning"}
                   showIcon
-                  message={
+                  title={
                     emergencyEffective?.stopped
                       ? tr("当前区域存在生效中的急停开关，数据面自动处置已停止")
                       : tr("当前区域未启用急停开关")
@@ -315,7 +315,7 @@ export default function RuntimePage() {
                   <Alert
                     type="error"
                     showIcon
-                    message={tr("急停状态加载失败")}
+                    title={tr("急停状态加载失败")}
                     description={
                       emergencyQuery.error instanceof Error
                         ? emergencyQuery.error.message
@@ -449,13 +449,13 @@ export default function RuntimePage() {
                 title={tr("未同步规则差异")}
                 value={Number(overview?.controlPlane.metrics?.reconciliationDiff ?? 0)}
               />
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <Typography.Text type="secondary">{tr("区域数据面连通性")}</Typography.Text>
-                <Tag color={overview?.dataPlaneReachable ? "green" : "red"}>
+                <Tag color={overview?.dataPlaneReachable ? "success" : "red"}>
                   {overview?.dataPlaneReachable ? tr("可达") : tr("不可达")}
                 </Tag>
               </Space>
-              <Space direction="vertical" size={2}>
+              <Space orientation="vertical" size={2}>
                 <Typography.Text type="secondary">{tr("采集时间")}</Typography.Text>
                 <Typography.Text>
                   {overview ? formatDateTime(overview.collectedAt) : "—"}
@@ -495,12 +495,12 @@ export default function RuntimePage() {
               </Space>
             }
           >
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               {!canExecute ? (
                 <Alert
                   type="warning"
                   showIcon
-                  message={tr("当前角色不可触发演示链路")}
+                  title={tr("当前角色不可触发演示链路")}
                   description={tr("需要 enforcement:execute 权限（OPERATOR 或 ADMIN），请切换角色后重试。")}
                 />
               ) : (
@@ -513,7 +513,7 @@ export default function RuntimePage() {
                   <Alert
                     type={report.status === "PASS" ? "success" : "error"}
                     showIcon
-                    message={tr("演示链路结果：__p0____p1__", { p0: report.status ?? "", p1: report.case ? `（${report.case}）` : "" })}
+                    title={tr("演示链路结果：__p0____p1__", { p0: report.status ?? "", p1: report.case ? `（${report.case}）` : "" })}
                     description={report.error}
                   />
                   <Descriptions
@@ -571,7 +571,7 @@ export default function RuntimePage() {
                         key: "audit",
                         label: tr("审计可见"),
                         children: (
-                          <Tag color={report.audit_visible ? "green" : "red"}>
+                          <Tag color={report.audit_visible ? "success" : "red"}>
                             {report.audit_visible ? tr("可见") : tr("不可见")}
                           </Tag>
                         ),

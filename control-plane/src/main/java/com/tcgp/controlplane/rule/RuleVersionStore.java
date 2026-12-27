@@ -47,7 +47,7 @@ public class RuleVersionStore {
 
         ObjectNode publishedDsl = (ObjectNode) dsl.deepCopy();
         publishedDsl.put("version", nextVersion);
-        CompiledRule compiled = compiler.compile(context.tenantId(), publishedDsl);
+        CompiledRule compiled = compiler.compile(context, publishedDsl);
         PublishedRule published = new PublishedRule(
                 ruleId, nextVersion, compiled.checksum(), objectMapper.readTree(objectMapper.writeValueAsString(publishedDsl)));
         repository.insert(

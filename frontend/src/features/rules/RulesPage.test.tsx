@@ -123,6 +123,10 @@ describe("规则治理页", () => {
       target: { value: "2026-12-25T00:00:00Z" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发布规则" }));
+    fireEvent.change(await screen.findByLabelText("操作原因"), {
+      target: { value: "E2E 发布原因" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /确认发布/ }));
 
     await waitFor(() => expect(captured).toHaveLength(1));
     expect(captured[0].body).toMatchObject({

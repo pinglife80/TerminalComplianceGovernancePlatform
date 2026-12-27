@@ -135,6 +135,17 @@ type CreateListInput struct {
 	ExpireAt       *time.Time
 }
 
+// UpdateListInput 是名单元数据更新输入（G2-18；matchType 与 targetRegions 创建后不可变，
+// 避免变更匹配语义或密钥域；停用/启停通过 DELETE /:disable 路由）。
+type UpdateListInput struct {
+	Name           string
+	Description    string
+	Source         string
+	EffectiveFrom  *time.Time
+	EffectiveUntil *time.Time
+	ExpireAt       *time.Time
+}
+
 // BatchRequest 是批量条目写入请求。
 type BatchRequest struct {
 	ListID  string
@@ -291,6 +302,64 @@ func (s *Service) CreateList(ctx context.Context, scope Scope, actor string, inp
 			"targetRegions": append([]string(nil), targets...),
 			"version":       list.Version, "source": list.Source,
 		},
+	}); err != nil {
+		return List{}, err
+	}
+	return cloneList(list), nil
+}
+
+// UpdateList 更新名单名称/描述/来源与生效窗口（G2-18）；版本递增并使区域索引缓存失效。
+func (s *Service) UpdateList(ctx context.Context, scope Scope, actor, listID string, input UpdateListInput) (List, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !scope.Valid() {
+		return List{}, fmt.Errorf("%w: 租户与区域上下文必填", ErrValidation)
+	}
+	actor = normalizeActor(actor)
+	list, err := s.loadListForWrite(ctx, scope, listID)
+	if err != nil {
+		return List{}, err
+	}
+	if list.State == ListDisabled {
+		return List{}, fmt.Errorf("%w: 已停用名单不可更新", ErrConflict)
+	}
+	name := strings.TrimSpace(input.Name)
+	if err := ValidateName(name); err != nil {
+		return List{}, err
+	}
+	description := strings.TrimSpace(input.Description)
+	if len([]rune(description)) > MaxDescriptionLength {
+		return List{}, fmt.Errorf("%w: description 不能超过 %d 字符", ErrValidation, MaxDescriptionLength)
+	}
+	source := strings.TrimSpace(input.Source)
+	if source == "" {
+		source = list.Source
+	}
+	if err := ValidateSource(source); err != nil {
+		return List{}, err
+	}
+	if err := ValidateWindow(input.EffectiveFrom, input.EffectiveUntil, input.ExpireAt); err != nil {
+		return List{}, err
+	}
+	beforeVersion := list.Version
+	now := s.now().UTC()
+	list.Name = name
+	list.Description = description
+	list.Source = source
+	list.EffectiveFrom = copyTime(input.EffectiveFrom)
+	list.EffectiveUntil = copyTime(input.EffectiveUntil)
+	list.ExpireAt = copyTime(input.ExpireAt)
+	list.Version++
+	list.UpdatedBy = actor
+	list.UpdatedAt = now
+	if err := s.store.UpdateList(ctx, list); err != nil {
+		return List{}, err
+	}
+	s.invalidateList(list)
+	if err := s.appendAudit(ctx, auditParams{
+		TenantID: list.TenantID, RegionID: list.RegionID, Actor: actor,
+		Action: AuditListUpdated, Resource: list.ID,
+		Detail: map[string]any{"version": list.Version, "previousVersion": beforeVersion, "name": list.Name},
 	}); err != nil {
 		return List{}, err
 	}

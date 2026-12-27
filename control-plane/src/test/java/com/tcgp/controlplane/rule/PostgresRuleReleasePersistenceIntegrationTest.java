@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tcgp.controlplane.audit.AuditSink;
 import com.tcgp.controlplane.audit.InMemoryAuditSink;
+import com.tcgp.controlplane.bff.DataPlaneClient;
 import com.tcgp.controlplane.rule.RuleRegressionService.ExpectedOutcome;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionSample;
 import com.tcgp.controlplane.rule.RuleReleaseService.AckRequest;
@@ -290,6 +291,11 @@ class PostgresRuleReleasePersistenceIntegrationTest {
         @Bean
         AuditSink auditSink() {
             return new InMemoryAuditSink();
+        }
+
+        @Bean
+        DataPlaneClient dataPlaneClient() {
+            return new DataPlaneClient("http://localhost:18081");
         }
     }
 

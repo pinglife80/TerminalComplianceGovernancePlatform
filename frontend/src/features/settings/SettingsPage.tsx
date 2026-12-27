@@ -243,7 +243,7 @@ export default function SettingsPage() {
       title: tr("区域"),
       width: 240,
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <Typography.Text strong>{record.name}</Typography.Text>
           <Typography.Text code>{record.regionId}</Typography.Text>
         </Space>
@@ -278,7 +278,7 @@ export default function SettingsPage() {
       title: tr("状态"),
       width: 120,
       render: (record) => (
-        <Tag color={record.status === "ACTIVE" ? "green" : "default"}>
+        <Tag color={record.status === "ACTIVE" ? "success" : "default"}>
           {record.status === "ACTIVE" ? tr("生效中") : tr("已暂停")}
         </Tag>
       ),
@@ -287,7 +287,7 @@ export default function SettingsPage() {
       key: "version",
       title: tr("版本 / 更新"),
       render: (record) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <span>v{record.version}</span>
           <Typography.Text type="secondary">
             {record.updatedBy} · {formatDateTime(record.updatedAt)}
@@ -316,7 +316,7 @@ export default function SettingsPage() {
   const readOnly = !canCreateTenant && !canWriteRegion;
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.settings"
         description={tr("租户与区域治理配置：时区、数据留存天数、跨境策略与启停状态；跨区域访问受数据域约束并写入审计。")}
@@ -329,8 +329,8 @@ export default function SettingsPage() {
             {tr("初始化租户")}</Button>
         }
       />
-      {readOnly ? <Alert type="info" showIcon message={tr("当前角色只读：仅可查看租户与区域治理配置。")} /> : null}
-      {notice ? <Alert type="success" showIcon message={notice} /> : null}
+      {readOnly ? <Alert type="info" showIcon title={tr("当前角色只读：仅可查看租户与区域治理配置。")} /> : null}
+      {notice ? <Alert type="success" showIcon title={notice} /> : null}
       <PortalAppearancePanel key={`${tenant.id}-${region.id}`} />
       <Card title={tr("租户与区域治理")}>
         <AsyncPage
@@ -342,19 +342,21 @@ export default function SettingsPage() {
           empty={!query.isPending && !query.error && !tenantView}
           emptyTitle={tr("暂无租户治理配置")}
           emptyDescription={tr("当前租户尚未初始化，管理员可点击「初始化租户」提交治理配置。")}
-          partial={false}
-          failedRegions={[]}
+          partial={Boolean((query.data as { partial?: boolean } | undefined)?.partial)}
+          failedRegions={((
+            query.data as { failedRegions?: string[] } | undefined
+          )?.failedRegions) ?? []}
           onRetry={() => {
             void query.refetch();
           }}
         >
           {tenantView && currentRegion ? (
-            <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
               {currentRegion.version === 0 ? (
                 <Alert
                   type="warning"
                   showIcon
-                  message={tr("当前租户/区域尚未初始化，展示默认治理配置（version=0）。")}
+                  title={tr("当前租户/区域尚未初始化，展示默认治理配置（version=0）。")}
                   description={tr("管理员可初始化租户并提交区域时区、数据留存与跨境策略；保存后版本号递增并写入 tenant.create / region.update 审计。")}
                 />
               ) : null}
@@ -362,7 +364,7 @@ export default function SettingsPage() {
                 <Descriptions.Item label={tr("租户名称")}>{tenantView.name}</Descriptions.Item>
                 <Descriptions.Item label={tr("租户 ID")}>{tenantView.tenantId}</Descriptions.Item>
                 <Descriptions.Item label={tr("状态")}>
-                  <Tag color={tenantView.status === "ACTIVE" ? "green" : "default"}>
+                  <Tag color={tenantView.status === "ACTIVE" ? "success" : "default"}>
                     {tenantView.status}
                   </Tag>
                 </Descriptions.Item>
@@ -395,7 +397,7 @@ export default function SettingsPage() {
         confirmLoading={createTenantMutation.isPending}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <div>
             <label htmlFor="tenant-name">{tr("租户名称")}</label>
             <Input
@@ -451,7 +453,7 @@ export default function SettingsPage() {
               }
             />
           </div>
-          {tenantError ? <Alert type="error" showIcon message={tenantError} /> : null}
+          {tenantError ? <Alert type="error" showIcon title={tenantError} /> : null}
         </Space>
       </Modal>
 
@@ -464,7 +466,7 @@ export default function SettingsPage() {
         confirmLoading={updateRegionMutation.isPending}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <div>
             <label htmlFor="region-name">{tr("区域名称")}</label>
             <Input
@@ -522,7 +524,7 @@ export default function SettingsPage() {
               }
             />
           </div>
-          {regionError ? <Alert type="error" showIcon message={regionError} /> : null}
+          {regionError ? <Alert type="error" showIcon title={regionError} /> : null}
         </Space>
       </Modal>
     </Space>

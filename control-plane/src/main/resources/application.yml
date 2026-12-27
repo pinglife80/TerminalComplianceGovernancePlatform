@@ -174,3 +174,6 @@ tcgp:
 logging:
   pattern:
     level: "%5p [traceId=%X{traceId:-}]"
+  structured:
+    format:
+      console: ecs

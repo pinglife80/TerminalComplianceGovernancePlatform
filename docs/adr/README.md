@@ -1,5 +1,25 @@
 # 架构决策记录索引
 
+| 项 | 内容 |
+|---|---|
+| 文档编号 | ADR-INDEX-001 |
+| 版本 | V1.1 |
+| 状态 | 已发布 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 归口人 | 架构组 |
+| 作者 | 架构组 |
+| 评审人 | 自审 + AI 复核（2026-12-27） |
+| 发布日期 | 2026-12-26 |
+| 关联文档 | docs/design/system-design.md；docs/adr/README.md；docs/runbook.md |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.1 | 2026-12-27 | 新增 ADR-0017（前端技术栈升级批准 React 19 / Ant Design 6 / Vite 8） | 架构组 | 架构决策 |
+| V1.1 | 2026-12-27 | 新增 ADR-0017（前端技术栈升级批准 React 19 / Ant Design 6 / Vite 8） | 架构组 | 架构决策 |
+
 | 编号 | 标题 | 状态 | 日期 |
 |---|---|---|---|
 | [0000](0000-template.md) | ADR 模板 | template | - |
@@ -17,5 +37,9 @@
 | [0012](0012-portal-realtime-sse.md) | 门户实时推送采用 SSE 实现（FR-POR-03 开发态） | accepted（2026-12-25 M4-05 开发态） | 2026-12-25 |
 | [0013](0013-m5-requirements-closure.md) | M5 逐条符合性缺口补齐与冲突消解（FR-POL-05/FR-ALT-03/FR-DET-03/FR-GOV-05/FR-AUD-01/#306） | accepted（2026-12-26 M5-05/M5-06 开发态） | 2026-12-26 |
 | [0014](0014-builtin-roles-idp-mapping.md) | 维持内置四角色与固定权限矩阵（G-14 自定义角色需求收敛） | accepted（2026-12-26 M5 缺口收敛） | 2026-12-26 |
+| [0015](0015-federation-query-approval.md) | 联邦设备级查询以权限域、字段白名单与审计替代独立审批门禁 | accepted（2026-12-26 规划需求复审整改） | 2026-12-26 |
+| [0016](0016-design-realization-deviations.md) | M5 复审确认的实现口径差异（Identity Pepper、配置快照、ALLOW 语义、状态命名、采集边界） | accepted（2026-12-26 规划需求复审整改） | 2026-12-26 |
+| [0017](0017-frontend-stack-upgrade.md) | 前端技术栈升级批准（React 19 / Ant Design 6 / Vite 8） | accepted（2026-12-27 前端审查整改） | 2026-12-27 |
+| [0017](0017-frontend-stack-upgrade.md) | 前端技术栈升级批准（React 19 / Ant Design 6 / Vite 8） | accepted（2026-12-27 前端审查整改） | 2026-12-27 |
 
 新增 ADR 时使用 `0000-template.md`，编号递增，并在本表登记；状态变为 `accepted` 或 `superseded` 时同步更新。

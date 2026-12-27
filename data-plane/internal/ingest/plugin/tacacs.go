@@ -17,10 +17,11 @@ import (
 )
 
 type tacacsPluginConfig struct {
-	TCPAddr    string
-	Secret     string
-	SourceID   string
-	SourceType string
+	TCPAddr        string
+	Secret         string
+	SourceID       string
+	SourceType     string
+	MaxConnections int
 }
 
 func parseTacacsPluginConfig(cfg map[string]any) (tacacsPluginConfig, error) {
@@ -49,6 +50,12 @@ func parseTacacsPluginConfig(cfg map[string]any) (tacacsPluginConfig, error) {
 	}
 	if config.SourceType == "" || len([]rune(config.SourceType)) > 64 {
 		return config, errors.New("tacacs plugin: sourceType must be 1-64 characters")
+	}
+	if config.MaxConnections, err = configInteger(cfg, "maxConnections", ingest.DefaultMaxConnections); err != nil {
+		return config, err
+	}
+	if config.MaxConnections < 1 || config.MaxConnections > 100000 {
+		return config, errors.New("tacacs plugin: maxConnections must be between 1 and 100000")
 	}
 	return config, nil
 }
@@ -143,6 +150,7 @@ func (p *TACACSPlugin) Start(ctx context.Context, handler ingest.Handler) error 
 		if err != nil {
 			return err
 		}
+		limited := ingest.NewLimitedListener(listener, cfg.MaxConnections)
 		runCtx, cancel := context.WithCancel(ctx)
 		errCh := make(chan error, 1)
 		var wg sync.WaitGroup
@@ -151,7 +159,7 @@ func (p *TACACSPlugin) Start(ctx context.Context, handler ingest.Handler) error 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			p.acceptLoop(runCtx, listener, cfg, handler, errCh, &wg, &activeMu, activeConns)
+			p.acceptLoop(runCtx, limited, cfg, handler, errCh, &wg, &activeMu, activeConns)
 		}()
 		shutdown := func() {
 			cancel()

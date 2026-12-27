@@ -1,4 +1,6 @@
 import { Flex, Space, Tag, Typography } from "antd";
+import { useLocation } from "react-router-dom";
+import { SavedViewBar } from "./SavedViewBar";
 import type { ReactNode } from "react";
 import { useAppearance } from "../portal/AppearanceContext";
 import { usePortal } from "../portal/PortalContext";
@@ -13,8 +15,10 @@ interface PageHeaderProps {
 export function PageHeader({ title, titleKey, description, extra }: PageHeaderProps) {
   const { region } = usePortal();
   const { t } = useAppearance();
+  const location = useLocation();
   const resolvedTitle = titleKey ? t(titleKey) : title;
   return (
+    <Space orientation="vertical" size={8} style={{ width: "100%" }}>
     <Flex justify="space-between" align="flex-start" gap={16} wrap>
       <div>
         <Space size={8} align="center" wrap>
@@ -29,5 +33,7 @@ export function PageHeader({ title, titleKey, description, extra }: PageHeaderPr
       </div>
       {extra ? <Space wrap>{extra}</Space> : null}
     </Flex>
+    <SavedViewBar key={location.pathname} pageKey={location.pathname.replace(/^\//, "") || "root"} />
+    </Space>
   );
 }

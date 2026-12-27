@@ -81,6 +81,8 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm build
+          pnpm size:check
+          pnpm audit --prod --audit-level high
 
       - if: steps.filter.outputs.control == 'true'
         uses: actions/setup-java@v6
@@ -183,6 +185,7 @@ jobs:
           python3 -m unittest scripts/release/test_helm.py
           python3 -m unittest scripts/release/test_algorithm_deploy.py
           python3 -m unittest scripts/release/test_compose_prod.py
+          python3 -m unittest scripts/release/test_frontend_headers.py
           python3 -m unittest scripts/release/test_k3s_single.py
           python3 -m unittest scripts/release/test_observability.py
 

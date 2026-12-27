@@ -61,7 +61,7 @@ const ALERT_LEVEL_LABELS: Record<string, string> = localized({
 });
 
 const ALERT_LEVEL_COLORS: Record<string, string> = {
-  LOW: "green",
+  LOW: "success",
   MEDIUM: "blue",
   HIGH: "red",
   CRITICAL: "red",
@@ -79,7 +79,7 @@ const ALERT_STATE_COLORS: Record<string, string> = {
   NEW: "red",
   ACKNOWLEDGED: "blue",
   ESCALATED: "red",
-  RESOLVED: "green",
+  RESOLVED: "success",
   CLOSED: "default",
 };
 
@@ -421,7 +421,7 @@ export default function OverviewPage() {
   ];
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.overview"
         description={tr("聚合当前数据范围的合规率、在线终端、未闭环告警、处置成功率，以及区域地理分布、设备类型分布、合规趋势与实时告警流。当前数据范围：__p0__ / __p1__。", { p0: tenant.name, p1: region.name })}
@@ -434,9 +434,9 @@ export default function OverviewPage() {
       <Alert
         type="info"
         showIcon
-        message={tr("数据来源与边界")}
+        title={tr("数据来源与边界")}
         description={
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <span>
               {tr("指标复用控制面 BFF 的报表聚合、区域快照、设备摘要与告警接口，仅展示聚合计数与脱敏摘要，不展示主机名、IP、 MAC 或设备明细；告警流随 SSE 实时事件自动刷新，SSE 不可用时降级轮询。")}</span>
             <span>
@@ -462,7 +462,7 @@ export default function OverviewPage() {
           <Alert
             type="warning"
             showIcon
-            message={tr("部分态势模块加载失败")}
+            title={tr("部分态势模块加载失败")}
             description={tr("__p0__暂时不可达，以下仅展示已成功加载的数据。", { p0: moduleErrors.length > 0 ? moduleErrors.join("、") : tr("实时告警流") })}
             action={
               <Button size="small" onClick={refetchAll}>
@@ -474,7 +474,7 @@ export default function OverviewPage() {
         <Flex wrap gap={16}>
           {kpiItems.map((item) => (
             <Card key={item.key} size="small" style={{ flex: "1 1 220px", minWidth: 220 }}>
-              <Space direction="vertical" size={4}>
+              <Space orientation="vertical" size={4}>
                 <Typography.Text type="secondary">{item.title}</Typography.Text>
                 <Typography.Title level={3} style={{ margin: 0 }}>
                   {item.value}
@@ -485,7 +485,7 @@ export default function OverviewPage() {
           ))}
         </Flex>
 
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Card
             size="small"
             title={tr("地理分布（区域聚合快照）")}

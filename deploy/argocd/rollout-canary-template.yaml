@@ -1,0 +1,78 @@
+# 可选金丝雀发布模板（G2-29 / 附录 E 交付层金丝雀）。
+# 仅作为目标环境 M6-09/M6-06 演练输入：替换 __PLACEHOLDER__ 后与 Argo Rollouts CRD 一起使用；
+# 不改变现有 Helm/Argo CD 生产 prod 审批与不可变 digest 门禁。
+# 指标越界（区域 5xx 错误率或检测时延 P95）时由 AnalysisRun 失败自动触发 Rollout abort 回滚上一 ReplicaSet。
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: __ROLLOUT_NAME__
+  namespace: tcgp
+  labels:
+    app.kubernetes.io/name: tcgp
+spec:
+  replicas: __REPLICAS__
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: __ROLLOUT_NAME__
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: __ROLLOUT_NAME__
+    spec:
+      containers:
+        - name: app
+          image: __IMAGE_DIGEST__
+          imagePullPolicy: IfNotPresent
+  strategy:
+    canary:
+      stableService: __STABLE_SERVICE__
+      canaryService: __CANARY_SERVICE__
+      maxSurge: 1
+      maxUnavailable: 0
+      analysis:
+        templates:
+          - templateName: tcgp-canary-health
+        startingStep: 1
+        args:
+          - name: metric-service
+            value: __METRIC_SERVICE__
+      steps:
+        - setWeight: 10
+        - pause:
+            duration: 5m
+        - setWeight: 30
+        - pause:
+            duration: 10m
+        - setWeight: 100
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: tcgp-canary-health
+  namespace: tcgp
+spec:
+  args:
+    - name: metric-service
+  metrics:
+    - name: error-rate
+      interval: 1m
+      count: 3
+      failureLimit: 1
+      successCondition: result[0] < 0.01
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            sum(rate(http_requests_total{job="{{args.metric-service}}",code=~"5.."}[5m]))
+            / sum(rate(http_requests_total{job="{{args.metric-service}}"}[5m]))
+    - name: detection-latency-p95
+      interval: 1m
+      count: 3
+      failureLimit: 1
+      successCondition: result[0] < 10
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            histogram_quantile(0.95, sum(rate(detection_latency_seconds_bucket{job="{{args.metric-service}}"}[5m])) by (le))

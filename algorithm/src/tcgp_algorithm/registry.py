@@ -202,6 +202,30 @@ class ModelRegistry:
         except ModelArtifactError as exc:
             raise RegistryError(str(exc)) from exc
 
+    def resolve_version_with_fallback(self, name: str, device_group: str) -> tuple[int | None, str | None]:
+        """解析设备组对应模型版本，优先精确组，其次上级组基线，最后回退全局生产版本（G2-21）。"""
+        resolved = self.resolve_version(name, device_group)
+        if resolved is None:
+            return None, None
+        entry = self._model_entry(name)
+        metadata = entry["versions"].get(str(resolved), {})
+        if metadata.get("groupKey") == device_group:
+            return resolved, device_group
+        versions = sorted(
+            (dict(value) for value in entry["versions"].values()),
+            key=lambda item: int(item["version"]),
+            reverse=True,
+        )
+        targets = [device_group, *features.parent_group_keys(device_group)]
+        for target in targets:
+            for candidate in versions:
+                if (
+                    candidate.get("groupKey") == target
+                    and candidate.get("status") in ("PRODUCTION", "CANARY")
+                ):
+                    return int(candidate["version"]), target
+        return resolved, metadata.get("groupKey")
+
     def resolve_version(self, name: str, device_group: str) -> int | None:
         entry = self._model_entry(name)
         routing = entry["routing"]

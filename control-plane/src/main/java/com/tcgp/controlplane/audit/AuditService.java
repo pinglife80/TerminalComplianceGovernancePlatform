@@ -24,7 +24,7 @@ import org.springframework.util.StringUtils;
 public class AuditService {
 
     private static final int REGION_PAGE_SIZE = 200;
-    private static final int MAX_REGION_PAGES = 50;
+    private static final int MAX_REGION_PAGES = 500;
 
     private final AuditQueryPort queryPort;
     private final AuditSink auditSink;
@@ -218,7 +218,9 @@ public class AuditService {
 
     private static boolean matches(
             AuditRecord record, AuditQuery query, String traceFilter, String deviceFilter) {
-        if (!traceFilter.isEmpty()) {
+        // 控制面链仅持久化 requestId；traceId 查询与请求号关联，兼容控制面记录参与组合过滤。
+        if (!traceFilter.isEmpty()
+                && (record.requestId() == null || !record.requestId().equalsIgnoreCase(traceFilter))) {
             return false;
         }
         if (query.from() != null && record.at().isBefore(query.from())) {
@@ -294,6 +296,8 @@ public class AuditService {
                     query.resource(),
                     traceId,
                     deviceIdHash,
+                    query.decision(),
+                    query.keyword(),
                     query.from(),
                     query.to());
             if (result == null || result.items() == null || result.items().isEmpty()) {
@@ -306,7 +310,10 @@ public class AuditService {
                 }
             }
             fetched += result.items().size();
-            if (fetched >= result.total()) {
+            if (result.total() > 0 && fetched >= result.total()) {
+                break;
+            }
+            if (result.total() <= 0 && result.items().size() < REGION_PAGE_SIZE) {
                 break;
             }
         }

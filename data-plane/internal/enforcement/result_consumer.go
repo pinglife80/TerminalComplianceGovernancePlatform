@@ -28,6 +28,7 @@ type ResultProcessor struct {
 	approvalAudit ApprovalAuditWriter
 	policy        ApprovalPolicy
 	emergencyStop EmergencyStopGuard
+	shadowMode    bool
 }
 
 type ResultProcessorOptions struct {
@@ -36,6 +37,8 @@ type ResultProcessorOptions struct {
 	ApprovalAudit ApprovalAuditWriter
 	Policy        ApprovalPolicy
 	EmergencyStop EmergencyStopGuard
+	// ShadowMode 只保留检测结果与审计，不生成/执行任何自动处置动作（附录 E 影子模式）。
+	ShadowMode bool
 }
 
 func NewResultProcessor(orchestrator *Orchestrator, scope CommandScope, options ResultProcessorOptions) *ResultProcessor {
@@ -50,7 +53,7 @@ func NewResultProcessor(orchestrator *Orchestrator, scope CommandScope, options 
 	return &ResultProcessor{orchestrator: orchestrator, scope: scope,
 		blockTarget: options.BlockTarget, audit: options.Audit,
 		approvalAudit: options.ApprovalAudit, policy: options.Policy.Normalize(),
-		emergencyStop: options.EmergencyStop}
+		emergencyStop: options.EmergencyStop, shadowMode: options.ShadowMode}
 }
 
 // Process 返回是否触发了处置。非 FAIL 结果只确认消费，不生成命令。
@@ -74,6 +77,10 @@ func (p *ResultProcessor) Process(ctx context.Context, event detection.CloudEven
 	}
 	if data.RuleVersion == "" {
 		return Command{}, false, errors.New("enforcement: result rule_version is required")
+	}
+	if p.shadowMode {
+		// 影子模式（附录 E）：仅判定与留存结果/审计，不生成自动处置动作。
+		return Command{}, false, nil
 	}
 	if p.emergencyStop != nil && p.emergencyStop.Stopped(data.DeviceGroup) {
 		// 急停开关（系统设计 §5.11/§11.4）：保留检测结果与审计，但停止自动处置动作生成。

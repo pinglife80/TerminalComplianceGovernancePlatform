@@ -2,13 +2,26 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | accepted（2026-12-23 确认） |
-| 日期 | 2026-12-23 |
+| 文档编号 | ADR-0009 |
+| 版本 | V1.0 |
+| 状态 | 已发布 |
+| 适用基线 | 系统设计方案 V1.4 第 12 章；ADR-0005、ADR-0007、ADR-0008 |
+| 归口人 | 架构组 |
+| 作者 | 架构组 |
+| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 发布日期 | 2026-12-23 |
+| 关联文档 | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)；生产 Compose 实现工作包待拆分 |
 | 决策者 | 项目负责人 |
 | 关联 Issue | [#181](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/181)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179)；生产 Compose 实现工作包待拆分 |
-| 适用基线 | 系统设计方案 V1.4 第 12 章；ADR-0005、ADR-0007、ADR-0008 |
 | 实施状态 | 2026-12-23：已实现生产 Compose 配置、生产 profile、TLS/Secret 模板、校验与备份恢复脚本（`deploy/compose/prod/`、`scripts/release/validate-compose-prod.sh`、`backup-compose.sh`、`restore-compose.sh`）；M2 验证本地/静态/模拟可复现配置与脚本；目标主机启动/恢复/容量验收、#182 外部 KMS 现场适配与 Kafka SASL/TLS 适配归 M6 |
 | 修订记录 | 2026-12-23：[ADR-0010](0010-minimal-production-modes.md) 将形态 D 纳入最小规模生产层级，定义与 K3s 单节点 E 共用的最低生产要求、单机风险后果及逐环境风险接受流程；同日按 M2 重新基线，D 明确为单区域试点默认最小规模生产形态之一，原 M2-01/M2-05 目标环境验收迁移至 M6，M2 仅验证本地/标准组件可复现的配置与代码路径 |
+| 状态说明 | accepted（2026-12-23 确认） |
+
+## 修订记录
+
+| 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
+|---|---|---|---|---|
+| V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 
 ## 背景
 

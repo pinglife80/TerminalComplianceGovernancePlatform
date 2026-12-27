@@ -754,7 +754,7 @@ export default function DeviceListPage() {
             ? tr("开放端口：__p0____p1__", { p0: ports.slice(0, 6).join(", "), p1: ports.length > 6 ? tr(" 等 __p0__ 个", { p0: ports.length }) : "" })
             : tr("开放端口：未观测");
         return (
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <Typography.Text>{summary}</Typography.Text>
             <Typography.Text type="secondary">{portText}</Typography.Text>
           </Space>
@@ -795,7 +795,7 @@ export default function DeviceListPage() {
 
   return (
     <AntdApp>
-      <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         titleKey="page.devices"
         description={tr("设备列表按当前租户与区域收敛，L3 字段默认脱敏。当前区域：__p0__。", { p0: region.name })}
@@ -845,7 +845,7 @@ export default function DeviceListPage() {
           type="info"
           showIcon
           closable
-          message={auditNotice}
+          title={auditNotice}
           onClose={() => setAuditNotice(null)}
         />
       ) : null}
@@ -887,11 +887,11 @@ export default function DeviceListPage() {
         width={900}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Alert
             type="info"
             showIcon
-            message={tr("身份字段按来源可信度（控制器 1.0 / DHCP 0.95 / SNMP 0.85 / RADIUS 0.8 / DNS 0.7 / NetFlow 0.6）与 24 小时半衰期融合；同一字段归属多个设备时进入待确认队列，仅展示 L3 掩码值。")}
+            title={tr("身份字段按来源可信度（控制器 1.0 / DHCP 0.95 / SNMP 0.85 / RADIUS 0.8 / DNS 0.7 / NetFlow 0.6）与 24 小时半衰期融合；同一字段归属多个设备时进入待确认队列，仅展示 L3 掩码值。")}
           />
           <Space wrap>
             <Typography.Text strong>{tr("身份冲突列表")}</Typography.Text>
@@ -909,9 +909,9 @@ export default function DeviceListPage() {
           ) : identityConflicts.length === 0 ? (
             <Typography.Text type="secondary">{tr("暂无身份冲突记录。")}</Typography.Text>
           ) : (
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               {identityConflicts.map((item) => (
-                <Space key={item.conflictId} direction="vertical" size={2} style={{ width: "100%" }}>
+                <Space key={item.conflictId} orientation="vertical" size={2} style={{ width: "100%" }}>
                   <Space wrap>
                     <Typography.Text code title={item.conflictId}>
                       {item.conflictId.slice(0, 8)}…
@@ -979,7 +979,7 @@ export default function DeviceListPage() {
               ))}
             </Space>
           )}
-          {conflictError ? <Alert type="error" showIcon message={conflictError} /> : null}
+          {conflictError ? <Alert type="error" showIcon title={conflictError} /> : null}
         </Space>
       </Modal>
 
@@ -991,18 +991,18 @@ export default function DeviceListPage() {
         width={760}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Alert
             type="info"
             showIcon
-            message={tr("展示 IP/MAC/主机名绑定变化的观测时间、来源与权重；L3 字段仅返回掩码值，不展示明文。")}
+            title={tr("展示 IP/MAC/主机名绑定变化的观测时间、来源与权重；L3 字段仅返回掩码值，不展示明文。")}
           />
           {identityHistoryQuery.isPending ? (
             <Typography.Text type="secondary">{tr("正在加载绑定历史…")}</Typography.Text>
           ) : identityBindings.length === 0 ? (
             <Typography.Text type="secondary">{tr("暂无绑定历史记录。")}</Typography.Text>
           ) : (
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               {identityBindings.map((item, index) => (
                 <Space key={`${item.field}-${item.observedAt}-${index}`} wrap>
                   <Tag>{IDENTITY_FIELD_LABELS[item.field] ?? item.field}</Tag>
@@ -1025,11 +1025,11 @@ export default function DeviceListPage() {
         width={820}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Alert
             type="info"
             showIcon
-            message={tr("IP 池按 IPv4 CIDR 管理，利用率依据设备当前 IP 去重统计；仅返回网段与统计结果。")}
+            title={tr("IP 池按 IPv4 CIDR 管理，利用率依据设备当前 IP 去重统计；仅返回网段与统计结果。")}
           />
           <Typography.Text strong>{tr("IP 池列表")}</Typography.Text>
           {ipPoolsQuery.isPending ? (
@@ -1037,7 +1037,7 @@ export default function DeviceListPage() {
           ) : ipPools.length === 0 ? (
             <Typography.Text type="secondary">{tr("当前区域暂无 IP 池。")}</Typography.Text>
           ) : (
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               {ipPools.map((pool) => (
                 <Space key={pool.poolId} wrap>
                   <Typography.Text code title={pool.poolId}>
@@ -1110,7 +1110,7 @@ export default function DeviceListPage() {
             >
               {tr("创建 IP 池")}</Button>
           </Space>
-          {ipPoolError ? <Alert type="error" showIcon message={ipPoolError} /> : null}
+          {ipPoolError ? <Alert type="error" showIcon title={ipPoolError} /> : null}
         </Space>
       </Modal>
 
@@ -1123,11 +1123,11 @@ export default function DeviceListPage() {
         confirmLoading={mergeMutation.isPending}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Alert
             type="info"
             showIcon
-            message={tr("人工合并会把来源设备的身份历史与检测结果迁移到当前目标设备，来源设备软删除并保留可逆快照；拆分可按合并记录恢复。")}
+            title={tr("人工合并会把来源设备的身份历史与检测结果迁移到当前目标设备，来源设备软删除并保留可逆快照；拆分可按合并记录恢复。")}
           />
           <div>
             <label htmlFor="device-merge-source">{tr("来源设备摘要（sourceDeviceIdHash）")}</label>
@@ -1155,7 +1155,7 @@ export default function DeviceListPage() {
           ) : activeMerges.length === 0 ? (
             <Typography.Text type="secondary">{tr("暂无生效的合并记录。")}</Typography.Text>
           ) : (
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               <div>
                 <label htmlFor="device-split-reason">{tr("拆分原因")}</label>
                 <Input
@@ -1182,7 +1182,7 @@ export default function DeviceListPage() {
               ))}
             </Space>
           )}
-          {identityError ? <Alert type="error" showIcon message={identityError} /> : null}
+          {identityError ? <Alert type="error" showIcon title={identityError} /> : null}
         </Space>
       </Modal>
 
@@ -1193,11 +1193,11 @@ export default function DeviceListPage() {
         footer={null}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Alert
             type="info"
             showIcon
-            message={tr("快照保存设备当前受限 ACL 配置（不含明文凭据）；一键恢复前会自动保存当前状态快照，恢复后回读校验。")}
+            title={tr("快照保存设备当前受限 ACL 配置（不含明文凭据）；一键恢复前会自动保存当前状态快照，恢复后回读校验。")}
           />
           <div>
             <label htmlFor="device-snapshot-label">{tr("快照标签（可选）")}</label>
@@ -1243,7 +1243,7 @@ export default function DeviceListPage() {
           ) : snapshots.length === 0 ? (
             <Typography.Text type="secondary">{tr("暂无配置快照。")}</Typography.Text>
           ) : (
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               {snapshots.map((item) => (
                 <Space key={item.snapshotId} wrap>
                   <Typography.Text code title={item.snapshotId}>
@@ -1275,13 +1275,13 @@ export default function DeviceListPage() {
             <Alert
               type={snapshotDiff.identical ? "success" : "warning"}
               showIcon
-              message={
+              title={
                 snapshotDiff.identical
                   ? tr("与 __p0__ 比对：无差异", { p0: snapshotDiff.against })
                   : tr("与 __p0__ 比对：新增 __p1__ 项、移除 __p2__ 项", { p0: snapshotDiff.against, p1: snapshotDiff.added.length, p2: snapshotDiff.removed.length })
               }
               description={
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   {snapshotDiff.added.map((entry, index) => (
                     <Typography.Text key={`added-${index}`}>
                       + {entry.action} {entry.value}
@@ -1296,7 +1296,7 @@ export default function DeviceListPage() {
               }
             />
           ) : null}
-          {snapshotError ? <Alert type="error" showIcon message={snapshotError} /> : null}
+          {snapshotError ? <Alert type="error" showIcon title={snapshotError} /> : null}
         </Space>
       </Modal>
 
@@ -1308,15 +1308,15 @@ export default function DeviceListPage() {
         width={900}
         destroyOnHidden
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Alert
             type="info"
             showIcon
-            message={tr("从 UA、TLS JA3、DHCP Option 55、SNMP 描述提取被动指纹并匹配设备类型；置信度低于 0.6 自动进入人工复核并影响准确率统计。")}
+            title={tr("从 UA、TLS JA3、DHCP Option 55、SNMP 描述提取被动指纹并匹配设备类型；置信度低于 0.6 自动进入人工复核并影响准确率统计。")}
           />
           <Typography.Text strong>{tr("准确率统计")}</Typography.Text>
           {fingerprintAccuracy ? (
-            <Space direction="vertical" size={2}>
+            <Space orientation="vertical" size={2}>
               <Space wrap size="large">
                 <Typography.Text>
                   {tr("规则 ")}{fingerprintAccuracy.ruleCount}{tr("（启用 ")}{fingerprintAccuracy.enabledRuleCount}）
@@ -1452,7 +1452,7 @@ export default function DeviceListPage() {
           ) : fingerprints.length === 0 ? (
             <Typography.Text type="secondary">{tr("暂无指纹规则。")}</Typography.Text>
           ) : (
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               {fingerprints.map((item) => (
                 <Space key={item.fingerprintId} wrap>
                   <Typography.Text code title={item.fingerprintId}>
@@ -1503,9 +1503,9 @@ export default function DeviceListPage() {
           ) : fingerprintReviews.length === 0 ? (
             <Typography.Text type="secondary">{tr("暂无复核记录。")}</Typography.Text>
           ) : (
-            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+            <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               {fingerprintReviews.map((item) => (
-                <Space key={item.reviewId} direction="vertical" size={2} style={{ width: "100%" }}>
+                <Space key={item.reviewId} orientation="vertical" size={2} style={{ width: "100%" }}>
                   <Space wrap>
                     <Typography.Text code title={item.reviewId}>
                       {item.reviewId.slice(0, 8)}…
@@ -1579,7 +1579,7 @@ export default function DeviceListPage() {
               ))}
             </Space>
           )}
-          {fpError ? <Alert type="error" showIcon message={fpError} /> : null}
+          {fpError ? <Alert type="error" showIcon title={fpError} /> : null}
         </Space>
       </Modal>
       </Space>

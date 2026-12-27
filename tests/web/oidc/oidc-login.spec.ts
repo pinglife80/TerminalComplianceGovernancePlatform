@@ -17,6 +17,7 @@ async function signInWithKeycloak(page: Page, username: string, password: string
   await page.waitForURL(
     (url) => url.origin === frontendOrigin && !url.pathname.startsWith("/api/"),
   );
+  await page.locator(".user-menu summary").click();
   await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
 }
 
@@ -29,7 +30,7 @@ async function sessionOf(page: Page) {
 }
 
 test("@oidc 演示运维账号通过 Keycloak 真实登录并派生 OPERATOR 会话", async ({ page }) => {
-  await signInWithKeycloak(page, "operator", "local-demo-operator-pass");
+  await signInWithKeycloak(page, "operator", "operator123456");
 
   const session = await sessionOf(page);
   expect(session.status).toBe(200);
@@ -51,7 +52,7 @@ test("@oidc 演示运维账号通过 Keycloak 真实登录并派生 OPERATOR 会
 });
 
 test("@oidc 演示管理员登录派生 ADMIN 角色并可访问权限只读概览与退出登录", async ({ page }) => {
-  await signInWithKeycloak(page, "admin", "local-demo-admin-pass");
+  await signInWithKeycloak(page, "admin", "admin123456");
 
   const session = await sessionOf(page);
   expect(session.status).toBe(200);
@@ -62,6 +63,7 @@ test("@oidc 演示管理员登录派生 ADMIN 角色并可访问权限只读概�
   await expect(page.getByRole("table", { name: "角色权限矩阵", exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "OIDC 组映射", exact: true })).toBeVisible();
 
+  await page.locator(".user-menu summary").click();
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
   await expect(page.getByRole("button", { name: "使用 OIDC 登录", exact: true })).toBeVisible();
 });

@@ -1,13 +1,8 @@
 # infra/terraform
 
-基础设施即代码目录，M1 暂不落地具体模块。
+基础设施即代码目录（STD-OPS-001 §6、决策 D1/ADR-0008/0009/0010）。
 
-D1 已关闭并由 [ADR-0008](../../docs/adr/0008-deployment-topologies.md) 修订为支持 A/B/C 三种真实部署形态（A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s，推荐 C）；按最终选定形态补充对应基础设施模块，不绑定未选云厂商：
-
-- 网络与子网划分（中心 VPC、区域 VPC、跨域专线/VPN 或本地机房网络）。
-- Kubernetes 集群与节点池（托管或自建高可用）。
-- 托管 PostgreSQL、Kafka、Redis 或自建高可用方案。
-- 对象存储与 WORM 归档桶（按里程碑需要）。
-- KMS 密钥与 IAM/Secret 角色。
-
-约束：禁止在仓库提交 `*.tfstate` 与实际凭证；后端状态存储使用远端加密桶并开启锁。形态要求、最小约束与优劣见 [docs/deployment-topologies.md](../../docs/deployment-topologies.md)。
+- `variables.tf`、`main.tf`、`outputs.tf` 定义云厂商无关的基础设施接口、变量与输出：部署形态 A/B/C/D/E、逻辑区域、数据库/Kafka/对象存储 WORM/KMS/Vault、Kubernetes/K3s、Compose 主机、网络与安全基线。
+- 本目录不绑定具体云/机房 provider，不提交凭证、`*.tfstate` 或生产地址；目标 provider 在选定目标形态后通过独立根模块引用本模块接口实现网络、主机/K8s、托管数据库/Kafka、WORM 桶、KMS/Vault 与 Argo CD 同步/漂移检测。
+- 目标生产环境实际部署与 provider 接入归 M6；本地静态校验使用 `terraform fmt -check`（Terraform 可用时）与 `python3 scripts/release/test_terraform_skeleton.py`。
+- 生产禁止将 `L3_KMS_PROVIDER=fake`、明文凭据或未加密 ingress 写入基础设施配置。
