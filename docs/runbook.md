@@ -1,16 +1,16 @@
-# Runbook
+# 系统运维管理手册（Runbook）
 
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V1.3 |
+| 版本 | V2.0 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
 | 评审人 | 自审 + AI 复核（2026-12-27） |
-| 发布日期 | 2026-12-26 |
-| 关联文档 | docs/deployment-topologies.md；docs/metrics.md；docs/recovery-drill.md |
+| 发布日期 | 2026-12-27 |
+| 关联文档 | docs/user-manual.md；docs/deployment-topologies.md；docs/disaster-recovery.md；docs/metrics.md；docs/recovery-drill.md；docs/design/system-design.md；规范/项目部署运维最佳实践规范.md |
 
 ## 修订记录
 
@@ -20,8 +20,40 @@
 | V1.1 | 2026-12-27 | 修正形态 D secret 文件权限说明（目录 0700、文件 0644 以适配非 root 容器）；补充控制面健康检查与前端依赖顺序说明 | 开发者 | 部署运维 |
 | V1.2 | 2026-12-27 | 补充形态 D 数据面功能开关（LISTS/AUTONOMY/DATASOURCE/AUDIT_ARCHIVE）与依赖、前端安全头/source map/包体预算/夜间浏览器与视觉回归门禁 | 开发者 | 部署运维 |
 | V1.3 | 2026-12-27 | 修正漏洞 SLA 工作流读取 Dependabot 告警所需 `vulnerability-alerts: read` 权限说明 | 开发者 | 部署运维 |
+| V2.0 | 2026-12-27 | 正式化升级为《系统运维管理手册》：补充目的/范围/引用/术语、运维管理流程、集中巡检与证书密钥轮换清单、告警 Runbook 索引与检查清单、评审与演练记录；保留历史章节编号与开发态验证记录 | 开发者 | 运维手册 |
 
-部署、回滚与故障处置手册。所有生产变更必须先在 staging 验证，并记录变更单号。
+本手册是终端合规治理平台（TCGP）的正式运维管理手册与 Runbook 总入口，覆盖部署、回滚、巡检、故障处置、值班升级、备份恢复与演练。所有生产变更必须先在 staging 验证，并记录变更单号；最终用户操作指引见 [docs/user-manual.md](user-manual.md)，目标环境生产验收边界归 M6。
+
+## 目的与范围
+
+- **目的**：为运维、值班、发布负责人与审计人员提供统一的运维管理要求、可执行步骤、告警 Runbook 索引、检查清单与培训演练记录入口，确保系统在部署、变更、故障和灾备场景下可重复、可审计地恢复。
+- **读者**：运维/值班/SRE、发布负责人、安全合规与审计人员、开发交付负责人；最终用户与业务支持人员使用 [docs/user-manual.md](user-manual.md)。
+- **范围**：覆盖系统设计 V1.4 定义的 A/B/C/D/E 部署形态；开发/测试/本地 staging 验证记录与目标生产环境约定在本文中明确区分，目标环境现场验收仍按 M6 与 `docs/milestone-6-issues.md` 执行。
+- **不适用范围**：不包含业务功能使用指南、规则编写教学、代码开发流程（见 `docs/playbook.md`）与设计决策记录（见 `docs/adr/`）。
+
+## 规范性引用
+
+- [系统设计方案](design/system-design.md)（SDS-TCGP-V1.4）§11、§12、§13
+- [项目部署运维最佳实践规范](../规范/项目部署运维最佳实践规范.md)（STD-OPS-001）
+- [项目文档编写管理最佳实践规范](../规范/项目文档编写管理最佳实践规范.md)（STD-DOC-001）
+- [playbook.md](playbook.md)（TCGP-PLAY-001）§7 文档规则、§14 发布、§15 自检
+- [disaster-recovery.md](disaster-recovery.md)、[recovery-drill.md](recovery-drill.md)、[deployment-topologies.md](deployment-topologies.md)、[metrics.md](metrics.md)
+- [ADR-0007](adr/0007-middleware-selection.md)、[ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)、[ADR-0016](adr/0016-design-realization-deviations.md)
+
+## 术语与缩略语
+
+| 术语 | 定义 |
+|---|---|
+| 中心 / 控制面 | 负责全局治理、门户 BFF、鉴权、审计与配置下发的中央服务（Control Plane） |
+| 区域 / 数据面 | 部署在区域侧、负责采集、检测、处置与本地自治的数据服务（Data Plane） |
+| 形态 D / E | 形态 D 为 Compose 单机受限生产部署（ADR-0009）；形态 E 为 K3s 单节点最小生产部署（ADR-0010） |
+| L3 脱敏 | 终端敏感字段默认脱敏展示，原始值需受控授权并写审计 |
+| 区域自治 / 对账 | 中心不可达时区域按最后已知状态继续运行，恢复后对版本/策略/名单进行差异对账与冲突确认 |
+| 急停 | 通过受控接口立即停止自动处置的应急机制，需审批、原因与审计留痕 |
+| Break-glass | 应急账号激活流程，限时、限权、留痕，事后 24 小时内复核 |
+| RPO / RTO | 恢复点目标 / 恢复时间目标；目标口径见 §5.6 与 `docs/deployment-topologies.md` |
+| SLO / 错误预算 | 服务级别目标与可消耗错误预算；预算耗尽可触发发布冻结 |
+| Go/No-Go | 上线前检查结论；所有 P0 项通过方可 Go（见附录 B） |
 
 > 当前边界（2026-12-23，M2-03 本地验证）：M1 已完成重新验收，最终代码验证基线为 `main@1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿（命令矩阵见 [final-acceptance.md](final-acceptance.md)）。#148 已按用户授权以本地单节点 K3s `tcgp-staging` 完成部署、迁移、NetworkPolicy、四类真实 staging smoke 与重启恢复验证（记录与边界见 [staging-k3s.md](staging-k3s.md)）；本地单节点 K3s **不等同于托管云 staging/生产集群**。真实单区域 Compose 主链、恢复演练与 2,000 终端性能基线的最终 SHA 证据已归档（见 §3.5、§3.6 与 [recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)），历史 demo 输出不替代验收；本文生产部署、证书、Ingress 控制器与外部服务内容仅描述已有配置、本地验证结果或目标约定，不代表已在托管云/生产环境验证（Ingress 控制器与 cert-manager TLS 未在本地集群验证）。区域 72 小时自治/恢复后 5 分钟对账属于 M3 目标；当前没有告警自动创建 Issue 能力，真实企业 IdP 接入与生产 Vault 现场接入尚未完成（OIDC 协议、组映射与会话本地技术准备已完成并经本地标准 OIDC 测试 IdP 验证，见 §3；数据面 Vault Transit KMS 适配器已实现并经本地契约测试，见 §7.3.1；企业 IdP/KMS 现场联调与 break-glass 现场验证归 M6）。M2-03 已在本地 Compose 完成 Prometheus/Alertmanager 规则、签名 Webhook 失败重试降级、维护窗口延迟通知、死信容量告警、静默与 trace/日志脱敏演练（见 §5.1、§7.2 与 [metrics.md](metrics.md)）；外部商业 APM/告警通道与目标集群采集仍由 M6 现场接入验收。
 
@@ -287,6 +319,8 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 
 ## 2. 健康检查
 
+> 巡检制度与检查清单见 §9.5 与附录 B。
+
 | 组件 | 端点 | 期望 |
 |---|---|---|
 | 控制面 | `GET /api/v1/health` | 200，`status=UP` |
@@ -297,6 +331,8 @@ docker compose -f deploy/compose/docker-compose.dev.yml --profile observability 
 | 冒烟 | `make smoke` | 健康端点 + E2E 旅程（正常、设备拒绝、回读不一致）均 PASS |
 
 ## 3. 发布
+
+> 发布管理与 Go/No-Go 检查见 §9.2 与附录 B.1。
 
 1. 确认主干 CI `verify` 与 `secret-scan` 全绿。
 2. 由 release-please 生成版本 PR；该 PR 由 `GITHUB_TOKEN` 创建，不会自动触发 CI，需 close/reopen 后等检查通过再 squash 合并，合并后生成 tag 与 Release。同一 push 工作流中的 `release-meta` 通过 `scripts/release/resolve-release-tag.sh` 解析 tag 并进入 `approval` 作业，不再因 `GITHUB_TOKEN` 不触发 `release` 事件而漏发制品。
@@ -659,6 +695,8 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 - 目标验收仍需：TLS 实际签发/续期、主链/权限/RLS/审计/L3 反例、重复迁移幂等、重启恢复、备份恢复演练、目标硬件容量与 ADR-0010 风险接受；未完成前不得宣称形态 E 已验收。
 
 ## 4. 回滚
+
+> 阅读说明：§4.1–§4.3 为核心回滚与区域对账操作；§4.4–§4.66 为开发态功能边界、验证记录与接口说明，供运维排障查阅，不替代 §3、§5、§9 与附录中的标准操作步骤。
 
 ```bash
 helm history tcgp-control-plane -n tcgp-staging
@@ -1540,6 +1578,8 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 
 ## 5. 故障处置
 
+> 事件管理、告警 Runbook 索引见 §9.6、§9.7 与附录 A。
+
 | 现象 | 首查 | 处置 |
 |---|---|---|
 | 区域离线 | 节点心跳、网络链路 | M3-02 开发态已提供本地缓存/缓冲/对账/连续失败告警与本地 72 小时确定性演练（§4.3）；目标环境 72 小时断网与恢复后 5 分钟对账现场演练纳入 M6 生产级验收，生产现场仍不得宣称 SLA 就绪 |
@@ -1724,6 +1764,8 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 
 ## 6. 值班与升级
 
+> 角色职责与交接要求见 §9.1。
+
 ### 6.1 值班表
 
 | 层级 | 邮箱组 | 主要职责 | 响应时限 |
@@ -1841,7 +1883,79 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 - 自动加入：`Auto-add to project`，过滤器 `is:issue,pr is:open`
 - 看板字段与视图变更需在 PR 中说明，保持与 playbook 2.5 状态机一致。
 
-## 前端质量与发布门禁（2026-12-27 审查整改）
+## 9. 运维管理流程
+
+### 9.1 角色职责与交接
+
+| 角色 | 主要职责 | 关键约束 |
+|---|---|---|
+| 运维/值班负责人 | 值守、告警响应、巡检、变更窗口与升级沟通 | 执行 §6 值班表；P1 15 分钟内响应并升级；不得静默 P0/P1 |
+| 发布负责人 | 版本发布、审批、制品校验与回滚决策 | 走受控发布入口；prod 环境必须人工审批；保留 run/审批证据 |
+| 安全与审计 | 权限复核、break-glass 复核、审计链检查、漏洞 SLA | 禁止共享账号；Break-glass 事后 24 小时内复核 |
+| 开发交付负责人 | 提供变更说明、迁移兼容性、回滚方案与 Runbook 更新 | 涉及运维/部署的变更必须同步本手册并评审 |
+| 单人项目兼任 | 一人可兼任多角色，但必须按清单留痕、执行自审+AI 复核 | 高危操作以自动化门禁、变更单、break-glass 记录与事后审计替代双人复核 |
+
+交接要求：每次值班/版本交接必须交接未关闭 P1/P2 告警、变更窗口、冻结状态（`GET /api/v1/release-freeze`）、备份与演练遗留项、证书/密钥到期项；交接记录不得包含密钥、令牌或 L3 明文。
+
+### 9.2 变更、发布与 Go/No-Go 管理
+
+- 发布必须通过受控入口（release-please 自动 tag、tag push 或 `workflow_dispatch -f tag=vX.Y.Z`）并经过 `prod` Environment 审批与 `vulnerability-sla` 作业；禁止跳过门禁或使用 `latest`。
+- 发布前执行 `make verify-strict`、`make release-check TAG=vX.Y.Z`（发布后核对 4 个镜像 digest、4 份 SBOM、前端包、Chart 与 `release-digests.txt`）。
+- 不得跳过评审与审批；保留发布 run URL、审批人与审批时间；回滚按 §4 与 `docs/rollback/` 说明执行。
+- 上线 Go/No-Go 必须完成附录 B 的全部检查项，监控/告警/Runbook/值班表未就绪时判定 No-Go。
+
+### 9.3 备份、恢复与灾备演练制度
+
+- 遵循 STD-OPS-001 §11：PostgreSQL 持续归档与每日全量、Kafka 可回放、对象存储版本化/生命周期、备份加密与异地保存；恢复演练至少每季度一次。
+- 备份与恢复操作按 §5.2–§5.4 执行，演练步骤与证据见 [disaster-recovery.md](disaster-recovery.md)、[recovery-drill.md](recovery-drill.md)；演练必须记录实际 RPO/RTO、失败点与改进项，未达标不得关闭。
+- 目标环境主备切换/72 小时断网等生产演练归 M6-06；开发态/本地演练不得作为生产 SLA 证明。
+
+### 9.4 证书、密钥与账号权限轮换集中清单
+
+| 对象 | 轮换/复核周期 | 操作入口 | 证据与回滚 |
+|---|---|---|---|
+| Ingress/网关 TLS 证书 | 到期前 30 天预警、到期前完成续期 | §3.1、§3.8、§3.9 | 证书指纹、更换记录、旧证书保留窗口 |
+| 外部企业 IdP 客户端密钥/OIDC Secret | 按企业策略；泄露立即轮换 | `TCGP_SECRET`/Secret 挂载与 §3.2 | 重启后 OIDC 登录验证、审计记录 |
+| 机器 API Key | 按策略；泄露立即吊销 | §4.10 | 吊销/激活审计、mTLS/轮换演练 |
+| 名单区域 DEK | 按密钥策略；泄露/到期立即轮换 | §4.20 | 版本递增、旧版本读取窗口、审计 |
+| 设备 HMAC 盐 | 双写窗口 + `rebuild-hmac` 批处理 | §7.3.2 | `unmapped=0` 后按契约清理；禁止关闭校验 |
+| Break-glass 校验器 | 事件结束立即更换并禁用开关 | §7.3.3 | 审批单、激活/吊销/P1 告警、24h 复核 |
+| Vault/KMS 租户主密钥 | 按组织密钥策略 | §7.3.1 | Vault 审计、历史读取与 fail-closed 验证 |
+| 账号与权限 | 每季度复核；离职/转岗当日回收 | §1/§3.2 与企业 IdP | 复核记录、回收工单、无共享账号 |
+
+任何 Cert/Key/Vault Token 不得写入仓库、命令历史或工单；仅使用受控 Secret 挂载与占位符示例。
+
+### 9.5 日常巡检制度
+
+| 频率 | 检查项 | 责任与输出 |
+|---|---|---|
+| 每日 | 证书到期、磁盘水位、Kafka/Outbox 积压、数据库复制、备份结果、对账差异、审计链校验、告警噪声 | 自动巡检报告（§4.38）；异常项建单、定责、限期关闭 |
+| 每周 | 告警噪声、容量趋势、慢查询、ES/存储健康、未关闭故障、权限异常 | 周报与改进项 |
+| 每月 | 补丁与漏洞、密钥轮换、备份恢复抽样、SLO 与错误预算 | 月报与漏洞 SLA 记录 |
+| 每季度 | 灾备演练、回滚演练、权限复核、容量复核、Runbook 有效性 | 演练/复核记录（附录 C） |
+| 每半年 | 全链路压测、混沌演练、供应链与镜像签名审计 | 压测/混沌/供应链证据 |
+
+巡检必须自动生成报告并留痕；日/周/月/季/半年检查项可按当前部署形态引用对应 Helm/K8s/Compose 命令，禁止用手工口头确认替代记录。
+
+### 9.6 事件与问题管理
+
+- 告警分级响应：P1 5 分钟内响应并升级值班主管；P2 15 分钟；P3 1 小时；P4 次日。P1 立即启动应急流程，每 30 分钟同步进展。
+- 先止损后定位：优先摘流、回滚、降级、关闭自动处置或急停，避免扩大影响；所有操作按 Runbook 逐项留痕。
+- 24 小时内完成初步复盘；5 个工作日内完成无责复盘（时间线、根因、影响、处置、改进项与责任人）；改进项进入 backlog 并在下次演练/发布验证闭环。
+- 证据保留：告警 ID、traceId、日志片段、变更单/审批记录、命令输出与关键截图；截图与日志必须脱敏，禁止写入 L3 明文/密钥。
+
+### 9.7 Runbook 索引与模板
+
+- 每条告警必须关联 Runbook；无 Runbook 的告警不得上线（STD-OPS-001 §10）。索引见附录 A，模板字段见 STD-OPS-001 附录 A。
+- 新告警上线前必须同步补充附录 A 对应行与演练记录；最近演练日期与结果不得为空，目标环境未演练须明确标注“归 M6”。
+
+### 9.8 培训、演练与度量
+
+- STD-DOC-001 §11 要求面向用户与运维的文档配套培训或演练；本手册与 [docs/user-manual.md](user-manual.md) 的评审、培训与演练记录统一登记在附录 C。
+- 运维手册可执行演练通过率目标 100%（STD-DOC-001 §12）；未通过项必须记录原因与整改闭环。
+- 文档版本变更必须同步修订记录、README 文档入口与门户帮助链接；历史章节编号保持兼容。
+
+### 9.9 前端质量与发布门禁（2026-12-27 审查整改）
 
 - 技术栈：React 19 + TypeScript 5 + Ant Design 6 + Vite 8（ADR-0017）；依赖精确版本并由 `pnpm-lock.yaml` 锁定。
 - 本地/CI 必跑：`cd frontend && pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm size:check && pnpm audit --prod --audit-level high`。`pnpm size:check` 校验首屏预加载 JS+CSS gzip ≤300KB、单路由 chunk ≤150KB 且相对基线回退不超过 10%。
@@ -1849,3 +1963,52 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 - 视觉回归：`pnpm test:e2e:visual`（基线位于 `tests/web/visual/visual.spec.ts-snapshots/`）；跨浏览器矩阵：`pnpm test:e2e:matrix`（Chromium/Firefox/WebKit）。夜间工作流 `.github/workflows/frontend-nightly.yml` 自动执行视觉回归、浏览器矩阵、依赖审计与包体预算；发布流水线 `publish-frontend` 在打包前强制重跑 lint/typecheck/test/audit/build/size:check。
 - 前端 Nginx 模板统一设置 `Strict-Transport-Security`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Opener-Policy`、`Cross-Origin-Resource-Policy`、`Reporting-Endpoints` 与带 `report-to`/`report-uri` 的 CSP（`/csp-report` 接收 POST 返回 204）；生产构建不发布 source map（`vite.config.ts` 显式 `sourcemap: false`）。
 - 轻量 RUM 与链路追踪：BFF 出站请求注入 `X-Trace-Id` 与 W3C `traceparent`；RUM 仅采集脱敏后的页面路径模板、API 路径模板、状态码、耗时、错误名称/脱敏摘要、租户/区域 ID 与 traceId，不采集 L3 明文/请求体/堆栈；通过 `VITE_RUM_ENDPOINT` 配置上报地址（`navigator.sendBeacon`），未配置时仅保留内存缓冲。
+
+## 附录 A 告警 Runbook 索引（STD-OPS-001 附录 A 模板）
+
+> 最近演练列记录本地桌面演练/健康检查核对结果；“归 M6”表示尚未在目标生产环境演练。每条告警对应 Runbook ID 必须在上线前补充演练日期与结果。
+
+| Runbook ID | 关联告警 | 影响 | 判断 | 止损 | 恢复 | 升级 | 证据 | 最近演练日期与结果 |
+|---|---|---|---|---|---|---|---|---|
+| RB-OPS-01 | `ControlPlaneDown`、控制面健康失败 | 门户、鉴权、BFF 与配置下发不可用 | `up{job="control-plane"}==0` 持续 2 分钟或 `/api/v1/health` 非 UP | 检查数据库连接、最近变更并回滚；必要时切换只读/摘流 | 恢复实例后确认健康 UP 与登录/BFF 正常 | §6 值班升级；P1 立即升级 | 容器状态、健康响应、日志、traceId、发布 run | 2026-12-27 本地健康检查通过（见附录 C）；生产归 M6 |
+| RB-OPS-02 | `DataPlaneDown`、数据面检测/处置异常 | 区域采集、检测与处置中断 | 数据面 `up=0` 或核心指标异常 | 检查容器/日志/Kafka/数据库，停止自动处置（必要时急停） | 恢复后确认事件入库、检测结果与对账收敛 | P1/P2 按 §6 升级开发/运维 | 日志、指标、traceId、事件/结果抽样 | 2026-12-27 本地容器运行检查通过（附录 C）；生产归 M6 |
+| RB-OPS-03 | `ApiAvailabilityDegraded` / `ApiAvailabilityCritical` | 控制面 API 可用性下降 | 5 分钟可用性低于 99.9%/99.5% | 查 `up`、错误率与最近发布，必要时按 §4 回滚 | 确认错误率恢复与 SLO 刷新 | 按 §6 升级；P1 立即升级 | API 指标、错误日志、traceId | 2026-12-27 本地健康端点 200（附录 C）；生产归 M6 |
+| RB-OPS-04 | `DetectionLatencyP95Warning` / `DetectionLatencyP95Critical` | 检测延迟超标 | 检测 P95 >5s/>10s | 检查规则复杂度/下游写入，必要时按 §4.1 回滚规则 | 确认延迟恢复并在预算内 | P2/P1 按 §6 | 延迟指标、规则版本、日志 | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-05 | `EnforcementSuccessRateWarning` / `EnforcementSuccessRateCritical` | 处置成功率下降或批量失败 | 5 分钟成功率 <99%/<95% | 停止自动处置/触发补偿回滚，禁止重复下发同一 `command_id` | 回读结果与设备可达性确认，恢复自动处置需审批/留痕 | P1 按 §6；批量误阻断升级三级 | 回读结果、命令 ID、设备日志、审计 | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-06 | `RegionSyncLagWarning` / `RegionSyncLagCritical`、区域断网/对账失败 | 区域与中心状态漂移或区域离线 | `tcgp_reconciliation_diff>0` 持续 5/30 分钟、心跳丢失 | 区域继续本地闭环；中心侧检查在线/ACK，禁止手工修改本地策略 | 恢复链路后重推期望版本并完成对账/冲突确认 | P1/P2 按 §6；30 分钟未收敛升级 | 对账差异、审计链、同步版本、日志 | 2026-12-27 文档桌面推演；生产 72h 归 M6 |
+| RB-OPS-07 | `Slo*FastBurn`、`Slo*SlowBurn`、`Slo*BudgetExhausted` | 错误预算燃烧或耗尽、发布冻结 | 燃烧率超阈值或 30d 达标比例低于 SLO | 暂停非紧急发布；按指标定位并优先恢复可靠性/回滚最近变更 | `POST /api/v1/slos:evaluate` 刷新；冻结解除按滞回或 ADMIN 手动并写审计 | 按 §6；冻结影响发布时通知发布负责人 | SLO 报告、错误预算、发布冻结记录 | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-08 | Kafka/Outbox 积压、死信/背压/死信告警 | 采集/检测/处置投递延迟或丢失风险 | 消费位点、分区倾斜、死信/背压指标超阈值 | 扩容消费者或限流上游，禁止直接重置位点；保留死信证据 | 积压消化、重放/对账完成且指标恢复 | P1/P2 按 §6，升级数据面负责人 | 位点、积压指标、死信 ID、重放审计 | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-09 | 证书到期预警、备份失败/恢复异常、磁盘/容量告警 | TLS 中断、数据无法恢复或存储耗尽 | 证书 ≤7/30 天、备份任务失败、磁盘水位超阈值 | 续期/替换证书；暂停写入或扩容前先保护现场；按 §5.2–§5.4 恢复 | 验证证书链/服务健康、备份完整性/审计链与容量恢复 | P1/P2 按 §6 | 证书指纹、备份日志、容量曲线、恢复报告 | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-10 | 审计链断裂、根哈希锚点异常、WORM/归档失败 | 审计不可信、合规留存受阻 | 链校验失败、锚点/归档/删除证明异常 | 冻结相关审计写入并保留现场，禁止绕过；按 §4.2/§4.7 处置 | 按规范重建/修复并记录事件，校验链连续 | P1 立即升级安全/审计与三级 | 审计校验输出、链域/序号、封存证据 | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-11 | `NOTIFICATION_FAILED`、规则/策略/配置同步校验失败 | 通知未送达或期望状态未生效 | Webhook 重试耗尽、降级日志、`RULE_COMPILE_FAILED`/`POLICY_SYNC_REJECTED`/`CONFIG_SYNC_REJECTED` | 回退最近变更版本；检查外部通道/Secret/网络；保留旧版本 | 重新同步并确认 ACK/校验通过，补发通知 | P2 按 §6，升级通知/规则负责人 | 告警事件、投递日志、同步版本/ACK | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-12 | 急停/只读/模型漂移/安全事件/break-glass 告警 | 自动处置失控、模型异常或应急访问风险 | 急停开启、漂移超阈值、P1 安全告警或异常 break-glass | 按 §4.12 急停、§4.57 模型回滚/只读、§7.3.3 吊销应急会话 | 确认处置停止/模型恢复、事件结束更换校验器并复核 | 立即升级值班主管、安全与三级 | 审批编号、操作审计、模型/规则版本、24h 复核记录 | 2026-12-27 文档桌面推演；生产归 M6 |
+
+## 附录 B 运维检查清单
+
+### B.1 发布前与 Go/No-Go 检查
+
+- [ ] 版本号、变更类型与 Release Notes 已确认，无内部链接/主机名/敏感数据
+- [ ] `make verify-strict`、`make contract-check`、`make release-check TAG=vX.Y.Z` 通过
+- [ ] 镜像使用不可变 digest，无 `latest`；4 份 SBOM、Chart、前端包与 `release-digests.txt` 可核对
+- [ ] 数据库迁移已单独验证并具备前向兼容/回滚方案，回滚脚本可用
+- [ ] 发布审批（`prod` Environment）、漏洞 SLA 作业与变更单记录完整
+- [ ] 监控/告警/SLO/Runbook/值班表就绪，告警已关联附录 A 的 Runbook ID
+- [ ] 备份与恢复演练达标，证书/密钥/账号权限完成交接
+- [ ] 运维管理手册与用户使用手册已评审并完成对应培训/演练记录
+
+### B.2 巡检、灾备与应急检查
+
+- [ ] 每日：证书到期、磁盘水位、Kafka/Outbox 积压、数据库复制、备份结果、对账差异、审计链校验均有自动报告
+- [ ] 每周/每月/每季度/每半年巡检按 §9.5 完成并关闭异常项
+- [ ] 备份恢复/主备切换/回滚演练按 §9.3 完成，实际 RPO/RTO 与改进项已归档
+- [ ] 证书、API Key、名单 DEK、设备 HMAC 盐、Vault/KMS 与 break-glass 按 §9.4 完成轮换/复核
+- [ ] 事件按 §9.6 完成止损、24h 初步复盘与 5 工作日无责复盘，改进项进入 backlog 并验证闭环
+- [ ] 健康检查命令与关键接口验证通过（本地形态 D 可执行 `docker compose ps` 与 `curl -sk https://127.0.0.1/api/v1/health`）
+
+## 附录 C 文档评审、培训与演练记录
+
+| 日期 | 类型 | 参与角色 | 范围与内容 | 结果 | 改进项/备注 |
+|---|---|---|---|---|---|
+| 2026-12-27 | 文档自审 + AI 复核 | 开发者（归口/下游消费者/测试视角） | 本手册 V2.0 与 `docs/user-manual.md` V1.0 元数据、结构、链接、脱敏、权限/审计覆盖检查 | 通过（自审 + AI 复核；`check_docs.py` PASS、`test_check_docs.py` 12 项通过；按 STD-DOC-001 §8 留记录） | 生产环境演练与真实企业 IdP/KMS 现场验收归 M6 |
+| 2026-12-27 | 运维本地演练 | 开发者 | 本地形态 D 只读健康检查：`docker ps` 查看 `tcgp-prod-*` 容器状态，`curl -sk https://127.0.0.1/api/v1/health` 与门户首页返回 200 | 通过（gateway/frontend/control-plane/postgres/kafka healthy，data-plane 运行） | 不执行写入与生产变更；下次结合 M6 目标环境补充现场演练 |
+| 2026-12-27 | 用户手册演练 | 开发者 | 前端帮助菜单入口与用户手册章节核对：前端全量单测与门户链接断言（`PortalLayout.test.tsx` 4 项、`i18n.test.ts` 11 项，含运行手册/用户手册链接 href）及 `pnpm lint`/`pnpm typecheck` | 通过（前端全量单测 33 文件 / 190 用例通过；帮助菜单含运行手册与用户手册链接） | 与用户手册附录 D 同步记录；生产环境最终用户培训归 M6 |

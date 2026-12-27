@@ -272,5 +272,100 @@ class CheckDocMetadataTest(unittest.TestCase):
         )
 
 
+class CheckManualStructureTest(unittest.TestCase):
+    """STD-DOC-001 §4/§7.1：运维管理手册与用户使用手册存在性与关键结构检查。"""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.root = Path(self.temp_dir.name)
+        self.runbook = self.root / "docs" / "runbook.md"
+        self.user_manual = self.root / "docs" / "user-manual.md"
+        self.errors: list[str] = []
+        patchers = (
+            mock.patch.object(check_docs, "ROOT", self.root),
+            mock.patch.object(check_docs, "RUNBOOK", self.runbook),
+            mock.patch.object(check_docs, "USER_MANUAL", self.user_manual),
+            mock.patch.object(check_docs, "errors", self.errors),
+        )
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_manual(self, path: Path, headings: tuple[str, ...], body: str = "") -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        content = "# 手册\n\n" + "\n".join(f"## {heading}\n" for heading in headings)
+        path.write_text(content + body, encoding="utf-8")
+
+    def valid_runbook_headings(self) -> tuple[str, ...]:
+        return (
+            "目的与范围",
+            "规范性引用",
+            "术语与缩略语",
+            "9. 运维管理流程",
+            "附录 A 告警 Runbook 索引",
+            "附录 B 运维检查清单",
+        )
+
+    def valid_user_manual_headings(self) -> tuple[str, ...]:
+        return (
+            "1. 目的与范围",
+            "2. 规范性引用",
+            "3. 术语与缩略语",
+            "5. 角色与权限说明",
+            "7. 核心业务操作指引",
+            "9. 常见问题 FAQ",
+            "10. 安全与合规使用须知",
+            "11. 附录与检查清单",
+        )
+
+    def test_std_doc_001_manual_structure_passes(self) -> None:
+        self.write_manual(
+            self.runbook,
+            self.valid_runbook_headings(),
+            "\n| Runbook ID | 关联告警 |\n|---|---|\n",
+        )
+        self.write_manual(self.user_manual, self.valid_user_manual_headings())
+
+        check_docs.check_manual_structure()
+
+        self.assertEqual(self.errors, [])
+
+    def test_std_doc_001_missing_manuals_are_reported(self) -> None:
+        check_docs.check_manual_structure()
+
+        self.assertEqual(
+            self.errors,
+            [
+                "缺少运维管理手册：docs/runbook.md",
+                "缺少用户使用手册：docs/user-manual.md",
+            ],
+        )
+
+    def test_std_doc_001_missing_required_sections_are_rejected(self) -> None:
+        self.write_manual(self.runbook, ("目的与范围", "9. 运维管理流程"))
+        self.write_manual(self.user_manual, ("1. 目的与范围", "5. 角色与权限说明"))
+
+        check_docs.check_manual_structure()
+
+        self.assertEqual(
+            self.errors,
+            [
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需章节 引用：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需章节 术语：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需章节 检查清单：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需章节 附录：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需内容 附录 A：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需内容 Runbook ID：docs/runbook.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 引用：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 术语：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 核心业务：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 常见问题：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 安全：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 检查清单：docs/user-manual.md",
+            ],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

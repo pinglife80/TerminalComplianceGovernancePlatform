@@ -3,20 +3,21 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-README-001 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-26） |
+| 评审人 | 自审 + AI 复核（2026-12-27） |
 | 发布日期 | 2026-12-26 |
-| 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
+| 关联文档 | README.md；docs/playbook.md；docs/runbook.md；docs/user-manual.md |
 
 ## 修订记录
 
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.1 | 2026-12-27 | 文档入口补充系统运维管理手册（docs/runbook.md）与系统用户使用手册（docs/user-manual.md） | 开发者 | 文档入口 |
 
 中心治理、区域自治、闭环处置的终端合规治理基础设施。当前 **M2 已完成**（2026-12-23 验收通过，代码验证基线 `main@a94ea85`；M1 已完成并冻结），**M3 已于 2026-12-25 完成开发态收口（dev-done，代码基线 `main@2f324b0`）**：M3-01～M3-09、M3-11、M3-12 开发态功能/契约/本地验证已落地，M3-10 开发态验收报告见 [docs/m3-acceptance.md](docs/m3-acceptance.md)，M3-09 性能/混沌证据见 [docs/perf-m3-baseline.md](docs/perf-m3-baseline.md)；**M4 已于 2026-12-25 完成开发态收口（dev-done，代码基线 `main@98acf2f`）**：M4-01～M4-06、M4-09 开发态功能、契约、迁移与本地验证落地（容量模型/合成负载基线、行为基线与模型治理、合规标准库、SLO/错误预算与灾备代码路径、门户定制/实时推送/国际化、成本模型与优化清单、接入协议增强），验收报告见 [docs/m4-acceptance.md](docs/m4-acceptance.md)，开发态遗留缺口 #306/#307 已建单并分别移交 M5-05/M6-05；**M5 已于 2026-12-25 完成开发/测试环境系统设计符合性验收收口（dev-done，代码基线 `main@8596d5d`）**：系统设计 V1.4 §3.2/§3.3 共 81 条 FR/NFR 逐条追溯（76 条符合含 ADR-0006/0011/0012 与 M6 边界说明及 #306 复核/#318 复验、5 条部分符合均有缺口/移交 Issue #307/#319（#306 业务明细双语与 SSE 等价性、#317 门户态势总览与模型治理页面已实现并关闭）；#318 本地 K3s staging 重部署与四类 smoke 复验已于 2026-12-25 在 `main@6e3ca36` 通过并关闭，见 [docs/staging-k3s.md](docs/staging-k3s.md) §12），全量门禁与真实主链 CI 重放 PASS，验收报告见 [docs/m5-acceptance.md](docs/m5-acceptance.md)、追溯矩阵见 [docs/m5-traceability.md](docs/m5-traceability.md)；**2026-12-26 开发态收尾完成**：G-01～G-17 内部缺口随 #335 合并、依赖与基础镜像批处理随 #337 合并、Release v0.9.0 已发布（prod 审批 `pinglife80`，`verify-release` PASS），本地 K3s staging 在 `main@8a2c383` 升级至控制面 23 / 数据面 38 迁移并重放四类 smoke PASS（[docs/staging-k3s.md](docs/staging-k3s.md) §13、runbook §4.66）；**M6（生产级指标与目标环境验收，承接 M3/M4/M5 推后生产级验收与原 M4-08，[docs/milestone-6-issues.md](docs/milestone-6-issues.md)）保持 planned 且受外部依赖阻塞**；M6 目标环境执行包见 [docs/m3-target-env-execution-pack.md](docs/m3-target-env-execution-pack.md)，改进项 Issue #269/#270/#271 归属 M6；设计基线为《终端合规治理平台系统设计方案》V1.4；历史验收与 demo 输出不作为当前完成证明。
 
@@ -53,6 +54,8 @@ make verify
 | `viewer` | `viewer123456` | VIEWER |
 
 Keycloak 管理控制台（仅本地）：`http://localhost:18083/admin`（`local-admin` / `keycloak123456`）。测试 IdP 预置单租户/区域声明与固定 `amr=["pwd","otp"]` 用于覆盖 MFA 断言，禁止用于生产；生产环境必须配置企业 OIDC IdP（ADR-0006）。真实 OIDC 登录/登出 E2E：`bash tests/e2e/oidc-login.sh`；测试脚本使用受信任请求头的场景由 `tests/e2e/docker-compose.mainline.yml` / `docker-compose.recovery.yml` 覆盖关闭 OIDC，不改变开发默认登录方式。
+
+最终用户与管理员的门户操作指引见 [docs/user-manual.md](docs/user-manual.md)；运维部署、巡检、故障处置与告警 Runbook 见 [docs/runbook.md](docs/runbook.md)。
 
 本地缺少 Node/Java 等工具链时 `make verify` 会跳过对应模块；提交前请安装依赖或使用 `make verify-strict`。
 
@@ -95,6 +98,8 @@ Keycloak 管理控制台（仅本地）：`http://localhost:18083/admin`（`loca
 - 路线图：[docs/roadmap.md](docs/roadmap.md)
 - 部署形态与环境资源基线：[docs/deployment-topologies.md](docs/deployment-topologies.md)
 - 流程：[docs/playbook.md](docs/playbook.md)
+- 系统运维管理手册：[docs/runbook.md](docs/runbook.md)
+- 系统用户使用手册：[docs/user-manual.md](docs/user-manual.md)
 - 规范索引：[规范/规范索引.md](规范/规范索引.md)
 - 决策清单：[docs/decision-list.md](docs/decision-list.md)
 - 里程碑 Issue：[M1](docs/milestone-1-issues.md)、[M2](docs/milestone-2-issues.md)、[M3](docs/milestone-3-issues.md)、[M4](docs/milestone-4-issues.md)、[M5](docs/milestone-5-issues.md)、[M6](docs/milestone-6-issues.md)

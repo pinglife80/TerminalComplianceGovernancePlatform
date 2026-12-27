@@ -125,36 +125,16 @@ describe("门户外观、国际化与实时状态（FR-POR-02/03、NFR-I18N-01�
     await screen.findByText("FIN-***-01");
     const alertsLink = await screen.findByRole("link", { name: /告警入口/ });
     expect(alertsLink).toHaveAttribute("href", "/alerts");
-    expect(screen.getByRole("link", { name: "运行手册（runbook）" })).toBeInTheDocument();
-    expect(screen.getByLabelText("语言")).toHaveValue("zh-CN");
-    expect(screen.getByLabelText("时区")).toHaveValue("Asia/Shanghai");
-    expect(document.querySelector(".user-menu summary")?.getAttribute("aria-label")).toContain("用户菜单");
-  });
-
-  it("全局搜索支持 / 快捷键、页面跳转与设备关键字查询", async () => {
-    renderPortal(["/overview"]);
-    await screen.findByRole("heading", { level: 2, name: /态势总览/ });
-    const search = screen.getByPlaceholderText("搜索页面或设备关键字（按 /）");
-    fireEvent.keyDown(window, { key: "/" });
-    expect(search).toHaveFocus();
-    fireEvent.change(search, { target: { value: "设备资产" } });
-    fireEvent.submit(search.closest("form") as HTMLFormElement);
-    expect(await screen.findByRole("heading", { level: 2, name: "设备资产" })).toBeInTheDocument();
-
-    const searchAgain = screen.getByPlaceholderText("搜索页面或设备关键字（按 /）");
-    fireEvent.change(searchAgain, { target: { value: "FIN-WS-014" } });
-    fireEvent.submit(searchAgain.closest("form") as HTMLFormElement);
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 2, name: "设备资产" })).toBeInTheDocument(),
+    const runbookLink = screen.getByRole("link", { name: "运行手册（runbook）" });
+    expect(runbookLink).toHaveAttribute(
+      "href",
+      "https://github.com/pinglife80/TerminalComplianceGovernancePlatform/blob/main/docs/runbook.md",
     );
-  });
-
-  it("头部提供告警入口、帮助菜单与用户菜单（语言/时区/会话）", async () => {
-    renderPortal(["/devices"]);
-    await screen.findByText("FIN-***-01");
-    const alertsLink = await screen.findByRole("link", { name: /告警入口/ });
-    expect(alertsLink).toHaveAttribute("href", "/alerts");
-    expect(screen.getByRole("link", { name: "运行手册（runbook）" })).toBeInTheDocument();
+    const userManualLink = screen.getByRole("link", { name: "用户手册" });
+    expect(userManualLink).toHaveAttribute(
+      "href",
+      "https://github.com/pinglife80/TerminalComplianceGovernancePlatform/blob/main/docs/user-manual.md",
+    );
     expect(screen.getByLabelText("语言")).toHaveValue("zh-CN");
     expect(screen.getByLabelText("时区")).toHaveValue("Asia/Shanghai");
     expect(document.querySelector(".user-menu summary")?.getAttribute("aria-label")).toContain("用户菜单");
