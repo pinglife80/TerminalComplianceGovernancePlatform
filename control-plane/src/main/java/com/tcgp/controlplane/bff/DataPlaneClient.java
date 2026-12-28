@@ -1049,6 +1049,64 @@ public class DataPlaneClient {
                 null);
     }
 
+    public Map<String, Object> listDeadLetters(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            int limit,
+            int offset,
+            String sourceId,
+            String replayState) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> {
+                    builder.path("/api/v1/ingest/dead-letters")
+                            .queryParam("limit", limit)
+                            .queryParam("offset", offset);
+                    queryParam(builder, "sourceId", sourceId);
+                    queryParam(builder, "replayState", replayState);
+                    return builder.build();
+                })
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> getDeadLetter(
+            TenantContext context, UUID tenantId, UUID regionId, String eventId) {
+        return execute(() -> clientFor(regionId).get()
+                .uri(builder -> builder
+                        .path("/api/v1/ingest/dead-letters/{eventId}")
+                        .build(eventId))
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    public Map<String, Object> replayDeadLetter(
+            TenantContext context, UUID tenantId, UUID regionId, String eventId) {
+        return postMap(
+                "/api/v1/ingest/dead-letters/{eventId}:replay",
+                List.of(eventId),
+                context,
+                tenantId,
+                regionId,
+                null);
+    }
+
+    public Map<String, Object> extractRuleSamples(
+            TenantContext context,
+            UUID tenantId,
+            UUID regionId,
+            Map<String, Object> body) {
+        return execute(() -> clientFor(regionId).post()
+                .uri("/api/v1/rule-samples:extract")
+                .headers(headers -> applyContext(headers, context, tenantId, regionId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
     public DataPlanePage<RegionAuditRecord> listAuditRecords(
             TenantContext context,
             UUID tenantId,
