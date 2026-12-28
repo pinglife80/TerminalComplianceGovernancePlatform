@@ -15,6 +15,25 @@ public interface IdempotencyStore {
 
     void delete(Key key);
 
+    /**
+     * 尝试获取同一幂等键的首次执行短租约，实现跨副本并发互斥（G2-25）。
+     * 默认实现允许执行，便于内存/测试实现保持既有语义。
+     */
+    default ClaimOutcome claim(Key key, String fingerprint, Instant now, Instant leaseUntil) {
+        return ClaimOutcome.ACQUIRED;
+    }
+
+    /** 释放本次请求持有的 claim；仅释放同指纹的 claim，避免误删其他副本的新租约。 */
+    default void release(Key key, String fingerprint) {
+        // 默认无跨副本租约。
+    }
+
+    enum ClaimOutcome {
+        ACQUIRED,
+        BUSY,
+        CONFLICT
+    }
+
     record Key(
             String tenantId,
             String regionId,

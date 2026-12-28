@@ -91,6 +91,43 @@ class PostgresIdempotencyStoreIntegrationTest {
         assertThat(store.find(key)).isEmpty();
     }
 
+    @Test
+    void claimMutuallyExcludesAcrossInstancesAndReclaimsExpiredLease() {
+        // ADR-0016 第 10 项 / Issue #393：跨副本幂等首次执行 claim 互斥与过期租约回收。
+        PostgresIdempotencyStore first = newStore();
+        PostgresIdempotencyStore second = newStore();
+        IdempotencyStore.Key key = new IdempotencyStore.Key(
+                TENANT_A.toString(),
+                REGION_A.toString(),
+                "operator-2",
+                "POST",
+                "/api/v1/rules",
+                "idem-claim-1");
+        Instant now = Instant.parse("2026-12-26T12:00:00Z");
+
+        assertThat(first.claim(key, "fp-a", now, now.plusSeconds(30)))
+                .isEqualTo(IdempotencyStore.ClaimOutcome.ACQUIRED);
+        assertThat(second.claim(key, "fp-a", now, now.plusSeconds(30)))
+                .isEqualTo(IdempotencyStore.ClaimOutcome.BUSY);
+        assertThat(second.claim(key, "fp-b", now, now.plusSeconds(30)))
+                .isEqualTo(IdempotencyStore.ClaimOutcome.CONFLICT);
+
+        // 租约过期后可被其他副本回收并更新指纹。
+        assertThat(second.claim(key, "fp-b", now.plusSeconds(31), now.plusSeconds(60)))
+                .isEqualTo(IdempotencyStore.ClaimOutcome.ACQUIRED);
+        // 旧副本按旧指纹释放不得误删新租约。
+        first.release(key, "fp-a");
+        assertThat(second.claim(key, "fp-b", now.plusSeconds(32), now.plusSeconds(60)))
+                .isEqualTo(IdempotencyStore.ClaimOutcome.BUSY);
+        second.release(key, "fp-b");
+        assertThat(first.claim(key, "fp-b", now.plusSeconds(33), now.plusSeconds(60)))
+                .isEqualTo(IdempotencyStore.ClaimOutcome.ACQUIRED);
+        first.release(key, "fp-b");
+        assertThat(second.claim(key, "fp-b", now.plusSeconds(34), now.plusSeconds(60)))
+                .isEqualTo(IdempotencyStore.ClaimOutcome.ACQUIRED);
+        second.release(key, "fp-b");
+    }
+
     private static PostgresIdempotencyStore newStore() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         PlatformTransactionManager manager = new DataSourceTransactionManager(dataSource);
