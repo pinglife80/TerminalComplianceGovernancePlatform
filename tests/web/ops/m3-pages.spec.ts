@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { CSRF_TOKEN, openMockedPage, REGION_ID } from "../fixtures";
+import { CSRF_TOKEN, DEVICE_ID_HASH, openMockedPage, REGION_ID } from "../fixtures";
 
 const OTHER_REGION_ID = "33333333-3333-4333-8333-333333333333";
 
@@ -10,6 +10,7 @@ const { default: AxeBuilder } = frontendRequire("@axe-core/playwright") as typeo
 
 interface CapturedRequest {
   path: string;
+  query: string;
   method: string;
   headers: Record<string, string>;
   body?: unknown;
@@ -33,6 +34,7 @@ function trackApiRequests(page: Page): CapturedRequest[] {
     }
     captured.push({
       path: url.pathname,
+      query: url.search,
       method: request.method(),
       headers: request.headers(),
       body,
@@ -645,6 +647,94 @@ test.describe("M3-12 治理运营页面", () => {
       decision: "CONFIRMED",
       note: "确认归属新设备",
     });
+  });
+
+  test("@states @security 数据源死信队列支持筛选、幂等重放与展开态无障碍", async ({ page }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/datasources", {
+      authMode: "oidc",
+      oidcRoles: ["OPERATOR"],
+    });
+
+    await expect(page.getByRole("heading", { name: "数据源与采集任务", exact: true })).toBeVisible();
+    await expect(page.getByRole("table", { name: "数据源列表", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "加载死信队列", exact: true }).click();
+    await expect(page.getByRole("table", { name: "死信列表", exact: true })).toBeVisible();
+    await expect(page.getByText("evt-dlq-e2e-001", { exact: true })).toBeVisible();
+
+    const initialList = captured.filter((item) => item.path === "/api/v1/ingest/dead-letters");
+    expect(initialList.at(-1)?.query).toContain("limit=20");
+    expect(initialList.at(-1)?.query).toContain("offset=0");
+
+    await page.getByLabel("死信来源 ID", { exact: true }).fill("src-http-1");
+    await page.getByRole("button", { name: "查询", exact: true }).click();
+    await expect
+      .poll(() =>
+        captured.some(
+          (item) =>
+            item.path === "/api/v1/ingest/dead-letters" &&
+            item.query.includes("sourceId=src-http-1"),
+        ),
+      )
+      .toBe(true);
+    await expect(page.getByRole("table", { name: "死信列表", exact: true })).toBeVisible();
+
+    const dlqCard = page.locator(".ant-card", { hasText: "死信队列（DLQ）" });
+    await dlqCard.getByRole("button", { name: /^重\s*放$/ }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("button", { name: "确认重放", exact: true }).click();
+    await expect(page.getByText(/死信重放成功：evt-dlq-e2e-001/)).toBeVisible();
+
+    const replayRequest = captured.find(
+      (item) =>
+        item.method === "POST" &&
+        item.path === "/api/v1/ingest/dead-letters/evt-dlq-e2e-001:replay",
+    );
+    expect(replayRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(replayRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(replayRequest?.headers["x-roles"]).toBeUndefined();
+
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
+  test("@states @security 规则治理样本抽取展示脱敏结果并携带幂等键", async ({ page }) => {
+    const captured = trackApiRequests(page);
+    await openMockedPage(page, "/rules", { authMode: "oidc", oidcRoles: ["ADMIN"] });
+
+    await expect(page.getByRole("heading", { name: "规则治理", exact: true })).toBeVisible();
+    await expect(page.getByText("发布记录（含待审批）", { exact: true })).toBeVisible();
+    await page.getByLabel("抽取样本规则 ID", { exact: true }).fill("R-USB-001");
+    await page.getByRole("button", { name: "抽取样本", exact: true }).click();
+    await expect(page.getByRole("table", { name: "规则样本抽取结果", exact: true })).toBeVisible();
+    await expect(page.getByText("res-sample-e2e-001", { exact: true })).toBeVisible();
+    await expect(page.getByText("device.type=storage", { exact: true })).toBeVisible();
+    await expect(page.getByText(DEVICE_ID_HASH, { exact: true })).toHaveCount(0);
+
+    const extractRequest = captured.find(
+      (item) => item.path === "/api/v1/rule-samples:extract" && item.method === "POST",
+    );
+    expect(extractRequest?.headers["idempotency-key"]).toBeTruthy();
+    expect(extractRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
+    expect(extractRequest?.headers["x-roles"]).toBeUndefined();
+    expect(extractRequest?.body).toMatchObject({ ruleId: "R-USB-001", limit: 100 });
+
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
+  test("@states @security 观察员在规则页样本抽取为只读禁用", async ({ page }) => {
+    await openMockedPage(page, "/rules", { authMode: "oidc", oidcRoles: ["VIEWER"] });
+
+    await expect(page.getByText("发布记录（含待审批）", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("当前角色只读：仅可查看规则与样本抽取结果，不可执行抽取。", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "抽取样本", exact: true })).toBeDisabled();
   });
 });
 
