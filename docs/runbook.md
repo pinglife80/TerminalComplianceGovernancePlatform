@@ -1086,7 +1086,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
   - **HMAC 盐轮换双写与索引重建（M2-02）**：`DeriveHMACSaltVersion` 支持按 KMS 密钥版本派生旧盐（fake KMS `RotateHMACKey` / Vault Transit `hmac` 的 `key_version`），`KMSHMACSaltSource` 按 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 提供上一代盐；启动时同时预取新旧盐并校验不同，失败或相同均 fail-closed。V11 迁移仅新增过渡列（`device.*_hmac_previous`、`device_identity_history.value_hmac_previous`、`event_record/compliance_result/action.device_id_hash_previous`），写入路径双写、查询路径双读，不改变既有列与 `command_id`；`dataplane rebuild-hmac [--batch-size N] [--pause D] [--dry-run]` 分批解密 L3 密文重算新索引，逐行校验旧索引与上一代盐一致后回填，按主键游标可重入；无法映射的行计数 >0 时非零退出，必须保留上一代配置排查，不得关闭窗口。盐仍仅在进程内存使用，过渡列仅存 32 字节 HMAC 值。**contract 清理（G2-15）**：待官方双写窗口结束并确认所有区域 `unmapped=0` 后，按 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 计划由人工受控发布删除过渡列/索引，不属于自动 Flyway 迁移；清理前须评估旧版本应用回滚窗口并更新 schema 断言与契约（见 `data-plane/migrations-contract/README.md`）。
   - 依赖故障、鉴权失败、5xx、超时与响应异常返回可识别的 `l3.ErrKMSUnavailable` 并 fail-closed，禁止回落 fake KMS；错误与日志不包含令牌、KEK、租户主密钥、盐或明文。
   - 本地契约测试（`data-plane/internal/l3/vault_test.go`、`salt_test.go` 与 `internal/identity/identity_test.go`）覆盖 HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、未知 key、503/403/取消超时 fail-closed、令牌文件、配置校验，以及 fake/Vault 同租户主密钥盐一致性、租户/区域隔离、盐内存缓存与失败 fail-closed。
-- 采集与规则运行态整改补充：Syslog/HTTP Pull 及内置协议插件支持连接级并发上限（`maxConnections`，默认 1024，超限立即关闭并计数）；数据面检测引擎运行态注入区域名单快照（`lists-detection-catalog` 每 15s 刷新）与进程内按设备历史事件，`time_window.threshold` 支持 count/sum/distinct/rate；`DETECTION_SHADOW_MODE=true` 仅评估落结果/审计不生成处置；内部规则样本抽取端点 `POST /api/v1/rule-samples:extract`（见 `docs/rule-library.md`）。
+- 采集与规则运行态整改补充：Syslog/HTTP Pull 及内置协议插件支持连接级并发上限（`maxConnections`，默认 1024，超限立即关闭并计数）；数据面检测引擎运行态注入区域名单快照（`lists-detection-catalog` 每 15s 刷新）与进程内按设备历史事件，`time_window.threshold` 支持 count/sum/distinct/rate；`DETECTION_SHADOW_MODE=true` 仅评估落结果/审计不生成处置；规则样本抽取与控制面 BFF `POST /api/v1/rule-samples:extract`（`rule:read` 且下游要求 ADMIN/OPERATOR/AUDITOR；写 `rule.sample.extract` 控制面审计，写接口需 `Idempotency-Key`，见 `docs/rule-library.md`）；死信查询/重放控制面 BFF `GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`（`task:read`/`task:write`，写操作需 `Idempotency-Key` 并写 `ingest.dead_letter.replay` 控制面审计，数据面同时写区域审计）。
 - **仍待完成（归 M6 现场或后续 M2-02 切片）**：
   1. **密钥域现场映射**：企业 Vault 命名空间、租户/区域到 keyID 与 `L3_HMAC_TENANT_KEY_ID` 的映射、权限策略与租户主密钥创建/轮换流程现场确认；HMAC 盐轮换双写窗口与 `rebuild-hmac` 索引重建代码路径已实现并经本地契约/集成测试验证（§7.3.2）；过渡列 contract 清理（G2-15）已形成 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 受控计划并归内部持续轨道，企业 Vault 现场轮换演练按 M6 执行。
   2. **远程认证方式**：当前支持短期令牌文件/环境变量；Vault K8s Auth/AppRole 自动换取短期令牌与轮换由目标环境接入时补充（M6）。
@@ -1549,7 +1549,7 @@ curl -fsS "$DATA_URL/api/v1/ingest/stats" | jq .
 ```
 
 - 积压先看消费位点、分区倾斜、下游时延与数据库写入；扩容消费者/限流上游/修复下方；禁止直接重置位点。
-- 死信：先导出/保留死信证据（不回显原始敏感报文），确认原因与影响范围后按内部受控端点（`GET /api/v1/ingest/dead-letters`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`）或运维流程重放；重放保留 `event_id` 幂等并写审计。
+- 死信：先导出/保留死信证据（不回显原始敏感报文），确认原因与影响范围后按控制面 BFF（`GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`，重放需 `task:write` 与 `Idempotency-Key` 并写控制面审计 `ingest.dead_letter.replay` 与区域审计）或运维流程重放；重放保留 `event_id` 幂等。
 - 修复 PostgreSQL/Kafka 后无需重放已发布数据；确认积压消化、处置幂等与审计链有效。
 
 ### 11.5 门户、认证与 OIDC 异常

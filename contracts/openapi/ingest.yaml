@@ -253,6 +253,61 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
+  /api/v1/ingest/dead-letters:
+    get:
+      operationId: listDeadLetters
+      summary: 查询当前区域死信队列（仅元数据，不回显原始样本）
+      tags: [ingest]
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+        - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {name: sourceId, in: query, required: false, schema: {type: string, maxLength: 128}}
+        - {name: replayState, in: query, required: false, schema: {type: string, enum: [PENDING, REPLAYING, REPLAYED, FAILED]}}
+      responses:
+        "200":
+          description: 死信列表（仅元数据，不含原始敏感报文）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeadLetterList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/ingest/dead-letters/{eventId}:
+    get:
+      operationId: getDeadLetter
+      summary: 查询单条死信元数据
+      tags: [ingest]
+      parameters:
+        - {name: eventId, in: path, required: true, schema: {type: string, maxLength: 128}}
+      responses:
+        "200":
+          description: 死信元数据
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeadLetter"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /api/v1/ingest/dead-letters/{eventId}:replay:
+    post:
+      operationId: replayDeadLetter
+      summary: 受控重放死信（保留 event_id 幂等并写审计）
+      tags: [ingest]
+      parameters:
+        - {name: eventId, in: path, required: true, schema: {type: string, maxLength: 128}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: 重放结果并写 ingest.dead_letter.replay 审计（数据面同时写区域审计）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeadLetterReplayResult"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -518,4 +573,39 @@ components:
         page: {type: integer, minimum: 1}
         pageSize: {type: integer, minimum: 1, maximum: 200}
         total: {type: integer, minimum: 0}
+      additionalProperties: false
+    DeadLetter:
+      type: object
+      required: [eventId, sourceId, sourceType, protocol, reason, truncated, failedAt, replayState, replayAttempts]
+      properties:
+        eventId: {type: string, maxLength: 128}
+        sourceId: {type: string, maxLength: 128}
+        sourceType: {type: string, maxLength: 64}
+        protocol: {type: string, maxLength: 64}
+        reason: {type: string, maxLength: 512}
+        truncated: {type: boolean}
+        failedAt: {type: string, format: date-time}
+        replayState: {type: string, enum: [PENDING, REPLAYING, REPLAYED, FAILED]}
+        replayAttempts: {type: integer, minimum: 0}
+        replayedAt: {type: string, format: date-time}
+        lastReplayError: {type: string, maxLength: 512}
+      additionalProperties: false
+    DeadLetterList:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DeadLetter"}
+        count: {type: integer, minimum: 0}
+      additionalProperties: false
+    DeadLetterReplayResult:
+      type: object
+      required: [eventId, replayed, alreadyReplayed, attempts]
+      properties:
+        eventId: {type: string, maxLength: 128}
+        outcome: {type: string, enum: [emitted, dead_lettered, dropped]}
+        replayed: {type: boolean}
+        alreadyReplayed: {type: boolean}
+        attempts: {type: integer, minimum: 0}
       additionalProperties: false

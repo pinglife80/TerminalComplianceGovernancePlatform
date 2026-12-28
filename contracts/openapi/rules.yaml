@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TCGP Rule Governance BFF API
-  version: 1.2.0
+  version: 1.3.0
   x-owner: control-plane
   x-data-scope: tenant-region
 servers:
@@ -185,6 +185,28 @@ paths:
               schema: {type: array, items: {$ref: "#/components/schemas/RuleReleaseDiff"}}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
+  /api/v1/rule-samples:extract:
+    post:
+      operationId: extractRuleSamples
+      summary: 抽取规则影子/误报调优的脱敏检测结果样本（内部受控）
+      tags: [rules]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RuleSampleExtractRequest"}
+      responses:
+        "200":
+          description: 脱敏样本结果并写 rule.sample.extract 审计（不含 L3 明文）
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RuleSampleExtractResponse"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -507,4 +529,48 @@ components:
         canaryPercent: {type: integer, minimum: 1, maximum: 100, nullable: true}
         effectiveFrom: {type: string, format: date-time, nullable: true}
         effectiveUntil: {type: string, format: date-time, nullable: true}
+      additionalProperties: false
+    RuleSampleExtractRequest:
+      type: object
+      required: [ruleId]
+      properties:
+        ruleId: {type: string, minLength: 1, maxLength: 128}
+        verdict: {type: string, enum: [PASS, FAIL, UNKNOWN]}
+        limit: {type: integer, minimum: 1, maximum: 1000, default: 100}
+      additionalProperties: false
+    RuleSample:
+      type: object
+      required:
+        - resultId
+        - ruleId
+        - ruleVersion
+        - verdict
+        - riskLevel
+        - matchedEvidence
+        - deviceIdHash
+        - evaluatedAt
+      properties:
+        resultId: {type: string}
+        eventId: {type: string}
+        ruleId: {type: string}
+        ruleVersion: {type: string}
+        verdict: {type: string, enum: [PASS, FAIL, UNKNOWN]}
+        riskLevel: {type: string}
+        matchedEvidence:
+          type: array
+          items: {type: string}
+        deviceIdHash: {type: string}
+        evaluatedAt: {type: string, format: date-time}
+      additionalProperties: false
+    RuleSampleExtractResponse:
+      type: object
+      required: [items, ruleId, limit, returned]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/RuleSample"}
+        ruleId: {type: string}
+        verdict: {type: string, enum: [PASS, FAIL, UNKNOWN]}
+        limit: {type: integer, minimum: 1, maximum: 1000}
+        returned: {type: integer, minimum: 0}
       additionalProperties: false

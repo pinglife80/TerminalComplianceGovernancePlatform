@@ -239,6 +239,48 @@ public class IngestController {
         return ResponseEntity.ok(outcome);
     }
 
+    @GetMapping("/api/v1/ingest/dead-letters")
+    public ResponseEntity<Map<String, Object>> listDeadLetters(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int offset,
+            @RequestParam(required = false) String sourceId,
+            @RequestParam(required = false) String replayState) {
+        authorizationService.require(
+                context, Permission.TASK_READ, context.tenantId(), context.regionId());
+        return ResponseEntity.ok(dataPlaneClient.listDeadLetters(
+                context, context.tenantId(), context.regionId(),
+                limit, offset, sourceId, replayState));
+    }
+
+    @GetMapping("/api/v1/ingest/dead-letters/{eventId}")
+    public ResponseEntity<Map<String, Object>> getDeadLetter(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @PathVariable String eventId) {
+        authorizationService.require(
+                context, Permission.TASK_READ, context.tenantId(), context.regionId());
+        String id = normalized(eventId, "eventId");
+        return ResponseEntity.ok(dataPlaneClient.getDeadLetter(
+                context, context.tenantId(), context.regionId(), id));
+    }
+
+    @PostMapping("/api/v1/ingest/dead-letters/{eventId}:replay")
+    public ResponseEntity<Map<String, Object>> replayDeadLetter(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @PathVariable String eventId) {
+        authorizationService.require(
+                context, Permission.TASK_WRITE, context.tenantId(), context.regionId());
+        String id = normalized(eventId, "eventId");
+        Map<String, Object> outcome = dataPlaneClient.replayDeadLetter(
+                context, context.tenantId(), context.regionId(), id);
+        audit(context, "ingest.dead_letter.replay", "dead-letter:" + id,
+                "outcome=" + text(outcome.get("outcome"))
+                        + ";replayed=" + text(outcome.get("replayed"))
+                        + ";alreadyReplayed=" + text(outcome.get("alreadyReplayed"))
+                        + ";attempts=" + text(outcome.get("attempts")));
+        return ResponseEntity.ok(outcome);
+    }
+
     private static void requireBody(Map<String, Object> body) {
         if (body == null || body.isEmpty()) {
             throw new IllegalArgumentException("请求正文不能为空");
