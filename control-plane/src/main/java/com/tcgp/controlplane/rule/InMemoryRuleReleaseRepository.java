@@ -1,5 +1,6 @@
 package com.tcgp.controlplane.rule;
 
+import com.tcgp.controlplane.rule.RuleReleaseService.ApprovalRecord;
 import com.tcgp.controlplane.rule.RuleReleaseService.RegionActualState;
 import com.tcgp.controlplane.rule.RuleReleaseService.RuleRelease;
 import java.time.Instant;
@@ -24,6 +25,7 @@ public class InMemoryRuleReleaseRepository implements RuleReleaseRepository {
     private final Map<String, MutableRegionState> regionStates = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> sequences = new ConcurrentHashMap<>();
     private final Map<String, StoredIdempotency> idempotencyRecords = new ConcurrentHashMap<>();
+    private final Map<String, List<ApprovalRecord>> approvalRecords = new ConcurrentHashMap<>();
 
     @Override
     public void scope(UUID tenantId, UUID regionId) {
@@ -113,6 +115,29 @@ public class InMemoryRuleReleaseRepository implements RuleReleaseRepository {
         if (state != null && state.desired.releaseId().equals(original.releaseId())) {
             state.desired = copy(updated);
         }
+    }
+
+    @Override
+    public void insertApproval(ApprovalRecord approval) {
+        approvalRecords
+                .computeIfAbsent(
+                        approvalKey(
+                                approval.tenantId(), approval.regionId(), approval.releaseId()),
+                        ignored -> new ArrayList<>())
+                .add(approval);
+    }
+
+    @Override
+    public List<ApprovalRecord> approvals(UUID tenantId, UUID regionId, UUID releaseId) {
+        List<ApprovalRecord> records =
+                approvalRecords.getOrDefault(approvalKey(tenantId, regionId, releaseId), List.of());
+        return records.stream()
+                .sorted(Comparator.comparing(ApprovalRecord::decidedAt).reversed())
+                .toList();
+    }
+
+    private static String approvalKey(UUID tenantId, UUID regionId, UUID releaseId) {
+        return tenantId + "|" + regionId + "|" + releaseId;
     }
 
     @Override

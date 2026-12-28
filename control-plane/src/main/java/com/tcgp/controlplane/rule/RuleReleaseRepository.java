@@ -1,5 +1,6 @@
 package com.tcgp.controlplane.rule;
 
+import com.tcgp.controlplane.rule.RuleReleaseService.ApprovalRecord;
 import com.tcgp.controlplane.rule.RuleReleaseService.RegionActualState;
 import com.tcgp.controlplane.rule.RuleReleaseService.RuleRelease;
 import java.time.Instant;
@@ -30,6 +31,10 @@ public interface RuleReleaseRepository {
     void insert(RuleRelease release);
 
     void update(RuleRelease original, RuleRelease updated);
+
+    void insertApproval(ApprovalRecord approval);
+
+    List<ApprovalRecord> approvals(UUID tenantId, UUID regionId, UUID releaseId);
 
     long nextDesiredVersion(UUID tenantId, UUID regionId);
 

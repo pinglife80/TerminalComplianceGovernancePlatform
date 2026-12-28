@@ -113,7 +113,7 @@ echo "PASS 控制面/数据面启动完成"
 echo "==> 1. 迁移正向、重复执行与不可逆声明"
 bash scripts/release/test-migrations.sh | tee "${ARTIFACT_DIR}/migrations-${RUN_ID}.log"
 CONTROL_MIGRATIONS="$(psql_control "SELECT count(*) FROM flyway_schema_history WHERE success;")"
-[[ "${CONTROL_MIGRATIONS}" == "25" ]] || { echo "FAIL 控制面成功迁移数=${CONTROL_MIGRATIONS}，预期 25" >&2; exit 1; }
+[[ "${CONTROL_MIGRATIONS}" == "26" ]] || { echo "FAIL 控制面成功迁移数=${CONTROL_MIGRATIONS}，预期 26" >&2; exit 1; }
 REGION_MIGRATIONS="$(psql_region "SELECT count(*) FROM flyway_schema_history WHERE success;")"
 [[ "${REGION_MIGRATIONS}" == "38" ]] || { echo "FAIL 区域成功迁移数=${REGION_MIGRATIONS}，预期 38" >&2; exit 1; }
 echo "PASS 真实栈空库迁移：控制面=${CONTROL_MIGRATIONS} 区域=${REGION_MIGRATIONS}"
@@ -123,7 +123,7 @@ wait_http "${CONTROL_BASE}/api/v1/health" "控制面重启后"
 "${compose[@]}" run --rm --no-deps migrate >/dev/null
 CONTROL_MIGRATIONS_AFTER="$(psql_control "SELECT count(*) FROM flyway_schema_history WHERE success;")"
 REGION_MIGRATIONS_AFTER="$(psql_region "SELECT count(*) FROM flyway_schema_history WHERE success;")"
-[[ "${CONTROL_MIGRATIONS_AFTER}" == "25" && "${REGION_MIGRATIONS_AFTER}" == "38" ]] || {
+[[ "${CONTROL_MIGRATIONS_AFTER}" == "26" && "${REGION_MIGRATIONS_AFTER}" == "38" ]] || {
   echo "FAIL 重复迁移后数量变化: control=${CONTROL_MIGRATIONS_AFTER} region=${REGION_MIGRATIONS_AFTER}" >&2
   exit 1
 }

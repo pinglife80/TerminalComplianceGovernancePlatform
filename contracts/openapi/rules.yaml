@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TCGP Rule Governance BFF API
-  version: 1.4.0
+  version: 1.5.0
   x-owner: control-plane
   x-data-scope: tenant-region
 servers:
@@ -161,6 +161,28 @@ paths:
               schema: {type: array, items: {$ref: "#/components/schemas/RuleRelease"}}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
+  /api/v1/rules:releases/{releaseId}/approvals:
+    get:
+      operationId: listRuleReleaseApprovals
+      tags: [rules]
+      summary: 查询规则发布审批记录
+      description: 返回指定发布记录的独立审批记录（决定、审批人、外部审批单号与意见），按决定时间倒序。
+      parameters:
+        - name: releaseId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: 审批记录列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/RuleReleaseApproval"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /api/v1/rules:desired-state:
     get:
       operationId: getRuleDesiredState
@@ -378,7 +400,7 @@ components:
       required: [rule]
       properties:
         rule: {$ref: "#/components/schemas/RuleDocument"}
-        approvalId: {type: string}
+        approvalId: {type: string, maxLength: 256}
         samples:
           type: array
           items:
@@ -394,6 +416,22 @@ components:
       required: [releaseId]
       properties:
         releaseId: {type: string, format: uuid}
+        comment: {type: string, maxLength: 500, nullable: true, description: 审批意见（可选，写入独立审批记录）}
+      additionalProperties: false
+    RuleReleaseApproval:
+      type: object
+      required: [approvalRecordId, tenantId, regionId, releaseId, ruleId, decision, approver, decidedAt]
+      properties:
+        approvalRecordId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        regionId: {type: string, format: uuid}
+        releaseId: {type: string, format: uuid}
+        ruleId: {type: string}
+        decision: {type: string, enum: [APPROVED, REJECTED]}
+        approver: {type: string}
+        approvalId: {type: string, maxLength: 256, nullable: true}
+        comment: {type: string, maxLength: 500, nullable: true}
+        decidedAt: {type: string, format: date-time}
       additionalProperties: false
     AckRequest:
       type: object

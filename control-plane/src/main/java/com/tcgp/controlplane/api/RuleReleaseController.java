@@ -22,6 +22,7 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -122,6 +123,19 @@ public class RuleReleaseController {
                 context, Permission.RULE_WRITE, context.tenantId(), context.regionId());
         try {
             return ResponseEntity.ok(releaseService.rollback(context, request, idempotencyKey));
+        } catch (RuleValidationException ex) {
+            return unprocessable(ex, context.requestId());
+        }
+    }
+
+    @GetMapping("/api/v1/rules:releases/{releaseId}/approvals")
+    public ResponseEntity<?> approvals(
+            @RequestAttribute(TenantContext.ATTRIBUTE) TenantContext context,
+            @PathVariable UUID releaseId) {
+        authorizationService.require(
+                context, Permission.RULE_READ, context.tenantId(), context.regionId());
+        try {
+            return ResponseEntity.ok(releaseService.approvals(context, releaseId));
         } catch (RuleValidationException ex) {
             return unprocessable(ex, context.requestId());
         }

@@ -1,5 +1,6 @@
 package com.tcgp.controlplane.rule;
 
+import com.tcgp.controlplane.rule.RuleReleaseService.ApprovalRecord;
 import com.tcgp.controlplane.rule.RuleReleaseService.RegionActualState;
 import com.tcgp.controlplane.rule.RuleReleaseService.RuleRelease;
 import java.sql.ResultSet;
@@ -219,6 +220,56 @@ public class PostgresRuleReleaseRepository implements RuleReleaseRepository {
         if (changed != 1) {
             throw new RuleConflictException("发布记录已被其他实例更新，请刷新后重试");
         }
+    }
+
+    @Override
+    public void insertApproval(ApprovalRecord approval) {
+        jdbc.sql("""
+                        INSERT INTO rule_release_approval (
+                            id, tenant_id, region_id, release_id, rule_id, decision,
+                            approver, approval_id, comment, decided_at)
+                        VALUES (
+                            :id, :tenantId, :regionId, :releaseId, :ruleId, :decision,
+                            :approver, :approvalId, :comment, :decidedAt)
+                        """)
+                .param("id", approval.approvalRecordId())
+                .param("tenantId", approval.tenantId())
+                .param("regionId", approval.regionId())
+                .param("releaseId", approval.releaseId())
+                .param("ruleId", approval.ruleId())
+                .param("decision", approval.decision())
+                .param("approver", approval.approver())
+                .param("approvalId", approval.approvalId())
+                .param("comment", approval.comment())
+                .param("decidedAt", Timestamp.from(approval.decidedAt()))
+                .update();
+    }
+
+    @Override
+    public List<ApprovalRecord> approvals(UUID tenantId, UUID regionId, UUID releaseId) {
+        return jdbc.sql("""
+                        SELECT id, tenant_id, region_id, release_id, rule_id, decision,
+                               approver, approval_id, comment, decided_at
+                        FROM rule_release_approval
+                        WHERE tenant_id = :tenantId AND region_id = :regionId
+                          AND release_id = :releaseId
+                        ORDER BY decided_at DESC, id DESC
+                        """)
+                .param("tenantId", tenantId)
+                .param("regionId", regionId)
+                .param("releaseId", releaseId)
+                .query((rs, rowNum) -> new ApprovalRecord(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getObject("region_id", UUID.class),
+                        rs.getObject("release_id", UUID.class),
+                        rs.getString("rule_id"),
+                        rs.getString("decision"),
+                        rs.getString("approver"),
+                        rs.getString("approval_id"),
+                        rs.getString("comment"),
+                        rs.getTimestamp("decided_at").toInstant()))
+                .list();
     }
 
     @Override
