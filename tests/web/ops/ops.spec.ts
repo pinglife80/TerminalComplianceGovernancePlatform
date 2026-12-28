@@ -19,8 +19,11 @@ test("@states @security OIDC 审批交互携带 CSRF 且不发送伪造身份头
   await expect(page.getByRole("heading", { name: "处置状态", exact: true })).toBeVisible();
   await expect(page.locator("#tenant-switch")).toHaveCount(0);
   await expect(page.locator("#role-switch")).toHaveCount(0);
+  await page.locator(".user-menu summary").click();
   await expect(page.getByText("角色：区域运营", { exact: true })).toBeVisible();
   await expect(page.getByText("MFA 已验证", { exact: true })).toBeVisible();
+  await expect(page.locator(".menu-session-hint")).toContainText("当前身份由服务端 OIDC 会话派生");
+  await page.keyboard.press("Escape");
 
   const regionValues = await page
     .locator("#region-switch option")
@@ -129,8 +132,10 @@ test("@states @security OIDC VIEWER 角色只读且 L3 明文保持脱敏", asyn
     oidcRoles: ["VIEWER"],
   });
 
-  await expect(page.getByText("角色：只读观察员", { exact: true })).toBeVisible();
   await expect(page.locator("#role-switch")).toHaveCount(0);
+  await page.locator(".user-menu summary").click();
+  await expect(page.getByText("角色：只读观察员", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByText("FIN-***-01", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "查看明文", exact: true }).first()).toBeDisabled();
 
