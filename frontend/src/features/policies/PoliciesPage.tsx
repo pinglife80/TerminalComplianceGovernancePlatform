@@ -47,6 +47,7 @@ import { DataTable, type DataTableColumn } from "../../shared/components/DataTab
 import { useUnsavedChanges } from "../../shared/hooks/useUnsavedChanges";
 import { useUrlQueryState } from "../../shared/hooks/useUrlQueryState";
 import { FilterSelect } from "../../shared/components/FilterSelect";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -780,20 +781,15 @@ export default function PoliciesPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("策略边界与冲突语义")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>
-              {tr("策略增删改与绑定写入控制面审计（policy.create / policy.update / policy.binding.add）， 并以期望状态下发至区域数据面热生效；数据面只消费当前租户/区域的 ACTIVE 策略，按设备组与生效窗口匹配。")}</span>
-            <span>
-              {tr("冲突裁决：优先级数值小者优先；同优先级拒绝（非 ALLOW）优先于放行（ALLOW）；再按最后修改时间新者优先。 INHERIT 继承规则动作，ALLOW 不生成处置动作，其余动作覆盖规则动作与审批要求。")}</span>
-            <Link to="/audit?action=policy.create">{tr("在审计查询中查看 policy.* 记录")}</Link>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("策略边界与冲突语义")}>
+        <Space orientation="vertical" size={2}>
+          <span>
+            {tr("策略增删改与绑定写入控制面审计（policy.create / policy.update / policy.binding.add）， 并以期望状态下发至区域数据面热生效；数据面只消费当前租户/区域的 ACTIVE 策略，按设备组与生效窗口匹配。")}</span>
+          <span>
+            {tr("冲突裁决：优先级数值小者优先；同优先级拒绝（非 ALLOW）优先于放行（ALLOW）；再按最后修改时间新者优先。 INHERIT 继承规则动作，ALLOW 不生成处置动作，其余动作覆盖规则动作与审批要求。")}</span>
+          <Link to="/audit?action=policy.create">{tr("在审计查询中查看 policy.* 记录")}</Link>
+        </Space>
+      </InfoNotice>
 
       {!canWrite && canRead ? (
         <Alert
@@ -890,7 +886,7 @@ export default function PoliciesPage() {
           }
         >
           <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
-            <Descriptions size="small" column={3} bordered>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} bordered>
               <Descriptions.Item label={tr("策略 ID")}>
                 <Typography.Text code>{selectedPolicy.policyId}</Typography.Text>
               </Descriptions.Item>

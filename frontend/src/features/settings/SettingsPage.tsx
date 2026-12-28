@@ -360,7 +360,7 @@ export default function SettingsPage() {
                   description={tr("管理员可初始化租户并提交区域时区、数据留存与跨境策略；保存后版本号递增并写入 tenant.create / region.update 审计。")}
                 />
               ) : null}
-              <Descriptions title={tr("当前租户")} size="small" column={2} bordered>
+              <Descriptions title={tr("当前租户")} size="small" column={{ xs: 1, sm: 2 }} bordered>
                 <Descriptions.Item label={tr("租户名称")}>{tenantView.name}</Descriptions.Item>
                 <Descriptions.Item label={tr("租户 ID")}>{tenantView.tenantId}</Descriptions.Item>
                 <Descriptions.Item label={tr("状态")}>

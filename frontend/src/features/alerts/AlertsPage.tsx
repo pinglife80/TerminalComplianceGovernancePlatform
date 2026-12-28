@@ -1054,7 +1054,7 @@ export default function AlertsPage() {
               />
             ) : null}
 
-            <Descriptions size="small" column={2} bordered>
+            <Descriptions size="small" column={{ xs: 1, sm: 1, md: 2 }} bordered>
               <Descriptions.Item label={tr("级别")}>
                 <Tag color={ALERT_LEVEL_COLORS[selectedAlert.level]}>
                   {ALERT_LEVEL_LABELS[selectedAlert.level]}

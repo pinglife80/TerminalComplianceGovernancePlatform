@@ -55,6 +55,12 @@ export function SavedViewBar({ pageKey }: SavedViewBarProps) {
   const [views, setViews] = useState<SavedView[]>(() => readViews(pageKey));
   const [name, setName] = useState("");
   const [selected, setSelected] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return true;
+    }
+    return !window.matchMedia("(max-width: 720px)").matches;
+  });
 
   const saveView = () => {
     const trimmed = name.trim();
@@ -90,43 +96,49 @@ export function SavedViewBar({ pageKey }: SavedViewBarProps) {
   };
 
   return (
-    <Space wrap size={8} className="saved-view-bar">
-      <Typography.Text type="secondary">{tr("已保存视图")}</Typography.Text>
-      <select
-        aria-label={tr("选择已保存视图")}
-        name="savedView"
-        value={selected}
-        onChange={(event) => setSelected(event.target.value)}
-        style={{ height: 30, minWidth: 140 }}
-      >
-        <option value="">{tr("选择视图")}</option>
-        {views.map((view) => (
-          <option key={view.name} value={view.name}>
-            {view.name}
-          </option>
-        ))}
-      </select>
-      <Button size="small" disabled={!selected} onClick={applyView}>
-        {tr("应用视图")}
-      </Button>
-      <Button size="small" danger disabled={!selected} onClick={removeView}>
-        {tr("删除视图")}
-      </Button>
-      <Input
-        size="small"
-        name="savedViewName"
-        aria-label={tr("视图名称")}
-        placeholder={tr("输入视图名称")}
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        onPressEnter={saveView}
-        style={{ width: 150 }}
-        maxLength={40}
-        autoComplete="off"
-      />
-      <Button size="small" disabled={!name.trim()} onClick={saveView}>
-        {tr("保存当前视图")}
-      </Button>
-    </Space>
+    <details
+      className="saved-view-details"
+      open={detailsOpen}
+      onToggle={(event) => setDetailsOpen((event.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="saved-view-toggle">{tr("已保存视图")}</summary>
+      <Space wrap size={8} className="saved-view-bar">
+        <Typography.Text type="secondary">{tr("已保存视图")}</Typography.Text>
+        <select
+          aria-label={tr("选择已保存视图")}
+          name="savedView"
+          value={selected}
+          onChange={(event) => setSelected(event.target.value)}
+          style={{ height: 32, minWidth: 140 }}
+        >
+          <option value="">{tr("选择视图")}</option>
+          {views.map((view) => (
+            <option key={view.name} value={view.name}>
+              {view.name}
+            </option>
+          ))}
+        </select>
+        <Button disabled={!selected} onClick={applyView}>
+          {tr("应用视图")}
+        </Button>
+        <Button danger disabled={!selected} onClick={removeView}>
+          {tr("删除视图")}
+        </Button>
+        <Input
+          name="savedViewName"
+          aria-label={tr("视图名称")}
+          placeholder={tr("输入视图名称")}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onPressEnter={saveView}
+          style={{ width: 150 }}
+          maxLength={40}
+          autoComplete="off"
+        />
+        <Button disabled={!name.trim()} onClick={saveView}>
+          {tr("保存当前视图")}
+        </Button>
+      </Space>
+    </details>
   );
 }

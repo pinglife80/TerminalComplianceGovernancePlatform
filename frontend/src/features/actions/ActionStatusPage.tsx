@@ -582,7 +582,7 @@ export default function ActionStatusPage() {
               />
             ) : null}
 
-            <Descriptions size="small" column={2} bordered>
+            <Descriptions size="small" column={{ xs: 1, sm: 1, md: 2 }} bordered>
               <Descriptions.Item label={tr("处置状态")}>
                 <Tag color={ACTION_STATE_COLORS[selectedAction.state]}>
                   {ACTION_STATE_LABELS[selectedAction.state]}

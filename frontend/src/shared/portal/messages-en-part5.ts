@@ -416,4 +416,6 @@ export const EN_TEXT_PART_5: Record<string, string> = {
   "列设置": "Column settings",
   "删除视图": "Delete view",
   "运行状态与应急控制入口": "Runtime status and emergency control entry",
+  "展开说明": "Show details",
+  "收起说明": "Hide details",
 };

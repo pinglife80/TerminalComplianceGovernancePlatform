@@ -29,6 +29,7 @@ import {
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -67,7 +68,7 @@ function StatsCard({ title, data }: { title: string; data?: Record<string, unkno
       ) : (
         <Descriptions
           size="small"
-          column={2}
+          column={{ xs: 1, sm: 2 }}
           items={entries.map(([key, value]) => ({
             key,
             label: key,
@@ -250,12 +251,9 @@ export default function RuntimePage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("运行状态与应急控制入口")}
-        description={tr("本页展示数据面 /api/v1/health、ingest、detection、enforcement、metrics 与运行状态；在具备权限时可执行急停、只读模式与区域摘流，demo 环境下提供端到端演示链路。")}
-      />
+      <InfoNotice title={tr("运行状态与应急控制入口")}>
+        {tr("本页展示数据面 /api/v1/health、ingest、detection、enforcement、metrics 与运行状态；在具备权限时可执行急停、只读模式与区域摘流，demo 环境下提供端到端演示链路。")}
+      </InfoNotice>
 
       <AsyncPage
         loading={query.isLoading}
@@ -326,7 +324,7 @@ export default function RuntimePage() {
                 {emergencyStatus?.items.length ? (
                   <Descriptions
                     size="small"
-                    column={2}
+                    column={{ xs: 1, sm: 2 }}
                     items={emergencyStatus.items.map((item) => ({
                       key: item.stopId,
                       label: `${item.scope}${item.deviceGroup ? ` / ${item.deviceGroup}` : ""}（v${item.version}）`,
@@ -518,7 +516,7 @@ export default function RuntimePage() {
                   />
                   <Descriptions
                     size="small"
-                    column={2}
+                    column={{ xs: 1, sm: 2 }}
                     items={[
                       {
                         key: "eventId",

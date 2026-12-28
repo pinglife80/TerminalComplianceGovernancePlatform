@@ -24,6 +24,7 @@ import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import {
   RISK_LEVEL_COLORS,
@@ -316,18 +317,13 @@ export default function FederationPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("查询边界与审计")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>
-              {tr("查询必须限定在当前租户与当前区域上下文；跨区域/跨租户请求会返回 403 AUTHZ_403 并写 DENY 审计， 成功查询写入 federation.query 审计。页面不会请求或展示任何明细字段。")}</span>
-            <Link to="/audit?action=federation.query">{tr("查看 federation.query 审计记录")}</Link>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("查询边界与审计")}>
+        <Space orientation="vertical" size={2}>
+          <span>
+            {tr("查询必须限定在当前租户与当前区域上下文；跨区域/跨租户请求会返回 403 AUTHZ_403 并写 DENY 审计， 成功查询写入 federation.query 审计。页面不会请求或展示任何明细字段。")}</span>
+          <Link to="/audit?action=federation.query">{tr("查看 federation.query 审计记录")}</Link>
+        </Space>
+      </InfoNotice>
 
       <Card size="small" title={tr("查询条件")}>
         <Space orientation="vertical" size="small" style={{ width: "100%" }}>
@@ -523,7 +519,7 @@ export default function FederationPage() {
               }
             />
             <Card size="small" title={tr("聚合总览")}>
-              <Descriptions size="small" column={4} bordered>
+              <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }} bordered>
                 <Descriptions.Item label={tr("总数")}>{report.total}</Descriptions.Item>
                 <Descriptions.Item label={tr("通过（PASS）")}>
                   <Tag color={VERDICT_COLORS.PASS}>PASS</Tag> {report.pass}

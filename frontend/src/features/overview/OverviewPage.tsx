@@ -15,6 +15,7 @@ import {
 } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
 import { useAppearance } from "../../shared/portal/AppearanceContext";
@@ -431,19 +432,14 @@ export default function OverviewPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("数据来源与边界")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>
-              {tr("指标复用控制面 BFF 的报表聚合、区域快照、设备摘要与告警接口，仅展示聚合计数与脱敏摘要，不展示主机名、IP、 MAC 或设备明细；告警流随 SSE 实时事件自动刷新，SSE 不可用时降级轮询。")}</span>
-            <span>
-              {tr("合规趋势按近 7 个 24 小时滚动窗口查询合规报表（写入 report.compliance.query 审计），设备类型分布基于当前区域设备列表最多 200 条画像样本。")}</span>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("数据来源与边界")}>
+        <Space orientation="vertical" size={2}>
+          <span>
+            {tr("指标复用控制面 BFF 的报表聚合、区域快照、设备摘要与告警接口，仅展示聚合计数与脱敏摘要，不展示主机名、IP、 MAC 或设备明细；告警流随 SSE 实时事件自动刷新，SSE 不可用时降级轮询。")}</span>
+          <span>
+            {tr("合规趋势按近 7 个 24 小时滚动窗口查询合规报表（写入 report.compliance.query 审计），设备类型分布基于当前区域设备列表最多 200 条画像样本。")}</span>
+        </Space>
+      </InfoNotice>
 
       <AsyncPage
         loading={canReport && reportQuery.isLoading}

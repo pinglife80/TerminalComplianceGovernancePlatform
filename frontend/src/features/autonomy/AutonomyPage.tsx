@@ -22,6 +22,7 @@ import {
 } from "../../shared/api/errors";
 import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { confirmDanger } from "../../shared/components/DangerConfirm";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
@@ -324,18 +325,13 @@ export default function AutonomyPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("自治对账审计与边界")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>
-              {tr("手动触发对账与冲突人工确认会写入控制面审计 autonomy.reconcile / autonomy.conflict.confirm， 并同步区域审计哈希链；中心不可达时区域继续使用最后已知缓存与本地缓冲事件。")}</span>
-            <Link to="/audit?action=autonomy.reconcile">{tr("查看自治对账审计")}</Link>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("自治对账审计与边界")}>
+        <Space orientation="vertical" size={2}>
+          <span>
+            {tr("手动触发对账与冲突人工确认会写入控制面审计 autonomy.reconcile / autonomy.conflict.confirm， 并同步区域审计哈希链；中心不可达时区域继续使用最后已知缓存与本地缓冲事件。")}</span>
+          <Link to="/audit?action=autonomy.reconcile">{tr("查看自治对账审计")}</Link>
+        </Space>
+      </InfoNotice>
 
       {!canWrite && canRead ? (
         <Alert
@@ -405,7 +401,7 @@ export default function AutonomyPage() {
             )}
 
             <Card size="small" title={tr("对账状态总览")}>
-              <Descriptions size="small" column={3} bordered>
+              <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} bordered>
                 <Descriptions.Item label={tr("区域状态")}>
                   <Tag color={STATE_COLORS[status.state] ?? "default"}>
                     {STATE_LABELS[status.state] ?? status.state}
