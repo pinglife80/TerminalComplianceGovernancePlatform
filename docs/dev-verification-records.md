@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.2 |
+| 版本 | V1.3 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -19,6 +19,7 @@
 | V1.0 | 2026-12-28 | 从 docs/runbook.md 原 §4.4–§4.66 迁出开发态功能与验证记录，保留原章节编号与内容，作为历史开发/测试证据索引 | 开发者 | 文档治理 |
 | V1.1 | 2026-12-28 | 新增 §4.67 归档 v0.11.2 发布 run/审批人/时间/digest 与 verify-release PASS 记录，以及 v0.11.2 后 BFF/门户增强基线（#375/#378） | 开发者 | 发布与增强基线 |
 | V1.2 | 2026-12-28 | 新增 §4.68 记录 Task 29 规则发布提交人与审批人分离（V25/契约 1.4.0/422 SELF_APPROVAL_FORBIDDEN）与门户提交人展示 | 开发者 | 规则审批增强 |
+| V1.3 | 2026-12-28 | 补充 §4.68 独立审批记录（V26/契约 1.5.0/`GET /api/v1/rules:releases/{releaseId}/approvals`/可选 comment）验证记录 | 开发者 | 规则审批增强 |
 
 ## 目的与范围
 
@@ -836,4 +837,5 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **控制面与契约**：`rule_release` 新增可空列 `submitted_by`（迁移 `V25__rule_release_submitted_by.sql`，同步 Helm 迁移副本，迁移基线 25/38）；`contracts/openapi/rules.yaml` 升级 1.4.0，为 `RuleRelease` 增加可选 nullable `submittedBy`（向后兼容）。
 - **审批分离校验**：`POST /api/v1/rules:approve` 与 `publish` 补审 `VALIDATED` 发布时，审批人 `X-User-Id` 不得与发布提交人相同，违反返回 422 `SELF_APPROVAL_FORBIDDEN` 且状态保持 `VALIDATED`；新建发布携带 `approvalId` 的快捷路径保留外部审批单据语义。新增 `RuleReleaseRolloutTest`/`RuleReleaseControllerIntegrationTest` 自审拒绝用例，更新合规 Profile 审批链路集成测试使用独立审批人；`make verify-strict`、`contract_check --strict`、`check_docs`、`helm lint`、`test_helm.py` 30 tests 与迁移/Helm 计数断言全部 PASS（PR #383，`main@7174f23`）。
 - **门户与文档**：`/rules` 发布记录表新增【提交人】列展示 `submittedBy`，同步中英文词典与前端 mock/e2e fixtures；[ADR-0016](adr/0016-design-realization-deviations.md) V1.2 第 9 项与 [runbook.md](runbook.md) V3.2 同步。
+- **独立审批记录（#387）**：新增 `rule_release_approval` 表（迁移 `V26__rule_release_approval.sql`，同步 Helm 迁移副本，迁移基线 26/38，启用 RLS 租户/区域隔离与 `(tenant_id, region_id, release_id, decided_at DESC)` 索引），Postgres/InMemory 仓储实现审批记录写入与按发布记录倒序查询；`/api/v1/rules:approve` 支持可选 `comment`（≤500 字符），`publish` 补审与新建携带 `approvalId` 快捷路径均写入审批记录（`decision/approver/approvalId/comment/decidedAt`，`approvalId` ≤256 字符）；新增 `GET /api/v1/rules:releases/{releaseId}/approvals`（`rule:read`，跨租户/区域不可见返回 422 `RELEASE_NOT_FOUND`），`contracts/openapi/rules.yaml` 升级 1.5.0（新增 `RuleReleaseApproval` 与可选 `comment`，向后兼容）；[ADR-0016](adr/0016-design-realization-deviations.md) V1.3 第 9 项与 [runbook.md](runbook.md) V3.3 同步；`RuleReleaseRolloutTest`/`RuleReleaseControllerIntegrationTest` 覆盖审批记录写入、补审/快捷路径、comment/approvalId 长度校验与跨租户/区域隔离，`PostgresRuleReleasePersistenceIntegrationTest` 覆盖真实 PostgreSQL 下审批记录持久化、重启后查询与租户/区域隔离。验证命令：`make verify-strict`、`python3 scripts/check_docs.py`、`python3 scripts/contract_check.py --strict`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py` 全部 PASS（PR #387）。
 - **v0.12.0 发布门禁**：Release PR #376（`chore(main): release 0.12.0`）已合并并创建 v0.12.0 Release；发布流水线 run [52283094202](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52283094202) 已完成 `release-please`/`release-meta`/`vulnerability-sla`，`approval` 作业等待 `prod` 人工审批，批准后按 `make release-check TAG=v0.12.0` 复核并归档 digest。

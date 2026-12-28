@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | ADR-0016 |
-| 版本 | V1.2 |
+| 版本 | V1.3 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
 | 归口人 | 架构组 |
@@ -22,6 +22,7 @@
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 | V1.1 | 2026-12-27 | 将本地 `.trae` 审计记录链接改为工作区路径说明，修复 CI 相对链接检查 | 开发者 | 文档治理 |
 | V1.2 | 2026-12-28 | Task 29 规则发布审批分离部分落地：新增 `submittedBy` 持久化与发布人≠审批人校验（V25/契约 1.4.0），更新第 9 项受控边界 | 开发者 | 规则发布审批 |
+| V1.3 | 2026-12-28 | Task 29 独立审批记录落地：新增 `rule_release_approval`（V26）与审批记录查询接口（契约 1.5.0），更新第 9 项受控边界 | 开发者 | 规则发布审批 |
 
 ## 背景
 
@@ -35,7 +36,7 @@
 6. 名单直接解封边界（G2-18）：人工直接调用 `entries:unblock`/`:revoke` 无设备/规则上下文，仅更新名单状态并写审计，不自动关闭关联告警；只有误报标记闭环携带上下文时联动关闭。名单条目删除统一采用状态置 `DISABLED` 的软删除语义，不物理删除 L3 索引/密文。
 7. TCP 采集缓冲边界（G2-16）：Syslog/TLS/TACACS/Beats/Fluent 监听已支持连接级并发上限（超限立即关闭并计数）与事件级令牌桶/在途上限；TCP 采集的有界磁盘缓冲/断点续传未在开发态实现，采用有界内存队列 + 失败重试/DLQ/背压告警作为替代，长时断连目标环境容量与磁盘缓冲需求归 M6-05/M6-06 评审。
 8. DLQ 与样本抽取内部端点（G2-02/G2-11）：`/api/v1/ingest/dead-letters*` 与 `/api/v1/rule-samples:extract` 为区域数据面内部 API（不直接暴露门户），依赖 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`/`X-User-Id` 网关上下文与 RLS；控制面 BFF 代理页面与目标环境现场联调归后续内部 Issue/M6。
-9. 规则发布审批强度（G2-32）：规则发布沿用既有 `approvalId` 非空校验、发布/审批接口权限、回归门禁/审计与独立影响面评估端点；已新增 `submittedBy` 持久化（控制面 V25，契约 `rules.yaml` 1.4.0）并在 `/api/v1/rules:approve` 与 `VALIDATED` 补审路径强制发布人≠审批人（违反返回 422 `SELF_APPROVAL_FORBIDDEN`）；新建发布携带 `approvalId` 的快捷路径保留为外部审批单据语义；独立审批单状态机与 `rules:impact` 强制前置仍按内部持续轨道评估。
+9. 规则发布审批强度（G2-32）：规则发布沿用既有 `approvalId` 非空校验、发布/审批接口权限、回归门禁/审计与独立影响面评估端点；已新增 `submittedBy` 持久化（控制面 V25，契约 `rules.yaml` 1.4.0）并在 `/api/v1/rules:approve` 与 `VALIDATED` 补审路径强制发布人≠审批人（违反返回 422 `SELF_APPROVAL_FORBIDDEN`）；新建发布携带 `approvalId` 的快捷路径保留为外部审批单据语义；独立审批记录已落 `rule_release_approval`（V26，记录 decision/approver/approvalId/comment/decidedAt，提供 `GET /api/v1/rules:releases/{releaseId}/approvals`，契约 1.5.0）；拒绝审批端点/完整审批单状态机与 `rules:impact` 强制前置仍按内部持续轨道评估。
 10. 幂等跨副本并发（G2-25）：控制面 V24 `api_idempotency` 持久化 24h 响应摘要/内容实现重启与跨副本重放；同键请求跨副本同时到达时的首次执行互斥仍依赖业务唯一约束/下游幂等键，未引入全局分布式锁，后续可按需增加 `pg_advisory_xact_lock`。
 11. 前端覆盖率口径（G2-28）：NFR-MNT-02“核心域覆盖率 ≥70%”按控制面 JaCoCo、数据面核心域 Go 覆盖率与算法 pytest 执行；门户前端执行 lint/typecheck/vitest 用例与构建门禁但不设 70% 覆盖率阈值，如需纳入另行评估测试成本与门禁。
 12. 漂移定时任务默认关闭（G2-21）：Helm 提供可选 `drift-cronjob.yaml`（`drift.enabled=false` 默认），需运维准备脱敏参考/当前特征向量 ConfigMap 后开启；算法已提供上级组回退训练/解析与 `drift` CLI，4 周试点/生产数据漂移归 M6-08/M6-10。

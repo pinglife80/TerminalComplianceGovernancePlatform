@@ -82,6 +82,7 @@ public class RuleReleaseService {
             throw invalid("$.rule.id", "RULE_ID_REQUIRED", "规则必须包含 id");
         }
         String ruleId = idNode.asText();
+        normalizeApprovalId(request.approvalId());
         String key = normalizeKey(idempotencyKey);
         repository.scope(context.tenantId(), context.regionId());
         RuleRelease replay = replay(context, "PUBLISH", key, request);
@@ -102,6 +103,7 @@ public class RuleReleaseService {
                 ensureSeparateApprover(context, latest);
                 result = update(latest, RuleReleaseStatus.DISTRIBUTING, context.userId());
                 repository.setDesired(result);
+                recordApproval(context, result, request.approvalId(), null);
                 audit(context, "rule.release.approve", "rule:" + ruleId,
                         releaseState(latest), releaseState(result), "APPROVE",
                         "releaseId=" + latest.releaseId() + ",approvalId=" + request.approvalId());
@@ -147,6 +149,9 @@ public class RuleReleaseService {
         repository.insert(release);
         if (approved) {
             repository.setDesired(release);
+            if (requiresApproval) {
+                recordApproval(context, release, request.approvalId(), null);
+            }
         }
         audit(context, "rule.release.publish", "rule:" + ruleId,
                 latest == null ? "absent" : releaseState(latest), releaseState(release),
@@ -168,6 +173,7 @@ public class RuleReleaseService {
         if (request == null || request.releaseId() == null) {
             throw invalid("$.releaseId", "RELEASE_ID_REQUIRED", "必须提供 releaseId");
         }
+        String comment = normalizeComment(request.comment());
         String key = normalizeKey(idempotencyKey);
         repository.scope(context.tenantId(), context.regionId());
         RuleRelease replay = replay(context, "APPROVE", key, request);
@@ -184,6 +190,7 @@ public class RuleReleaseService {
         ensureSeparateApprover(context, release);
         RuleRelease approved = update(release, RuleReleaseStatus.DISTRIBUTING, context.userId());
         repository.setDesired(approved);
+        recordApproval(context, approved, null, comment);
         audit(context, "rule.release.approve", "rule:" + release.ruleId(),
                 releaseState(release), releaseState(approved), "APPROVE",
                 "releaseId=" + release.releaseId() + ",ruleVersion=" + release.ruleVersion());
@@ -449,6 +456,16 @@ public class RuleReleaseService {
         return repository.history(tenantId, regionId, ruleId);
     }
 
+    public List<ApprovalRecord> approvals(TenantContext context, UUID releaseId) {
+        repository.scope(context.tenantId(), context.regionId());
+        if (releaseId == null) {
+            throw invalid("$.releaseId", "RELEASE_ID_REQUIRED", "必须提供 releaseId");
+        }
+        repository.byId(context.tenantId(), context.regionId(), releaseId)
+                .orElseThrow(() -> invalid("$.releaseId", "RELEASE_NOT_FOUND", "发布记录不存在"));
+        return repository.approvals(context.tenantId(), context.regionId(), releaseId);
+    }
+
     private RuleRelease update(RuleRelease original, RuleReleaseStatus status, String approvedBy) {
         RuleRelease updated = new RuleRelease(
                 original.releaseId(),
@@ -677,6 +694,43 @@ public class RuleReleaseService {
                 release.effectiveUntil());
     }
 
+    private void recordApproval(
+            TenantContext context, RuleRelease release, String approvalId, String comment) {
+        repository.insertApproval(new ApprovalRecord(
+                UUID.randomUUID(),
+                release.tenantId(),
+                release.regionId(),
+                release.releaseId(),
+                release.ruleId(),
+                "APPROVED",
+                context.userId(),
+                normalizeApprovalId(approvalId),
+                comment,
+                now()));
+    }
+
+    private static String normalizeApprovalId(String approvalId) {
+        if (approvalId == null || approvalId.isBlank()) {
+            return null;
+        }
+        String normalized = approvalId.trim();
+        if (normalized.length() > 256) {
+            throw invalid("$.approvalId", "APPROVAL_ID_TOO_LONG", "外部审批单号不能超过 256 字符");
+        }
+        return normalized;
+    }
+
+    private static String normalizeComment(String comment) {
+        if (comment == null || comment.isBlank()) {
+            return null;
+        }
+        String normalized = comment.trim();
+        if (normalized.length() > 500) {
+            throw invalid("$.comment", "COMMENT_TOO_LONG", "审批意见不能超过 500 字符");
+        }
+        return normalized;
+    }
+
     private static void ensureSeparateApprover(TenantContext context, RuleRelease release) {
         String submittedBy = release.submittedBy();
         String approver = context.userId();
@@ -733,7 +787,24 @@ public class RuleReleaseService {
         }
     }
 
-    public record ApproveRequest(UUID releaseId) {
+    public record ApproveRequest(UUID releaseId, String comment) {
+
+        public ApproveRequest(UUID releaseId) {
+            this(releaseId, null);
+        }
+    }
+
+    public record ApprovalRecord(
+            UUID approvalRecordId,
+            UUID tenantId,
+            UUID regionId,
+            UUID releaseId,
+            String ruleId,
+            String decision,
+            String approver,
+            String approvalId,
+            String comment,
+            Instant decidedAt) {
     }
 
     public record AckRequest(

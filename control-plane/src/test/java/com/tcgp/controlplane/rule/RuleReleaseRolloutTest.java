@@ -319,6 +319,7 @@ class RuleReleaseRolloutTest {
                 .filteredOn(release -> release.releaseId().equals(pending.releaseId()))
                 .singleElement()
                 .satisfies(release -> assertThat(release.status()).isEqualTo(RuleReleaseStatus.VALIDATED));
+        assertThat(service.approvals(context, pending.releaseId())).isEmpty();
 
         assertThatThrownBy(() -> service.publish(
                         context,
@@ -327,6 +328,109 @@ class RuleReleaseRolloutTest {
                 .isInstanceOf(RuleValidationException.class)
                 .satisfies(error -> assertThat(((RuleValidationException) error).errors())
                         .anyMatch(item -> item.code().equals("SELF_APPROVAL_FORBIDDEN")));
+        assertThat(service.approvals(context, pending.releaseId())).isEmpty();
+    }
+
+    /**
+     * Task 29 / Issue #387：独立审批记录写入、查询与租户/区域隔离。
+     */
+    @Test
+    void approvalLedgerRecordsApprovalDecisionsAndIsolatesByScope() {
+        JsonNode rule = rule("R-GRAY-361", "BLOCK", true);
+        RuleRelease pending = service.publish(
+                context,
+                new PublishRequest(rule, null, samples("HIGH", "BLOCK")),
+                null);
+        assertThat(pending.status()).isEqualTo(RuleReleaseStatus.VALIDATED);
+        assertThat(service.approvals(context, pending.releaseId())).isEmpty();
+
+        assertThatThrownBy(() -> service.approve(
+                        approverContext(),
+                        new ApproveRequest(pending.releaseId(), "x".repeat(501)),
+                        null))
+                .isInstanceOf(RuleValidationException.class)
+                .satisfies(error -> assertThat(((RuleValidationException) error).errors())
+                        .anyMatch(item -> item.code().equals("COMMENT_TOO_LONG")));
+        assertThat(service.approvals(context, pending.releaseId())).isEmpty();
+        assertThatThrownBy(() -> service.publish(
+                        context,
+                        new PublishRequest(
+                                rule("R-GRAY-364", "BLOCK", true),
+                                "A".repeat(257),
+                                samples("HIGH", "BLOCK")),
+                        null))
+                .isInstanceOf(RuleValidationException.class)
+                .satisfies(error -> assertThat(((RuleValidationException) error).errors())
+                        .anyMatch(item -> item.code().equals("APPROVAL_ID_TOO_LONG")));
+
+        RuleRelease approved = service.approve(
+                approverContext(),
+                new ApproveRequest(pending.releaseId(), " 已复核影响面与回滚方案 "),
+                null);
+        assertThat(approved.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(service.approvals(context, pending.releaseId()))
+                .singleElement()
+                .satisfies(record -> {
+                    assertThat(record.releaseId()).isEqualTo(pending.releaseId());
+                    assertThat(record.ruleId()).isEqualTo("R-GRAY-361");
+                    assertThat(record.tenantId()).isEqualTo(TENANT_A);
+                    assertThat(record.regionId()).isEqualTo(REGION_A);
+                    assertThat(record.decision()).isEqualTo("APPROVED");
+                    assertThat(record.approver()).isEqualTo("rollout-approver");
+                    assertThat(record.approvalId()).isNull();
+                    assertThat(record.comment()).isEqualTo("已复核影响面与回滚方案");
+                    assertThat(record.decidedAt()).isNotNull();
+                });
+
+        // 非 VALIDATED 状态的重复审批不重复写入审批记录。
+        service.approve(approverContext(), new ApproveRequest(pending.releaseId(), "重复审批"), null);
+        assertThat(service.approvals(context, pending.releaseId())).hasSize(1);
+
+        TenantContext otherRegion = new TenantContext(
+                TENANT_A, RuleFixtures.REGION_B, "rollout-approver", Set.of(Role.ADMIN), "other-region");
+        TenantContext otherTenant = new TenantContext(
+                RuleFixtures.TENANT_B, REGION_A, "rollout-approver", Set.of(Role.ADMIN), "other-tenant");
+        for (TenantContext scoped : List.of(otherRegion, otherTenant)) {
+            assertThatThrownBy(() -> service.approvals(scoped, pending.releaseId()))
+                    .isInstanceOf(RuleValidationException.class)
+                    .satisfies(error -> assertThat(((RuleValidationException) error).errors())
+                            .anyMatch(item -> item.code().equals("RELEASE_NOT_FOUND")));
+        }
+
+        // publish 补审快捷路径：发布人之外的用户携带 approvalId 审批同一待审发布。
+        JsonNode ruleV2 = rule("R-GRAY-362", "BLOCK", true);
+        RuleRelease pendingShortcut = service.publish(
+                context,
+                new PublishRequest(ruleV2, null, samples("HIGH", "BLOCK")),
+                null);
+        assertThat(pendingShortcut.status()).isEqualTo(RuleReleaseStatus.VALIDATED);
+        RuleRelease shortcutApproved = service.publish(
+                approverContext(),
+                new PublishRequest(ruleV2, "AP-362", samples("HIGH", "BLOCK")),
+                null);
+        assertThat(shortcutApproved.releaseId()).isEqualTo(pendingShortcut.releaseId());
+        assertThat(shortcutApproved.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(service.approvals(context, pendingShortcut.releaseId()))
+                .singleElement()
+                .satisfies(record -> {
+                    assertThat(record.approver()).isEqualTo("rollout-approver");
+                    assertThat(record.approvalId()).isEqualTo("AP-362");
+                    assertThat(record.comment()).isNull();
+                });
+
+        // 新建发布携带 approvalId 的快捷路径同样写入审批记录。
+        RuleRelease direct = service.publish(
+                approverContext(),
+                new PublishRequest(rule("R-GRAY-363", "BLOCK", true), "AP-363", samples("HIGH", "BLOCK")),
+                null);
+        assertThat(direct.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(service.approvals(context, direct.releaseId()))
+                .singleElement()
+                .satisfies(record -> {
+                    assertThat(record.approver()).isEqualTo("rollout-approver");
+                    assertThat(record.approvalId()).isEqualTo("AP-363");
+                    assertThat(record.comment()).isNull();
+                });
     }
 
     private TenantContext approverContext() {

@@ -34,6 +34,7 @@ import tools.jackson.databind.node.ObjectNode;
 class RuleReleaseControllerIntegrationTest {
 
     private static final UUID TENANT_A = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID TENANT_B = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID REGION_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -161,6 +162,60 @@ class RuleReleaseControllerIntegrationTest {
                 String.class);
         assertThat(resubmit.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
         assertThat(resubmit.getBody()).contains("SELF_APPROVAL_FORBIDDEN");
+    }
+
+    @Test
+    void approvalLedgerEndpointRecordsCommentAndIsolatesScope() {
+        // Task 29 / Issue #387：GET approvals 返回独立审批记录，跨租户/区域隔离。
+        RuleRelease pending = publish(rule("R-REL-109", "BLOCK", "审批记录规则", true), null, "ADMIN");
+        assertThat(pending.status()).isEqualTo(RuleReleaseStatus.VALIDATED);
+        assertThat(approvals(pending.releaseId(), headers("VIEWER"))).isEmpty();
+
+        ObjectNode tooLong = MAPPER.createObjectNode();
+        tooLong.put("releaseId", pending.releaseId().toString());
+        tooLong.put("comment", "x".repeat(501));
+        ResponseEntity<String> rejected = restTemplate.exchange(
+                "/api/v1/rules:approve",
+                HttpMethod.POST,
+                new HttpEntity<>(tooLong, headers("ADMIN", "rule-approver")),
+                String.class);
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(rejected.getBody()).contains("COMMENT_TOO_LONG");
+        assertThat(approvals(pending.releaseId(), headers("VIEWER"))).isEmpty();
+
+        RuleRelease approved = approve(pending.releaseId(), " 已复核影响面与回滚方案 ");
+        assertThat(approved.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+
+        RuleReleaseService.ApprovalRecord[] records = approvals(pending.releaseId(), headers("VIEWER"));
+        assertThat(records).singleElement().satisfies(record -> {
+            assertThat(record.releaseId()).isEqualTo(pending.releaseId());
+            assertThat(record.ruleId()).isEqualTo("R-REL-109");
+            assertThat(record.tenantId()).isEqualTo(TENANT_A);
+            assertThat(record.regionId()).isEqualTo(REGION_A);
+            assertThat(record.decision()).isEqualTo("APPROVED");
+            assertThat(record.approver()).isEqualTo("rule-approver");
+            assertThat(record.approvalId()).isNull();
+            assertThat(record.comment()).isEqualTo("已复核影响面与回滚方案");
+            assertThat(record.decidedAt()).isNotNull();
+        });
+
+        HttpHeaders otherTenant = headers("VIEWER");
+        otherTenant.set(TenantContextFilter.HEADER_TENANT, TENANT_B.toString());
+        ResponseEntity<String> isolated = restTemplate.exchange(
+                "/api/v1/rules:releases/" + pending.releaseId() + "/approvals",
+                HttpMethod.GET,
+                new HttpEntity<>(null, otherTenant),
+                String.class);
+        assertThat(isolated.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(isolated.getBody()).contains("RELEASE_NOT_FOUND");
+
+        ResponseEntity<String> missing = restTemplate.exchange(
+                "/api/v1/rules:releases/" + UUID.randomUUID() + "/approvals",
+                HttpMethod.GET,
+                new HttpEntity<>(null, headers("VIEWER")),
+                String.class);
+        assertThat(missing.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(missing.getBody()).contains("RELEASE_NOT_FOUND");
     }
 
     @Test
@@ -347,13 +402,31 @@ class RuleReleaseControllerIntegrationTest {
     }
 
     private RuleRelease approve(UUID releaseId) {
+        return approve(releaseId, null);
+    }
+
+    private RuleRelease approve(UUID releaseId, String comment) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("releaseId", releaseId.toString());
+        if (comment != null) {
+            body.put("comment", comment);
+        }
         ResponseEntity<RuleRelease> response = restTemplate.exchange(
                 "/api/v1/rules:approve",
                 HttpMethod.POST,
                 new HttpEntity<>(body, headers("ADMIN", "rule-approver")),
                 RuleRelease.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        return response.getBody();
+    }
+
+    private RuleReleaseService.ApprovalRecord[] approvals(UUID releaseId, HttpHeaders headers) {
+        ResponseEntity<RuleReleaseService.ApprovalRecord[]> response = restTemplate.exchange(
+                "/api/v1/rules:releases/" + releaseId + "/approvals",
+                HttpMethod.GET,
+                new HttpEntity<>(null, headers),
+                RuleReleaseService.ApprovalRecord[].class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         return response.getBody();

@@ -9,6 +9,7 @@ import com.tcgp.controlplane.bff.DataPlaneClient;
 import com.tcgp.controlplane.rule.RuleRegressionService.ExpectedOutcome;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionSample;
 import com.tcgp.controlplane.rule.RuleReleaseService.AckRequest;
+import com.tcgp.controlplane.rule.RuleReleaseService.ApproveRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.DesiredState;
 import com.tcgp.controlplane.rule.RuleReleaseService.PublishRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.ReleaseDiff;
@@ -283,6 +284,46 @@ class PostgresRuleReleasePersistenceIntegrationTest {
         assertThat(auditSink.events()).anyMatch(event -> "rule.release.paused".equals(event.action()));
     }
 
+    @Test
+    void approvalLedgerPersistsAcrossRestartAndIsolatesScope() {
+        // Task 29 / Issue #387：审批记录 PostgreSQL 持久化、重启后查询与租户/区域隔离。
+        ConfigurableApplicationContext application = newContext();
+        RuleReleaseService service = application.getBean(RuleReleaseService.class);
+        TenantContext publisher = context(TENANT_A, REGION_A, "persistence-publisher");
+        TenantContext approver = context(TENANT_A, REGION_A, "persistence-approver");
+        String ruleId = "R-APP-101";
+        RuleRelease pending = service.publish(
+                publisher,
+                new PublishRequest(blockingRule(ruleId, "审批记录持久化"), null, passingSamples("HIGH", "BLOCK")),
+                null);
+        assertThat(pending.status()).isEqualTo(RuleReleaseStatus.VALIDATED);
+        assertThat(service.approvals(publisher, pending.releaseId())).isEmpty();
+
+        RuleRelease approved = service.approve(
+                approver, new ApproveRequest(pending.releaseId(), "审批通过"), null);
+        assertThat(approved.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        application.close();
+
+        ConfigurableApplicationContext restartedContext = newContext();
+        RuleReleaseService restarted = restartedContext.getBean(RuleReleaseService.class);
+        assertThat(restarted.approvals(publisher, pending.releaseId()))
+                .singleElement()
+                .satisfies(record -> {
+                    assertThat(record.decision()).isEqualTo("APPROVED");
+                    assertThat(record.approver()).isEqualTo("persistence-approver");
+                    assertThat(record.approvalId()).isNull();
+                    assertThat(record.comment()).isEqualTo("审批通过");
+                });
+        for (TenantContext otherScope : List.of(
+                context(TENANT_A, REGION_B, "persistence-approver"),
+                context(TENANT_B, REGION_A, "persistence-approver"))) {
+            assertThatThrownBy(() -> restarted.approvals(otherScope, pending.releaseId()))
+                    .isInstanceOf(RuleValidationException.class)
+                    .satisfies(error -> assertThat(((RuleValidationException) error).errors())
+                            .anyMatch(item -> item.code().equals("RELEASE_NOT_FOUND")));
+        }
+    }
+
     @SpringBootConfiguration
     @EnableAutoConfiguration
     @ComponentScan(basePackages = "com.tcgp.controlplane.rule")
@@ -346,12 +387,25 @@ class PostgresRuleReleasePersistenceIntegrationTest {
     }
 
     private static List<RegressionSample> passingSamples() {
+        return passingSamples("LOW", "ALLOW");
+    }
+
+    private static List<RegressionSample> passingSamples(String risk, String action) {
         return List.of(
                 sample("命中", "{ \"device\": { \"type\": \"storage\", \"authorized\": false } }",
-                        "FAIL", "LOW", "ALLOW"),
+                        "FAIL", risk, action),
                 sample("不命中", "{ \"device\": { \"type\": \"printer\", \"authorized\": false } }",
-                        "PASS", "LOW", "NONE"),
-                sample("边界", "{ \"device\": {} }", "UNKNOWN", "LOW", "NONE"));
+                        "PASS", risk, "NONE"),
+                sample("边界", "{ \"device\": {} }", "UNKNOWN", risk, "NONE"));
+    }
+
+    private static JsonNode blockingRule(String ruleId, String name) {
+        ObjectNode rule = (ObjectNode) rule(ruleId, name);
+        rule.put("risk", "HIGH");
+        ObjectNode action = (ObjectNode) rule.get("action");
+        action.put("type", "BLOCK");
+        action.put("requireApproval", true);
+        return rule;
     }
 
     private static RegressionSample sample(
@@ -370,7 +424,11 @@ class PostgresRuleReleasePersistenceIntegrationTest {
     }
 
     private static TenantContext context(UUID tenantId, UUID regionId) {
-        return new TenantContext(tenantId, regionId, "persistence-tester", Set.of(Role.ADMIN), "postgres-test");
+        return context(tenantId, regionId, "persistence-tester");
+    }
+
+    private static TenantContext context(UUID tenantId, UUID regionId, String userId) {
+        return new TenantContext(tenantId, regionId, userId, Set.of(Role.ADMIN), "postgres-test");
     }
 
     private static RuleReleaseService.DesiredRelease desired(DesiredState state, String ruleId) {
