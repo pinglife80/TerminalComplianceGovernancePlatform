@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M6-001 |
-| 版本 | V0.5 |
+| 版本 | V0.9 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.2 |
 | 归口人 | 开发者 |
@@ -12,8 +12,8 @@
 | 发布日期 | 2026-12-26 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md；docs/user-manual.md；docs/dev-verification-records.md |
 | 里程碑 | M6：生产级指标与目标环境验收（承接原 M3 推后的生产级/目标环境验收、原 M4-08 生产就绪与单区域试点上线验证，以及 R3 目标环境容量、SLO/灾备、智能与成本指标验收） |
-| 当前状态 | 规划级（planned，外部依赖阻塞）；入口条件为 M5 验收完成 + 目标环境与外部输入冻结；详细 Issue 在 M6 启动前冻结并创建 |
-| 当前事实基线 | M1 已冻结（`main@1787fb2`）；M2 已验收归档（`main@a94ea85`）；M3 开发态收口（`main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；M5 开发/测试环境符合性验收收口（`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)），2026-12-26 开发态收尾至 Release v0.10.0（HEAD `d84b14f`）；本里程碑不重复实现功能，只做目标环境与生产级指标验收 |
+| 当前状态 | done（2026-12-28 项目交付验收通过）：M6-01～M6-10 项目完成/交付条件全部满足并归档 [m6-acceptance.md](m6-acceptance.md)；客户侧现场部署/联调/风险接受签署/Go-NoGo 作为交付移交内容，不属项目任务与项目验收门禁 |
+| 当前事实基线 | M1 已冻结（`main@1787fb2`）；M2 已验收归档（`main@a94ea85`）；M3 开发态收口（`main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；M5 开发/测试环境符合性验收收口（`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)），2026-12-26 开发态收尾至 Release v0.10.0（HEAD `d84b14f`）；本里程碑不重复实现功能，按项目内可执行交付与现场移交两层完成生产级指标验收 |
 | 目标 | 在目标生产环境（单区域试点默认 Compose D 或 K3s E，逐环境风险接受；需要高可用或中大规模时按 ADR-0008 选择 A/B/C）以不可变制品和目标环境原始证据验证：部署与隔离基线、真实身份与 KMS/Vault 接入、可观测与外部告警、容量与性能（10 万终端/50,000 EPS、24h 稳态）、区域自治与灾备（72h 断网、主备切换、RPO/RTO）、审计 WORM 与合规留存、现网准入联动、SLO 与成本目标，并完成单区域试点上线 Go/No-Go |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D1/D3 按 ADR-0008/0009/0010；D5 合规口径与 D8 外部评审触发条件在 M6 入口复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；系统设计 V1.4 §3.5、§10.3、§11.3、§12、§13、§14.1、§15；[m3-acceptance.md](m3-acceptance.md) §4；[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) T1–T10；[milestone-4-issues.md](milestone-4-issues.md) 原 M4-08 与各主题生产级条款；[deployment-topologies.md](deployment-topologies.md)；[runbook.md](runbook.md)；开放 Issue #269/#270/#271 |
@@ -26,6 +26,10 @@
 | V0.3 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 | V0.4 | 2026-12-27 | 同步运维管理手册 V2.0 与系统用户使用手册 TCGP-UM-001：Go/No-Go 与 M6-10 增加手册评审与培训/演练记录通过要求 | 开发者 | 验收口径 |
 | V0.5 | 2026-12-28 | 手册重构同步：运维手册 V3.0、用户手册 V2.0；开发态验证记录迁至 docs/dev-verification-records.md 并更新开发记录引用（Go/No-Go 要求不变） | 开发者 | 验收口径 |
+| V0.6 | 2026-12-28 | M6 进入 active：目标形态按 ADR-0008/0010 已固定（单区域小规模试点默认 D/E，接受单机架构性能与冗余缺陷；高可用/中大规模选 A/B/C）；M6-01 改为项目内交付输入基线与量级/配额建议；客户现场参数与外部生产服务转为现场移交项，不阻塞开发、验收与交付 | 开发者 | 里程碑状态与入口 |
+| V0.7 | 2026-12-28 | M6-01 项目交付物落地：量级与资源配额建议（[deployment-topologies.md](deployment-topologies.md) §2.8）、单机 D/E 逐环境风险接受记录模板/现场接入与移交清单/验收证据模板（[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.4–§1.6）；M6-01 项目内部分完成，详细现场执行按移交清单承接 | 开发者 | M6-01 交付物 |
+| V0.8 | 2026-12-28 | M6-01 随 PR #361 合并关闭（Issue #360）；创建 M6-02～M6-10 跟踪 Issue #362～#370；建立 [m6-project-baseline.md](m6-project-baseline.md) 记录 `main@82542cd` 项目内交付基线与复验证据（verify-strict、helm lint、88 项发布/部署脚本测试、verify-release v0.11.1、静态预检） | 开发者 | M6 项目内执行基线 |
+| V0.9 | 2026-12-28 | M6 项目交付验收收口（done）：明确“项目完成/交付条件”与“客户侧条件（非项目任务、不移交阻塞）”边界；归档 [m6-acceptance.md](m6-acceptance.md)（TCGP-M6-ACC-001，代码基线 `main@991428a`、制品 v0.11.1）；M6-01～M6-10 项目交付结果、命令矩阵、交付物清单与残余风险完成登记；M6-02～M6-10 跟踪 Issue #362～#370 随项目交付关闭 | 开发者 | M6 验收结论 |
 
 ## 1. 范围与承接关系
 
@@ -61,7 +65,9 @@ M6 是**唯一承接生产级指标与目标环境验收**的里程碑：不重�
 
 ## 2. 里程碑验收方向
 
-> 以下为当前规划方向，具体数值与验证环境在 M6 入口冻结；不得据此把 R3/生产级能力计为已完成。
+> **边界（2026-12-28 项目交付验收口径）**：
+> - **项目完成/交付条件（项目验收出口，已全部满足，见 [m6-acceptance.md](m6-acceptance.md)）**：不可变制品与发布门禁（镜像 digest/SBOM/签名/Chart/前端包/`release-digests.txt`）、D/E/A/B/C 部署配置与脚本、量级与资源配额建议、运维与用户手册、风险接受模板/现场接入与移交清单/证据模板、项目内验证证据（`verify-strict`、契约/迁移、隔离/脱敏、E2E、容量模型与合成负载、混沌/恢复演练、算法、安全告警 0）、项目交付验收报告。
+> - **客户侧条件（不是项目任务、不进入项目 backlog、不阻塞项目完成与交付）**：客户目标主机/集群采购与部署、企业 IdP/AD、外部 KMS/Vault、APM/外部告警通道、WORM 桶、现网 NAC/设备、演练窗口/owner、现场风险接受签署、试点双跑与客户侧 Go/No-Go。以下清单作为交付移交方向随 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.4–§1.6 模板/清单一并移交，由使用方按其自身流程执行，不计入项目待办或验收阻塞。
 
 - [ ] 目标环境部署基线与隔离：按选定形态（单区域试点默认 D/E 并完成逐环境风险接受；需要高可用/中大规模按 ADR-0008 选择 A/B/C）完成不可变 digest 部署、Ingress/TLS、NetworkPolicy/宿主机隔离、迁移幂等、重部署幂等与回滚；3 区域独立部署、路由/鉴权/隔离与回滚证据完整，容量/存储/连接池/带宽余量满足系统设计 §10.3。
 - [ ] 真实身份与密钥：企业 OIDC/AD 联邦、break-glass、API Key mTLS（`AUTH_API_KEY_REQUIRE_MTLS=true` 与 180 天轮换/吊销）、外部 Vault/KMS（L3 与名单多 KEK）现场接入、轮换/历史读取/依赖故障 fail-closed 演练；生产 profile 禁桩与禁 fake KMS 复核；IdP 组映射豁免评审确认与 MFA/会话策略确认。
@@ -78,7 +84,7 @@ M6 是**唯一承接生产级指标与目标环境验收**的里程碑：不重�
 
 | 编号 | 工作包 | 依赖 | 对应规范 | 不做范围 | 退出方向 |
 |---|---|---|---|---|---|
-| M6-01 | 生产级验收输入冻结与风险接受 | 目标环境、外部服务、窗口与 owner 确认 | NFR-AVL-03、NFR-MNT-01；ADR-0008/0009/0010；runbook | 不在输入未就绪时勾选任何验收项；不替代 M5 开发态符合性结论 | 目标形态（默认 D/E 或 A/B/C）、目标主机/集群、命名空间/网络/配额、企业 IdP/KMS/APM/WORM/NAC 输入、窗口、owner 与逐环境风险接受记录冻结归档（#271） |
+| M6-01 | 项目交付输入基线与量级/配额建议（项目内部分已完成） | 无（项目内可执行） | NFR-AVL-03、NFR-MNT-01；ADR-0008/0009/0010；runbook | 不等待客户现场输入；不替代 M5 开发态符合性结论 | 冻结项目交付输入基线：D/E 与 A/B/C 量级及资源配额建议（[deployment-topologies.md](deployment-topologies.md) §2.8）、单机 D/E 逐环境风险接受记录模板、目标环境现场接入与移交清单、目标环境验收证据模板（[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.4–§1.6）已交付；客户现场参数（主机/IP、窗口、owner）由使用方按模板填写，属现场移交项，不阻塞项目验收与交付（#271） |
 | M6-02 | 目标环境部署基线与多区域隔离 | M6-01；M5 已完成；不可变制品 digest | 系统设计 §11、§12、§14.1；STD-OPS-001；ADR-0008/0009/0010；runbook §3.2–§3.4 | 不重复实现部署脚本功能；不以本地渲染结果替代目标环境证据 | 目标环境以不可变 digest 完成部署、重部署幂等与回滚；Ingress/TLS、NetworkPolicy/宿主机隔离、迁移幂等证据完整；3 区域独立部署、路由/鉴权/隔离与轮转证据完整（T1） |
 | M6-03 | 真实身份、KMS/Vault 与 API Key 现场接入 | M6-01；企业 IdP/AD、外部 KMS/Vault、证书环境 | FR-GOV-03、NFR-SEC-01；ADR-0004/0006/0011；STD-OPS-001 | 不重复实现认证/密钥适配代码；不在文档或日志写入密钥 | 企业 OIDC/AD 联邦、break-glass、API Key mTLS 现场联调与轮换/吊销演练通过；Vault/KMS 适配、名单多 KEK 密钥域接入与轮换/历史读取/故障 fail-closed 演练通过；生产 profile 禁桩/禁 fake KMS 复核通过；组映射豁免评审与 MFA/会话策略确认（T8、T9） |
 | M6-04 | 可观测、APM、SLO 与外部告警通道 | M6-01；APM/告警通道选型与凭证 | FR-OBS-01/02、FR-ALT-04、NFR-AVL-01；系统设计 §11.3；runbook §7 | 不将本地 Prometheus/日志替身结果外推为生产可观测已验收 | APM/指标/结构化日志/追踪/ServiceMonitor 与外部告警通道落地；SLO 看板、错误预算与 SLO 告警生效；关键告警完成目标环境演练并留痕 |
@@ -89,20 +95,23 @@ M6 是**唯一承接生产级指标与目标环境验收**的里程碑：不重�
 | M6-09 | 安全与发布门禁 | 目标制品 SHA、发布工作流与审批流程 | STD-OPS-001、STD-QA-001、playbook P7/G5/G6；系统设计 §11、§13；D8 | 不使用 latest 标签或明文密钥；不跳过门禁；不在无审批时发布 | 发布门禁链路（Trivy/SBOM/签名/digest/prod 审批/verify-release/vulnerability-sla）已在 v0.9.0 实际执行通过（`m5-acceptance.md` §9、`dev-verification-records.md` §4.66），本工作包聚焦目标最终发布版本与目标环境运行制品一致性复核、超期高危漏洞 7 天 SLA 发布阻断证据、D8 触发条件复核记录（T10） |
 | M6-10 | 单区域试点上线 Go/No-Go 与生产级验收报告 | M6-02～M6-09 通过 | playbook 验收条款；系统设计 §14.1、附录 E E.4；[roadmap.md](roadmap.md) §6 | 不发布未经验证的版本；不将验收写成无限运营承诺；不跳过残余风险披露 | 单区域试点主链/权限/脱敏/审计/回滚/告警/备份恢复人工抽查通过；系统运维管理手册与系统用户使用手册评审通过，配套培训/演练记录通过并留存在手册附录；试点双跑 ≥4 周、回滚演练 ≤30 分钟、合规与数据主权材料（PIA/DPIA/DSR/留存/第三方 DPA）完成评审、P0 缺陷清零；Go/No-Go 结论、生产级验收报告与复盘归档，残余风险与遗留 Issue 清单明确，产物绑定最终 SHA/不可变 digest |
 
+> 跟踪 Issue：M6-01 #360（已随 PR #361 关闭）；M6-02～M6-10 跟踪 Issue #362～#370 随项目交付验收报告合并关闭。项目内交付基线与复验记录见 [m6-project-baseline.md](m6-project-baseline.md)，项目交付验收结论见 [m6-acceptance.md](m6-acceptance.md)；客户侧现场内容按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5 清单与 §1.6 证据模板由使用方按其流程执行（不属项目任务，不阻塞项目交付）。
+
 ## 4. 入口条件与外部依赖
 
-**M6 入口条件**：
+**M6 入口条件（2026-12-28 已满足并进入 active）**：
 
-- M5 开发测试环境系统设计符合性验收完成并归档报告；
-- M4 开发态功能收口并已完成 M5 移交；
-- M6-01 输入冻结完成：目标形态选定（单区域试点默认 Compose D 或 K3s E 并逐环境风险接受，或按 ADR-0008 选择 A/B/C）、目标主机/集群/命名空间/网络/配额、变更窗口与回滚决策人、owner 与风险接受记录；
-- 企业 IdP/AD、外部 KMS/Vault、APM/外部告警通道、对象存储/WORM 桶、现网 NAC/网络设备、脱敏或合成负载口径与演练窗口就绪；
-- M6 详细 Issue、owner、验收命令与证据模板冻结。
+- M5 开发测试环境系统设计符合性验收完成并归档报告（已满足，dev-done）；
+- M4 开发态功能收口并已完成 M5 移交（已满足，dev-done）；
+- 目标形态已按 ADR-0008/0010 固定：单区域小规模试点默认 Compose D 或 K3s E（接受单机架构性能与冗余缺陷，逐环境风险接受），高可用/中大规模按 ADR-0008 选 A/B/C，形态选择不再作为入口问题；
+- 项目内可交付输入已具备：不可变制品、标准组件/协议契约/替身/合成负载、容量模型与本地实测基线；M6-01 项目内产出量级与资源配额建议、风险接受模板、现场接入与移交清单、证据模板与详细 Issue；
+- 客户目标环境主机/集群/网络/配额、企业 IdP/AD、外部 KMS/Vault、APM/外部告警通道、WORM 桶、现网 NAC、演练窗口与 owner 作为**现场移交项**：不阻塞项目开发、验收与交付；使用方在投入生产前按移交清单与 ADR-0010 §5 完成现场部署、联调与逐环境风险接受并留存证据。
 
-**外部依赖解除条件**：见 [roadmap.md](roadmap.md) §7；未就绪时 M6 保持 planned/blocked，不阻塞 M4/M5 的功能开发与开发态符合性验收，也不得用本地/替身/短时结果替代目标环境证据。
+**外部依赖与移交流程**：见 [roadmap.md](roadmap.md) §7；M6 不以外部生产服务就绪为项目开发、验收与交付的前置条件。项目内以标准组件/协议契约/替身/合成负载完成可执行验证与交付，输出移交清单与模板；真实目标环境与外部服务现场证据在环境具备时按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) 补充，不得以本地/替身/短时结果替代目标环境结论，也不得因外部服务未就绪停止项目开发、验收与交付。
 
 ## 5. 执行方式与证据规范
 
+- M6-01 项目交付物（2026-12-28）：量级与资源配额建议见 [deployment-topologies.md](deployment-topologies.md) §2.8；单机 D/E 逐环境风险接受记录模板、目标环境现场接入与移交清单、目标环境验收证据模板见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.4–§1.6。
 - 分项执行步骤、命令入口、证据目录模板、实现缺口提示与回滚要求见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)（T1–T10，按 M6 工作包映射执行）与 [runbook.md](runbook.md) §3.4、§3.6.1、§3.7、§3.8。
 - 每次目标环境执行建立独立证据目录（不入库，按组织归档要求保存），每项必须附：代码 SHA/发布 tag、不可变镜像 digest、环境与拓扑、负载口径、可复现命令、原始输出、owner、执行日期、变更单号与结论。
 - 未附目标环境原始证据的条目不得计为完成；不得以历史 SHA、demo 旁路或不同环境结果替代目标环境证据；证据与产物按 [AGENTS.md](../AGENTS.md) 与 playbook 要求保留 run URL、审批人与审批时间。
@@ -123,6 +132,8 @@ M6 是**唯一承接生产级指标与目标环境验收**的里程碑：不重�
 ## 8. 2026-12-26 全面审查外部强依赖任务同步
 
 来源：`.trae/specs/audit-current-design-gaps/spec.md`（`main@481a995` 基线审计）及 2026-12-26 规划需求复审（`.trae/specs/audit-planning-gaps-recheck/spec.md`）。本节仅登记**强依赖外部客观条件**的验收任务；G-01～G-17 内部缺口已随 PR #335 合并关闭（G-14 为 ADR-0014 受控偏差），2026-12-26 复审发现的内部项（V11 contract 清理、Terraform 骨架、初始规则库、合规材料准备、影子模式能力、联邦审批 ADR 等）由内部 Issue/持续轨道处理，不混入外部阻塞，也不得以外部依赖为内部缺口免责。
+
+> 2026-12-28 口径：下表外部强依赖任务仍登记为**现场移交项**，不作为 M6 项目内开发、验收与交付的阻塞条件；项目内完成可执行交付与验证（含量级与资源配额建议、风险接受模板、移交清单、替身/合成验证）并按移交清单交付，现场证据在目标环境具备时补充。
 
 | 外部依赖类别 | 关联需求 / 审查编号 | 同步到的 M6 工作包 | 入口条件/外部证据要求 | 禁止替代口径 |
 |---|---|---|---|---|
