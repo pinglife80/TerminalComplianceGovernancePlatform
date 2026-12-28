@@ -100,7 +100,9 @@ test.describe("M3-12 治理运营页面", () => {
   test("@states @security 名单管理 OIDC 审计员只读且写操作禁用", async ({ page }) => {
     await openMockedPage(page, "/lists", { authMode: "oidc", oidcRoles: ["AUDITOR"] });
 
+    await page.locator(".user-menu summary").click();
     await expect(page.getByText("角色：审计员", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByText("当前角色只读", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "新建名单", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "到期回收", exact: true })).toBeDisabled();
