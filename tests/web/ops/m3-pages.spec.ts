@@ -166,6 +166,11 @@ test.describe("M3-12 治理运营页面", () => {
       page.getByRole("table", { name: "区域自治待确认冲突", exact: true }),
     ).toBeVisible();
     await expect(page.getByText("已触发（RECONCILE_FAILED）", { exact: true })).toBeVisible();
+    await page
+      .locator(".page-info-notice")
+      .filter({ hasText: "自治对账审计与边界" })
+      .getByRole("button", { name: "展开说明", exact: true })
+      .click();
     await expect(page.getByRole("link", { name: "查看自治对账审计", exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "立即对账", exact: true }).click();
@@ -323,6 +328,11 @@ test.describe("M3-12 治理运营页面", () => {
     await expect(page.getByText("access:read", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("table", { name: "OIDC 组映射", exact: true })).toBeVisible();
     await expect(page.getByText("tcgp-security-admin", { exact: true })).toBeVisible();
+    await page
+      .locator(".page-info-notice")
+      .filter({ hasText: "IdP 组映射模式（只读）" })
+      .getByRole("button", { name: "展开说明", exact: true })
+      .click();
     await expect(page.getByText(/ADMIN 组必须独占/).first()).toBeVisible();
     const request = captured.find((item) => item.path === "/api/v1/auth/access");
     expect(request?.headers["x-roles"]).toBeUndefined();

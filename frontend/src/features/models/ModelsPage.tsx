@@ -33,6 +33,7 @@ import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { useUrlQueryState } from "../../shared/hooks/useUrlQueryState";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -621,19 +622,14 @@ export default function ModelsPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("模型治理边界")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>
-              {tr("页面仅展示模型版本元数据、离线评估指标、路由与脱敏漂移记录，不包含训练明细与 L3 明文；写操作携带 Idempotency-Key 并写入 model.register/model.publish/model.rollback/model.drift.record 审计。")}</span>
-            <span>
-              {tr("发布与回滚受发布冻结约束；漂移越界时按路由状态自动回滚灰度或生产版本，否则仅告警。")}</span>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("模型治理边界")}>
+        <Space orientation="vertical" size={2}>
+          <span>
+            {tr("页面仅展示模型版本元数据、离线评估指标、路由与脱敏漂移记录，不包含训练明细与 L3 明文；写操作携带 Idempotency-Key 并写入 model.register/model.publish/model.rollback/model.drift.record 审计。")}</span>
+          <span>
+            {tr("发布与回滚受发布冻结约束；漂移越界时按路由状态自动回滚灰度或生产版本，否则仅告警。")}</span>
+        </Space>
+      </InfoNotice>
 
       {!canWrite ? (
         <Alert
@@ -728,7 +724,7 @@ export default function ModelsPage() {
               <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
                 <Descriptions
                   size="small"
-                  column={4}
+                  column={{ xs: 1, sm: 2, md: 4 }}
                   bordered
                   items={[
                     {
@@ -1144,7 +1140,7 @@ export default function ModelsPage() {
               {routingResult ? (
                 <Descriptions
                   size="small"
-                  column={4}
+                  column={{ xs: 1, sm: 2, md: 4 }}
                   bordered
                   style={{ marginTop: 12 }}
                   items={[

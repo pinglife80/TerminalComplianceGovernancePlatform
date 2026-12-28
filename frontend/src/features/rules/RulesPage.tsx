@@ -29,6 +29,7 @@ import { confirmDanger } from "../../shared/components/DangerConfirm";
 import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { useUnsavedChanges } from "../../shared/hooks/useUnsavedChanges";
 import { formatDateTime, truncateHash } from "../../shared/format";
@@ -736,12 +737,9 @@ export default function RulesPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("操作审计提示")}
-        description={tr("规则校验、发布（含灰度/定时与生效窗口）、审批、ACK、自动暂停与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。")}
-      />
+      <InfoNotice title={tr("操作审计提示")}>
+        {tr("规则校验、发布（含灰度/定时与生效窗口）、审批、ACK、自动暂停与回滚都会写入控制面审计哈希链，可在“审计查询”页面按 rule.release.* 动作筛选验证。")}
+      </InfoNotice>
 
       {!canWrite && canRead ? (
         <Alert

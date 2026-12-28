@@ -33,6 +33,7 @@ test("@states @security 门户语言与时区切换并展示实时连接状态",
   await expect(page.getByRole("heading", { level: 2, name: "Alert Center", exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Alert list", exact: true })).toBeVisible();
 
+  await page.locator(".user-menu summary").click();
   await page.locator("#locale-switch").selectOption("zh-CN");
   await expect(page.getByRole("heading", { level: 2, name: "告警中心", exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "告警列表", exact: true })).toBeVisible();

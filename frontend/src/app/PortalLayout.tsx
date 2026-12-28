@@ -102,10 +102,54 @@ export default function PortalLayout() {
   const [navOpen, setNavOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const helpMenuRef = useRef<HTMLDetailsElement>(null);
+  const userMenuRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     configureRumContext({ tenantId: tenant.id, regionId: region.id });
   }, [tenant.id, region.id]);
+
+  useEffect(() => {
+    if (helpMenuRef.current) {
+      helpMenuRef.current.open = false;
+    }
+    if (userMenuRef.current) {
+      userMenuRef.current.open = false;
+    }
+  }, [location.pathname, navOpen]);
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) {
+        return;
+      }
+      for (const menuRef of [helpMenuRef, userMenuRef]) {
+        const element = menuRef.current;
+        if (element && !element.contains(target)) {
+          element.open = false;
+        }
+      }
+    };
+    const handleMenuKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      for (const menuRef of [helpMenuRef, userMenuRef]) {
+        const element = menuRef.current;
+        if (element?.open) {
+          element.open = false;
+          element.querySelector("summary")?.focus();
+        }
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleMenuKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleMenuKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -243,8 +287,14 @@ export default function PortalLayout() {
     p2: realtime.lastEventAt ? formatDateTime(realtime.lastEventAt) : t("realtime.lastEventNone"),
   });
   const scopeTooltip = t("header.scopeTooltip", { p0: tenant.id, p1: region.id });
+  const roleLabel = t(`role.${role.id}`);
+  const closeHelpMenu = () => {
+    if (helpMenuRef.current) {
+      helpMenuRef.current.open = false;
+    }
+  };
   const sessionHint = isDevIdentity
-    ? t("header.devHint", { role: role.name })
+    ? t("header.devHint", { role: roleLabel })
     : session
       ? t("header.oidcHint", {
           user: session.userId,
@@ -394,7 +444,7 @@ export default function PortalLayout() {
                   >
                     {roles.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name}
+                        {t(`role.${item.id}`)}
                       </option>
                     ))}
                   </select>
@@ -421,9 +471,7 @@ export default function PortalLayout() {
                     ))}
                   </select>
                 </div>
-                <Tag color="blue">
-                  {t("header.role")}：{role.name}
-                </Tag>
+                <Tag color="blue">{t("header.roleTag", { role: roleLabel })}</Tag>
                 {session ? (
                   <Tag color={session.mfaVerified ? "success" : "red"}>
                     MFA {session.mfaVerified ? tr("已验证") : tr("未验证")}
@@ -443,7 +491,7 @@ export default function PortalLayout() {
                 <span className="alerts-entry-label" style={headerTextStyle}>{t("header.alertsEntry")}</span>
               </Badge>
             </Link>
-            <details className="menu-details help-menu">
+            <details className="menu-details help-menu" ref={helpMenuRef}>
               <summary className="menu-trigger" style={headerTextStyle} aria-label={t("header.help")}>
                 {t("header.help")}
               </summary>
@@ -453,6 +501,7 @@ export default function PortalLayout() {
                   href={HELP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={closeHelpMenu}
                 >
                   {t("header.helpRunbook")}
                 </a>
@@ -461,13 +510,15 @@ export default function PortalLayout() {
                   href={USER_MANUAL_URL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={closeHelpMenu}
                 >
                   {t("header.helpUserManual")}
                 </a>
-                <Link className="menu-link" to="/audit">
+                <Link className="menu-link" to="/audit" onClick={closeHelpMenu}>
                   {t("header.helpAudit")}
                 </Link>
-                <span className="menu-hint">{t("header.helpShortcuts")}</span>
+                <span className="menu-hint menu-hint-desktop">{t("header.helpShortcuts")}</span>
+                <span className="menu-hint menu-hint-mobile">{t("header.helpShortcutsTouch")}</span>
               </div>
             </details>
             <div className="realtime-box">
@@ -478,9 +529,14 @@ export default function PortalLayout() {
                 {t("realtime.eventsSummary", { p0: String(realtime.eventCount) })} · {lastEventLabel}
               </span>
             </div>
-            <details className="menu-details user-menu">
-              <summary className="menu-trigger" style={headerTextStyle} aria-label={`${t("header.userMenu")} ${session?.userId ?? role.name}`}>
-                {session?.userId ?? role.name}
+            <details className="menu-details user-menu" ref={userMenuRef}>
+              <summary
+                className="menu-trigger"
+                style={headerTextStyle}
+                aria-label={`${t("header.userMenu")} ${session?.userId ?? roleLabel}`}
+                title={session?.userId ?? roleLabel}
+              >
+                {t("header.userMenu")}
               </summary>
               <div className="menu-panel user-panel">
                 <div className="menu-section">
@@ -587,18 +643,23 @@ export default function PortalLayout() {
             <Alert
               type="info"
               showIcon
+              className="scope-banner"
               title={
                 <span className="scope-banner-line">
                   <span className="scope-banner-text" title={scopeTooltip}>
-                    {t("header.dataScope")}
-                    {tenant.name} / {region.name}
+                    {t("header.dataScope", { p0: `${tenant.name} / ${region.name}` })}
                   </span>
                   {noticeBanner ? (
                     <span className="scope-banner-notice">{noticeBanner}</span>
                   ) : null}
                 </span>
               }
-              description={<span className="scope-banner-hint">{sessionHint}</span>}
+              description={
+                <details className="scope-banner-details">
+                  <summary>{t("header.sessionDetails")}</summary>
+                  <span className="scope-banner-hint">{sessionHint}</span>
+                </details>
+              }
             />
             <Outlet key={`${locale}|${timezone}|${tenant.id}|${region.id}|${role.id}`} />
           </div>

@@ -51,6 +51,7 @@ import { useUnsavedChanges } from "../../shared/hooks/useUnsavedChanges";
 import { useUrlQueryState } from "../../shared/hooks/useUrlQueryState";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -765,17 +766,12 @@ export default function ListsPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("名单审计与数据边界")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>{canaryHint}</span>
-            <Link to="/audit?action=list.create">{tr("在审计查询中查看 list.* 记录")}</Link>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("名单审计与数据边界")}>
+        <Space orientation="vertical" size={2}>
+          <span>{canaryHint}</span>
+          <Link to="/audit?action=list.create">{tr("在审计查询中查看 list.* 记录")}</Link>
+        </Space>
+      </InfoNotice>
 
       {!canWrite && canRead ? (
         <Alert
@@ -891,7 +887,7 @@ export default function ListsPage() {
           }
         >
           <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
-            <Descriptions size="small" column={3} bordered>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} bordered>
               <Descriptions.Item label={tr("名单 ID")}>
                 <Typography.Text code>{selectedList.listId}</Typography.Text>
               </Descriptions.Item>

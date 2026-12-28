@@ -139,6 +139,7 @@ describe("门户国际化与文案覆盖（NFR-I18N-01、FR-POR-03）", () => {
       "portal.copyKey",
       "portal.versionStatus",
       "realtime",
+      "role",
     ]);
     for (const prefix of dynamicPrefixes) {
       const prefixWithDot = `${prefix}.`;

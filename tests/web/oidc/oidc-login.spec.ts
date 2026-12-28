@@ -48,6 +48,7 @@ test("@oidc 演示运维账号通过 Keycloak 真实登录并派生 OPERATOR 会
   expect(body.roles).toEqual(["OPERATOR"]);
   expect(body.csrfToken).toBeTruthy();
   expect(body.mfaVerified).toBe(true);
+  await page.locator(".scope-banner-details summary").click();
   await expect(page.getByText(/当前身份由服务端 OIDC 会话派生/)).toBeVisible();
 });
 

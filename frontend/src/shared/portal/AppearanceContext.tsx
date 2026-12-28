@@ -182,7 +182,11 @@ export function PortalAppearanceProvider({ children }: { children: ReactNode }) 
 
   return (
     <AppearanceContext.Provider value={value}>
-      <ConfigProvider locale={locale === "en-US" ? enUS : zhCN} theme={theme}>
+      <ConfigProvider
+        locale={locale === "en-US" ? enUS : zhCN}
+        theme={theme}
+        button={{ autoInsertSpace: false }}
+      >
         <AntdApp component={false}>{children}</AntdApp>
       </ConfigProvider>
     </AppearanceContext.Provider>

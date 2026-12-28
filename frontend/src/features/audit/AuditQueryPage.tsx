@@ -745,7 +745,7 @@ export default function AuditQueryPage() {
           {chain ? (
             <Descriptions
               size="small"
-              column={3}
+              column={{ xs: 1, sm: 2, md: 3 }}
               items={[
                 {
                   key: "valid",
@@ -991,7 +991,7 @@ export default function AuditQueryPage() {
               {activeDeleteResult ? (
                 <Descriptions
                   size="small"
-                  column={2}
+                  column={{ xs: 1, sm: 2 }}
                   style={{ marginTop: 12 }}
                   items={[
                     {
@@ -1067,7 +1067,7 @@ export default function AuditQueryPage() {
                 >
                   <Descriptions
                     size="small"
-                    column={2}
+                    column={{ xs: 1, sm: 2 }}
                     items={[
                       { key: "exportId", label: tr("导出 ID"), children: activeExportResult.exportId },
                       { key: "approvalId", label: tr("审批编号"), children: activeExportResult.approvalId },

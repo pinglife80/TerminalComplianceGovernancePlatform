@@ -4,6 +4,7 @@ import { Alert, Card, Descriptions, Space, Tag, Typography } from "antd";
 import { getAccessOverview, type AccessOverview } from "../../shared/api/bffClient";
 import { AsyncPage } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { usePortal } from "../../shared/portal/PortalContext";
 
@@ -154,18 +155,13 @@ export default function AccessPage() {
         description={tr("企业 IdP 管理用户与组成员，平台按 OIDC 组映射授权；本页只读展示当前租户/区域的角色-权限矩阵与组映射。当前数据范围：__p0__ / __p1__。", { p0: tenant.name, p1: region.name })}
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("IdP 组映射模式（只读）")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>
-              {tr("平台不持久化用户口令与成员列表，用户增删改、组成员关系与登录认证由企业 IdP 负责； 平台仅按组映射授予内置角色，未匹配组默认拒绝，ADMIN 组必须独占，ADMIN/AUDITOR 需要 MFA 强认证声明。")}</span>
-            <span>{tr("本页不请求或展示跨租户用户、用户口令/令牌、会话 Cookie 或 L3 字段明文。")}</span>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("IdP 组映射模式（只读）")}>
+        <Space orientation="vertical" size={2}>
+          <span>
+            {tr("平台不持久化用户口令与成员列表，用户增删改、组成员关系与登录认证由企业 IdP 负责； 平台仅按组映射授予内置角色，未匹配组默认拒绝，ADMIN 组必须独占，ADMIN/AUDITOR 需要 MFA 强认证声明。")}</span>
+          <span>{tr("本页不请求或展示跨租户用户、用户口令/令牌、会话 Cookie 或 L3 字段明文。")}</span>
+        </Space>
+      </InfoNotice>
 
       <AsyncPage
         loading={canRead && query.isLoading}
@@ -185,7 +181,7 @@ export default function AccessPage() {
             <Card size="small" title={tr("当前身份与数据范围")}>
               <Descriptions
                 size="small"
-                column={2}
+                column={{ xs: 1, sm: 2 }}
                 items={[
                   { key: "userId", label: tr("用户标识"), children: overview.userId },
                   {

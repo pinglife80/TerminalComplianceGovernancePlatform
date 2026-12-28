@@ -40,6 +40,7 @@ import {
 import { AsyncPage, PageLoading } from "../../shared/components/AsyncStates";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { FilterSelect } from "../../shared/components/FilterSelect";
+import { InfoNotice } from "../../shared/components/InfoNotice";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime, truncateHash } from "../../shared/format";
 import { usePortal } from "../../shared/portal/PortalContext";
@@ -684,18 +685,13 @@ export default function ReportsPage() {
         }
       />
 
-      <Alert
-        type="info"
-        showIcon
-        title={tr("报表口径与边界")}
-        description={
-          <Space orientation="vertical" size={2}>
-            <span>
-              {tr("报表仅返回聚合指标与规则维度，不包含设备、IP、MAC、主机名等明细；误报率为独立误报标记口径 （被标记为误报的 FAIL 结果数 / FAIL 结果总数）。查询、导出与订阅投递均写入控制面审计；区域聚合在只读事务内按 RLS 执行。")}</span>
-            <Link to="/audit?action=report.compliance.query">{tr("查看报表查询审计")}</Link>
-          </Space>
-        }
-      />
+      <InfoNotice title={tr("报表口径与边界")}>
+        <Space orientation="vertical" size={2}>
+          <span>
+            {tr("报表仅返回聚合指标与规则维度，不包含设备、IP、MAC、主机名等明细；误报率为独立误报标记口径 （被标记为误报的 FAIL 结果数 / FAIL 结果总数）。查询、导出与订阅投递均写入控制面审计；区域聚合在只读事务内按 RLS 执行。")}</span>
+          <Link to="/audit?action=report.compliance.query">{tr("查看报表查询审计")}</Link>
+        </Space>
+      </InfoNotice>
 
       {!canRead ? (
         <Alert
@@ -814,7 +810,7 @@ export default function ReportsPage() {
             description={tr("租户 __p0__ / 区域 __p1__；时区 __p2__；本地时间窗口 __p3__ 至 __p4__；生成时间 __p5__。", { p0: report.tenantId, p1: regionName(report.regionId), p2: report.timezone, p3: report.fromLocal, p4: report.toLocal, p5: formatDateTime(report.generatedAt) })}
           />
           <Card size="small" title={tr("汇总指标")}>
-            <Descriptions size="small" column={4} bordered>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }} bordered>
               <Descriptions.Item label={tr("合规率")}>
                 {formatRate(report.summary.complianceRate)}
               </Descriptions.Item>
