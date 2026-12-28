@@ -199,8 +199,8 @@ class ComplianceControllerIntegrationTest {
         for (JsonNode rule : pendingBody.path("renderedRules")) {
             ObjectNode approve = MAPPER.createObjectNode();
             approve.put("releaseId", rule.path("releaseId").asText());
-            ResponseEntity<String> approved = exchange(
-                    HttpMethod.POST, "/api/v1/rules:approve", approve, "ADMIN", TENANT_A, REGION_A);
+            ResponseEntity<String> approved = exchangeAs(
+                    HttpMethod.POST, "/api/v1/rules:approve", approve, "ADMIN", "compliance-approver", TENANT_A, REGION_A);
             assertThat(approved.getStatusCode()).isEqualTo(HttpStatus.OK);
         }
         ResponseEntity<String> published = exchange(
@@ -415,11 +415,25 @@ class ComplianceControllerIntegrationTest {
             String roles,
             UUID tenantId,
             UUID regionId) {
+        return exchangeAs(method, path, body, roles, null, tenantId, regionId);
+    }
+
+    private ResponseEntity<String> exchangeAs(
+            HttpMethod method,
+            String path,
+            Object body,
+            String roles,
+            String userId,
+            UUID tenantId,
+            UUID regionId) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set(TenantContextFilter.HEADER_TENANT, tenantId.toString());
         headers.set(TenantContextFilter.HEADER_REGION, regionId.toString());
         headers.set("Idempotency-Key", UUID.randomUUID().toString());
+        if (userId != null) {
+            headers.set(TenantContextFilter.HEADER_USER, userId);
+        }
         if (roles != null) {
             headers.set(TenantContextFilter.HEADER_ROLES, roles);
         }

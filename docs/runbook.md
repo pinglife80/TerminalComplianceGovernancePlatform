@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V3.1 |
+| 版本 | V3.2 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -23,6 +23,7 @@
 | V2.0 | 2026-12-27 | 正式化升级为《系统运维管理手册》：补充目的/范围/引用/术语、运维管理流程、集中巡检与证书密钥轮换清单、告警 Runbook 索引与检查清单、评审与演练记录 | 开发者 | 运维手册 |
 | V3.0 | 2026-12-28 | 面向运维可用性重构：开发态功能与验证记录迁至 `docs/dev-verification-records.md`；新增目录、快速响应卡、健康检查命令、日常巡检执行表、告警 Runbook 详细处置（RB-OPS-01～RB-OPS-12）、常见故障处置、应急与演练章节、命令/脚本速查与记录模板；统一 P1 响应（5 分钟）与复盘时限口径，保留历史章节编号兼容 | 开发者 | 运维手册 |
 | V3.1 | 2026-12-28 | 补充门户死信队列面板（筛选分页/确认重放）与规则样本抽取卡片操作说明 | 开发者 | 运维手册 |
+| V3.2 | 2026-12-28 | 同步控制面迁移数 25/38 与规则发布审批分离校验（`submittedBy`/422 `SELF_APPROVAL_FORBIDDEN`）说明 | 开发者 | 运维手册 |
 
 > 本手册是终端合规治理平台（TCGP）的正式运维管理手册与 Runbook 总入口。生产变更必须先评估影响、在 staging 验证、记录变更单并按受控入口发布；最终用户与管理员操作指引见 [docs/user-manual.md](user-manual.md)，开发态功能边界与历史验证证据见 [docs/dev-verification-records.md](dev-verification-records.md)，目标生产环境现场验收边界归 M6（[docs/milestone-6-issues.md](milestone-6-issues.md)）。
 
@@ -467,7 +468,7 @@ POSTGRES_IMAGE=postgres:16-alpine FLYWAY_IMAGE=flyway/flyway:10.20.1 \
   bash scripts/release/test-migrations.sh
 ```
 
-- 脚本在一次性 PostgreSQL 中断言控制面/数据面连续版本、空库与重复迁移幂等、角色与表边界；当前迁移数基线以脚本输出为准（控制面 24 / 数据面 38），不得跳过或删除迁移脚本。
+- 脚本在一次性 PostgreSQL 中断言控制面/数据面连续版本、空库与重复迁移幂等、角色与表边界；当前迁移数基线以脚本输出为准（控制面 25 / 数据面 38），不得跳过或删除迁移脚本。
 - 迁移只允许向前兼容；破坏性 down 禁止用于发布回滚。生产迁移由 Helm/Compose 迁移 Job（Flyway）按发布顺序执行并保留输出；具体 schema 细节与开发态变更见 [dev-verification-records.md](dev-verification-records.md)。
 
 ### 3.4 staging 核心旅程验证（真实集群入口）
@@ -716,6 +717,7 @@ curl -sS -X POST "$CONTROL_URL/api/v1/rules:rollback" -H 'Content-Type: applicat
 ```
 
 - 发布、审批、回滚与区域上报均写审计，动作前缀 `rule.release.*`。
+- 发布记录持久化 `submittedBy`（发布提交人）；调用 `POST /api/v1/rules:approve` 或对 `VALIDATED` 发布补审时，审批人（`X-User-Id`）不得与发布人相同，否则返回 422 `SELF_APPROVAL_FORBIDDEN` 且状态保持 `VALIDATED`。新建发布携带 `approvalId` 的快捷路径按外部审批单据语义保留。
 - 回滚后确认 `GET /api/v1/rules:desired-state` 已返回上一版本，并等待区域 ACK。
 - M3-03 灰度/定时下发：`PublishRequest` 支持 `rolloutMode`（`FULL/INCREMENTAL/CANARY/SCHEDULED`）、`canaryPercent`（1–100，仅 `CANARY/INCREMENTAL`）与 `effectiveFrom/effectiveUntil`（`SCHEDULED` 必填 `effectiveFrom`，窗口开始须早于结束）。灰度/增量收到 `outcome=FAILED` 的 ACK 自动进入 `PAUSED` 并写 `rule.release.paused` 审计；暂停后晚到成功 ACK 不自动恢复，但可回滚；审批、幂等与回滚约束不因灰度绕过。验证：`cd control-plane && mvn -B -Dtest='RuleReleaseRolloutTest,RuleReleaseControllerIntegrationTest,PostgresRuleReleasePersistenceIntegrationTest' test`。
 - M3-03/M3-02 数据面规则同步与热生效（`internal/rulesync`）：数据面设置 `RULE_SYNC_ENABLED=true`、`RULE_SYNC_CONTROL_PLANE_URL`（默认复用 `AUTONOMY_CONTROL_PLANE_URL`）、`RULE_SYNC_INTERVAL`（默认 30s，本地 Compose 为 5s）、`RULE_SYNC_STATE_PATH`（默认 `${AUTONOMY_SNAPSHOT_DIR}/rule-sync-state.json`）、`RULE_SYNC_ACTUAL_SNAPSHOT_PATH`（默认与自治对账共享 `${AUTONOMY_SNAPSHOT_DIR}/actual.json`）。同步周期拉取 `GET /api/v1/rules:desired-state`：仅对 `DISTRIBUTING/ACKED/ACTIVE` 且在生效窗口内、DSL 合法且 canonical checksum 与发布一致（SHA-256，键排序紧凑 JSON）的规则编译并热替换检测引擎；`CANARY/INCREMENTAL` 按 `sha256(ruleId|deviceIdHash) % 100 < canaryPercent` 稳定分桶生效，`FULL/SCHEDULED` 全量；`PAUSED/FAILED` 及编译/校验失败不降级已生效版本；`EffectiveUntil` 到期回退上一版本并 ACK `outcome=EXPIRED`；失败按 `outcome=FAILED` 上报并带 `Idempotency-Key` 重试；已同步版本与 ACK 状态持久化，重启后从 `rule-sync-state.json` 离线恢复，同时原子写 `actual.json` 供 `rules:diff` 与自治对账核对。本地 Compose 已启用并完成 `R-DEMO-001` 发布→数据面 ACK→`releases=ACTIVE`→`rules:diff inSync=true`→`actual.json` 写入冒烟。验证：`cd data-plane && go test -race -count=1 ./internal/detection/... ./internal/rulesync/...`。

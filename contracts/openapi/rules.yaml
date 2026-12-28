@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TCGP Rule Governance BFF API
-  version: 1.3.0
+  version: 1.4.0
   x-owner: control-plane
   x-data-scope: tenant-region
 servers:
@@ -438,6 +438,7 @@ components:
         contentFingerprint: {type: string}
         status: {$ref: "#/components/schemas/RuleReleaseStatus"}
         requiresApproval: {type: boolean}
+        submittedBy: {type: string, nullable: true, description: 规则发布提交人（用于发布人≠审批人分离校验）}
         approvedBy: {type: string, nullable: true}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}

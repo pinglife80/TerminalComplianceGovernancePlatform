@@ -21,7 +21,7 @@ public class PostgresRuleReleaseRepository implements RuleReleaseRepository {
     private static final String RELEASE_SELECT = """
             SELECT r.id, r.tenant_id, r.region_id, r.rule_id, r.desired_version,
                    r.checksum, r.content_fingerprint, r.status, r.requires_approval,
-                   r.approved_by, r.created_at, r.updated_at, rv.version AS rule_version,
+                   r.approved_by, r.submitted_by, r.created_at, r.updated_at, rv.version AS rule_version,
                    rv.dsl_json::text AS dsl_json,
                    r.rollout_mode, r.canary_percent, r.effective_from, r.effective_until
             FROM rule_release r
@@ -162,14 +162,14 @@ public class PostgresRuleReleaseRepository implements RuleReleaseRepository {
                         INSERT INTO rule_release (
                             id, tenant_id, region_id, rule_id, rule_version_id, desired_version,
                             checksum, content_fingerprint, status, requires_approval,
-                            approved_by, created_at, updated_at,
+                            approved_by, submitted_by, created_at, updated_at,
                             rollout_mode, canary_percent, effective_from, effective_until)
                         VALUES (
                             :id, :tenantId, :regionId, :ruleId,
                             (SELECT id FROM rule_version
                              WHERE tenant_id = :tenantId AND rule_id = :ruleId AND version = :ruleVersion),
                             :desiredVersion, :checksum, :contentFingerprint, :status, :requiresApproval,
-                            :approvedBy, :createdAt, :updatedAt,
+                            :approvedBy, :submittedBy, :createdAt, :updatedAt,
                             :rolloutMode, CAST(:canaryPercent AS integer),
                             CAST(:effectiveFrom AS timestamptz), CAST(:effectiveUntil AS timestamptz))
                         """)
@@ -184,6 +184,7 @@ public class PostgresRuleReleaseRepository implements RuleReleaseRepository {
                 .param("status", release.status().name())
                 .param("requiresApproval", release.requiresApproval())
                 .param("approvedBy", release.approvedBy())
+                .param("submittedBy", release.submittedBy())
                 .param("createdAt", Timestamp.from(release.createdAt()))
                 .param("updatedAt", Timestamp.from(release.updatedAt()))
                 .param("rolloutMode", release.rolloutMode() == null
@@ -373,6 +374,7 @@ public class PostgresRuleReleaseRepository implements RuleReleaseRepository {
                 RuleReleaseStatus.valueOf(rs.getString("status")),
                 rs.getBoolean("requires_approval"),
                 rs.getString("approved_by"),
+                rs.getString("submitted_by"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
                 objectMapper.readTree(rs.getString("dsl_json")),

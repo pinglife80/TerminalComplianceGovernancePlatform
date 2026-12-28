@@ -230,7 +230,7 @@ class HelmReleaseTest(unittest.TestCase):
             "ConfigMap",
             "tcgp-data-plane-migrations",
         )["data"]
-        self.assertEqual(len(control), 24)
+        self.assertEqual(len(control), 25)
         self.assertIn("V14__compliance_standard_library.sql", control)
         self.assertIn("V15__model_governance.sql", control)
         self.assertIn("V16__slo_release_freeze.sql", control)
@@ -239,6 +239,7 @@ class HelmReleaseTest(unittest.TestCase):
         self.assertIn("V22__config_region_state.sql", control)
         self.assertIn("V23__portal_config_versions.sql", control)
         self.assertIn("V24__api_idempotency.sql", control)
+        self.assertIn("V25__rule_release_submitted_by.sql", control)
         self.assertEqual(len(data), 38)
         self.assertIn("V8__task4_persistence_and_rls.sql", data)
         self.assertIn("V9__action_approval.sql", data)

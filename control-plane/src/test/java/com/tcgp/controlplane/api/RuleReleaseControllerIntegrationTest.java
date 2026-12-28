@@ -111,6 +111,7 @@ class RuleReleaseControllerIntegrationTest {
 
         assertThat(pending.status()).isEqualTo(RuleReleaseStatus.VALIDATED);
         assertThat(pending.requiresApproval()).isTrue();
+        assertThat(pending.submittedBy()).isEqualTo("rule-publisher");
         assertThat(desiredState("ADMIN").releases())
                 .noneMatch(item -> item.ruleId().equals("R-REL-103"));
 
@@ -121,6 +122,45 @@ class RuleReleaseControllerIntegrationTest {
         assertThat(auditSink.events())
                 .anyMatch(event -> "rule.release.approve".equals(event.action())
                         && "APPROVE".equals(event.decision()));
+    }
+
+    @Test
+    void selfApprovalOfPendingReleaseIsRejectedWithValidationError() {
+        HttpHeaders publisherHeaders = headers("ADMIN", "self-publisher");
+        ResponseEntity<RuleRelease> published = restTemplate.exchange(
+                "/api/v1/rules:release",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        publishBody(rule("R-REL-107", "BLOCK", "自审拒绝规则", true), null),
+                        publisherHeaders),
+                RuleRelease.class);
+        assertThat(published.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(published.getBody()).isNotNull();
+        assertThat(published.getBody().status()).isEqualTo(RuleReleaseStatus.VALIDATED);
+
+        ObjectNode approve = MAPPER.createObjectNode();
+        approve.put("releaseId", published.getBody().releaseId().toString());
+        HttpHeaders sameUserHeaders = headers("ADMIN", "self-publisher");
+        ResponseEntity<String> rejected = restTemplate.exchange(
+                "/api/v1/rules:approve",
+                HttpMethod.POST,
+                new HttpEntity<>(approve, sameUserHeaders),
+                String.class);
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(rejected.getBody()).contains("SELF_APPROVAL_FORBIDDEN");
+        assertThat(releaseService.history(TENANT_A, REGION_A, "R-REL-107"))
+                .singleElement()
+                .satisfies(release -> assertThat(release.status()).isEqualTo(RuleReleaseStatus.VALIDATED));
+
+        ResponseEntity<String> resubmit = restTemplate.exchange(
+                "/api/v1/rules:release",
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        publishBody(rule("R-REL-107", "BLOCK", "自审拒绝规则", true), "AP-SELF"),
+                        sameUserHeaders),
+                String.class);
+        assertThat(resubmit.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(resubmit.getBody()).contains("SELF_APPROVAL_FORBIDDEN");
     }
 
     @Test
@@ -312,7 +352,7 @@ class RuleReleaseControllerIntegrationTest {
         ResponseEntity<RuleRelease> response = restTemplate.exchange(
                 "/api/v1/rules:approve",
                 HttpMethod.POST,
-                new HttpEntity<>(body, headers("ADMIN")),
+                new HttpEntity<>(body, headers("ADMIN", "rule-approver")),
                 RuleRelease.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
@@ -427,10 +467,15 @@ class RuleReleaseControllerIntegrationTest {
     }
 
     private static HttpHeaders headers(String roles) {
+        return headers(roles, "rule-publisher");
+    }
+
+    private static HttpHeaders headers(String roles, String userId) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set(TenantContextFilter.HEADER_TENANT, TENANT_A.toString());
         headers.set(TenantContextFilter.HEADER_REGION, REGION_A.toString());
+        headers.set(TenantContextFilter.HEADER_USER, userId);
         headers.set("Idempotency-Key", UUID.randomUUID().toString());
         if (roles != null) {
             headers.set(TenantContextFilter.HEADER_ROLES, roles);

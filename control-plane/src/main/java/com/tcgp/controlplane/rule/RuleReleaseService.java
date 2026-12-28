@@ -99,6 +99,7 @@ public class RuleReleaseService {
                 && sameRollout(latest, rollout)) {
             RuleRelease result = latest;
             if (latest.status() == RuleReleaseStatus.VALIDATED && hasApproval(request)) {
+                ensureSeparateApprover(context, latest);
                 result = update(latest, RuleReleaseStatus.DISTRIBUTING, context.userId());
                 repository.setDesired(result);
                 audit(context, "rule.release.approve", "rule:" + ruleId,
@@ -135,6 +136,7 @@ public class RuleReleaseService {
                 status,
                 requiresApproval,
                 approved ? context.userId() : null,
+                context.userId(),
                 now,
                 now,
                 published.dsl(),
@@ -179,6 +181,7 @@ public class RuleReleaseService {
             saveReplay(context, "APPROVE", key, request, release);
             return release;
         }
+        ensureSeparateApprover(context, release);
         RuleRelease approved = update(release, RuleReleaseStatus.DISTRIBUTING, context.userId());
         repository.setDesired(approved);
         audit(context, "rule.release.approve", "rule:" + release.ruleId(),
@@ -364,6 +367,7 @@ public class RuleReleaseService {
                 RuleReleaseStatus.DISTRIBUTING,
                 false,
                 context.userId(),
+                context.userId(),
                 now,
                 now,
                 target.dsl(),
@@ -458,6 +462,7 @@ public class RuleReleaseService {
                 status,
                 original.requiresApproval(),
                 approvedBy,
+                original.submittedBy(),
                 original.createdAt(),
                 now(),
                 original.dsl(),
@@ -662,6 +667,7 @@ public class RuleReleaseService {
                 release.status(),
                 release.requiresApproval(),
                 release.approvedBy(),
+                release.submittedBy(),
                 release.createdAt(),
                 release.updatedAt(),
                 release.dsl(),
@@ -669,6 +675,16 @@ public class RuleReleaseService {
                 release.canaryPercent(),
                 release.effectiveFrom(),
                 release.effectiveUntil());
+    }
+
+    private static void ensureSeparateApprover(TenantContext context, RuleRelease release) {
+        String submittedBy = release.submittedBy();
+        String approver = context.userId();
+        if (submittedBy != null
+                && !submittedBy.isBlank()
+                && submittedBy.trim().equalsIgnoreCase(approver == null ? "" : approver.trim())) {
+            throw invalid("$.releaseId", "SELF_APPROVAL_FORBIDDEN", "发布人不得审批自己提交的规则发布");
+        }
     }
 
     private static boolean isDesired(RuleReleaseStatus status) {
@@ -742,6 +758,7 @@ public class RuleReleaseService {
             RuleReleaseStatus status,
             boolean requiresApproval,
             String approvedBy,
+            String submittedBy,
             Instant createdAt,
             Instant updatedAt,
             JsonNode dsl,
