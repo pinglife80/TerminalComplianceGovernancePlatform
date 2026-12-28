@@ -1,12 +1,13 @@
 import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Alert, Button, Card, Input, Space, Tag, Typography, message } from "antd";
+import { App, Alert, Button, Card, Input, Select, Space, Tag, Typography, message } from "antd";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ackRule,
   approveRule,
   disableRule,
+  extractRuleSamples,
   getRuleDesiredState,
   getRuleDiff,
   impactRule,
@@ -16,11 +17,13 @@ import {
   rollbackRule,
   validateRule,
   type RolloutMode,
+  type RuleExtractSample,
   type RuleImpactReport,
   type RuleImpactSample,
   type RuleRelease,
   type RuleReleaseDiff,
   type RuleReleaseStatus,
+  type RuleSampleExtractResult,
   type RuleValidationResponse,
 } from "../../shared/api/bffClient";
 import { ApiErrorNotice } from "../../shared/components/ApiErrorNotice";
@@ -163,6 +166,10 @@ export default function RulesPage() {
   const [impactSamplesValue, setImpactSamplesValue] = useState(SAMPLE_IMPACT_SAMPLES);
   const [impactTotalDevices, setImpactTotalDevices] = useState("");
   const [impactReport, setImpactReport] = useState<RuleImpactReport | null>(null);
+  const [sampleRuleId, setSampleRuleId] = useState("R-USB-001");
+  const [sampleVerdict, setSampleVerdict] = useState<"" | "PASS" | "FAIL" | "UNKNOWN">("");
+  const [sampleLimit, setSampleLimit] = useState("100");
+  const [sampleResult, setSampleResult] = useState<RuleSampleExtractResult | null>(null);
   const [rolloutMode, setRolloutMode] = useState<RolloutMode>("FULL");
   const [canaryPercent, setCanaryPercent] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState("");
@@ -238,6 +245,20 @@ export default function RulesPage() {
       );
     },
     onError: (error) => message.error(errorText(error, tr("影响面评估失败"))),
+  });
+
+  const sampleMutation = useMutation({
+    mutationFn: (params: {
+      ruleId: string;
+      verdict?: "PASS" | "FAIL" | "UNKNOWN";
+      limit?: number;
+    }) => extractRuleSamples({ ...context, ...params }),
+    onSuccess: (result) => {
+      setSampleResult(result);
+      message.success(tr("样本抽取成功：返回 __p0__ 条脱敏样本。", { p0: result.returned }));
+    },
+    onError: (error) =>
+      message.error(tr("样本抽取失败：__p0__", { p0: errorText(error, tr("请稍后重试")) })),
   });
 
   const releaseMutation = useMutation({
@@ -385,6 +406,28 @@ export default function RulesPage() {
       totalDevices = parsed;
     }
     impactMutation.mutate({ rule, samples, totalDevices });
+  };
+
+  const handleExtractSamples = () => {
+    const ruleId = sampleRuleId.trim();
+    if (!ruleId) {
+      message.error(tr("请填写规则 ID 后再抽取样本。"));
+      return;
+    }
+    let limit: number | undefined;
+    if (sampleLimit.trim()) {
+      const parsed = Number(sampleLimit);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+        message.error(tr("样本条数上限必须为 1 到 1000 的整数"));
+        return;
+      }
+      limit = parsed;
+    }
+    sampleMutation.mutate({
+      ruleId,
+      verdict: sampleVerdict || undefined,
+      limit,
+    });
   };
 
   const handleRelease = () => {
@@ -980,6 +1023,144 @@ export default function RulesPage() {
             onPageChange={() => undefined}
           />
         </RuleQueryCard>
+
+        <Card size="small" title={tr("规则样本抽取（脱敏）")}>
+          <Space orientation="vertical" size="small" style={{ width: "100%" }}>
+            {role.id === "observer" ? (
+              <Alert
+                type="warning"
+                showIcon
+                title={tr("当前角色只读：仅可查看规则与样本抽取结果，不可执行抽取。")}
+              />
+            ) : null}
+            <Typography.Text type="secondary">
+              {tr("从区域检测结果抽取脱敏证据样本，仅 ADMIN/OPERATOR/AUDITOR 可执行，结果不含 L3 明文。")}
+            </Typography.Text>
+            <Space wrap size={12} align="end">
+              <Space orientation="vertical" size={2}>
+                <span>{tr("规则 ID")}</span>
+                <Input
+                  aria-label={tr("抽取样本规则 ID")}
+                  value={sampleRuleId}
+                  onChange={(event) => setSampleRuleId(event.target.value)}
+                  style={{ width: 180 }}
+                />
+              </Space>
+              <Space orientation="vertical" size={2}>
+                <span>{tr("结论（可选）")}</span>
+                <Select
+                  aria-label={tr("样本结论筛选")}
+                  style={{ width: 140 }}
+                  value={sampleVerdict}
+                  options={[
+                    { value: "", label: tr("全部结论") },
+                    { value: "PASS", label: "PASS" },
+                    { value: "FAIL", label: "FAIL" },
+                    { value: "UNKNOWN", label: "UNKNOWN" },
+                  ]}
+                  onChange={(value) => setSampleVerdict(value as "" | "PASS" | "FAIL" | "UNKNOWN")}
+                />
+              </Space>
+              <Space orientation="vertical" size={2}>
+                <span>{tr("样本条数上限")}</span>
+                <Input
+                  aria-label={tr("样本条数上限")}
+                  value={sampleLimit}
+                  onChange={(event) => setSampleLimit(event.target.value)}
+                  placeholder="1-1000"
+                  style={{ width: 120 }}
+                />
+              </Space>
+              <Button
+                onClick={handleExtractSamples}
+                disabled={!canRead || role.id === "observer" || sampleMutation.isPending}
+                loading={sampleMutation.isPending}
+              >
+                {tr("抽取样本")}</Button>
+            </Space>
+            {sampleResult ? (
+              <Alert
+                type="info"
+                showIcon
+                title={tr("样本抽取结果（共 __p0__ 条，上限 __p1__）", {
+                  p0: sampleResult.returned,
+                  p1: sampleResult.limit,
+                })}
+                description={tr("样本抽取仅返回脱敏证据摘要与设备 HMAC，不返回 L3 明文。")}
+              />
+            ) : null}
+            {sampleResult && sampleResult.items.length === 0 ? (
+              <Typography.Text type="secondary">{tr("规则样本抽取为空。")}</Typography.Text>
+            ) : null}
+            {sampleResult && sampleResult.items.length > 0 ? (
+              <DataTable<RuleExtractSample>
+                caption={tr("规则样本抽取结果")}
+                columns={[
+                  {
+                    key: "resultId",
+                    title: tr("结果 ID"),
+                    width: 180,
+                    render: (record) => <Typography.Text code>{record.resultId}</Typography.Text>,
+                  },
+                  {
+                    key: "rule",
+                    title: tr("规则 ID"),
+                    width: 160,
+                    render: (record) => (
+                      <Space orientation="vertical" size={2}>
+                        <span>{record.ruleId}</span>
+                        <Typography.Text type="secondary">v{record.ruleVersion}</Typography.Text>
+                      </Space>
+                    ),
+                  },
+                  {
+                    key: "verdict",
+                    title: tr("结论"),
+                    width: 100,
+                    render: (record) => (
+                      <Tag color={record.verdict === "FAIL" ? "red" : record.verdict === "PASS" ? "green" : "default"}>
+                        {record.verdict}
+                      </Tag>
+                    ),
+                  },
+                  {
+                    key: "riskLevel",
+                    title: tr("风险级别"),
+                    width: 100,
+                    render: (record) => record.riskLevel,
+                  },
+                  {
+                    key: "evidence",
+                    title: tr("脱敏证据"),
+                    render: (record) => record.matchedEvidence.join("；") || "—",
+                  },
+                  {
+                    key: "device",
+                    title: tr("设备摘要"),
+                    width: 160,
+                    render: (record) => (
+                      <Typography.Text code title={record.deviceIdHash}>
+                        {truncateHash(record.deviceIdHash)}
+                      </Typography.Text>
+                    ),
+                  },
+                  {
+                    key: "evaluatedAt",
+                    title: tr("评估时间"),
+                    width: 180,
+                    render: (record) => formatDateTime(record.evaluatedAt),
+                  },
+                ]}
+                rows={sampleResult.items}
+                rowKey={(record) => record.resultId}
+                page={1}
+                pageSize={Math.max(sampleResult.items.length, 10)}
+                total={sampleResult.items.length}
+                onPageChange={() => undefined}
+              />
+            ) : null}
+          </Space>
+        </Card>
       </AsyncPage>
     </Space>
   );

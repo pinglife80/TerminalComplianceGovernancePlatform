@@ -274,6 +274,12 @@ export type TaskRun = IngestComponents["schemas"]["TaskRun"];
 
 export type TaskRunPage = IngestComponents["schemas"]["TaskRunPage"];
 
+export type DeadLetter = IngestComponents["schemas"]["DeadLetter"];
+
+export type DeadLetterList = IngestComponents["schemas"]["DeadLetterList"];
+
+export type DeadLetterReplayResult = IngestComponents["schemas"]["DeadLetterReplayResult"];
+
 export type PortalAuthMode = "dev-headers" | "oidc";
 
 export interface AuthRuntimeConfig {
@@ -748,6 +754,10 @@ export type RuleReleaseDiff = RuleComponents["schemas"]["RuleReleaseDiff"];
 
 export type RuleImpactReport = RuleComponents["schemas"]["ImpactReport"];
 
+export type RuleExtractSample = RuleComponents["schemas"]["RuleSample"];
+
+export type RuleSampleExtractResult = RuleComponents["schemas"]["RuleSampleExtractResponse"];
+
 export interface RuleImpactSample {
   deviceId: string;
   event: unknown;
@@ -1139,6 +1149,25 @@ export interface ListTaskRunsParams extends PortalRequestContext {
 export interface RetryTaskRunParams extends PortalRequestContext {
   taskId: string;
   runId: string;
+  idempotencyKey?: string;
+}
+
+export interface ListDeadLettersParams extends PortalRequestContext {
+  limit?: number;
+  offset?: number;
+  sourceId?: string;
+  replayState?: DeadLetter["replayState"];
+}
+
+export interface ReplayDeadLetterParams extends PortalRequestContext {
+  eventId: string;
+  idempotencyKey?: string;
+}
+
+export interface ExtractRuleSamplesParams extends RuleContext {
+  ruleId: string;
+  verdict?: "PASS" | "FAIL" | "UNKNOWN";
+  limit?: number;
   idempotencyKey?: string;
 }
 
