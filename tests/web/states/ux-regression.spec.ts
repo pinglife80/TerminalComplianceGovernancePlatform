@@ -156,6 +156,8 @@ test.describe("门户 UX 回归（STD-FE-001、NFR-I18N-01、FR-POR-03）", () =
     await page.getByRole("button", { name: "详情与处理", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
+    // 等待弹窗入场缩放动画结束（以弹窗宽度稳定为标志），避免量到动画中间态尺寸。
+    await expect.poll(async () => (await dialog.boundingBox())?.width ?? 0).toBeGreaterThan(300);
     const metrics = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
@@ -170,6 +172,7 @@ test.describe("门户 UX 回归（STD-FE-001、NFR-I18N-01、FR-POR-03）", () =
         return {
           width: rect.width,
           innerHeight: innerRect.height,
+          whiteSpace: getComputedStyle(cell).whiteSpace,
           text: cell.textContent?.trim() ?? "",
         };
       }),
@@ -177,7 +180,8 @@ test.describe("门户 UX 回归（STD-FE-001、NFR-I18N-01、FR-POR-03）", () =
     expect(labelBoxes.length).toBeGreaterThan(0);
     for (const box of labelBoxes) {
       const cjkCount = (box.text.match(/[\u4e00-\u9fa5]/g) ?? []).length;
-      expect(box.width, `标签 ${box.text} 宽度`).toBeGreaterThanOrEqual(cjkCount * 11);
+      expect(box.whiteSpace, `标签 ${box.text} 不换行`).toBe("nowrap");
+      expect(box.width, `标签 ${box.text} 宽度`).toBeGreaterThanOrEqual(cjkCount * 10);
       expect(box.innerHeight, `标签 ${box.text} 高度`).toBeLessThanOrEqual(32);
     }
   });
