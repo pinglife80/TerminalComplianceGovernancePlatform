@@ -883,6 +883,36 @@ function auditExportResult(approvalId: string, purpose: string) {
   };
 }
 
+function deadLetterFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    eventId: "evt-dlq-e2e-001",
+    sourceId: "src-http-1",
+    sourceType: "HTTP_PULL",
+    protocol: "HTTP_PULL",
+    reason: "schema validation failed",
+    truncated: false,
+    failedAt: NOW,
+    replayState: "PENDING",
+    replayAttempts: 0,
+    ...overrides,
+  };
+}
+
+function ruleSampleFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    resultId: "res-sample-e2e-001",
+    eventId: "evt-sample-e2e-001",
+    ruleId: RULE_ID,
+    ruleVersion: "1",
+    verdict: "FAIL",
+    riskLevel: "HIGH",
+    matchedEvidence: ["device.type=storage"],
+    deviceIdHash: DEVICE_ID_HASH,
+    evaluatedAt: NOW,
+    ...overrides,
+  };
+}
+
 function ruleRelease() {
   return {
     releaseId: "release-e2e-001",
@@ -2819,6 +2849,70 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
       const regionId = headers["x-region-id"] ?? REGION_ID;
       const items = [reportSubscriptionRunFixture(regionId, decodeURIComponent(reportSubscriptionRunsMatch[1]))];
       await fulfill(route, 200, pageBody(items));
+      return;
+    }
+
+    if (path === "/api/v1/ingest/dead-letters" && method === "GET") {
+      const sourceId = url.searchParams.get("sourceId");
+      const replayState = url.searchParams.get("replayState");
+      await fulfill(
+        route,
+        200,
+        mode === "empty"
+          ? { items: [], count: 0 }
+          : {
+              items: [
+                deadLetterFixture({
+                  ...(sourceId ? { sourceId } : {}),
+                  ...(replayState ? { replayState } : {}),
+                }),
+              ],
+              count: 1,
+            },
+      );
+      return;
+    }
+    const deadLetterReplayPath = path.match(
+      /^\/api\/v1\/ingest\/dead-letters\/([^/]+):replay$/,
+    );
+    if (deadLetterReplayPath && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const eventId = decodeURIComponent(deadLetterReplayPath[1]);
+      await fulfill(route, 200, {
+        eventId,
+        outcome: "emitted",
+        replayed: true,
+        alreadyReplayed: false,
+        attempts: 1,
+      });
+      return;
+    }
+    if (path === "/api/v1/rule-samples:extract" && method === "POST") {
+      const failure = mutationError(mutationMode);
+      if (failure) {
+        await fulfill(route, failure.status, failure.body);
+        return;
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
+      const ruleId = String(body.ruleId ?? RULE_ID);
+      const verdict =
+        typeof body.verdict === "string" && body.verdict ? body.verdict : undefined;
+      const limit = typeof body.limit === "number" ? body.limit : 100;
+      const items =
+        mode === "empty"
+          ? []
+          : [ruleSampleFixture({ ruleId, ...(verdict ? { verdict } : {}) })];
+      await fulfill(route, 200, {
+        items,
+        ruleId,
+        ...(verdict ? { verdict } : {}),
+        limit,
+        returned: items.length,
+      });
       return;
     }
 

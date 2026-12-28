@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -17,6 +17,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-28 | 从 docs/runbook.md 原 §4.4–§4.66 迁出开发态功能与验证记录，保留原章节编号与内容，作为历史开发/测试证据索引 | 开发者 | 文档治理 |
+| V1.1 | 2026-12-28 | 新增 §4.67 归档 v0.11.2 发布 run/审批人/时间/digest 与 verify-release PASS 记录，以及 v0.11.2 后 BFF/门户增强基线（#375/#378） | 开发者 | 发布与增强基线 |
 
 ## 目的与范围
 
@@ -815,3 +816,14 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **本地 K3s staging 复验**：在 `main@8a2c383` 本地构建 control-plane/data-plane/frontend（本地 staging 使用 `VITE_AUTH_MODE=dev-headers`）并推送本地 registry，以不可变 digest 升级 `tcgp-staging`：控制面 17→23（V18–V23）、数据面 35→38（V36–V38），同 digest 重复升级迁移 Job 输出 `Successfully validated 23/38 migrations` 与 `Schema "public" is up to date. No migration necessary.`；`deploy-staging.sh` 四类 smoke 全部 PASS（`DEPLOY_RC=0`：主链、授权、Web 旅程 6 + 五态/axe 101、控制面/数据面 Pod 重启恢复），`test-migrations.sh` 空库/重复迁移 23/38 PASS；证据见 `docs/staging-k3s.md` §13 与 `.artifacts/staging-wrapup/`（仓库忽略）。
 - **本地端口注意**：本地 `tcgp-dev` Compose 栈默认占用 `127.0.0.1:18080–18082`；若同时运行 staging 复验，应先停止该栈或显式设置空闲端口 `CONTROL_BASE`/`DATA_BASE`/`WEB_BASE_URL`（如 `28080–28082`），否则 `deploy-staging.sh` 的自动 port-forward 会被占用且 smoke 会请求到错误控制面。
 - **门禁命令**：`make verify-strict`、`python3 scripts/check_docs.py`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py scripts/release/test_algorithm_deploy.py scripts/release/test_k3s_single.py scripts/release/test_release_scripts.py scripts/release/test_compose_prod.py scripts/release/test_release_workflow.py`、`bash scripts/release/test-migrations.sh`（23/38）。
+
+### 4.67 v0.11.2 发布与门户/BFF 增强（#375/#378）
+
+> 记录 2026-12-28 Release v0.11.2 发布审批、verify-release 校验与项目内持续增强基线；不改变 M6 项目交付验收历史结论（制品基线 v0.11.1）。
+
+- **Release v0.11.2**：[发布流水线 run 52266251218](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52266251218) 全部作业成功（`release-please`、`release-meta`、`vulnerability-sla`、`approval`、`publish-chart`、4 镜像、`publish-frontend`、`finalize-release`）；`prod` Environment 审批人 `pinglife80`（approval 作业完成时间 2026-12-28 10:11:05 UTC / 18:11:05 CST）；Release [v0.11.2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.11.2) 7 个资产齐全（`release-digests.txt`、4 份 SPDX-2.3 SBOM、Chart `tcgp-0.11.2.tgz`、前端包 `tcgp-frontend-v0.11.2.tar.gz`，tag `ab108be`）；`make release-check TAG=v0.11.2` PASS（资产齐全、4 份 SBOM SPDX-2.3、Chart version/appVersion 0.11.2、前端包含 index.html、4 个镜像 digest 与 Release Notes 一致；`CHECK_IMAGES=1` 可选）。固定 digest：
+  - `algorithm`: `ghcr.io/pinglife80/tcgp-algorithm@sha256:ef18d29e00b7574a17489a425df252ea496bbeededd9731cbd35d7caf64f4398`
+  - `control-plane`: `ghcr.io/pinglife80/tcgp-control-plane@sha256:fe3a39a00562488eb27dd336748a23d5e7636b94bff3e8d299bd6242436cff12`
+  - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:ba480bdfdfb296716ef6d96da6fe53696a6154be45facc5bd2b13e61a72eea9c`
+  - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:d99091fe17b79a0870cd72452de57b5c3eab52b6809625c8e0467025a7fb2f02`
+- **项目内持续增强（v0.11.2 后合并）**：PR #375（Issue #374）控制面新增死信查询/详情/重放与规则样本抽取 BFF；PR #378（Issue #377）门户 `/datasources` 死信队列面板（筛选/分页/二次确认重放/只读禁用）与 `/rules` 规则样本抽取卡片（脱敏结果、观察员只读），同步 rule-library/runbook/user-manual；post-release 代码基线 `main@b92f65d`，`make verify-strict` PASS（前端 33 test files）。
