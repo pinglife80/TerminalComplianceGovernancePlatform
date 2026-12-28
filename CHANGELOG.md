@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.11.2...v0.12.0) (2026-12-28)
+
+
+### 新功能
+
+* **control-plane:** 新增死信与规则样本抽取 BFF ([#375](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/375)) ([aba3474](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/aba3474e54670e7b94d6e35505c9c4901183e293))
+* **portal:** 新增死信重放与规则样本抽取页面 ([#377](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/377)) ([#378](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/378)) ([b92f65d](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/b92f65dbd5aa432c9c3528222ccb9ec44b68ffcb))
+* **rule:** 规则发布提交人与审批人分离校验 ([#382](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/382)) ([#383](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/383)) ([7174f23](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/7174f23bdff2f2d022b2a5b9e34449a015acf444))
+
 ## [0.11.2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.11.1...v0.11.2) (2026-12-28)
 
 
