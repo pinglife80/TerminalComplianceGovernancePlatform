@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.5 |
+| 版本 | V1.6 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -22,6 +22,7 @@
 | V1.3 | 2026-12-28 | 补充 §4.68 独立审批记录（V26/契约 1.5.0/`GET /api/v1/rules:releases/{releaseId}/approvals`/可选 comment）验证记录 | 开发者 | 规则审批增强 |
 | V1.4 | 2026-12-28 | 新增 §4.69 记录门户规则治理审批意见与审批记录展示（#389）及验证证据 | 开发者 | 规则审批增强 |
 | V1.5 | 2026-12-28 | 新增 §4.70 记录控制面幂等跨副本并发互斥（#393/V27 `api_idempotency_claim`）及验证证据 | 开发者 | 控制面幂等增强 |
+| V1.6 | 2026-12-28 | 新增 §4.71 归档 v0.12.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS，更新 v0.12.0 门禁状态 | 开发者 | 发布与证据归档 |
 
 ## 目的与范围
 
@@ -840,7 +841,7 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **审批分离校验**：`POST /api/v1/rules:approve` 与 `publish` 补审 `VALIDATED` 发布时，审批人 `X-User-Id` 不得与发布提交人相同，违反返回 422 `SELF_APPROVAL_FORBIDDEN` 且状态保持 `VALIDATED`；新建发布携带 `approvalId` 的快捷路径保留外部审批单据语义。新增 `RuleReleaseRolloutTest`/`RuleReleaseControllerIntegrationTest` 自审拒绝用例，更新合规 Profile 审批链路集成测试使用独立审批人；`make verify-strict`、`contract_check --strict`、`check_docs`、`helm lint`、`test_helm.py` 30 tests 与迁移/Helm 计数断言全部 PASS（PR #383，`main@7174f23`）。
 - **门户与文档**：`/rules` 发布记录表新增【提交人】列展示 `submittedBy`，同步中英文词典与前端 mock/e2e fixtures；[ADR-0016](adr/0016-design-realization-deviations.md) V1.2 第 9 项与 [runbook.md](runbook.md) V3.2 同步。
 - **独立审批记录（#387）**：新增 `rule_release_approval` 表（迁移 `V26__rule_release_approval.sql`，同步 Helm 迁移副本，迁移基线 26/38，启用 RLS 租户/区域隔离与 `(tenant_id, region_id, release_id, decided_at DESC)` 索引），Postgres/InMemory 仓储实现审批记录写入与按发布记录倒序查询；`/api/v1/rules:approve` 支持可选 `comment`（≤500 字符），`publish` 补审与新建携带 `approvalId` 快捷路径均写入审批记录（`decision/approver/approvalId/comment/decidedAt`，`approvalId` ≤256 字符）；新增 `GET /api/v1/rules:releases/{releaseId}/approvals`（`rule:read`，跨租户/区域不可见返回 422 `RELEASE_NOT_FOUND`），`contracts/openapi/rules.yaml` 升级 1.5.0（新增 `RuleReleaseApproval` 与可选 `comment`，向后兼容）；[ADR-0016](adr/0016-design-realization-deviations.md) V1.3 第 9 项与 [runbook.md](runbook.md) V3.3 同步；`RuleReleaseRolloutTest`/`RuleReleaseControllerIntegrationTest` 覆盖审批记录写入、补审/快捷路径、comment/approvalId 长度校验与跨租户/区域隔离，`PostgresRuleReleasePersistenceIntegrationTest` 覆盖真实 PostgreSQL 下审批记录持久化、重启后查询与租户/区域隔离。验证命令：`make verify-strict`、`python3 scripts/check_docs.py`、`python3 scripts/contract_check.py --strict`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py` 全部 PASS（PR #387）。
-- **v0.12.0 发布门禁**：Release PR #376（`chore(main): release 0.12.0`）已合并并创建 v0.12.0 Release；发布流水线 run [52283094202](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52283094202) 已完成 `release-please`/`release-meta`/`vulnerability-sla`，`approval` 作业等待 `prod` 人工审批，批准后按 `make release-check TAG=v0.12.0` 复核并归档 digest。
+- **v0.12.0 发布门禁**：Release PR #376（`chore(main): release 0.12.0`）已合并并创建 v0.12.0 Release；已获 `prod` 人工审批并完成发布，`make release-check TAG=v0.12.0` 校验 PASS，详情见 §4.71。
 
 ### 4.69 门户规则治理审批意见与审批记录展示（#389）
 
@@ -860,3 +861,14 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **测试**：`PostgresIdempotencyStoreIntegrationTest` 新增跨实例 claim 互斥/冲突/过期回收/旧指纹释放保护；`IdempotencyFilterPersistentStoreTest` 新增跨副本 busy 轮询重放与冲突用例。
 - **文档**：同步 [ADR-0016](adr/0016-design-realization-deviations.md) V1.4 第 10 项与 [runbook.md](runbook.md) V3.4。
 - **验证命令**：`mvn -q -Dtest=IdempotencyFilterPersistentStoreTest,PostgresIdempotencyStoreIntegrationTest test`、`make verify-strict`、`python3 scripts/check_docs.py`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py` PASS（PR #394）。
+
+### 4.71 v0.12.0 发布与制品校验归档（#397）
+
+> 记录 2026-12-28 Release v0.12.0 发布审批、verify-release 校验与 digest 归档；M6 项目交付验收制品基线 v0.11.1 的历史结论不变。
+
+- **Release v0.12.0**：[发布流水线 run 52283094202](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52283094202) 全部作业成功（`release-please`、`release-meta`、`vulnerability-sla`、`approval`、`publish-chart`、4 镜像、`publish-frontend`、`finalize-release`）；`prod` Environment 审批人 `pinglife80`（approval 作业完成时间 2026-12-28 15:17:54 UTC / 23:17:54 CST）；Release [v0.12.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.12.0) 7 个资产齐全（`release-digests.txt`、4 份 SPDX-2.3 SBOM、Chart `tcgp-0.12.0.tgz`、前端包 `tcgp-frontend-v0.12.0.tar.gz`，tag `4278349`）；`make release-check TAG=v0.12.0` PASS（资产齐全、4 份 SBOM SPDX-2.3、Chart version/appVersion 0.12.0、前端包含 index.html、4 个镜像 digest 与 Release Notes 一致；`CHECK_IMAGES=1` 可选）。固定 digest：
+  - `algorithm`: `ghcr.io/pinglife80/tcgp-algorithm@sha256:ccc5076d5a64155d2550c7d54bc59cafea2082a710c160e217790922314f5095`
+  - `control-plane`: `ghcr.io/pinglife80/tcgp-control-plane@sha256:7b97efe1de59f52a5443ed85c650cd5c477f6616c96a3eb205c91641cb213a30`
+  - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:17fc15aa76d75cc8a7f8e480427bfbe71d8c9b83ac923ae8d86904db3ef453b9`
+  - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:a440a7238c618c885c463e00bb01529b2c775d39a937d89161ac371a37acea8b`
+- **发布后基线**：post-release 代码基线 `main@af44b8d`（含 #388/#390/#392/#394/#396）；后续特性进入 0.13.0 Release PR #386 的受控发布流程。
