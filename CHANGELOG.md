@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.13.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.12.0...v0.13.0) (2026-12-28)
+
+
+### 新功能
+
+* **api:** 控制面幂等跨副本并发互斥与短租约 claim ([#393](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/393)) ([#394](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/394)) ([7118dfe](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/7118dfe2f7044327f0b9abe0acbed50604190372))
+* **portal:** 规则治理展示提交人并同步 Task 29 基线文档 ([#384](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/384)) ([#385](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/385)) ([bcc7e9d](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/bcc7e9df3dfd2f83dea4ccf828e0a4aa56e81f30))
+* **portal:** 规则治理支持审批意见与审批记录查看 ([#389](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/389)) ([#390](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/390)) ([74a199b](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/74a199bade0df603913743d29dc44ff7818636e6))
+* **rule:** 规则发布独立审批记录对象与查询接口 ([#387](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/387)) ([#388](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/388)) ([f5e9b6d](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/f5e9b6d5ebf312242e72444ba971125915913bda))
+
 ## [0.12.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.11.2...v0.12.0) (2026-12-28)
 
 
