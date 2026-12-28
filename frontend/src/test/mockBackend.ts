@@ -292,6 +292,21 @@ function ruleRelease(regionId: string) {
   };
 }
 
+function ruleApprovalRecord(regionId: string, releaseId: string) {
+  return {
+    approvalRecordId: "44444444-4444-4444-8444-444444444444",
+    tenantId: tenantOf(regionId),
+    regionId,
+    releaseId,
+    ruleId: "R-DEMO-001",
+    decision: "APPROVED",
+    approver: "admin",
+    approvalId: "CHG-2026-001",
+    comment: "已复核影响面与回滚方案",
+    decidedAt: new Date().toISOString(),
+  };
+}
+
 function policyRecord(regionId: string, overrides: Record<string, unknown> = {}) {
   const now = new Date().toISOString();
   return {
@@ -3169,6 +3184,12 @@ export const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestIn
 
   if (url.pathname === "/api/v1/rules:releases" && method === "GET") {
     return json([ruleRelease(regionId)]);
+  }
+  const ruleApprovalsMatch = url.pathname.match(
+    /^\/api\/v1\/rules:releases\/([^/]+)\/approvals$/,
+  );
+  if (ruleApprovalsMatch && method === "GET") {
+    return json([ruleApprovalRecord(regionId, decodeURIComponent(ruleApprovalsMatch[1]))]);
   }
   if (url.pathname === "/api/v1/rules:desired-state" && method === "GET") {
     const release = ruleRelease(regionId);

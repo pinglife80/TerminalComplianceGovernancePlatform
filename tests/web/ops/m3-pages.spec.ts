@@ -684,6 +684,7 @@ test.describe("M3-12 治理运营页面", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.getByRole("button", { name: "确认重放", exact: true }).click();
     await expect(page.getByText(/死信重放成功：evt-dlq-e2e-001/)).toBeVisible();
+    await expect(page.getByRole("dialog")).toBeHidden();
 
     const replayRequest = captured.find(
       (item) =>
@@ -720,6 +721,22 @@ test.describe("M3-12 治理运营页面", () => {
     expect(extractRequest?.headers["x-csrf-token"]).toBe(CSRF_TOKEN);
     expect(extractRequest?.headers["x-roles"]).toBeUndefined();
     expect(extractRequest?.body).toMatchObject({ ruleId: "R-USB-001", limit: 100 });
+
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
+  test("@states @security 规则治理展示独立审批记录（#389）", async ({ page }) => {
+    await openMockedPage(page, "/rules", { authMode: "oidc", oidcRoles: ["ADMIN"] });
+
+    await expect(page.getByText("发布记录（含待审批）", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "审批记录", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("table", { name: "规则发布审批记录", exact: true })).toBeVisible();
+    await expect(page.getByText("CHG-2026-001", { exact: true })).toBeVisible();
+    await expect(page.getByText("已复核影响面与回滚方案", { exact: true })).toBeVisible();
 
     const axe = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

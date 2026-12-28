@@ -752,6 +752,8 @@ export type RuleDesiredState = RuleComponents["schemas"]["RuleDesiredState"];
 
 export type RuleReleaseDiff = RuleComponents["schemas"]["RuleReleaseDiff"];
 
+export type RuleReleaseApproval = RuleComponents["schemas"]["RuleReleaseApproval"];
+
 export type RuleImpactReport = RuleComponents["schemas"]["ImpactReport"];
 
 export type RuleExtractSample = RuleComponents["schemas"]["RuleSample"];

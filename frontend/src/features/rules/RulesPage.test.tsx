@@ -135,6 +135,61 @@ describe("规则治理页", () => {
     expect(captured).toHaveLength(1);
   });
 
+  it("审批发布可填写可选意见并携带幂等键（#389）", async () => {
+    const captured: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === "/api/v1/rules:releases" && method === "GET") {
+        const fallback = (await (
+          await defaultFetch("/api/v1/rules:releases", { headers: init?.headers })
+        ).json()) as Array<Record<string, unknown>>;
+        return json(fallback.map((item) => ({ ...item, status: "VALIDATED" })));
+      }
+      if (url.pathname === "/api/v1/rules:approve" && method === "POST") {
+        captured.push({
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        });
+        const fallback = (await (
+          await defaultFetch("/api/v1/rules:releases", { headers: init?.headers })
+        ).json()) as Array<Record<string, unknown>>;
+        return json({ ...fallback[0], status: "DISTRIBUTING" });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/rules"], "admin");
+    await screen.findByText("发布记录（含待审批）");
+
+    fireEvent.click(await screen.findByRole("button", { name: /^审\s*批$/ }));
+    expect(await screen.findByText("审批规则发布")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("审批意见（可选）"), {
+      target: { value: " 已复核影响面 " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "确认审批" }));
+
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].body).toEqual({
+      releaseId: "33333333-3333-4333-8333-333333333333",
+      comment: "已复核影响面",
+    });
+    expect(captured[0].headers["Idempotency-Key"]).toBeTruthy();
+    expect(captured[0].headers["X-Roles"]).toBe("ADMIN");
+    expect(await screen.findByText(/已审批，状态 DISTRIBUTING/)).toBeInTheDocument();
+  });
+
+  it("可查看独立审批记录（#389）", async () => {
+    renderPortal(["/rules"], "admin");
+    await screen.findByText("发布记录（含待审批）");
+
+    fireEvent.click(await screen.findByRole("button", { name: "审批记录" }));
+    expect(await screen.findByRole("table", { name: "规则发布审批记录" })).toBeInTheDocument();
+    expect(screen.getByText("CHG-2026-001")).toBeInTheDocument();
+    expect(screen.getByText("已复核影响面与回滚方案")).toBeInTheDocument();
+    expect(screen.getByText("APPROVED")).toBeInTheDocument();
+  });
+
   it("只读角色禁用发布与审批操作", async () => {
     renderPortal(["/rules"], "auditor");
 

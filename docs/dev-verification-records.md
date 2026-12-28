@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.3 |
+| 版本 | V1.4 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -20,6 +20,7 @@
 | V1.1 | 2026-12-28 | 新增 §4.67 归档 v0.11.2 发布 run/审批人/时间/digest 与 verify-release PASS 记录，以及 v0.11.2 后 BFF/门户增强基线（#375/#378） | 开发者 | 发布与增强基线 |
 | V1.2 | 2026-12-28 | 新增 §4.68 记录 Task 29 规则发布提交人与审批人分离（V25/契约 1.4.0/422 SELF_APPROVAL_FORBIDDEN）与门户提交人展示 | 开发者 | 规则审批增强 |
 | V1.3 | 2026-12-28 | 补充 §4.68 独立审批记录（V26/契约 1.5.0/`GET /api/v1/rules:releases/{releaseId}/approvals`/可选 comment）验证记录 | 开发者 | 规则审批增强 |
+| V1.4 | 2026-12-28 | 新增 §4.69 记录门户规则治理审批意见与审批记录展示（#389）及验证证据 | 开发者 | 规则审批增强 |
 
 ## 目的与范围
 
@@ -839,3 +840,12 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **门户与文档**：`/rules` 发布记录表新增【提交人】列展示 `submittedBy`，同步中英文词典与前端 mock/e2e fixtures；[ADR-0016](adr/0016-design-realization-deviations.md) V1.2 第 9 项与 [runbook.md](runbook.md) V3.2 同步。
 - **独立审批记录（#387）**：新增 `rule_release_approval` 表（迁移 `V26__rule_release_approval.sql`，同步 Helm 迁移副本，迁移基线 26/38，启用 RLS 租户/区域隔离与 `(tenant_id, region_id, release_id, decided_at DESC)` 索引），Postgres/InMemory 仓储实现审批记录写入与按发布记录倒序查询；`/api/v1/rules:approve` 支持可选 `comment`（≤500 字符），`publish` 补审与新建携带 `approvalId` 快捷路径均写入审批记录（`decision/approver/approvalId/comment/decidedAt`，`approvalId` ≤256 字符）；新增 `GET /api/v1/rules:releases/{releaseId}/approvals`（`rule:read`，跨租户/区域不可见返回 422 `RELEASE_NOT_FOUND`），`contracts/openapi/rules.yaml` 升级 1.5.0（新增 `RuleReleaseApproval` 与可选 `comment`，向后兼容）；[ADR-0016](adr/0016-design-realization-deviations.md) V1.3 第 9 项与 [runbook.md](runbook.md) V3.3 同步；`RuleReleaseRolloutTest`/`RuleReleaseControllerIntegrationTest` 覆盖审批记录写入、补审/快捷路径、comment/approvalId 长度校验与跨租户/区域隔离，`PostgresRuleReleasePersistenceIntegrationTest` 覆盖真实 PostgreSQL 下审批记录持久化、重启后查询与租户/区域隔离。验证命令：`make verify-strict`、`python3 scripts/check_docs.py`、`python3 scripts/contract_check.py --strict`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py` 全部 PASS（PR #387）。
 - **v0.12.0 发布门禁**：Release PR #376（`chore(main): release 0.12.0`）已合并并创建 v0.12.0 Release；发布流水线 run [52283094202](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52283094202) 已完成 `release-please`/`release-meta`/`vulnerability-sla`，`approval` 作业等待 `prod` 人工审批，批准后按 `make release-check TAG=v0.12.0` 复核并归档 digest。
+
+### 4.69 门户规则治理审批意见与审批记录展示（#389）
+
+> 记录 2026-12-28 门户对 #387 独立审批记录的消费增强；不改变后端审批状态机与契约。
+
+- **BFF 客户端**：`approveRule` 支持可选 `comment`（≤500 字符，空白不提交）；新增 `listRuleReleaseApprovals` 调用 `GET /api/v1/rules:releases/{releaseId}/approvals`，并导出 `RuleReleaseApproval` 类型。
+- **规则治理页**：待审批记录点击【审批】弹窗填写可选【审批意见（可选）】并确认；新增【审批记录】操作展示独立审批历史（审批决定/审批人/外部审批单号/审批意见/决定时间，倒序与加载/失败/空态），只读角色可查看记录但不可审批。
+- **测试与文档**：同步中英文词典、前端默认 mock 与 Playwright fixtures；`RulesPage.test.tsx` 新增审批意见与审批记录用例，`m3-pages.spec.ts` 新增审批记录 axe 用例；同步 [user-manual.md](user-manual.md) V2.3 §4.6。
+- **验证命令**：`pnpm test -- src/features/rules/RulesPage.test.tsx`、`make verify-strict`（含 i18n/lint/typecheck/单测/Playwright）PASS（PR #390）。

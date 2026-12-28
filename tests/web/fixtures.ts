@@ -937,6 +937,21 @@ function ruleRelease() {
   };
 }
 
+function ruleApprovalFixture(releaseId: string) {
+  return {
+    approvalRecordId: "approval-e2e-001",
+    tenantId: TENANT_ID,
+    regionId: REGION_ID,
+    releaseId,
+    ruleId: RULE_ID,
+    decision: "APPROVED",
+    approver: "admin-e2e",
+    approvalId: "CHG-2026-001",
+    comment: "已复核影响面与回滚方案",
+    decidedAt: NOW,
+  };
+}
+
 const POLICY_ID = "pol-e2e-001";
 
 function regionGovernanceFixture(overrides: Record<string, unknown> = {}) {
@@ -2917,6 +2932,15 @@ export async function mockPortalApi(page: Page, options: MockOptions = {}) {
       return;
     }
 
+    const ruleApprovalsMatch = path.match(/^\/api\/v1\/rules:releases\/([^/]+)\/approvals$/);
+    if (ruleApprovalsMatch && method === "GET") {
+      await fulfill(
+        route,
+        200,
+        mode === "empty" ? [] : [ruleApprovalFixture(decodeURIComponent(ruleApprovalsMatch[1]))],
+      );
+      return;
+    }
     if (path === "/api/v1/rules:releases" && method === "GET") {
       const release = ruleRelease();
       await fulfill(
