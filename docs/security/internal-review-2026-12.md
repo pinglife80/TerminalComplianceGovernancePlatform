@@ -68,6 +68,7 @@
 - 2026-12-19 确认按选项 A 执行：M1 内部评审归档，不开展外部渗透询价与排期。
 - 2026-12-22 M2 门禁复核：当前触发条件均未出现（未正式生产上线、无重大架构或跨域策略变化、无新增厂商适配器、无安全事件、无监管或客户合同要求），维持选项 A，不启动外部渗透询价与等保测评；正式上线前或任一触发条件出现时重新评估，结论同步至 M2-06。
 - 2026-12-23 M2-06 门禁复核（证据归档 `.artifacts/m2-06-supply-chain/`）：未正式生产上线、无重大架构/跨域策略变化、无新增厂商适配器、无安全事件、无监管或客户合同要求，继续维持选项 A；同时核对 GitHub 安全状态：Dependabot 开放告警 0（含 high/critical 0）、Code Scanning 开放告警 0、Secret Scanning 开放告警 0，仓库 secret scanning 与 push protection、Dependabot security updates 已启用；`main` 分支保护保留 8 项必需检查且 `enforce_admins=true`；`prod` Environment 仍配置 required reviewer（`pinglife80`，`prevent_self_review=false`）。发布流水线已补 Trivy 高危门禁、SBOM attestation 校验与 `finalize-release` 自校验，`test_release_scripts.py`/`test_release_workflow.py` 合成 fixture 与 actionlint 通过；v0.6.0 演练暴露的基础镜像漏洞/Tomcat CVE-2026-118028 与 Chart 打包 digest 问题已在 PR #237 修复。正式 [v0.6.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.6.1) 经 prod 审批发布并通过 `verify-release.sh v0.6.1`（7 资产、4 SBOM、cosign 签名与 SPDX attestation、多架构、不可变 digest）校验；目标环境发布/回滚演练仍归 M6。
+- 2026-12-28 M6 项目交付复核：当前触发条件仍均未出现（未正式生产上线、无重大架构/跨域策略变化、无新增厂商适配器、无安全事件、无监管或客户合同要求），继续维持选项 A；核对 GitHub 安全状态：开放 Dependabot 告警 0（high/critical 0）、Code Scanning 开放告警 0、Secret Scanning 开放告警 0；最新正式发布 v0.11.1 经 `verify-release.sh v0.11.1` 校验 PASS（7 资产、4 份 SPDX-2.3 SBOM、Chart 0.11.1、4 镜像 digest 一致）；发布流水线保留 `vulnerability-sla`（高危/严重漏洞 7 天 SLA 阻断）与 `prod` Environment 审批门禁。目标环境现场部署与客户侧 Go/No-Go 作为交付移交内容，不阻塞项目交付验收。
 - 重新评估触发条件：正式上线、跨域/跨境策略变化、新增厂商适配器、发生安全事件、监管或客户合同要求。
 - 触发后按选项 B 启动外部渗透与等保测评，新增预算与排期 Issue。
 
