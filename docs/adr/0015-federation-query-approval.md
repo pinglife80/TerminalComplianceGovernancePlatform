@@ -10,7 +10,7 @@
 | 作者 | 架构组 |
 | 评审人 | 自审 + AI 复核（2026-12-26） |
 | 发布日期 | 2026-12-26 |
-| 关联文档 | FR-GOV-07、系统设计附录 E（联邦查询、脱敏与审批）、E.3.4、NFR-CMP-01；[system-design.md](../design/system-design.md) §4.4.2、§5.11、[runbook.md](../runbook.md) §4.5、[m5-traceability.md](../m5-traceability.md) |
+| 关联文档 | FR-GOV-07、系统设计附录 E（联邦查询、脱敏与审批）、E.3.4、NFR-CMP-01；[system-design.md](../design/system-design.md) §4.4.2、§5.11、[dev-verification-records.md](../dev-verification-records.md) §4.5、[m5-traceability.md](../m5-traceability.md) |
 | 关联需求 | FR-GOV-07、系统设计附录 E（联邦查询、脱敏与审批）、E.3.4、NFR-CMP-01 |
 | 范围边界 | 开发/标准组件环境；跨区域真实网络与目标环境现场验收仍归 M6-02/M6-07 |
 | 状态说明 | accepted（2026-12-26 规划需求复审整改） |

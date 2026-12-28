@@ -4,7 +4,7 @@
 
 ## 使用方式（仅开发/本地）
 
-1. 启动主开发依赖并创建 `tcgp-dev` 网络（`deploy/compose/docker-compose.dev.yml`），确认数据面已启用 `webhook` 适配器（设置 `INGEST_WEBHOOK_ADDR` 与 `INGEST_WEBHOOK_TOKEN`，见 `docs/runbook.md` §4.43）。
+1. 启动主开发依赖并创建 `tcgp-dev` 网络（`deploy/compose/docker-compose.dev.yml`），确认数据面已启用 `webhook` 适配器（设置 `INGEST_WEBHOOK_ADDR` 与 `INGEST_WEBHOOK_TOKEN`，见 `docs/dev-verification-records.md` §4.43）。
 2. 在宿主网络具备抓包权限的开发主机上执行：
 
 ```bash
@@ -15,7 +15,7 @@ TCGP_INGEST_PATH=/api/v1/ingest/webhook \
 docker compose -f deploy/compose/sidecar/zeek-suricata.dev.yml up -d
 ```
 
-3. Zeek 当前日志写入 `zeek-logs` 卷 `/var/log/zeek/current/*.log`，Suricata 告警写入 `suricata-logs` 卷 `/var/log/suricata/eve.json`，由 `fluent-bit.conf` 以 JSON 读取并经 HTTP（Webhook）转发至平台数据面；如改用 Fluentd Forward、Beats/Filebeat 或 Prometheus 等通道，可替换 `fluent-bit.conf` 的 `[OUTPUT]` 为目标适配器（见 `docs/runbook.md` §4.50–§4.54）。
+3. Zeek 当前日志写入 `zeek-logs` 卷 `/var/log/zeek/current/*.log`，Suricata 告警写入 `suricata-logs` 卷 `/var/log/suricata/eve.json`，由 `fluent-bit.conf` 以 JSON 读取并经 HTTP（Webhook）转发至平台数据面；如改用 Fluentd Forward、Beats/Filebeat 或 Prometheus 等通道，可替换 `fluent-bit.conf` 的 `[OUTPUT]` 为目标适配器（见 `docs/dev-verification-records.md` §4.50–§4.54）。
 
 ## 约束与边界
 

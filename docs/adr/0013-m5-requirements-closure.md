@@ -10,7 +10,7 @@
 | 作者 | 架构组 |
 | 评审人 | 自审 + AI 复核（2026-12-26） |
 | 发布日期 | 2026-12-26 |
-| 关联文档 | FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01、FR-AI-04、FR-DET-01、FR-GOV-01、NFR-I18N-01、#306；[system-design.md](../design/system-design.md) §3.2/§5.4–§5.9/§5.11/附录D、[m5-traceability.md](../m5-traceability.md)、[m5-acceptance.md](../m5-acceptance.md)、[runbook.md](../runbook.md) §4.64 |
+| 关联文档 | FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01、FR-AI-04、FR-DET-01、FR-GOV-01、NFR-I18N-01、#306；[system-design.md](../design/system-design.md) §3.2/§5.4–§5.9/§5.11/附录D、[m5-traceability.md](../m5-traceability.md)、[m5-acceptance.md](../m5-acceptance.md)、[dev-verification-records.md](../dev-verification-records.md) §4.64 |
 | 关联需求 | FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01、FR-AI-04、FR-DET-01、FR-GOV-01、NFR-I18N-01、#306 |
 | 范围边界 | 开发/测试环境代码、契约、迁移、页面与自动化证据；目标生产环境、真实多厂商设备/外部 IdP/KMS/WORM/APM 现场仍归 M6（#307/#319 等） |
 | 状态说明 | accepted（2026-12-26 M5-05/M5-06 开发态逐条复核补齐） |

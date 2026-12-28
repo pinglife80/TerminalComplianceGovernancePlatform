@@ -13,9 +13,9 @@
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 里程碑 | M5：开发测试环境系统设计符合性验收（全量重审 M1–M4 功能实现与系统设计 V1.4 FR/NFR 的满足程度） |
 | 报告性质 | **开发/测试环境符合性验收（已收口，非生产验收）**；验收证据限定在本地 Compose、本地单节点 K3s staging 基线、临时 PostgreSQL 16、协议模拟器与测试替身、自动化测试/门禁；不纳入目标生产环境、外部资源与长时硬指标（统一归 M6） |
-| 代码基线 | `main@8596d5d`（M4 开发态收口合并后；M4 代码基线 `main@98acf2f`、M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新）；2026-12-26 开发态收尾应用代码基线 `main@8a2c383`（#335 G-01～G-17 内部缺口合并、#337 依赖与基础镜像批处理、Release v0.9.0；本地 staging 复验见 [staging-k3s.md](staging-k3s.md) §13、runbook §4.66）；当前 HEAD `main@d84b14f`（Release v0.10.0）＋工作区 2026-12-26 复审整改与原有 5 个 Keycloak/OIDC 开发态未提交文件，提交后以新 SHA 更新；历史验收结论按原基线保留，不改变代码路径 |
+| 代码基线 | `main@8596d5d`（M4 开发态收口合并后；M4 代码基线 `main@98acf2f`、M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新）；2026-12-26 开发态收尾应用代码基线 `main@8a2c383`（#335 G-01～G-17 内部缺口合并、#337 依赖与基础镜像批处理、Release v0.9.0；本地 staging 复验见 [staging-k3s.md](staging-k3s.md) §13、dev-verification-records.md §4.66）；当前 HEAD `main@d84b14f`（Release v0.10.0）＋工作区 2026-12-26 复审整改与原有 5 个 Keycloak/OIDC 开发态未提交文件，提交后以新 SHA 更新；历史验收结论按原基线保留，不改变代码路径 |
 | 需求事实源 | 系统设计 V1.4 §3.2 功能需求 60 条 + §3.3 非功能需求 21 条（共 81 条）逐条追溯，见 [m5-traceability.md](m5-traceability.md) |
-| 验收结论 | **M5 开发/测试环境符合性验收收口（历史口径 76/5；2026-12-26 规划需求复审修正为 60 条符合 / 21 条部分符合：16 条内部缺口 + 5 条 M6 外部依赖，内部缺口已按整改任务闭合或记录受控边界/后续内部计划，详见 §10）**：81 条需求全部有实现/契约/迁移/测试/命令证据与结论（76 条符合（含 ADR 豁免/本地代码路径与目标环境移交 M6 边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合但均有 Gap Issue 分类跟踪；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞）；开发态缺口 #307/#319 分类跟踪；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已实现并关闭（runbook §4.63、ADR-0012）；#317（门户 `/overview` 态势总览与 `/models` 模型治理页面）已实现并关闭（runbook §4.62）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；`make verify-strict`、`python3 scripts/check_docs.py` 等全量门禁 PASS；M6 输入清单已归档，M6 仍受外部依赖阻塞；2026-12-26 开发态收尾完成 G-01～G-17 内部缺口合并、v0.9.0 发布（`verify-release` PASS）与本地 staging 在当前基线升级至控制面 23 / 数据面 38 并四类 smoke PASS（Issue #338）。**本报告不胜任生产验收通过声明或单区域试点 Go/No-Go 结论。** |
+| 验收结论 | **M5 开发/测试环境符合性验收收口（历史口径 76/5；2026-12-26 规划需求复审修正为 60 条符合 / 21 条部分符合：16 条内部缺口 + 5 条 M6 外部依赖，内部缺口已按整改任务闭合或记录受控边界/后续内部计划，详见 §10）**：81 条需求全部有实现/契约/迁移/测试/命令证据与结论（76 条符合（含 ADR 豁免/本地代码路径与目标环境移交 M6 边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合但均有 Gap Issue 分类跟踪；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞）；开发态缺口 #307/#319 分类跟踪；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已实现并关闭（dev-verification-records.md §4.63、ADR-0012）；#317（门户 `/overview` 态势总览与 `/models` 模型治理页面）已实现并关闭（dev-verification-records.md §4.62）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；`make verify-strict`、`python3 scripts/check_docs.py` 等全量门禁 PASS；M6 输入清单已归档，M6 仍受外部依赖阻塞；2026-12-26 开发态收尾完成 G-01～G-17 内部缺口合并、v0.9.0 发布（`verify-release` PASS）与本地 staging 在当前基线升级至控制面 23 / 数据面 38 并四类 smoke PASS（Issue #338）。**本报告不胜任生产验收通过声明或单区域试点 Go/No-Go 结论。** |
 | 日期说明 | 2026-12-25（Asia/Shanghai） |
 
 ## 修订记录
@@ -77,18 +77,18 @@
 - M4-02（行为基线与模型治理）：算法特征/模型/注册表/签名/灰度/漂移/回滚 + V15 RLS + 数据面 ALERT_ONLY 观察者 + `models.yaml`；测试与门禁通过 → FR-AI-01~04 符合（开发态；生产误报/漂移目标 M6-08）。
 - M4-03（合规标准库）：V14 5 表 RLS、10 条款→10 模板、裁剪/版本化/发布审批回滚追溯 + `compliance.yaml` → FR-GOV-06 符合（开发态；条款覆盖评审/正式测评 M6-07/M6-08）。
 - M4-04（SLO/错误预算/灾备代码路径）：SLO 4 指标/24 记录规则/12 告警/Grafana 面板、冻结闸门（409/紧急审批/审计）、数据面告警记录端点与本地 5 场景 DR 脚本 → FR-OBS-02、FR-ALT-04 相关项符合（开发态；目标 APM/SLO 校准/灾备 M6-04/M6-06）。
-- M4-05（门户定制/实时推送/国际化）：V17 `portal_config`、`portal.yaml`、品牌/主题/文案面板、zh/en 与 UTC/时区、SSE 摘要/退避/轮询降级、ADR-0012 → FR-POR-02 符合（开发态）；#306 已完成业务明细 1884 条 UI 文案中英双语词典（`tr`/`localized` + `messages-en.ts`，默认中文兼容）与 FR-POR-03/ADR-0012 SSE 等价性复核（单向推送/去重/1–30s 退避/轮询降级等价满足，无双向实时命令需求）→ FR-POR-03 与 NFR-I18N-01 符合（开发态，#306 已关闭）；FR-POR-01 页面清单符合，§5.12 态势总览 KPI/分布/趋势/实时告警流与模型治理页面已于 #317 补齐（`/overview`、`/models`，runbook §4.62/§4.63）并关闭。
+- M4-05（门户定制/实时推送/国际化）：V17 `portal_config`、`portal.yaml`、品牌/主题/文案面板、zh/en 与 UTC/时区、SSE 摘要/退避/轮询降级、ADR-0012 → FR-POR-02 符合（开发态）；#306 已完成业务明细 1884 条 UI 文案中英双语词典（`tr`/`localized` + `messages-en.ts`，默认中文兼容）与 FR-POR-03/ADR-0012 SSE 等价性复核（单向推送/去重/1–30s 退避/轮询降级等价满足，无双向实时命令需求）→ FR-POR-03 与 NFR-I18N-01 符合（开发态，#306 已关闭）；FR-POR-01 页面清单符合，§5.12 态势总览 KPI/分布/趋势/实时告警流与模型治理页面已于 #317 补齐（`/overview`、`/models`，dev-verification-records.md §4.62/§4.63）并关闭。
 - M4-06（成本模型）：参数化单终端年化模型（默认 6.61 CNY，开发态假设）、租户/区域/环境分摊与 8 项优化清单（含禁止项/回滚约束），9 tests 与文档同步 → NFR-COST-01 符合（开发态；目标环境真实成本 M6-08）。
 - M4-09（接入协议增强）：OTLP/gRPC+Protobuf、Remote Write v2、SNMP v3 DES/3DES+SHA-224/384、适配器 TLS/mTLS 热更新、Beats 批量 ACK、Zeek/Suricata 模板 → FR-ING-01/02/03/05 符合（开发态；目标证书/真实采集器/现网 M6-02/M6-05/M6-07）。
 - M4 开发态遗留缺口按 M5-06 分类：#307（M6-05 目标环境）、#319（FR-ENF-02 外部设备依赖移交 M6）；#306（业务明细双语与 FR-POR-03 SSE 等价性）、#317（§5.12 态势总览/模型治理页面）与 #318（P1 K3s 重部署复验）已于 2026-12-25 完成并关闭。
 
 ## 4. 追溯矩阵汇总与缺口/残余风险
 
-- 追溯矩阵：[m5-traceability.md](m5-traceability.md) 共覆盖 81 条需求（60 FR + 21 NFR）：历史 M5 口径为 76 条“符合”/5 条“部分符合”；2026-12-26 规划需求复审（`.trae/specs/audit-planning-gaps-recheck/spec.md`）按需求字面与关键设计细化复核，将 16 条原“符合”下调为内部缺口/部分符合，修正为 **60 条符合 / 21 条部分符合（16 条内部缺口 + 5 条 M6 外部依赖）**；内部缺口已在 2026-12-26 本地整改补齐代码/迁移/契约/测试或按 ADR-0015/0016 记录受控边界（见 §10），整改后口径为 **75 条符合 / 6 条部分符合**（5 条 M6 外部依赖为 FR-ENF-02 与 NFR-PERF-01/02/03/05，另 1 条为 FR-ING-06 TCP 有界磁盘缓冲受控边界）；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞（正式发布 Trivy/SBOM/签名/digest/prod 审批/vulnerability-sla 门禁已在 v0.9.0 实际执行，见 §9 与 runbook §4.66；目标最终发布复核归 M6-09）。
+- 追溯矩阵：[m5-traceability.md](m5-traceability.md) 共覆盖 81 条需求（60 FR + 21 NFR）：历史 M5 口径为 76 条“符合”/5 条“部分符合”；2026-12-26 规划需求复审（`.trae/specs/audit-planning-gaps-recheck/spec.md`）按需求字面与关键设计细化复核，将 16 条原“符合”下调为内部缺口/部分符合，修正为 **60 条符合 / 21 条部分符合（16 条内部缺口 + 5 条 M6 外部依赖）**；内部缺口已在 2026-12-26 本地整改补齐代码/迁移/契约/测试或按 ADR-0015/0016 记录受控边界（见 §10），整改后口径为 **75 条符合 / 6 条部分符合**（5 条 M6 外部依赖为 FR-ENF-02 与 NFR-PERF-01/02/03/05，另 1 条为 FR-ING-06 TCP 有界磁盘缓冲受控边界）；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞（正式发布 Trivy/SBOM/签名/digest/prod 审批/vulnerability-sla 门禁已在 v0.9.0 实际执行，见 §9 与 dev-verification-records.md §4.66；目标最终发布复核归 M6-09）。
 - M6 正式豁免/受控替代：ADR-0006（AD/LDAP 经 OIDC 联邦与组映射，不直连 AD/LDAP；本地账号仅 break-glass）、ADR-0011（用户与权限管理采用 IdP 组映射只读概览，不提供平台内用户 CRUD/口令存储）、ADR-0012（SSE 承载门户单向实时推送，M5-05/#306 等价性复核确认满足 FR-POR-03 功能语义并保留 SSE 选型）、ADR-0014（内置 4 角色 + IdP 组映射，不提供自定义角色 CRUD）、ADR-0015（联邦设备级查询以权限域+字段白名单+审计替代独立审批门禁）、ADR-0016（identity pepper Secret/env、快照 PG 受限 ACL、ALLOW 策略语义、状态命名、采集/DLQ/名单/TCP 边界等实现口径差异）。
 - 开发态缺口（Issue 已建/已关闭）：
-  - #306（已关闭）：门户业务明细 1884 条 UI 文案中英双语补齐 + FR-POR-03/ADR-0012 SSE 等价性复核，已于 2026-12-25 通过 `tr`/`localized`/`messages-en.ts` 词典、前端 154 tests、Playwright 英文业务明细/axe 回归与 ADR-0012 复核结论关闭（runbook §4.63）；
-  - #317（已关闭）：§5.12 门户态势总览 KPI/地理分布/设备类型分布/合规趋势/实时告警流与模型治理页面增强，已于 2026-12-25 通过 `/overview`、`/models` 页面与单测/Playwright states+axe 回归补齐并关闭（runbook §4.62）；
+  - #306（已关闭）：门户业务明细 1884 条 UI 文案中英双语补齐 + FR-POR-03/ADR-0012 SSE 等价性复核，已于 2026-12-25 通过 `tr`/`localized`/`messages-en.ts` 词典、前端 154 tests、Playwright 英文业务明细/axe 回归与 ADR-0012 复核结论关闭（dev-verification-records.md §4.63）；
+  - #317（已关闭）：§5.12 门户态势总览 KPI/地理分布/设备类型分布/合规趋势/实时告警流与模型治理页面增强，已于 2026-12-25 通过 `/overview`、`/models` 页面与单测/Playwright states+axe 回归补齐并关闭（dev-verification-records.md §4.62）；
   - #318（已关闭）：M3/M4 变更后本地 K3s staging 重部署与四类 smoke 复验，已于 2026-12-25 在 `main@6e3ca36` 通过并归档 [staging-k3s.md](staging-k3s.md) §12。
 - 目标环境/外部依赖移交 M6：#307（容量模型瓶颈与 100/300 EPS 探测未达标 → M6-05）、#319（真实多厂商设备适配矩阵 → M6 设备实验室/现场）、行为模型生产误报与漂移（M6-08）、合规条款覆盖评审（M6-07/M6-08）、SLO/APM/外部告警/主备切换/灾备（M6-04/M6-06）、真实 WORM/企业 IdP/KMS/现网 NAC/跨境（M6-03/M6-07）、成本真实数据（M6-08）、目标硬件 24h/72h/10 万终端/50,000 EPS（M6-05/M6-06）、正式发布门禁与 Go/No-Go（M6-09/M6-10）。
 
@@ -111,7 +111,7 @@
 
 ## 7. 2026-12-26 逐条符合性缺口补齐复核（ADR-0013）
 
-M5-05/M5-06 逐条符合性复核发现原矩阵中 FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01 的“符合（开发态）”判定过宽，且 #306 存在边缘文案未接入翻译、`i18n.test.ts` 未扫描源码 key 的问题。本分支（`feat/m5-requirements-closure`）按设计条款补齐实现/契约/迁移/页面/测试并同步追溯矩阵与 runbook §4.64（冲突消解与决策见 [ADR-0013](adr/0013-m5-requirements-closure.md)）：
+M5-05/M5-06 逐条符合性复核发现原矩阵中 FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01 的“符合（开发态）”判定过宽，且 #306 存在边缘文案未接入翻译、`i18n.test.ts` 未扫描源码 key 的问题。本分支（`feat/m5-requirements-closure`）按设计条款补齐实现/契约/迁移/页面/测试并同步追溯矩阵与 dev-verification-records.md §4.64（冲突消解与决策见 [ADR-0013](adr/0013-m5-requirements-closure.md)）：
 
 - **FR-POL-05**：数据面 `internal/autoblock` + `lists.AutoBlockEntry` 自动拉黑链路（威胁前缀/合规失败/行为异常显式开关，UPSERT+到期，`list.entries.auto_block` 审计无 L3 明文）；行为异常触发默认关闭保持 FR-AI-04 语义。
 - **FR-ALT-03**：V36 `alert_suppression_rule`/`alert.action_type`、`internal/alerting` 可配置抑制（设备/规则/动作维度、fail-open 仅抑制通知并写 `suppressed_by` 审计）、控制面 `/api/v1/alert-suppression-rules` 与门户 `/alerts` 管理。
@@ -137,7 +137,7 @@ M5-05/M5-06 逐条符合性复核发现原矩阵中 FR-POL-05、FR-ALT-03、FR-D
 | G-07/G-12 | FR-ENF-02、NFR-EXT-01 | `ENFORCEMENT_ADAPTER=vrp` 运行时装配与审计 fail-closed；设备执行适配器注册表/插件化装配，新增厂商不改编排核心 | `go test -race ./internal/enforcement/...`（VRP 装配/注册表/非法配置） | 内部已补齐；真机矩阵 #319 仍归 M6-07 |
 | G-08 | FR-ENF-06 | `ADMISSION_MODE=live` 外部 NAC 会话适配（`live_nac.go`），不可达/拒绝 fail-closed，模拟器仅 simulator 模式 | `go test -race ./internal/admission/...`（live 成功/拒绝/超时/回读/回滚） | 内部已补齐；现网 NAC 联调归 M6-07 |
 | G-09 | FR-AI-01~04 | Helm `role=algorithm`/`values/region-algorithm.yaml`、每日训练 CronJob 与持久注册表/Secret；Compose `algorithm`/`algorithm-train`；训练 CLI 自动版本/幂等/发布与验签 fail-closed；数据面默认 `BEHAVIOR_BASELINE_URL`/100ms/仅告警 | `uv run ruff check . && uv run pytest`（26 tests）、`test_helm.py`、`test_algorithm_deploy.py`、`go test ./internal/behavior/... ./internal/config/...` | 内部已补齐；生产误报/漂移 M6-08 |
-| G-10 | FR-GOV-06 | `ComplianceSeed` 扩充至 3 标准各 12 条、共 36 条款/36 模板，模板不可变/裁剪发布回滚追溯保留；覆盖范围与缺口清单写入 runbook §4.56 | `ComplianceSeedTest`、`ComplianceControllerIntegrationTest` | 已补齐；正式测评 M6-07/M6-08 |
+| G-10 | FR-GOV-06 | `ComplianceSeed` 扩充至 3 标准各 12 条、共 36 条款/36 模板，模板不可变/裁剪发布回滚追溯保留；覆盖范围与缺口清单写入 dev-verification-records.md §4.56 | `ComplianceSeedTest`、`ComplianceControllerIntegrationTest` | 已补齐；正式测评 M6-07/M6-08 |
 | G-11 | NFR-SEC-01 | 代码 TLS 最低版本按更严格者加固（TLS 1.3，兼容例外显式受控）、生产 Helm 强制 Ingress TLS/内部 mTLS 且禁止关闭校验 | TLS 版本/错误证书/降级攻击测试、`test_helm.py` 生产 TLS/mTLS 反例 | 内部已补齐；目标 PKI/Mesh 现场 M6-03 |
 | G-13 | FR-POR-02 | V23 门户配置版本流（`DRAFT`/`PUBLISHED`/`SUPERSEDED`）、草稿/预览/发布/回滚/版本历史 API 与 `portal.config.draft`/`portal.config.publish`/`portal.config.rollback` 审计/幂等；通知模板与术语表 schema 校验/存储/前端编辑 | `PortalControllerIntegrationTest`、`PortalConfigStore` 集成测试、`PortalAppearancePanel.test.tsx` | 已补齐 |
 | G-14 | FR-GOV-02 | 按 [ADR-0014](adr/0014-builtin-roles-idp-mapping.md) 收敛为内置 4 角色 + IdP 组映射（受控偏差），同步修订系统设计 §5.11/§6.1 口径；不新增角色 CRUD | `mvn -B verify`（Access/RBAC 集成测试）、`AccessPage.test.tsx` | 已按 ADR 收敛（受控偏差） |
@@ -154,7 +154,7 @@ M5-05/M5-06 逐条符合性复核发现原矩阵中 FR-POL-05、FR-ALT-03、FR-D
 
 ### 9.1 代码与依赖收尾
 
-- **G-01～G-17 内部缺口**：随 PR #335（Issue #334）合入 `main@1e2a080`，补齐数据域/设备组授权、规则停用、配置灰度与对账、检测审计链、审计查询过滤、联邦设备级下钻、VRP/NAC 适配、算法部署与训练、标准库扩充、TLS/mTLS 加固、门户配置版本流、漏洞 SLA、回滚门禁与 WORM 默认收紧；详细证据见本报告 §8 与 runbook §4.65。
+- **G-01～G-17 内部缺口**：随 PR #335（Issue #334）合入 `main@1e2a080`，补齐数据域/设备组授权、规则停用、配置灰度与对账、检测审计链、审计查询过滤、联邦设备级下钻、VRP/NAC 适配、算法部署与训练、标准库扩充、TLS/mTLS 加固、门户配置版本流、漏洞 SLA、回滚门禁与 WORM 默认收紧；详细证据见本报告 §8 与 dev-verification-records.md §4.65。
 - **依赖与基础镜像批处理**：PR #337（Issue #336）将 7 个 Dependabot PR 整合为一次验证（Spring Boot 4.2.1、JaCoCo 0.8.16、Go compress/crypto 更新、前端 minor/patch、control-plane 运行镜像 eclipse-temurin 26、data-plane 构建镜像 golang 1.27），并修复 `scripts/check_pr.py` 的 Dockerfile 白名单与单测；合并提交 `d78c199`。
 - **当前应用代码基线**：`main@8a2c383`（`chore(main): release 0.9.0`）；M5 验收历史基线 `main@8596d5d` 与 #318 staging 基线 `main@6e3ca36` 仅作为历史证据保留。
 

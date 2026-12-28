@@ -210,7 +210,7 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
 2. 执行 802.1X/MAB/Portal 准入事件、RADIUS CoA/Disconnect、DHCP 强制/FORCERENEW 联调；验证会话授权 VLAN、隔离 VLAN、阻断与恢复回读一致。
 3. 验证失败/补偿路径：下发失败触发 `ADMISSION_ENFORCE_FAILED`、补偿失败 `ADMISSION_COMPENSATION_FAILED`、恢复失败 `ADMISSION_RESTORE_FAILED`、认证失败 `ADMISSION_AUTH_FAILED`、DHCP 失败 `ADMISSION_DHCP_FAILED`（告警不含明文/密钥）。
 4. 核对审批/生效窗口/幂等约束不被绕过；检查区域审计链与 `admission.*` 审计查询。
-5. 按 [runbook.md](runbook.md) §4.9 执行单会话恢复接口与整体回退（关闭 `ADMISSION_ENABLED` 并滚动重启后逐会话恢复）并记录回读结果。
+5. 按 [dev-verification-records.md](dev-verification-records.md) §4.9 执行单会话恢复接口与整体回退（关闭 `ADMISSION_ENABLED` 并滚动重启后逐会话恢复）并记录回读结果。
 
 **通过标准**：现网设备准入事件、CoA/Disconnect、DHCP 强制与隔离/恢复回读通过；失败补偿与告警完整；密钥仅经 Secret 管理；回滚验证通过且审计完整。
 
@@ -248,7 +248,7 @@ kubectl --context <context> -n <namespace> get nodes,pods,svc,jobs
 
 ### T10 安全与发布门禁（Trivy/SBOM/签名/digest/审批）
 
-**前置输入**：拟发布 tag/SHA、正式发布工作流审批（prod Environment）、Trivy/依赖审计/SBOM/cosign 产物与发布审批记录。发布门禁链路（含 `vulnerability-sla` 7 天高危漏洞阻断作业）已在 v0.9.0/v0.10.0 实际执行通过（见 [m5-acceptance.md](m5-acceptance.md) §9 与 runbook §4.66）；本项聚焦目标最终发布版本与目标环境运行制品一致性复核、超期高危漏洞 SLA 数据与 D8 触发条件记录。
+**前置输入**：拟发布 tag/SHA、正式发布工作流审批（prod Environment）、Trivy/依赖审计/SBOM/cosign 产物与发布审批记录。发布门禁链路（含 `vulnerability-sla` 7 天高危漏洞阻断作业）已在 v0.9.0/v0.10.0 实际执行通过（见 [m5-acceptance.md](m5-acceptance.md) §9 与 dev-verification-records.md §4.66）；本项聚焦目标最终发布版本与目标环境运行制品一致性复核、超期高危漏洞 SLA 数据与 D8 触发条件记录。
 
 **执行步骤**：
 

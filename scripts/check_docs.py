@@ -64,7 +64,7 @@ RUNBOOK_REQUIRED_HEADINGS = (
     ("检查清单",),
     ("附录",),
 )
-RUNBOOK_REQUIRED_KEYWORDS = ("附录 A", "Runbook ID")
+RUNBOOK_REQUIRED_KEYWORDS = ("目录", "快速响应卡", "附录 A", "Runbook ID", "RB-OPS-12")
 USER_MANUAL_REQUIRED_HEADINGS = (
     ("目的",),
     ("范围",),
@@ -76,6 +76,7 @@ USER_MANUAL_REQUIRED_HEADINGS = (
     ("安全",),
     ("检查清单",),
 )
+USER_MANUAL_REQUIRED_KEYWORDS = ("目录", "附录 A", "截图")
 HEADING_LINE = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.MULTILINE)
 
 errors: list[str] = []
@@ -154,7 +155,7 @@ def check_manual_structure() -> None:
     """STD-DOC-001 §4/§7.1：运维管理手册与用户使用手册存在性与关键结构检查。"""
     manuals = (
         (RUNBOOK, "运维管理手册", RUNBOOK_REQUIRED_HEADINGS, RUNBOOK_REQUIRED_KEYWORDS),
-        (USER_MANUAL, "用户使用手册", USER_MANUAL_REQUIRED_HEADINGS, ()),
+        (USER_MANUAL, "用户使用手册", USER_MANUAL_REQUIRED_HEADINGS, USER_MANUAL_REQUIRED_KEYWORDS),
     )
     for path, label, heading_requirements, keyword_requirements in manuals:
         rel = path.relative_to(ROOT).as_posix()

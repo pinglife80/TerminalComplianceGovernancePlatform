@@ -322,10 +322,14 @@ class CheckManualStructureTest(unittest.TestCase):
     def test_std_doc_001_manual_structure_passes(self) -> None:
         self.write_manual(
             self.runbook,
-            self.valid_runbook_headings(),
-            "\n| Runbook ID | 关联告警 |\n|---|---|\n",
+            ("目录", "快速响应卡（事故首查）", *self.valid_runbook_headings()),
+            "\n| Runbook ID | 关联告警 |\n|---|---|\n\nRB-OPS-12 急停\n",
         )
-        self.write_manual(self.user_manual, self.valid_user_manual_headings())
+        self.write_manual(
+            self.user_manual,
+            ("目录", *self.valid_user_manual_headings()),
+            "\n目录 附录 A 截图\n",
+        )
 
         check_docs.check_manual_structure()
 
@@ -355,14 +359,20 @@ class CheckManualStructureTest(unittest.TestCase):
                 "运维管理手册缺少 STD-DOC-001 §7.1 必需章节 术语：docs/runbook.md",
                 "运维管理手册缺少 STD-DOC-001 §7.1 必需章节 检查清单：docs/runbook.md",
                 "运维管理手册缺少 STD-DOC-001 §7.1 必需章节 附录：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需内容 目录：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需内容 快速响应卡：docs/runbook.md",
                 "运维管理手册缺少 STD-DOC-001 §7.1 必需内容 附录 A：docs/runbook.md",
                 "运维管理手册缺少 STD-DOC-001 §7.1 必需内容 Runbook ID：docs/runbook.md",
+                "运维管理手册缺少 STD-DOC-001 §7.1 必需内容 RB-OPS-12：docs/runbook.md",
                 "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 引用：docs/user-manual.md",
                 "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 术语：docs/user-manual.md",
                 "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 核心业务：docs/user-manual.md",
                 "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 常见问题：docs/user-manual.md",
                 "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 安全：docs/user-manual.md",
                 "用户使用手册缺少 STD-DOC-001 §7.1 必需章节 检查清单：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需内容 目录：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需内容 附录 A：docs/user-manual.md",
+                "用户使用手册缺少 STD-DOC-001 §7.1 必需内容 截图：docs/user-manual.md",
             ],
         )
 
