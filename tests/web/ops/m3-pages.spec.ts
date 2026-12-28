@@ -727,6 +727,22 @@ test.describe("M3-12 治理运营页面", () => {
     expect(axe.violations).toEqual([]);
   });
 
+  test("@states @security 规则治理展示独立审批记录（#389）", async ({ page }) => {
+    await openMockedPage(page, "/rules", { authMode: "oidc", oidcRoles: ["ADMIN"] });
+
+    await expect(page.getByText("发布记录（含待审批）", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "审批记录", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("table", { name: "规则发布审批记录", exact: true })).toBeVisible();
+    await expect(page.getByText("CHG-2026-001", { exact: true })).toBeVisible();
+    await expect(page.getByText("已复核影响面与回滚方案", { exact: true })).toBeVisible();
+
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
   test("@states @security 观察员在规则页样本抽取为只读禁用", async ({ page }) => {
     await openMockedPage(page, "/rules", { authMode: "oidc", oidcRoles: ["VIEWER"] });
 

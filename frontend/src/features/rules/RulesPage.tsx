@@ -1,6 +1,6 @@
 import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Alert, Button, Card, Input, Select, Space, Tag, Typography, message } from "antd";
+import { App, Alert, Button, Card, Input, Modal, Select, Space, Tag, Typography, message } from "antd";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -12,6 +12,7 @@ import {
   getRuleDiff,
   impactRule,
   isRuleValidationResponse,
+  listRuleReleaseApprovals,
   listRuleReleases,
   releaseRule,
   rollbackRule,
@@ -21,6 +22,7 @@ import {
   type RuleImpactReport,
   type RuleImpactSample,
   type RuleRelease,
+  type RuleReleaseApproval,
   type RuleReleaseDiff,
   type RuleReleaseStatus,
   type RuleSampleExtractResult,
@@ -174,6 +176,9 @@ export default function RulesPage() {
   const [canaryPercent, setCanaryPercent] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [effectiveUntil, setEffectiveUntil] = useState("");
+  const [approveTarget, setApproveTarget] = useState<RuleRelease | null>(null);
+  const [approveComment, setApproveComment] = useState("");
+  const [approvalsTarget, setApprovalsTarget] = useState<RuleRelease | null>(null);
 
   const context = {
     tenantId: tenant.id,
@@ -196,11 +201,22 @@ export default function RulesPage() {
     queryFn: () => getRuleDiff(context),
     enabled: canRead,
   });
+  const approvalsQuery = useQuery({
+    queryKey: ["rule-approvals", tenant.id, region.id, role.id, approvalsTarget?.releaseId],
+    queryFn: () => {
+      if (!approvalsTarget) {
+        return Promise.resolve([] as RuleReleaseApproval[]);
+      }
+      return listRuleReleaseApprovals({ ...context, releaseId: approvalsTarget.releaseId });
+    },
+    enabled: canRead && approvalsTarget !== null,
+  });
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["rule-releases"] });
     void queryClient.invalidateQueries({ queryKey: ["rule-desired"] });
     void queryClient.invalidateQueries({ queryKey: ["rule-diff"] });
+    void queryClient.invalidateQueries({ queryKey: ["rule-approvals"] });
     void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
     void queryClient.invalidateQueries({ queryKey: ["audit-chain"] });
   };
@@ -286,13 +302,16 @@ export default function RulesPage() {
   });
 
   const approveMutation = useMutation({
-    mutationFn: (releaseId: string) => approveRule({ ...context, releaseId }),
+    mutationFn: (params: { releaseId: string; comment?: string }) =>
+      approveRule({ ...context, ...params }),
     onSuccess: (result) => {
       if (isRuleValidationResponse(result)) {
         setValidation(result);
         return;
       }
       setValidation(null);
+      setApproveTarget(null);
+      setApproveComment("");
       setLastMessage(tr("发布 __p0__ 已审批，状态 __p1__。", { p0: result.releaseId, p1: result.status }));
       message.success(tr("审批完成"));
       invalidateAll();
@@ -486,6 +505,26 @@ export default function RulesPage() {
     });
   };
 
+  const handleApprove = (record: RuleRelease) => {
+    setApproveComment("");
+    setApproveTarget(record);
+  };
+
+  const submitApprove = () => {
+    if (!approveTarget) {
+      return;
+    }
+    const comment = approveComment.trim();
+    if (comment.length > 500) {
+      message.error(tr("审批意见不能超过 500 字符。"));
+      return;
+    }
+    approveMutation.mutate({
+      releaseId: approveTarget.releaseId,
+      ...(comment ? { comment } : {}),
+    });
+  };
+
   const handleDisable = (record: RuleRelease) => {
     confirmDanger(modal, {
       title: tr("确认停用规则 __p0__？", { p0: record.ruleId }),
@@ -578,7 +617,7 @@ export default function RulesPage() {
     {
       key: "actions",
       title: tr("操作"),
-      width: 170,
+      width: 260,
       render: (record) => (
         <Space size={4}>
           {record.status === "VALIDATED" ? (
@@ -587,10 +626,16 @@ export default function RulesPage() {
               type="primary"
               disabled={!canWrite}
               loading={approveMutation.isPending}
-              onClick={() => approveMutation.mutate(record.releaseId)}
+              onClick={() => handleApprove(record)}
             >
               {tr("审批")}</Button>
           ) : null}
+          <Button
+            size="small"
+            disabled={!canRead}
+            onClick={() => setApprovalsTarget(record)}
+          >
+            {tr("审批记录")}</Button>
           {record.status !== "VALIDATED" && record.status !== "DISABLED" ? (
             <Button
               size="small"
@@ -610,6 +655,40 @@ export default function RulesPage() {
             {tr("回滚")}</Button>
         </Space>
       ),
+    },
+  ];
+
+  const approvalColumns: DataTableColumn<RuleReleaseApproval>[] = [
+    {
+      key: "decision",
+      title: tr("审批决定"),
+      width: 110,
+      render: (record) => (
+        <Tag color={record.decision === "APPROVED" ? "success" : "red"}>{record.decision}</Tag>
+      ),
+    },
+    {
+      key: "approver",
+      title: tr("审批人"),
+      width: 130,
+      render: (record) => record.approver,
+    },
+    {
+      key: "approvalId",
+      title: tr("外部审批单号"),
+      width: 160,
+      render: (record) => record.approvalId ?? "—",
+    },
+    {
+      key: "comment",
+      title: tr("审批意见"),
+      render: (record) => record.comment ?? "—",
+    },
+    {
+      key: "decidedAt",
+      title: tr("决定时间"),
+      width: 190,
+      render: (record) => formatDateTime(record.decidedAt),
     },
   ];
 
@@ -1168,6 +1247,87 @@ export default function RulesPage() {
           </Space>
         </Card>
       </AsyncPage>
+
+      <Modal
+        title={tr("审批规则发布")}
+        open={approveTarget !== null}
+        onCancel={() => {
+          if (!approveMutation.isPending) {
+            setApproveTarget(null);
+            setApproveComment("");
+          }
+        }}
+        onOk={submitApprove}
+        okText={tr("确认审批")}
+        cancelText={tr("取消")}
+        confirmLoading={approveMutation.isPending}
+        destroyOnHidden
+      >
+        {approveTarget ? (
+          <Space orientation="vertical" size="small" style={{ width: "100%" }}>
+            <Typography.Text>
+              {tr("规则 __p0__ 版本 v__p1__，发布 __p2__。审批意见可选，最多 500 字符，将写入独立审批记录。", {
+                p0: approveTarget.ruleId,
+                p1: approveTarget.ruleVersion,
+                p2: approveTarget.releaseId,
+              })}
+            </Typography.Text>
+            <Input.TextArea
+              aria-label={tr("审批意见（可选）")}
+              value={approveComment}
+              maxLength={500}
+              showCount
+              autoSize={{ minRows: 3, maxRows: 8 }}
+              placeholder={tr("例如：已复核影响面与回滚方案")}
+              onChange={(event) => setApproveComment(event.target.value)}
+            />
+          </Space>
+        ) : null}
+      </Modal>
+
+      <Modal
+        title={tr("审批记录")}
+        open={approvalsTarget !== null}
+        onCancel={() => setApprovalsTarget(null)}
+        footer={<Button onClick={() => setApprovalsTarget(null)}>{tr("关闭")}</Button>}
+        width={780}
+        destroyOnHidden
+      >
+        {approvalsTarget ? (
+          <Space orientation="vertical" size="small" style={{ width: "100%" }}>
+            <Typography.Text type="secondary">
+              {tr("规则 __p0__ 版本 v__p1__ / 发布 __p2__ 的独立审批记录（按决定时间倒序）。", {
+                p0: approvalsTarget.ruleId,
+                p1: approvalsTarget.ruleVersion,
+                p2: approvalsTarget.releaseId,
+              })}
+            </Typography.Text>
+            {approvalsQuery.isLoading ? (
+              <PageLoading label={tr("正在加载审批记录…")} />
+            ) : approvalsQuery.error ? (
+              <ApiErrorNotice
+                error={approvalsQuery.error}
+                title={tr("审批记录加载失败")}
+                messageOverride={errorText(approvalsQuery.error, tr("请稍后重试"))}
+                onRetry={() => void approvalsQuery.refetch()}
+              />
+            ) : (approvalsQuery.data ?? []).length === 0 ? (
+              <Alert type="info" showIcon title={tr("暂无审批记录")} />
+            ) : (
+              <DataTable<RuleReleaseApproval>
+                caption={tr("规则发布审批记录")}
+                columns={approvalColumns}
+                rows={approvalsQuery.data ?? []}
+                rowKey={(record) => record.approvalRecordId}
+                page={1}
+                pageSize={Math.max((approvalsQuery.data ?? []).length, 10)}
+                total={(approvalsQuery.data ?? []).length}
+                onPageChange={() => undefined}
+              />
+            )}
+          </Space>
+        ) : null}
+      </Modal>
     </Space>
   );
 }
