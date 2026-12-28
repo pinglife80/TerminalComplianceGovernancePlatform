@@ -193,6 +193,7 @@ public class InMemoryRuleReleaseRepository implements RuleReleaseRepository {
                 release.status(),
                 release.requiresApproval(),
                 release.approvedBy(),
+                release.submittedBy(),
                 release.createdAt(),
                 release.updatedAt(),
                 release.dsl().deepCopy(),

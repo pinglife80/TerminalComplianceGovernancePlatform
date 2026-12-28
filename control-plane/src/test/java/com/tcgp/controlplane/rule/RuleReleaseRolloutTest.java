@@ -7,6 +7,7 @@ import com.tcgp.controlplane.audit.InMemoryAuditSink;
 import com.tcgp.controlplane.rule.RuleRegressionService.ExpectedOutcome;
 import com.tcgp.controlplane.rule.RuleRegressionService.RegressionSample;
 import com.tcgp.controlplane.rule.RuleReleaseService.AckRequest;
+import com.tcgp.controlplane.rule.RuleReleaseService.ApproveRequest;
 import com.tcgp.controlplane.rule.RuleReleaseService.DesiredRelease;
 import com.tcgp.controlplane.rule.RuleReleaseService.DesiredState;
 import com.tcgp.controlplane.rule.RuleReleaseService.PublishRequest;
@@ -239,11 +240,13 @@ class RuleReleaseRolloutTest {
                         .isEqualTo(RuleReleaseStatus.VALIDATED));
 
         RuleRelease approved = service.publish(
-                context,
+                approverContext(),
                 request(ruleV2, "AP-V2", RolloutMode.CANARY, 10, null, null),
                 null);
         assertThat(approved.releaseId()).isEqualTo(unapproved.releaseId());
         assertThat(approved.status()).isEqualTo(RuleReleaseStatus.DISTRIBUTING);
+        assertThat(unapproved.submittedBy()).isEqualTo("rollout-tester");
+        assertThat(approved.submittedBy()).isEqualTo("rollout-tester");
         RuleRelease paused = service.ack(context, ack(approved, "FAILED"), null);
         assertThat(paused.status()).isEqualTo(RuleReleaseStatus.PAUSED);
 
@@ -295,6 +298,40 @@ class RuleReleaseRolloutTest {
         assertThat(full.releaseId()).isNotEqualTo(first.releaseId());
         assertThat(full.rolloutMode()).isEqualTo(RolloutMode.FULL);
         assertThat(service.history(TENANT_A, REGION_A, "R-GRAY-341")).hasSize(2);
+    }
+
+    @Test
+    void selfApprovalIsRejectedForPendingReleaseAndResubmitShortcut() {
+        JsonNode rule = rule("R-GRAY-351", "BLOCK", true);
+        RuleRelease pending = service.publish(
+                context,
+                new PublishRequest(rule, null, samples("HIGH", "BLOCK")),
+                null);
+        assertThat(pending.status()).isEqualTo(RuleReleaseStatus.VALIDATED);
+        assertThat(pending.submittedBy()).isEqualTo("rollout-tester");
+
+        assertThatThrownBy(() -> service.approve(
+                        context, new ApproveRequest(pending.releaseId()), null))
+                .isInstanceOf(RuleValidationException.class)
+                .satisfies(error -> assertThat(((RuleValidationException) error).errors())
+                        .anyMatch(item -> item.code().equals("SELF_APPROVAL_FORBIDDEN")));
+        assertThat(service.history(TENANT_A, REGION_A, "R-GRAY-351"))
+                .filteredOn(release -> release.releaseId().equals(pending.releaseId()))
+                .singleElement()
+                .satisfies(release -> assertThat(release.status()).isEqualTo(RuleReleaseStatus.VALIDATED));
+
+        assertThatThrownBy(() -> service.publish(
+                        context,
+                        new PublishRequest(rule, "AP-SELF", samples("HIGH", "BLOCK")),
+                        null))
+                .isInstanceOf(RuleValidationException.class)
+                .satisfies(error -> assertThat(((RuleValidationException) error).errors())
+                        .anyMatch(item -> item.code().equals("SELF_APPROVAL_FORBIDDEN")));
+    }
+
+    private TenantContext approverContext() {
+        return new TenantContext(
+                TENANT_A, REGION_A, "rollout-approver", Set.of(Role.ADMIN), "rollout-approval");
     }
 
     private void assertInvalid(PublishRequest request, String expectedCode) {
