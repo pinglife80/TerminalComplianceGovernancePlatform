@@ -1,7 +1,7 @@
 import { tr } from "../portal/text";
 import type { components as AuditComponents } from "../../api/generated/audit";
 import type { components as ListComponents } from "../../api/generated/lists";
-import type { ListRecord, ListEntry, ListImportReport, ListUnblockResult, ListRevokeResult, ListRotateDekResult, ListReclaimResult, PolicyRecord, PolicyPage, PolicyVersion, PolicyDiff, FederationAggregate, AutonomyStatus, AutonomyReport, AutonomyConflictItem, ComplianceReportPage, RegionComparison, ReportExportResult, ReportSubscription, ReportSubscriptionListResult, ReportSubscriptionRun, ReportSubscriptionRunListResult, PortalRequestContext, MutationOutcome, AuditEvent, AuditListResult, AuditChainSegment, AuditChainVerification, AuditArchiveItem, AuditArchiveList, AuditArchiveRunResult, AuditArchiveVerifyResult, AuditDeletionProofRecord, RegionAuditAnchorStatus, AuditArchiveDeleteResult, AuditExportRequest, AuditExportResult, AuditArchiveScope, BackendAuditRecord, BackendAuditPage, BackendAuditVerification, ListAuditEventsParams, VerifyAuditChainParams, DeleteExpiredAuditArchivesParams, ExportAuditRecordsParams, RolloutMode, RuleValidationResponse, RuleRelease, RuleDesiredState, RuleReleaseDiff, RuleImpactReport, RuleImpactSample, RuleContext, ListListsParams, ListEntriesParams, CreateListParams, ImportListEntriesParams, UnblockListEntryParams, RevokeListEntriesParams, RotateListDekParams, ExportListEntriesParams, QueryRegionFederationParams, FederationDevicePage, QueryRegionFederationDevicesParams, RegionAutonomyParams, ListPoliciesParams, CreatePolicyParams, UpdatePolicyParams, AddPolicyBindingParams, ListPolicyVersionsParams, RollbackPolicyParams, ReportQueryParams, RegionComparisonParams, ExportReportParams, ListReportSubscriptionsParams, CreateReportSubscriptionParams, UpdateReportSubscriptionParams, RunReportSubscriptionParams, ListReportSubscriptionRunsParams } from "./bffClientTypes";
+import type { ListRecord, ListEntry, ListImportReport, ListUnblockResult, ListRevokeResult, ListRotateDekResult, ListReclaimResult, PolicyRecord, PolicyPage, PolicyVersion, PolicyDiff, FederationAggregate, AutonomyStatus, AutonomyReport, AutonomyConflictItem, ComplianceReportPage, RegionComparison, ReportExportResult, ReportSubscription, ReportSubscriptionListResult, ReportSubscriptionRun, ReportSubscriptionRunListResult, PortalRequestContext, MutationOutcome, AuditEvent, AuditListResult, AuditChainSegment, AuditChainVerification, AuditArchiveItem, AuditArchiveList, AuditArchiveRunResult, AuditArchiveVerifyResult, AuditDeletionProofRecord, RegionAuditAnchorStatus, AuditArchiveDeleteResult, AuditExportRequest, AuditExportResult, AuditArchiveScope, BackendAuditRecord, BackendAuditPage, BackendAuditVerification, ListAuditEventsParams, VerifyAuditChainParams, DeleteExpiredAuditArchivesParams, ExportAuditRecordsParams, RolloutMode, RuleValidationResponse, RuleRelease, RuleDesiredState, RuleReleaseDiff, RuleImpactReport, RuleImpactSample, RuleContext, ExtractRuleSamplesParams, RuleSampleExtractResult, ListListsParams, ListEntriesParams, CreateListParams, ImportListEntriesParams, UnblockListEntryParams, RevokeListEntriesParams, RotateListDekParams, ExportListEntriesParams, QueryRegionFederationParams, FederationDevicePage, QueryRegionFederationDevicesParams, RegionAutonomyParams, ListPoliciesParams, CreatePolicyParams, UpdatePolicyParams, AddPolicyBindingParams, ListPolicyVersionsParams, RollbackPolicyParams, ReportQueryParams, RegionComparisonParams, ExportReportParams, ListReportSubscriptionsParams, CreateReportSubscriptionParams, UpdateReportSubscriptionParams, RunReportSubscriptionParams, ListReportSubscriptionRunsParams } from "./bffClientTypes";
 import { fetchPage, requestJsonDetailed, requestJson, requestText, subscriptionBody } from "./bffClientCore";
 
 const NEGATIVE_DECISIONS = new Set(["DENY", "FAIL", "OUT_OF_SYNC", "PENDING_APPROVAL"]);
@@ -286,6 +286,21 @@ export async function validateRule(
     body: rule,
     acceptStatuses: [422],
   });
+}
+
+export async function extractRuleSamples(
+  params: ExtractRuleSamplesParams,
+): Promise<RuleSampleExtractResult> {
+  const { tenantId, regionId, role, ruleId, verdict, limit, idempotencyKey } = params;
+  const body: Record<string, unknown> = { ruleId: ruleId.trim() };
+  if (verdict) body.verdict = verdict;
+  if (typeof limit === "number" && Number.isFinite(limit)) body.limit = limit;
+  return requestJson<RuleSampleExtractResult>(
+    "/api/v1/rule-samples:extract",
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", body, idempotencyKey },
+  );
 }
 
 export async function impactRule(

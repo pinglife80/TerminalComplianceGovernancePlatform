@@ -2,6 +2,7 @@ import { localized, tr } from "../../shared/portal/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
+  App,
   Button,
   Card,
   Input,
@@ -18,7 +19,9 @@ import {
   createTask,
   listDatasourceTasks,
   listDatasources,
+  listDeadLetters,
   listTaskRuns,
+  replayDeadLetter,
   retryTaskRun,
   runTask,
   testDatasource,
@@ -28,6 +31,7 @@ import {
   type DatasourceMode,
   type DatasourceModel,
   type DatasourceProtocol,
+  type DeadLetter,
   type TaskRun,
 } from "../../shared/api/bffClient";
 import {
@@ -39,6 +43,7 @@ import {
   errorMessage,
 } from "../../shared/api/errors";
 import { AsyncPage } from "../../shared/components/AsyncStates";
+import { confirmDanger } from "../../shared/components/DangerConfirm";
 import { DataTable, type DataTableColumn } from "../../shared/components/DataTable";
 import { PageHeader } from "../../shared/components/PageHeader";
 import { formatDateTime } from "../../shared/format";
@@ -169,6 +174,7 @@ function modeLabel(mode: string): string {
 }
 
 export default function DatasourcesPage() {
+  const { modal } = App.useApp();
   const { tenant, region, role, can } = usePortal();
   const queryClient = useQueryClient();
   const canRead = can("datasource:read") && can("task:read");
@@ -177,6 +183,18 @@ export default function DatasourcesPage() {
   const readOnly = !canWriteDatasource || !canWriteTask;
 
   const [notice, setNotice] = useState<string | null>(null);
+  const [dlqExpanded, setDlqExpanded] = useState(false);
+  const [dlqPage, setDlqPage] = useState(1);
+  const [dlqPageSize, setDlqPageSize] = useState(20);
+  const [dlqSourceIdInput, setDlqSourceIdInput] = useState("");
+  const [dlqReplayStateInput, setDlqReplayStateInput] = useState<
+    "" | DeadLetter["replayState"]
+  >("");
+  const [dlqFilters, setDlqFilters] = useState<{
+    sourceId?: string;
+    replayState?: DeadLetter["replayState"];
+  }>({});
+  const [dlqReloadKey, setDlqReloadKey] = useState(0);
   const [selectedDatasourceId, setSelectedDatasourceId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
@@ -230,6 +248,77 @@ export default function DatasourcesPage() {
     enabled: canRead && Boolean(activeTask),
   });
   const runs = runsQuery.data?.items ?? [];
+
+  const deadLettersQuery = useQuery({
+    queryKey: [
+      "dead-letters",
+      tenant.id,
+      region.id,
+      role.id,
+      dlqPage,
+      dlqPageSize,
+      dlqFilters.sourceId ?? "",
+      dlqFilters.replayState ?? "",
+      dlqReloadKey,
+    ],
+    queryFn: () =>
+      listDeadLetters({
+        ...context,
+        limit: dlqPageSize,
+        offset: (dlqPage - 1) * dlqPageSize,
+        sourceId: dlqFilters.sourceId,
+        replayState: dlqFilters.replayState,
+      }),
+    enabled: canRead && dlqExpanded,
+  });
+  const deadLetters = deadLettersQuery.data?.items ?? [];
+  const deadLetterTotal = deadLettersQuery.data?.count ?? 0;
+  const replayDeadLetterMutation = useMutation({
+    mutationFn: (eventId: string) => replayDeadLetter({ ...context, eventId }),
+    onSuccess: (outcome, eventId) => {
+      setNotice(
+        tr("死信重放成功：__p0__（__p1__）", {
+          p0: eventId,
+          p1: outcome.data.alreadyReplayed
+            ? tr("已存在重放记录")
+            : outcome.data.replayed
+              ? tr("已重放")
+              : tr("未重放"),
+        }),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["dead-letters"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+    onError: (error) => {
+      setNotice(tr("死信重放失败：__p0__", { p0: errorText(error, tr("请稍后重试")) }));
+    },
+  });
+  const handleDlqSearch = () => {
+    setDlqPage(1);
+    setDlqFilters({
+      sourceId: dlqSourceIdInput.trim() || undefined,
+      replayState: dlqReplayStateInput || undefined,
+    });
+    setDlqReloadKey((current) => current + 1);
+  };
+  const handleDlqReset = () => {
+    setDlqPage(1);
+    setDlqSourceIdInput("");
+    setDlqReplayStateInput("");
+    setDlqFilters({});
+    setDlqReloadKey((current) => current + 1);
+  };
+  const handleReplayDeadLetter = (eventId: string) => {
+    confirmDanger(modal, {
+      title: tr("确认重放死信 __p0__？", { p0: eventId }),
+      impact: tr("将把该死信重新投入采集处理链，保留 event_id 幂等并写入控制面与区域审计；请确认失败原因已定位。"),
+      auditAction: "ingest.dead_letter.replay",
+      okText: tr("确认重放"),
+      onConfirm: async () => {
+        await replayDeadLetterMutation.mutateAsync(eventId);
+      },
+    });
+  };
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["datasources"] });
@@ -731,6 +820,79 @@ export default function DatasourcesPage() {
     },
   ];
 
+  const deadLetterColumns: DataTableColumn<DeadLetter>[] = [
+    {
+      key: "event",
+      title: tr("事件 ID"),
+      width: 220,
+      render: (record) => <Typography.Text code>{record.eventId}</Typography.Text>,
+    },
+    {
+      key: "source",
+      title: tr("来源"),
+      width: 180,
+      render: (record) => (
+        <Space orientation="vertical" size={2}>
+          <span>{record.sourceId}</span>
+          <Typography.Text type="secondary">
+            {record.sourceType} · {record.protocol}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "reason",
+      title: tr("失败原因"),
+      render: (record) => (
+        <Space orientation="vertical" size={2}>
+          <Typography.Text>{record.reason}</Typography.Text>
+          {record.lastReplayError ? (
+            <Typography.Text type="danger">{record.lastReplayError}</Typography.Text>
+          ) : null}
+        </Space>
+      ),
+    },
+    {
+      key: "failedAt",
+      title: tr("失败时间"),
+      width: 180,
+      render: (record) => formatDateTime(record.failedAt),
+    },
+    {
+      key: "replayState",
+      title: tr("重放状态"),
+      width: 130,
+      render: (record) => (
+        <Space orientation="vertical" size={2}>
+          <Tag color={record.replayState === "REPLAYED" ? "success" : record.replayState === "FAILED" ? "red" : "blue"}>
+            {record.replayState}
+          </Tag>
+          <Typography.Text type="secondary">
+            {tr("重放次数")} {record.replayAttempts}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      key: "actions",
+      title: tr("操作"),
+      width: 110,
+      render: (record) => (
+        <Button
+          size="small"
+          disabled={
+            !canWriteTask ||
+            (record.replayState !== "PENDING" && record.replayState !== "FAILED") ||
+            replayDeadLetterMutation.isPending
+          }
+          loading={replayDeadLetterMutation.isPending}
+          onClick={() => handleReplayDeadLetter(record.eventId)}
+        >
+          {tr("重放")}</Button>
+      ),
+    },
+  ];
+
   return (
     <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
@@ -839,6 +1001,93 @@ export default function DatasourcesPage() {
           )}
         </Card>
       ) : null}
+
+      <Card
+        title={tr("死信队列（DLQ）")}
+        extra={
+          <Button
+            size="small"
+            disabled={!canRead || deadLettersQuery.isFetching}
+            loading={deadLettersQuery.isFetching}
+            onClick={() => {
+              setDlqExpanded(true);
+              if (dlqExpanded) {
+                void deadLettersQuery.refetch();
+              }
+            }}
+          >
+            {dlqExpanded ? tr("刷新死信队列") : tr("加载死信队列")}</Button>
+        }
+      >
+        {!dlqExpanded ? (
+          <Typography.Text type="secondary">
+            {tr("死信队列尚未加载，点击“加载死信队列”查看当前区域死信元数据（不回显原始敏感样本）。")}
+          </Typography.Text>
+        ) : (
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+            <Space wrap size={12} align="end">
+              <Space orientation="vertical" size={2}>
+                <span>{tr("来源 ID")}</span>
+                <Input
+                  aria-label={tr("死信来源 ID")}
+                  value={dlqSourceIdInput}
+                  onChange={(event) => setDlqSourceIdInput(event.target.value)}
+                  style={{ width: 180 }}
+                />
+              </Space>
+              <Space orientation="vertical" size={2}>
+                <span>{tr("重放状态")}</span>
+                <Select
+                  aria-label={tr("重放状态筛选")}
+                  style={{ width: 150 }}
+                  value={dlqReplayStateInput}
+                  options={[
+                    { value: "", label: tr("全部状态") },
+                    { value: "PENDING", label: "PENDING" },
+                    { value: "REPLAYING", label: "REPLAYING" },
+                    { value: "REPLAYED", label: "REPLAYED" },
+                    { value: "FAILED", label: "FAILED" },
+                  ]}
+                  onChange={(value) =>
+                    setDlqReplayStateInput(value as "" | DeadLetter["replayState"])
+                  }
+                />
+              </Space>
+              <Button onClick={handleDlqSearch}>{tr("查询")}</Button>
+              <Button onClick={handleDlqReset}>{tr("重置")}</Button>
+            </Space>
+            {deadLettersQuery.isPending ? (
+              <Typography.Text type="secondary">{tr("正在加载死信队列…")}</Typography.Text>
+            ) : deadLettersQuery.error ? (
+              <Alert
+                type="error"
+                showIcon
+                title={tr("死信队列加载失败：__p0__", {
+                  p0: errorText(deadLettersQuery.error, tr("请稍后重试")),
+                })}
+              />
+            ) : deadLetters.length === 0 ? (
+              <Typography.Text type="secondary">{tr("当前区域暂无死信。")}</Typography.Text>
+            ) : (
+              <DataTable<DeadLetter>
+                caption={tr("死信列表")}
+                columns={deadLetterColumns}
+                rows={deadLetters}
+                rowKey={(record) => record.eventId}
+                page={dlqPage}
+                pageSize={dlqPageSize}
+                total={deadLetterTotal}
+                onPageChange={(page) => setDlqPage(page)}
+                pageSizeOptions={[20, 50, 100]}
+                onPageSizeChange={(size) => {
+                  setDlqPageSize(size);
+                  setDlqPage(1);
+                }}
+              />
+            )}
+          </Space>
+        )}
+      </Card>
 
       <Modal
         title={tr("新建数据源")}

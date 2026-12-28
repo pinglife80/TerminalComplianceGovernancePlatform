@@ -78,6 +78,61 @@ describe("规则治理页", () => {
     expect(screen.getByText(/目标设备总数 300/)).toBeInTheDocument();
   });
 
+  it("管理员可抽取规则脱敏样本（#377）", async () => {
+    const captured: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === "/api/v1/rule-samples:extract" && method === "POST") {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        captured.push({ headers, body });
+        return json({
+          items: [
+            {
+              resultId: "res-001",
+              eventId: "evt-001",
+              ruleId: String(body.ruleId),
+              ruleVersion: "1",
+              verdict: "FAIL",
+              riskLevel: "HIGH",
+              matchedEvidence: ["device.type=storage"],
+              deviceIdHash: "abcdef1234567890abcdef1234567890",
+              evaluatedAt: "2026-12-27T09:00:00Z",
+            },
+          ],
+          ruleId: String(body.ruleId),
+          limit: Number(body.limit ?? 100),
+          returned: 1,
+        });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/rules"], "admin");
+    await screen.findByText("发布记录（含待审批）");
+
+    fireEvent.click(screen.getByRole("button", { name: "抽取样本" }));
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].headers["X-Roles"]).toBe("ADMIN");
+    expect(captured[0].headers["Idempotency-Key"]).toBeTruthy();
+    expect(captured[0].body).toMatchObject({ ruleId: "R-USB-001", limit: 100 });
+    expect(captured[0].body.verdict).toBeUndefined();
+    expect(await screen.findByRole("table", { name: "规则样本抽取结果" })).toBeInTheDocument();
+    expect(screen.getByText("res-001")).toBeInTheDocument();
+    expect(screen.getByText("device.type=storage")).toBeInTheDocument();
+    expect(
+      screen.queryByText("abcdef1234567890abcdef1234567890"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("样本条数上限"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "抽取样本" }));
+    expect(
+      await screen.findByText("样本条数上限必须为 1 到 1000 的整数"),
+    ).toBeInTheDocument();
+    expect(captured).toHaveLength(1);
+  });
+
   it("只读角色禁用发布与审批操作", async () => {
     renderPortal(["/rules"], "auditor");
 
@@ -85,6 +140,15 @@ describe("规则治理页", () => {
     expect(await screen.findByRole("button", { name: "校验 DSL" })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "影响面评估" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "发布规则" })).toBeDisabled();
+  });
+
+  it("只读观察员禁用样本抽取（#377）", async () => {
+    renderPortal(["/rules"], "observer");
+    await screen.findByText("发布记录（含待审批）");
+    expect(
+      screen.getByText("当前角色只读：仅可查看规则与样本抽取结果，不可执行抽取。"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "抽取样本" })).toBeDisabled();
   });
 
   it("灰度下发提交比例与生效窗口并携带幂等键", async () => {

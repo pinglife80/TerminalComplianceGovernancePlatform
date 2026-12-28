@@ -337,6 +337,127 @@ describe("数据源与采集任务页", () => {
     expect(await screen.findByText(/任务执行成功：解析 5 条记录/)).toBeInTheDocument();
   });
 
+  it("运营角色可加载死信队列并重放死信（#377）", async () => {
+    const captured: { url: string; headers: Record<string, string> }[] = [];
+    const deadLetterQueries: URLSearchParams[] = [];
+    const deadLetters = [
+      {
+        eventId: "evt-dlq-001",
+        sourceId: "src-http-1",
+        sourceType: "HTTP_PULL",
+        protocol: "HTTP_PULL",
+        reason: "schema validation failed",
+        truncated: false,
+        failedAt: "2026-12-27T08:00:00Z",
+        replayState: "PENDING",
+        replayAttempts: 0,
+      },
+    ];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url.pathname === "/api/v1/ingest/dead-letters" && method === "GET") {
+        deadLetterQueries.push(url.searchParams);
+        return json({ items: deadLetters, count: 45 });
+      }
+      const replayMatch = url.pathname.match(
+        /^\/api\/v1\/ingest\/dead-letters\/([^/]+):replay$/,
+      );
+      if (replayMatch && method === "POST") {
+        const eventId = decodeURIComponent(replayMatch[1]);
+        captured.push({ url: url.pathname, headers });
+        return json({
+          eventId,
+          outcome: "emitted",
+          replayed: true,
+          alreadyReplayed: false,
+          attempts: 1,
+        });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/datasources"], "operator");
+    await screen.findByRole("table", { name: "数据源列表" });
+
+    fireEvent.click(screen.getByRole("button", { name: "加载死信队列" }));
+    expect(await screen.findByRole("table", { name: "死信列表" })).toBeInTheDocument();
+    expect(screen.getByText("evt-dlq-001")).toBeInTheDocument();
+    expect(deadLetterQueries[0].get("limit")).toBe("20");
+    expect(deadLetterQueries[0].get("offset")).toBe("0");
+
+    fireEvent.change(screen.getByLabelText("死信来源 ID"), {
+      target: { value: "src-http-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "查询" }));
+    await waitFor(() =>
+      expect(deadLetterQueries.some((query) => query.get("sourceId") === "src-http-1")).toBe(true),
+    );
+
+    await screen.findByRole("table", { name: "死信列表" });
+    const dlqCard = screen.getByText("死信队列（DLQ）").closest(".ant-card") as HTMLElement;
+    fireEvent.click(within(dlqCard).getByRole("button", { name: "下一页" }));
+    await waitFor(() =>
+      expect(deadLetterQueries.some((query) => query.get("offset") === "20")).toBe(true),
+    );
+
+    const pagedTable = await screen.findByRole("table", { name: "死信列表" });
+    fireEvent.click(within(pagedTable).getByRole("button", { name: /^重\s*放$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认重放" }));
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].url).toBe("/api/v1/ingest/dead-letters/evt-dlq-001:replay");
+    expect(captured[0].headers["Idempotency-Key"]).toBeTruthy();
+    expect(captured[0].headers["X-Roles"]).toBe("OPERATOR");
+    expect(await screen.findByText(/死信重放成功：evt-dlq-001/)).toBeInTheDocument();
+  });
+
+  it("只读角色可查看死信列表但禁用重放（#377）", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/ingest/dead-letters") {
+        return json({
+          items: [
+            {
+              eventId: "evt-dlq-002",
+              sourceId: "src-http-1",
+              sourceType: "HTTP_PULL",
+              protocol: "HTTP_PULL",
+              reason: "schema validation failed",
+              truncated: false,
+              failedAt: "2026-12-27T08:00:00Z",
+              replayState: "FAILED",
+              replayAttempts: 2,
+            },
+          ],
+          count: 1,
+        });
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/datasources"], "observer");
+    await screen.findByRole("table", { name: "数据源列表" });
+    fireEvent.click(screen.getByRole("button", { name: "加载死信队列" }));
+    const table = await screen.findByRole("table", { name: "死信列表" });
+    expect(within(table).getByRole("button", { name: /^重\s*放$/ })).toBeDisabled();
+  });
+
+  it("死信队列加载失败时展示错误提示（#377）", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/ingest/dead-letters") {
+        return json({ message: "数据面不可用" }, 503);
+      }
+      return defaultFetch(input, init);
+    });
+
+    renderPortal(["/datasources"], "operator");
+    await screen.findByRole("table", { name: "数据源列表" });
+    fireEvent.click(screen.getByRole("button", { name: "加载死信队列" }));
+    expect(await screen.findByText(/死信队列加载失败/)).toBeInTheDocument();
+  });
+
   it("只读角色可查看但禁用数据源与任务写操作", async () => {
     renderPortal(["/datasources"], "observer");
 
@@ -351,5 +472,6 @@ describe("数据源与采集任务页", () => {
     expect(await screen.findByRole("table", { name: "采集任务列表" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "新建采集任务" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "立即执行" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "加载死信队列" })).toBeEnabled();
   });
 });

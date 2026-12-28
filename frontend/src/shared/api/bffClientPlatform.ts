@@ -1,4 +1,4 @@
-import type { ModelGovernancePage, ModelGovernanceDetail, ModelRoutingView, ModelDriftResult, EmergencyStopStatus, EmergencyModeStatus, RegionView, TenantView, TenantPage, ConfigVersion, ConfigVersionPage, DatasourceModel, DatasourcePage, DatasourceTestResult, CollectionTask, TaskPage, TaskRun, TaskRunPage, PortalRequestContext, MutationOutcome, RuleContext, RuntimeOverview, DemoJourneyReport, SwitchEmergencyStopParams, SwitchEmergencyModeParams, CreateTenantGovernanceParams, UpdateRegionGovernanceParams, ListConfigsParams, CreateConfigParams, PublishConfigParams, RollbackConfigParams, ListDatasourcesParams, CreateDatasourceParams, UpdateDatasourceParams, TestDatasourceParams, ListDatasourceTasksParams, CreateTaskParams, UpdateTaskParams, RunTaskParams, ListTaskRunsParams, RetryTaskRunParams, PortalConfig, PortalConfigVersion, PortalConfigPreview, SavePortalConfigParams, ListGovernanceModelsParams, GetGovernanceModelParams, RegisterGovernanceModelParams, PublishGovernanceModelParams, RollbackGovernanceModelParams, RecordGovernanceModelDriftParams, ResolveGovernanceModelRoutingParams } from "./bffClientTypes";
+import type { ModelGovernancePage, ModelGovernanceDetail, ModelRoutingView, ModelDriftResult, EmergencyStopStatus, EmergencyModeStatus, RegionView, TenantView, TenantPage, ConfigVersion, ConfigVersionPage, DatasourceModel, DatasourcePage, DatasourceTestResult, CollectionTask, TaskPage, TaskRun, TaskRunPage, DeadLetterList, DeadLetterReplayResult, PortalRequestContext, MutationOutcome, RuleContext, RuntimeOverview, DemoJourneyReport, SwitchEmergencyStopParams, SwitchEmergencyModeParams, CreateTenantGovernanceParams, UpdateRegionGovernanceParams, ListConfigsParams, CreateConfigParams, PublishConfigParams, RollbackConfigParams, ListDatasourcesParams, CreateDatasourceParams, UpdateDatasourceParams, TestDatasourceParams, ListDatasourceTasksParams, CreateTaskParams, UpdateTaskParams, RunTaskParams, ListTaskRunsParams, RetryTaskRunParams, ListDeadLettersParams, ReplayDeadLetterParams, PortalConfig, PortalConfigVersion, PortalConfigPreview, SavePortalConfigParams, ListGovernanceModelsParams, GetGovernanceModelParams, RegisterGovernanceModelParams, PublishGovernanceModelParams, RollbackGovernanceModelParams, RecordGovernanceModelDriftParams, ResolveGovernanceModelRoutingParams } from "./bffClientTypes";
 import { buildIdentityHeaders, observedFetch, apiErrorFromResponse, requestJsonDetailed, requestJson } from "./bffClientCore";
 
 
@@ -363,6 +363,30 @@ export async function retryTaskRun(params: RetryTaskRunParams): Promise<Mutation
   const { tenantId, regionId, role, taskId, runId, idempotencyKey } = params;
   return requestJsonDetailed<TaskRun>(
     `/api/v1/tasks/${encodeURIComponent(taskId)}/runs/${encodeURIComponent(runId)}:retry`,
+    undefined,
+    { tenantId, regionId, role },
+    { method: "POST", idempotencyKey },
+  );
+}
+
+export async function listDeadLetters(params: ListDeadLettersParams): Promise<DeadLetterList> {
+  const { tenantId, regionId, role, limit = 50, offset = 0, sourceId, replayState } = params;
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (sourceId?.trim()) query.set("sourceId", sourceId.trim());
+  if (replayState) query.set("replayState", replayState);
+  return requestJson<DeadLetterList>("/api/v1/ingest/dead-letters", query, {
+    tenantId,
+    regionId,
+    role,
+  });
+}
+
+export async function replayDeadLetter(
+  params: ReplayDeadLetterParams,
+): Promise<MutationOutcome<DeadLetterReplayResult>> {
+  const { tenantId, regionId, role, eventId, idempotencyKey } = params;
+  return requestJsonDetailed<DeadLetterReplayResult>(
+    `/api/v1/ingest/dead-letters/${encodeURIComponent(eventId)}:replay`,
     undefined,
     { tenantId, regionId, role },
     { method: "POST", idempotencyKey },

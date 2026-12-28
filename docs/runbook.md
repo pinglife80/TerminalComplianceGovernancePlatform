@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V3.0 |
+| 版本 | V3.1 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -22,6 +22,7 @@
 | V1.3 | 2026-12-27 | 修正漏洞 SLA 工作流读取 Dependabot 告警所需 `vulnerability-alerts: read` 权限说明 | 开发者 | 部署运维 |
 | V2.0 | 2026-12-27 | 正式化升级为《系统运维管理手册》：补充目的/范围/引用/术语、运维管理流程、集中巡检与证书密钥轮换清单、告警 Runbook 索引与检查清单、评审与演练记录 | 开发者 | 运维手册 |
 | V3.0 | 2026-12-28 | 面向运维可用性重构：开发态功能与验证记录迁至 `docs/dev-verification-records.md`；新增目录、快速响应卡、健康检查命令、日常巡检执行表、告警 Runbook 详细处置（RB-OPS-01～RB-OPS-12）、常见故障处置、应急与演练章节、命令/脚本速查与记录模板；统一 P1 响应（5 分钟）与复盘时限口径，保留历史章节编号兼容 | 开发者 | 运维手册 |
+| V3.1 | 2026-12-28 | 补充门户死信队列面板（筛选分页/确认重放）与规则样本抽取卡片操作说明 | 开发者 | 运维手册 |
 
 > 本手册是终端合规治理平台（TCGP）的正式运维管理手册与 Runbook 总入口。生产变更必须先评估影响、在 staging 验证、记录变更单并按受控入口发布；最终用户与管理员操作指引见 [docs/user-manual.md](user-manual.md)，开发态功能边界与历史验证证据见 [docs/dev-verification-records.md](dev-verification-records.md)，目标生产环境现场验收边界归 M6（[docs/milestone-6-issues.md](milestone-6-issues.md)）。
 
@@ -1549,7 +1550,7 @@ curl -fsS "$DATA_URL/api/v1/ingest/stats" | jq .
 ```
 
 - 积压先看消费位点、分区倾斜、下游时延与数据库写入；扩容消费者/限流上游/修复下方；禁止直接重置位点。
-- 死信：先导出/保留死信证据（不回显原始敏感报文），确认原因与影响范围后按控制面 BFF（`GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`，重放需 `task:write` 与 `Idempotency-Key` 并写控制面审计 `ingest.dead_letter.replay` 与区域审计）或运维流程重放；重放保留 `event_id` 幂等。
+- 死信：先导出/保留死信证据（不回显原始敏感报文），确认原因与影响范围后按控制面 BFF（`GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`，重放需 `task:write` 与 `Idempotency-Key` 并写控制面审计 `ingest.dead_letter.replay` 与区域审计）或运维流程重放；重放保留 `event_id` 幂等。门户 `/datasources` 的死信队列面板支持按 sourceId/replayState 筛选分页查看并二次确认重放（只读角色禁用重放）；`/rules` 的规则样本抽取卡片调用 `POST /api/v1/rule-samples:extract` 并展示脱敏样本（观察员只读禁用）。
 - 修复 PostgreSQL/Kafka 后无需重放已发布数据；确认积压消化、处置幂等与审计链有效。
 
 ### 11.5 门户、认证与 OIDC 异常
