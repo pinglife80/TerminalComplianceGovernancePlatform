@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RM-001 |
-| 版本 | V3.17 |
+| 版本 | V3.18 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4、[playbook](playbook.md) V2.0、`规范/` 11 份工程规范 |
 | 归口人 | 开发者 |
@@ -14,7 +14,7 @@
 | 当前事实基线 | M2 已完成（2026-12-23 验收通过，代码验证基线 `main@a94ea85`；证据见 [m2-acceptance.md](m2-acceptance.md)）；M1 已冻结（2026-12-22 重新验收，代码验证基线 `main@1787fb2`；证据见 [final-acceptance.md](final-acceptance.md)、[staging-k3s.md](staging-k3s.md)、[recovery-drill.md](recovery-drill.md)、[perf-baseline.md](perf-baseline.md)）；M3 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，代码基线 `main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)；#318 本地 K3s staging 复验基线 `main@6e3ca36`，[staging-k3s.md](staging-k3s.md) §12）**；2026-12-26 开发态收尾：应用代码基线 `main@8a2c383`（Release v0.9.0，含 #335 G-01～G-17 与 #337 依赖批处理），本地 K3s staging 复验基线 `main@8a2c383`（[staging-k3s.md](staging-k3s.md) §13，控制面 23 / 数据面 38 迁移与四类 smoke PASS，Issue #338）；当前 HEAD 为 `main@d84b14f`（Release v0.10.0）；2026-12-26 规划需求复审（本地工作区 `.trae/specs/audit-planning-gaps-recheck/spec.md`，不随仓库发布）确认内部缺口 32 项与文档漂移，复审整改在本地工作区完成并在提交后以新 SHA 绑定；阶段性结论先修正为 60 条符合 / 21 条部分符合（16 条内部缺口 + 5 条 M6 外部依赖），整改后为 75 条符合 / 6 条部分符合（5 条 M6 外部依赖 + FR-ING-06 TCP 磁盘缓冲受控边界）；2026-12-28 M6 进入 active（目标形态按 ADR-0008/0010 固定：单区域小规模试点默认 D/E，接受架构性能与冗余缺陷，大规模/高可用选 A/B/C；外部生产服务与客户现场参数作为现场移交项，不阻塞项目开发、验收与交付） |
 | 当前活跃里程碑 | M3 已于 2026-12-25 开发态收口（dev-done，`main@2f324b0`）；M4 已于 2026-12-25 开发态收口（dev-done，`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 已于 2026-12-25 开发/测试环境符合性验收收口（dev-done，`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)；81 条 FR/NFR 逐条追溯；2026-12-26 规划需求复审整改后口径为 75 条符合 / 6 条部分符合（5 条 M6 外部依赖 + FR-ING-06 TCP 磁盘缓冲受控边界），M6 外部依赖仍由 #307/#319 承接；#306/#317/#318 已关闭；Issue #309～#316 已关闭）**；2026-12-26 开发态收尾完成（v0.9.0/v0.10.0 发布、文档基线同步、本地 staging 控制面 23 / 数据面 38 迁移与四类 smoke 复验，Issue #338 关闭）；M6（生产级指标与目标环境验收，承接原 M3 推后生产级验收与原 M4-08）已于 2026-12-28 进入 active（项目内交付与验收按 [milestone-6-issues.md](milestone-6-issues.md) V0.6 执行；目标形态按 ADR-0008/0010 已固定，外部生产服务与客户现场参数作为现场移交项，不阻塞开发、验收与交付）；安全/数据主权/性能等生产级与目标环境验收统一归 M6，不混入 M4/M5 |
 | 维护方式 | 通过 PR 更新；调整里程碑边界或退出条件须说明理由、影响与验证方式，并更新修订记录 |
-| 版本说明 | V3.17（2026-12-28 M6 进入 active：目标形态按 ADR-0008/0010 固定，D/E 量级与资源配额建议由项目交付，外部生产服务与客户现场参数作为现场移交项不阻塞开发/验收/交付；其余基线口径不变） |
+| 版本说明 | V3.18（2026-12-28 M6-01 合并关闭、M6-02～M6-10 Issue #362～#370 创建、[m6-project-baseline.md](m6-project-baseline.md) 项目内基线复验记录落地；其余基线口径不变） |
 | 状态说明 | 生效 |
 
 ## 1. 目的与边界
@@ -315,8 +315,8 @@ M1 之后不能直接进入原 M2 的多区域与 1 万终端建设。需要先�
 ## 8. 执行追踪与 GitHub 映射
 
 - GitHub Milestone 仅使用 `M1`、`M2`、`M3`、`M4`、`M5`、`M6` 六个名称；描述链接本文件与对应清单，不设置到期日期。
-- M1 Milestone 已随验收完成关闭；M2 验收报告归档后关闭 M2 Milestone 与 #184/#179（M2 跟踪）；M3 于 2026-12-25 开发态收口后关闭开发态跟踪（生产级/目标环境验收统一归 M6），M4 于 2026-12-25 开发态收口（dev-done）后关闭开发态跟踪并移交 M5（生产级/目标环境验收统一归 M6；开发态遗留 #306/#307 继续跟踪），M5 于 2026-12-25 开发/测试环境符合性验收收口后关闭开发态跟踪并移交 M6（缺口 #307/#319 继续跟踪，#306、#317、#318 已关闭）；M6 已于 2026-12-28 进入 active，项目内交付与验收按 [milestone-6-issues.md](milestone-6-issues.md) V0.6 执行，外部生产服务与客户现场参数作为现场移交项，不预先承诺日期。
-- M2 启动时按 [milestone-2-issues.md](milestone-2-issues.md) 逐项创建 Issue 并关联 M2 Milestone；M3 的 Issue 在 M2 收口后按 [milestone-3-issues.md](milestone-3-issues.md) 创建；M4 已于 2026-12-25 入口冻结并创建 Issue #288～#296（按 [milestone-4-issues.md](milestone-4-issues.md) M4-01～M4-07、M4-09，不含生产级验收）；M5 已按 [milestone-5-issues.md](milestone-5-issues.md) 冻结并创建 Issue #309～#316 完成收口；M6 的 Issue 在目标环境输入冻结后按 [milestone-6-issues.md](milestone-6-issues.md) 冻结并创建（含原 M4-08 目标环境验证）；M3/M4/M5 推后生产级验收与外部依赖开放 Issue（#269/#270/#271/#306/#307/#317/#319；#318 已关闭）按分类关联 M6 或持续跟踪。
+- M1 Milestone 已随验收完成关闭；M2 验收报告归档后关闭 M2 Milestone 与 #184/#179（M2 跟踪）；M3 于 2026-12-25 开发态收口后关闭开发态跟踪（生产级/目标环境验收统一归 M6），M4 于 2026-12-25 开发态收口（dev-done）后关闭开发态跟踪并移交 M5（生产级/目标环境验收统一归 M6；开发态遗留 #306/#307 继续跟踪），M5 于 2026-12-25 开发/测试环境符合性验收收口后关闭开发态跟踪并移交 M6（缺口 #307/#319 继续跟踪，#306、#317、#318 已关闭）；M6 已于 2026-12-28 进入 active，M6-01 随 PR #361 合并关闭并创建 M6-02～M6-10 跟踪 Issue #362～#370，项目内交付与验收按 [milestone-6-issues.md](milestone-6-issues.md) V0.8 与 [m6-project-baseline.md](m6-project-baseline.md) 执行，外部生产服务与客户现场参数作为现场移交项，不预先承诺日期。
+- M2 启动时按 [milestone-2-issues.md](milestone-2-issues.md) 逐项创建 Issue 并关联 M2 Milestone；M3 的 Issue 在 M2 收口后按 [milestone-3-issues.md](milestone-3-issues.md) 创建；M4 已于 2026-12-25 入口冻结并创建 Issue #288～#296（按 [milestone-4-issues.md](milestone-4-issues.md) M4-01～M4-07、M4-09，不含生产级验收）；M5 已按 [milestone-5-issues.md](milestone-5-issues.md) 冻结并创建 Issue #309～#316 完成收口；M6 已按 [milestone-6-issues.md](milestone-6-issues.md) V0.8 创建 M6-01 #360（已随 PR #361 关闭）与 M6-02～M6-10 跟踪 Issue #362～#370，项目内基线复验见 [m6-project-baseline.md](m6-project-baseline.md)；M3/M4/M5 推后生产级验收与外部依赖开放 Issue（#269/#270/#271/#306/#307/#317/#319；#318 已关闭）按分类关联 M6 或持续跟踪。
 - 进度以出口门禁及证据完备度衡量，不以 Issue 关闭百分比衡量。
 - 状态变更顺序：Roadmap 状态 → 对应 milestone 清单状态 → GitHub Milestone/Issue → README 当前状态入口。
 
@@ -362,3 +362,4 @@ M1 之后不能直接进入原 M2 的多区域与 1 万终端建设。需要先�
 | V3.15 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 | V3.16 | 2026-12-27 | 将本地 `.trae` 复审记录链接改为工作区路径说明，修复 CI 文档相对链接检查 | 开发者 | 文档治理 |
 | V3.17 | 2026-12-28 | M6 进入 active：确认目标形态按 ADR-0008/0010 已固定（单区域小规模试点默认 D/E，接受单机架构性能与冗余缺陷；高可用/中大规模选 A/B/C）；明确 D/E 量级与资源配额建议由项目交付（[deployment-topologies.md](deployment-topologies.md) V1.2 §2.8），外部生产服务与客户现场参数作为现场移交项，不阻塞项目开发、验收与交付；同步 [milestone-6-issues.md](milestone-6-issues.md) V0.7、[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) V1.6（§1.4–§1.6 风险接受/现场移交/证据模板）与 README V1.3 | 开发者 | 路线图基线 |
+| V3.18 | 2026-12-28 | M6-01 随 PR #361 合并关闭（Issue #360）；创建 M6-02～M6-10 跟踪 Issue #362～#370；建立 [m6-project-baseline.md](m6-project-baseline.md) 记录 `main@82542cd` 项目内交付基线与复验结果（verify-strict、helm lint、88 项发布/部署脚本测试、verify-release v0.11.1、生产与 K3s 单节点静态预检）；同步 [milestone-6-issues.md](milestone-6-issues.md) V0.8 与 README V1.4 | 开发者 | 路线图基线 |
