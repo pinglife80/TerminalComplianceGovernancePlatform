@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.2](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.11.1...v0.11.2) (2026-12-28)
+
+
+### 修复
+
+* **portal:** 修复门户 UX P1-P3 问题并补充 Playwright 回归用例 ([#356](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/356)) ([f5b6808](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/f5b68087b57ad45b8f911e56027e0e48ca6c78d1)), refs [#355](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/355)
+* **portal:** 重构全局壳层为分组可折叠侧栏与三区顶栏 ([#359](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/359)) ([582f0a6](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/582f0a67df0d8200fb9daab176c133a8d5e9865d)), refs [#358](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/358)
+
 ## [0.11.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.11.0...v0.11.1) (2026-12-27)
 
 
