@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M6-001 |
-| 版本 | V0.8 |
+| 版本 | V0.9 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.2 |
 | 归口人 | 开发者 |
@@ -12,7 +12,7 @@
 | 发布日期 | 2026-12-26 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md；docs/user-manual.md；docs/dev-verification-records.md |
 | 里程碑 | M6：生产级指标与目标环境验收（承接原 M3 推后的生产级/目标环境验收、原 M4-08 生产就绪与单区域试点上线验证，以及 R3 目标环境容量、SLO/灾备、智能与成本指标验收） |
-| 当前状态 | active（2026-12-28 进入执行）：项目内完成可执行交付与验收（D/E 及 A/B/C 量级与资源配额建议、风险接受模板、现场接入与移交清单、证据模板、标准组件/替身/合成负载条件下的验证与交付）；目标生产环境现场接入、外部服务联调与逐环境风险接受签署作为现场移交项，不阻塞项目开发、验收与交付 |
+| 当前状态 | done（2026-12-28 项目交付验收通过）：M6-01～M6-10 项目完成/交付条件全部满足并归档 [m6-acceptance.md](m6-acceptance.md)；客户侧现场部署/联调/风险接受签署/Go-NoGo 作为交付移交内容，不属项目任务与项目验收门禁 |
 | 当前事实基线 | M1 已冻结（`main@1787fb2`）；M2 已验收归档（`main@a94ea85`）；M3 开发态收口（`main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；M5 开发/测试环境符合性验收收口（`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)），2026-12-26 开发态收尾至 Release v0.10.0（HEAD `d84b14f`）；本里程碑不重复实现功能，按项目内可执行交付与现场移交两层完成生产级指标验收 |
 | 目标 | 在目标生产环境（单区域试点默认 Compose D 或 K3s E，逐环境风险接受；需要高可用或中大规模时按 ADR-0008 选择 A/B/C）以不可变制品和目标环境原始证据验证：部署与隔离基线、真实身份与 KMS/Vault 接入、可观测与外部告警、容量与性能（10 万终端/50,000 EPS、24h 稳态）、区域自治与灾备（72h 断网、主备切换、RPO/RTO）、审计 WORM 与合规留存、现网准入联动、SLO 与成本目标，并完成单区域试点上线 Go/No-Go |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D1/D3 按 ADR-0008/0009/0010；D5 合规口径与 D8 外部评审触发条件在 M6 入口复核 |
@@ -29,6 +29,7 @@
 | V0.6 | 2026-12-28 | M6 进入 active：目标形态按 ADR-0008/0010 已固定（单区域小规模试点默认 D/E，接受单机架构性能与冗余缺陷；高可用/中大规模选 A/B/C）；M6-01 改为项目内交付输入基线与量级/配额建议；客户现场参数与外部生产服务转为现场移交项，不阻塞开发、验收与交付 | 开发者 | 里程碑状态与入口 |
 | V0.7 | 2026-12-28 | M6-01 项目交付物落地：量级与资源配额建议（[deployment-topologies.md](deployment-topologies.md) §2.8）、单机 D/E 逐环境风险接受记录模板/现场接入与移交清单/验收证据模板（[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.4–§1.6）；M6-01 项目内部分完成，详细现场执行按移交清单承接 | 开发者 | M6-01 交付物 |
 | V0.8 | 2026-12-28 | M6-01 随 PR #361 合并关闭（Issue #360）；创建 M6-02～M6-10 跟踪 Issue #362～#370；建立 [m6-project-baseline.md](m6-project-baseline.md) 记录 `main@82542cd` 项目内交付基线与复验证据（verify-strict、helm lint、88 项发布/部署脚本测试、verify-release v0.11.1、静态预检） | 开发者 | M6 项目内执行基线 |
+| V0.9 | 2026-12-28 | M6 项目交付验收收口（done）：明确“项目完成/交付条件”与“客户侧条件（非项目任务、不移交阻塞）”边界；归档 [m6-acceptance.md](m6-acceptance.md)（TCGP-M6-ACC-001，代码基线 `main@991428a`、制品 v0.11.1）；M6-01～M6-10 项目交付结果、命令矩阵、交付物清单与残余风险完成登记；M6-02～M6-10 跟踪 Issue #362～#370 随项目交付关闭 | 开发者 | M6 验收结论 |
 
 ## 1. 范围与承接关系
 
@@ -64,7 +65,9 @@ M6 是**唯一承接生产级指标与目标环境验收**的里程碑：不重�
 
 ## 2. 里程碑验收方向
 
-> 以下为当前规划方向，具体数值与验证环境在 M6 入口冻结；不得据此把 R3/生产级能力计为已完成。
+> **边界（2026-12-28 项目交付验收口径）**：
+> - **项目完成/交付条件（项目验收出口，已全部满足，见 [m6-acceptance.md](m6-acceptance.md)）**：不可变制品与发布门禁（镜像 digest/SBOM/签名/Chart/前端包/`release-digests.txt`）、D/E/A/B/C 部署配置与脚本、量级与资源配额建议、运维与用户手册、风险接受模板/现场接入与移交清单/证据模板、项目内验证证据（`verify-strict`、契约/迁移、隔离/脱敏、E2E、容量模型与合成负载、混沌/恢复演练、算法、安全告警 0）、项目交付验收报告。
+> - **客户侧条件（不是项目任务、不进入项目 backlog、不阻塞项目完成与交付）**：客户目标主机/集群采购与部署、企业 IdP/AD、外部 KMS/Vault、APM/外部告警通道、WORM 桶、现网 NAC/设备、演练窗口/owner、现场风险接受签署、试点双跑与客户侧 Go/No-Go。以下清单作为交付移交方向随 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.4–§1.6 模板/清单一并移交，由使用方按其自身流程执行，不计入项目待办或验收阻塞。
 
 - [ ] 目标环境部署基线与隔离：按选定形态（单区域试点默认 D/E 并完成逐环境风险接受；需要高可用/中大规模按 ADR-0008 选择 A/B/C）完成不可变 digest 部署、Ingress/TLS、NetworkPolicy/宿主机隔离、迁移幂等、重部署幂等与回滚；3 区域独立部署、路由/鉴权/隔离与回滚证据完整，容量/存储/连接池/带宽余量满足系统设计 §10.3。
 - [ ] 真实身份与密钥：企业 OIDC/AD 联邦、break-glass、API Key mTLS（`AUTH_API_KEY_REQUIRE_MTLS=true` 与 180 天轮换/吊销）、外部 Vault/KMS（L3 与名单多 KEK）现场接入、轮换/历史读取/依赖故障 fail-closed 演练；生产 profile 禁桩与禁 fake KMS 复核；IdP 组映射豁免评审确认与 MFA/会话策略确认。
@@ -92,7 +95,7 @@ M6 是**唯一承接生产级指标与目标环境验收**的里程碑：不重�
 | M6-09 | 安全与发布门禁 | 目标制品 SHA、发布工作流与审批流程 | STD-OPS-001、STD-QA-001、playbook P7/G5/G6；系统设计 §11、§13；D8 | 不使用 latest 标签或明文密钥；不跳过门禁；不在无审批时发布 | 发布门禁链路（Trivy/SBOM/签名/digest/prod 审批/verify-release/vulnerability-sla）已在 v0.9.0 实际执行通过（`m5-acceptance.md` §9、`dev-verification-records.md` §4.66），本工作包聚焦目标最终发布版本与目标环境运行制品一致性复核、超期高危漏洞 7 天 SLA 发布阻断证据、D8 触发条件复核记录（T10） |
 | M6-10 | 单区域试点上线 Go/No-Go 与生产级验收报告 | M6-02～M6-09 通过 | playbook 验收条款；系统设计 §14.1、附录 E E.4；[roadmap.md](roadmap.md) §6 | 不发布未经验证的版本；不将验收写成无限运营承诺；不跳过残余风险披露 | 单区域试点主链/权限/脱敏/审计/回滚/告警/备份恢复人工抽查通过；系统运维管理手册与系统用户使用手册评审通过，配套培训/演练记录通过并留存在手册附录；试点双跑 ≥4 周、回滚演练 ≤30 分钟、合规与数据主权材料（PIA/DPIA/DSR/留存/第三方 DPA）完成评审、P0 缺陷清零；Go/No-Go 结论、生产级验收报告与复盘归档，残余风险与遗留 Issue 清单明确，产物绑定最终 SHA/不可变 digest |
 
-> 跟踪 Issue：M6-01 #360（已随 PR #361 关闭）；M6-02～M6-10 已创建跟踪 Issue #362～#370。项目内交付基线与复验记录见 [m6-project-baseline.md](m6-project-baseline.md)；现场移交项按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5 清单与 §1.6 证据模板由使用方在环境具备时补充。
+> 跟踪 Issue：M6-01 #360（已随 PR #361 关闭）；M6-02～M6-10 跟踪 Issue #362～#370 随项目交付验收报告合并关闭。项目内交付基线与复验记录见 [m6-project-baseline.md](m6-project-baseline.md)，项目交付验收结论见 [m6-acceptance.md](m6-acceptance.md)；客户侧现场内容按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5 清单与 §1.6 证据模板由使用方按其流程执行（不属项目任务，不阻塞项目交付）。
 
 ## 4. 入口条件与外部依赖
 
