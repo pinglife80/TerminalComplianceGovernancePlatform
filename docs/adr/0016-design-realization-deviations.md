@@ -28,7 +28,7 @@
 
 1. `identity_pepper`：§5.3 文字称存于 KMS；实现由独立 Secret/环境变量 `DETECTION_IDENTITY_PEPPER` 注入（`config.go`/`main.go`），与 KMS 派生的 HMAC 盐保持密钥职责分离（HMAC 盐仍按 KDF(租户主密钥, region_id) 由 KMS 派生且不落库）。
 2. 设备配置快照：§5.7 文字称保存到对象存储；实现落区域 PostgreSQL `device_config_snapshot`（V23，RLS），内容为适配器可见的受限 ACL 条目，回读校验与恢复审计已实现；对象存储归档与完整配置面归 M6-07。
-3. `ALLOW` 动作：FR-ENF-01 字面列出 ALLOW 作为统一动作模型之一；实际设备执行动作契约为 BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE/RATE_LIMIT 五类，ALLOW 作为策略语义在结果消费端短路（不生成设备指令），runbook §4.12 已说明。
+3. `ALLOW` 动作：FR-ENF-01 字面列出 ALLOW 作为统一动作模型之一；实际设备执行动作契约为 BLOCK/QUARANTINE/VLAN_MOVE/PORT_ISOLATE/RATE_LIMIT 五类，ALLOW 作为策略语义在结果消费端短路（不生成设备指令），dev-verification-records.md §4.12 已说明。
 4. 设备在线状态命名：设计为 ONLINE/OFFLINE，数据面状态机/DB 约束为 ACTIVE/INACTIVE，查询层做映射，语义等价。
 5. 采集协议边界：sFlow 仅解析 v5 flow/expanded flow 与 extended switch/router 记录，跳过 counter 样本/部分扩展记录；NetFlow v9/IPFIX 跳过选项模板且模板仅进程内存；目标环境真实导出器与模板重放归 M6-07/M6-05。
 6. 名单直接解封边界（G2-18）：人工直接调用 `entries:unblock`/`:revoke` 无设备/规则上下文，仅更新名单状态并写审计，不自动关闭关联告警；只有误报标记闭环携带上下文时联动关闭。名单条目删除统一采用状态置 `DISABLED` 的软删除语义，不物理删除 L3 索引/密文。
