@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.6 |
+| 版本 | V1.7 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -23,6 +23,7 @@
 | V1.4 | 2026-12-28 | 新增 §4.69 记录门户规则治理审批意见与审批记录展示（#389）及验证证据 | 开发者 | 规则审批增强 |
 | V1.5 | 2026-12-28 | 新增 §4.70 记录控制面幂等跨副本并发互斥（#393/V27 `api_idempotency_claim`）及验证证据 | 开发者 | 控制面幂等增强 |
 | V1.6 | 2026-12-28 | 新增 §4.71 归档 v0.12.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS，更新 v0.12.0 门禁状态 | 开发者 | 发布与证据归档 |
+| V1.7 | 2026-12-29 | 新增 §4.72 归档 v0.13.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS | 开发者 | 发布与证据归档 |
 
 ## 目的与范围
 
@@ -871,4 +872,15 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   - `control-plane`: `ghcr.io/pinglife80/tcgp-control-plane@sha256:7b97efe1de59f52a5443ed85c650cd5c477f6616c96a3eb205c91641cb213a30`
   - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:17fc15aa76d75cc8a7f8e480427bfbe71d8c9b83ac923ae8d86904db3ef453b9`
   - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:a440a7238c618c885c463e00bb01529b2c775d39a937d89161ac371a37acea8b`
-- **发布后基线**：post-release 代码基线 `main@af44b8d`（含 #388/#390/#392/#394/#396）；后续特性进入 0.13.0 Release PR #386 的受控发布流程。
+- **发布后基线**：post-release 代码基线 `main@af44b8d`（含 #388/#390/#392/#394/#396）；后续特性已进入 0.13.0 并完成发布（见 §4.72）。
+
+### 4.72 v0.13.0 发布与制品校验归档（#399）
+
+> 记录 2026-12-29 Release v0.13.0 发布审批、verify-release 校验与 digest 归档（包含 #387/#389/#393 等特性与 V27 迁移）；M6 项目交付验收制品基线 v0.11.1 的历史结论不变。
+
+- **Release v0.13.0**：[发布流水线 run 52330985913](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52330985913) 全部作业成功（`release-please`、`release-meta`、`vulnerability-sla`、`approval`、`publish-chart`、4 镜像、`publish-frontend`、`finalize-release`）；`prod` Environment 审批人 `pinglife80`（approval 作业完成时间 2026-12-28 16:00:24 UTC / 2026-12-29 00:00:24 CST）；Release [v0.13.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.13.0) 7 个资产齐全（`release-digests.txt`、4 份 SPDX-2.3 SBOM、Chart `tcgp-0.13.0.tgz`、前端包 `tcgp-frontend-v0.13.0.tar.gz`，tag `30787bc`）；`make release-check TAG=v0.13.0` PASS（资产齐全、4 份 SBOM SPDX-2.3、Chart version/appVersion 0.13.0、前端包含 index.html、4 个镜像 digest 与 Release Notes 一致；`CHECK_IMAGES=1` 可选）。固定 digest：
+  - `algorithm`: `ghcr.io/pinglife80/tcgp-algorithm@sha256:8d2f84cc263d11c8f2d14c6cc6090c0700f6fe6dfb0465a4ab8a35a0158f6670`
+  - `control-plane`: `ghcr.io/pinglife80/tcgp-control-plane@sha256:2601d8f0225f19aee9cabfdf8f16cb044f4dd6163cf318076aa434954b2ff401`
+  - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:1a6d0fbcdfba89f55df5102bfcf08a8dd78ec364b6e7c71449317704db55c7bf`
+  - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:27fea1f2d6510f2199c44d10e4afbecf6821e9dd6bc0bca64cd484f8cfa3ee01`
+- **发布后基线**：post-release 代码基线 `main@30787bc`（含 #387/#389/#393/#395/#397）；后续项目内增强/技术债继续按持续轨道进入下一版本。
