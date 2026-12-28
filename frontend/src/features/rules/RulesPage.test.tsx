@@ -24,6 +24,8 @@ describe("规则治理页", () => {
 
     expect(await screen.findByText("发布记录（含待审批）")).toBeInTheDocument();
     expect((await screen.findAllByText("R-DEMO-001")).length).toBeGreaterThan(0);
+    expect(screen.getByText("提交人")).toBeInTheDocument();
+    expect(screen.getByText("rule-publisher")).toBeInTheDocument();
     expect(screen.getByText("区域期望状态与实际对账")).toBeInTheDocument();
     expect(screen.getByText("期望状态（仅已审批可下发版本）")).toBeInTheDocument();
 

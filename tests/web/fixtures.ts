@@ -925,6 +925,7 @@ function ruleRelease() {
     contentFingerprint: HASH,
     status: "ACTIVE",
     requiresApproval: true,
+    submittedBy: "publisher-e2e",
     approvedBy: "admin-e2e",
     rolloutMode: "FULL",
     canaryPercent: null,

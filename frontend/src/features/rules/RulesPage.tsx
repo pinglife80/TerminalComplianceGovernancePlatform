@@ -558,6 +558,12 @@ export default function RulesPage() {
       render: (record) => (record.requiresApproval ? tr("是") : tr("否")),
     },
     {
+      key: "submittedBy",
+      title: tr("提交人"),
+      width: 110,
+      render: (record) => record.submittedBy ?? "—",
+    },
+    {
       key: "approvedBy",
       title: tr("审批人"),
       width: 110,

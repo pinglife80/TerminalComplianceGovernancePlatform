@@ -462,4 +462,5 @@ export const EN_TEXT_PART_5: Record<string, string> = {
   "确认重放": "Confirm replay",
   "未重放": "Not replayed",
   "当前角色只读：仅可查看规则与样本抽取结果，不可执行抽取。": "Read-only role: you can view rules and sample extraction results, but cannot extract samples.",
+  "提交人": "Submitted by",
 };

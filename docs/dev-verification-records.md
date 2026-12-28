@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -18,6 +18,7 @@
 |---|---|---|---|---|
 | V1.0 | 2026-12-28 | 从 docs/runbook.md 原 §4.4–§4.66 迁出开发态功能与验证记录，保留原章节编号与内容，作为历史开发/测试证据索引 | 开发者 | 文档治理 |
 | V1.1 | 2026-12-28 | 新增 §4.67 归档 v0.11.2 发布 run/审批人/时间/digest 与 verify-release PASS 记录，以及 v0.11.2 后 BFF/门户增强基线（#375/#378） | 开发者 | 发布与增强基线 |
+| V1.2 | 2026-12-28 | 新增 §4.68 记录 Task 29 规则发布提交人与审批人分离（V25/契约 1.4.0/422 SELF_APPROVAL_FORBIDDEN）与门户提交人展示 | 开发者 | 规则审批增强 |
 
 ## 目的与范围
 
@@ -827,3 +828,12 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:ba480bdfdfb296716ef6d96da6fe53696a6154be45facc5bd2b13e61a72eea9c`
   - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:d99091fe17b79a0870cd72452de57b5c3eab52b6809625c8e0467025a7fb2f02`
 - **项目内持续增强（v0.11.2 后合并）**：PR #375（Issue #374）控制面新增死信查询/详情/重放与规则样本抽取 BFF；PR #378（Issue #377）门户 `/datasources` 死信队列面板（筛选/分页/二次确认重放/只读禁用）与 `/rules` 规则样本抽取卡片（脱敏结果、观察员只读），同步 rule-library/runbook/user-manual；post-release 代码基线 `main@b92f65d`，`make verify-strict` PASS（前端 33 test files）。
+
+### 4.68 Task 29 规则发布提交人与审批人分离（#382/#384）
+
+> 记录 2026-12-28 M5 复审 Task 29/G2-32 内部增强落地；不新增独立审批单状态机与外部审批系统对接，`rules:impact` 强制前置仍按持续轨道评估。
+
+- **控制面与契约**：`rule_release` 新增可空列 `submitted_by`（迁移 `V25__rule_release_submitted_by.sql`，同步 Helm 迁移副本，迁移基线 25/38）；`contracts/openapi/rules.yaml` 升级 1.4.0，为 `RuleRelease` 增加可选 nullable `submittedBy`（向后兼容）。
+- **审批分离校验**：`POST /api/v1/rules:approve` 与 `publish` 补审 `VALIDATED` 发布时，审批人 `X-User-Id` 不得与发布提交人相同，违反返回 422 `SELF_APPROVAL_FORBIDDEN` 且状态保持 `VALIDATED`；新建发布携带 `approvalId` 的快捷路径保留外部审批单据语义。新增 `RuleReleaseRolloutTest`/`RuleReleaseControllerIntegrationTest` 自审拒绝用例，更新合规 Profile 审批链路集成测试使用独立审批人；`make verify-strict`、`contract_check --strict`、`check_docs`、`helm lint`、`test_helm.py` 30 tests 与迁移/Helm 计数断言全部 PASS（PR #383，`main@7174f23`）。
+- **门户与文档**：`/rules` 发布记录表新增【提交人】列展示 `submittedBy`，同步中英文词典与前端 mock/e2e fixtures；[ADR-0016](adr/0016-design-realization-deviations.md) V1.2 第 9 项与 [runbook.md](runbook.md) V3.2 同步。
+- **v0.12.0 发布门禁**：Release PR #376（`chore(main): release 0.12.0`）已合并并创建 v0.12.0 Release；发布流水线 run [52283094202](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52283094202) 已完成 `release-please`/`release-meta`/`vulnerability-sla`，`approval` 作业等待 `prod` 人工审批，批准后按 `make release-check TAG=v0.12.0` 复核并归档 digest。

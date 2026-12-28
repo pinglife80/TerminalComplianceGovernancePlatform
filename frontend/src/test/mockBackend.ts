@@ -280,6 +280,7 @@ function ruleRelease(regionId: string) {
     contentFingerprint: hex64("rule-fingerprint"),
     status: "ACTIVE",
     requiresApproval: true,
+    submittedBy: "rule-publisher",
     approvedBy: "admin",
     rolloutMode: "FULL",
     canaryPercent: null,
