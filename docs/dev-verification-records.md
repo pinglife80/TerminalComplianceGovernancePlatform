@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.4 |
+| 版本 | V1.5 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -21,6 +21,7 @@
 | V1.2 | 2026-12-28 | 新增 §4.68 记录 Task 29 规则发布提交人与审批人分离（V25/契约 1.4.0/422 SELF_APPROVAL_FORBIDDEN）与门户提交人展示 | 开发者 | 规则审批增强 |
 | V1.3 | 2026-12-28 | 补充 §4.68 独立审批记录（V26/契约 1.5.0/`GET /api/v1/rules:releases/{releaseId}/approvals`/可选 comment）验证记录 | 开发者 | 规则审批增强 |
 | V1.4 | 2026-12-28 | 新增 §4.69 记录门户规则治理审批意见与审批记录展示（#389）及验证证据 | 开发者 | 规则审批增强 |
+| V1.5 | 2026-12-28 | 新增 §4.70 记录控制面幂等跨副本并发互斥（#393/V27 `api_idempotency_claim`）及验证证据 | 开发者 | 控制面幂等增强 |
 
 ## 目的与范围
 
@@ -849,3 +850,13 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **规则治理页**：待审批记录点击【审批】弹窗填写可选【审批意见（可选）】并确认；新增【审批记录】操作展示独立审批历史（审批决定/审批人/外部审批单号/审批意见/决定时间，倒序与加载/失败/空态），只读角色可查看记录但不可审批。
 - **测试与文档**：同步中英文词典、前端默认 mock 与 Playwright fixtures；`RulesPage.test.tsx` 新增审批意见与审批记录用例，`m3-pages.spec.ts` 新增审批记录 axe 用例；同步 [user-manual.md](user-manual.md) V2.3 §4.6。
 - **验证命令**：`pnpm test -- src/features/rules/RulesPage.test.tsx`、`make verify-strict`（含 i18n/lint/typecheck/单测/Playwright）PASS（PR #390）。
+
+### 4.70 控制面幂等跨副本并发互斥（#393，G2-25）
+
+> 记录 ADR-0016 第 10 项技术债落地；不改变既有幂等键语义、24h TTL 与 409/504 错误码口径。
+
+- **迁移与仓储**：新增 `V27__api_idempotency_claim.sql`（同步 Helm 迁移副本，迁移基线 27/38；启用 RLS 租户/区域隔离与 `lease_until` 索引）；`IdempotencyStore` 增加 `claim`/`release`（默认无租约兼容内存实现），`PostgresIdempotencyStore` 实现原子抢锁、同键不同指纹冲突判定、过期租约回收与按指纹释放。
+- **过滤器**：`IdempotencyFilter` 跨副本 busy 时在 5s 内轮询持久化结果并重放；摘要冲突返回 409 `CONFLICT_409`，超时返回 504 `TIMEOUT_504`；5xx/异常释放 claim 且不持久化结果。
+- **测试**：`PostgresIdempotencyStoreIntegrationTest` 新增跨实例 claim 互斥/冲突/过期回收/旧指纹释放保护；`IdempotencyFilterPersistentStoreTest` 新增跨副本 busy 轮询重放与冲突用例。
+- **文档**：同步 [ADR-0016](adr/0016-design-realization-deviations.md) V1.4 第 10 项与 [runbook.md](runbook.md) V3.4。
+- **验证命令**：`mvn -q -Dtest=IdempotencyFilterPersistentStoreTest,PostgresIdempotencyStoreIntegrationTest test`、`make verify-strict`、`python3 scripts/check_docs.py`、`helm lint deploy/helm/*`、`python3 -m unittest scripts/release/test_helm.py` PASS（PR #394）。

@@ -110,6 +110,79 @@ public class PostgresIdempotencyStore implements IdempotencyStore {
                 key.idempotencyKey()));
     }
 
+    @Override
+    public ClaimOutcome claim(Key key, String fingerprint, Instant now, Instant leaseUntil) {
+        return inTransaction(key, false, () -> {
+            boolean acquired = !jdbc.query(
+                            """
+                            INSERT INTO api_idempotency_claim
+                                (tenant_id, region_id, user_id, method, path, idem_key,
+                                 fingerprint, lease_until, created_at)
+                            VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT (tenant_id, region_id, user_id, method, path, idem_key)
+                            DO UPDATE SET
+                                fingerprint = EXCLUDED.fingerprint,
+                                lease_until = EXCLUDED.lease_until,
+                                created_at = EXCLUDED.created_at
+                            WHERE api_idempotency_claim.lease_until <= ?::timestamptz
+                            RETURNING 1
+                            """,
+                            (rs, rowNum) -> 1,
+                            key.tenantId(),
+                            key.regionId(),
+                            key.userId(),
+                            key.method(),
+                            key.path(),
+                            key.idempotencyKey(),
+                            fingerprint,
+                            Timestamp.from(leaseUntil),
+                            Timestamp.from(now),
+                            Timestamp.from(now))
+                    .isEmpty();
+            if (acquired) {
+                return ClaimOutcome.ACQUIRED;
+            }
+            String existing = jdbc.query(
+                            """
+                            SELECT fingerprint
+                            FROM api_idempotency_claim
+                            WHERE tenant_id = ?::uuid AND region_id = ?::uuid AND user_id = ?
+                              AND method = ? AND path = ? AND idem_key = ?
+                            """,
+                            (rs, rowNum) -> rs.getString("fingerprint"),
+                            key.tenantId(),
+                            key.regionId(),
+                            key.userId(),
+                            key.method(),
+                            key.path(),
+                            key.idempotencyKey())
+                    .stream()
+                    .findFirst()
+                    .orElse(null);
+            if (existing != null && !existing.equals(fingerprint)) {
+                return ClaimOutcome.CONFLICT;
+            }
+            return ClaimOutcome.BUSY;
+        });
+    }
+
+    @Override
+    public void release(Key key, String fingerprint) {
+        inTransaction(key, false, () -> jdbc.update(
+                """
+                DELETE FROM api_idempotency_claim
+                WHERE tenant_id = ?::uuid AND region_id = ?::uuid AND user_id = ?
+                  AND method = ? AND path = ? AND idem_key = ? AND fingerprint = ?
+                """,
+                key.tenantId(),
+                key.regionId(),
+                key.userId(),
+                key.method(),
+                key.path(),
+                key.idempotencyKey(),
+                fingerprint));
+    }
+
     private <T> T inTransaction(Key key, boolean readOnly, Supplier<T> work) {
         if (transactions == null) {
             throw new IllegalStateException("PostgresIdempotencyStore requires a transaction manager");

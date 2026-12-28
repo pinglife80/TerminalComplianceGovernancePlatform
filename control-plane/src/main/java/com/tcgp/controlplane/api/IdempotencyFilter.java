@@ -44,6 +44,9 @@ import tools.jackson.databind.ObjectMapper;
 public class IdempotencyFilter extends OncePerRequestFilter {
 
     private static final Duration TTL = Duration.ofHours(24);
+    private static final Duration CLAIM_LEASE = Duration.ofSeconds(30);
+    private static final Duration CROSS_REPLICA_WAIT = Duration.ofSeconds(5);
+    private static final long CROSS_REPLICA_POLL_MILLIS = 100L;
     private static final String HEADER = "Idempotency-Key";
     private static final int MAX_STORED_BODY_BYTES = 1 << 20;
     private static final Logger LOG = LoggerFactory.getLogger(IdempotencyFilter.class);
@@ -121,9 +124,34 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         requests.entrySet().removeIf(entry -> entry.getValue().expiresAt().isBefore(now)
                 && entry.getValue().result().isDone());
 
+        boolean claimAcquired = false;
+        if (idempotencyStore != null && storeKey != null) {
+            IdempotencyStore.ClaimOutcome outcome =
+                    persistedClaim(storeKey, fingerprint, now.plus(CLAIM_LEASE));
+            if (outcome == IdempotencyStore.ClaimOutcome.CONFLICT) {
+                writeError(
+                        request,
+                        response,
+                        HttpStatus.CONFLICT,
+                        "CONFLICT_409",
+                        "同一幂等键不能用于不同请求",
+                        HEADER,
+                        "请求摘要与首次请求不一致");
+                return;
+            }
+            if (outcome == IdempotencyStore.ClaimOutcome.BUSY) {
+                replayPersistedWhileBusy(request, response, storeKey, fingerprint);
+                return;
+            }
+            claimAcquired = true;
+        }
+
         InFlight inFlight = new InFlight(fingerprint, now.plus(TTL), new CompletableFuture<>());
         InFlight existing = requests.putIfAbsent(cacheKey, inFlight);
         if (existing != null) {
+            if (claimAcquired && idempotencyStore != null && storeKey != null) {
+                persistedRelease(storeKey, fingerprint);
+            }
             if (!existing.fingerprint().equals(fingerprint)) {
                 writeError(
                         request,
@@ -166,8 +194,64 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                 requests.remove(cacheKey, inFlight);
                 inFlight.result().completeExceptionally(new IOException("首次写请求未完成"));
             }
+            if (claimAcquired && idempotencyStore != null && storeKey != null) {
+                persistedRelease(storeKey, fingerprint);
+            }
             wrappedResponse.copyBodyToResponse();
         }
+    }
+
+    private void replayPersistedWhileBusy(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            IdempotencyStore.Key storeKey,
+            String fingerprint)
+            throws IOException {
+        Instant deadline = Instant.now().plus(CROSS_REPLICA_WAIT);
+        while (Instant.now().isBefore(deadline)) {
+            Optional<IdempotencyStore.StoredResponse> stored = persistedFind(storeKey);
+            if (stored.isPresent()) {
+                IdempotencyStore.StoredResponse storedResponse = stored.get();
+                if (!storedResponse.fingerprint().equals(fingerprint)) {
+                    writeError(
+                            request,
+                            response,
+                            HttpStatus.CONFLICT,
+                            "CONFLICT_409",
+                            "同一幂等键不能用于不同请求",
+                            HEADER,
+                            "请求摘要与首次请求不一致");
+                    return;
+                }
+                if (storedResponse.expiresAt().isAfter(Instant.now())) {
+                    replayStored(storedResponse, response);
+                    return;
+                }
+                persistedDelete(storeKey);
+            }
+            try {
+                Thread.sleep(CROSS_REPLICA_POLL_MILLIS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                writeError(
+                        request,
+                        response,
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "DEP_503",
+                        "幂等结果等待被中断",
+                        HEADER,
+                        "请使用原幂等键重试");
+                return;
+            }
+        }
+        writeError(
+                request,
+                response,
+                HttpStatus.GATEWAY_TIMEOUT,
+                "TIMEOUT_504",
+                "首次相同幂等请求尚未完成",
+                HEADER,
+                "请稍后使用原幂等键重试");
     }
 
     private void replayStored(
@@ -186,6 +270,24 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         } catch (RuntimeException ex) {
             LOG.warn("幂等持久化查询失败，降级为进程内幂等: {}", ex.getClass().getSimpleName());
             return Optional.empty();
+        }
+    }
+
+    private IdempotencyStore.ClaimOutcome persistedClaim(
+            IdempotencyStore.Key key, String fingerprint, Instant leaseUntil) {
+        try {
+            return idempotencyStore.claim(key, fingerprint, Instant.now(), leaseUntil);
+        } catch (RuntimeException ex) {
+            LOG.warn("幂等 claim 抢锁失败，降级为进程内幂等: {}", ex.getClass().getSimpleName());
+            return IdempotencyStore.ClaimOutcome.ACQUIRED;
+        }
+    }
+
+    private void persistedRelease(IdempotencyStore.Key key, String fingerprint) {
+        try {
+            idempotencyStore.release(key, fingerprint);
+        } catch (RuntimeException ex) {
+            LOG.warn("幂等 claim 释放失败: {}", ex.getClass().getSimpleName());
         }
     }
 
