@@ -684,6 +684,7 @@ test.describe("M3-12 治理运营页面", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.getByRole("button", { name: "确认重放", exact: true }).click();
     await expect(page.getByText(/死信重放成功：evt-dlq-e2e-001/)).toBeVisible();
+    await expect(page.getByRole("dialog")).toBeHidden();
 
     const replayRequest = captured.find(
       (item) =>
