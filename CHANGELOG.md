@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.13.1...v0.14.0) (2026-12-29)
+
+
+### 新功能
+
+* **deploy:** Helm 形态 E/A/B/C 补齐内部 mTLS 与 API Key 装配 ([#411](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/411)) ([abc45dc](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/abc45dc92ba4ac109882b690a95df2a96ab2d2b6))
+
 ## [0.13.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.13.0...v0.13.1) (2026-12-29)
 
 
