@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.13.0...v0.13.1) (2026-12-29)
+
+
+### 修复
+
+* **security:** 控制面内部 mTLS 与数据面 API Key 认证 ([#403](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/403)) ([#404](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/404)) ([bfc4177](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/bfc41771377f85a3bb908d59ef70603bd203aab5))
+
 ## [0.13.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.12.0...v0.13.0) (2026-12-28)
 
 
