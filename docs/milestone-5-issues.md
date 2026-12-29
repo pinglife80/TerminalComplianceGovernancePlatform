@@ -3,17 +3,17 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M5-001 |
-| 版本 | V1.5 |
+| 版本 | V1.6 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-26） |
-| 发布日期 | 2026-12-26 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 里程碑 | M5：开发测试环境系统设计符合性验收（全量重审 M1–M4 功能实现与系统设计 V1.4 FR/NFR 的满足程度） |
-| 当前状态 | **dev-done（2026-12-25 M5 开发/测试环境符合性验收收口，代码基线 `main@8596d5d`，验收报告 [m5-acceptance.md](m5-acceptance.md)，追溯矩阵 [m5-traceability.md](m5-traceability.md)）**；M5-00～M5-07（Issue #309～#316）全部完成并关闭；81 条 FR/NFR 逐条追溯（60 FR + 21 NFR），76 条符合（含开发态/ADR 豁免/目标边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合均关联缺口/移交 Issue #307/#319（#306 业务明细双语与 FR-POR-03 SSE 等价性、#317 门户态势总览与模型治理页面已实现并关闭）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；无悬空需求、无未关闭开发态 P0 功能缺陷与高危漏洞；M5 开发态跟踪关闭，M6 保持 planned 且受外部依赖阻塞（[milestone-6-issues.md](milestone-6-issues.md)）；2026-12-26 开发态收尾完成（Issue #338）：G-01～G-17 内部缺口随 #335 合并、依赖批处理 #337、Release v0.9.0 发布（prod 审批 `pinglife80`，`verify-release` PASS）与本地 K3s staging `main@8a2c383` 复验（控制面 23 / 数据面 38 迁移与四类 smoke PASS，[staging-k3s.md](staging-k3s.md) §13、dev-verification-records.md §4.66） |
-| 当前事实基线 | M1 已冻结（代码验证基线 `main@1787fb2`）；M2 已验收归档（代码验证基线 `main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)）；M3 开发态收口（代码基线 `main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 开发/测试环境符合性验收收口（dev-done，代码基线 `main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)）**；生产级与目标环境验收由 M6 承接（planned，外部依赖阻塞） |
+| 当前状态 | **dev-done（2026-12-25 M5 开发/测试环境符合性验收收口，代码基线 `main@8596d5d`，验收报告 [m5-acceptance.md](m5-acceptance.md)，追溯矩阵 [m5-traceability.md](m5-traceability.md)）**；M5-00～M5-07（Issue #309～#316）全部完成并关闭；81 条 FR/NFR 逐条追溯（60 FR + 21 NFR），76 条符合（含开发态/ADR 豁免/目标边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合均关联缺口/移交 Issue #307/#319（#306 业务明细双语与 FR-POR-03 SSE 等价性、#317 门户态势总览与模型治理页面已实现并关闭）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；无悬空需求、无未关闭开发态 P0 功能缺陷与高危漏洞；M5 开发态跟踪关闭；M6 已于 2026-12-28 项目交付验收通过（done，[milestone-6-issues.md](milestone-6-issues.md)），原开放 Issue #269/#270/#271/#307/#319 已于 2026-12-29 按项目边界关闭并记录移交出处；2026-12-26 开发态收尾完成（Issue #338）：G-01～G-17 内部缺口随 #335 合并、依赖批处理 #337、Release v0.9.0 发布（prod 审批 `pinglife80`，`verify-release` PASS）与本地 K3s staging `main@8a2c383` 复验（控制面 23 / 数据面 38 迁移与四类 smoke PASS，[staging-k3s.md](staging-k3s.md) §13、dev-verification-records.md §4.66） |
+| 当前事实基线 | M1 已冻结（代码验证基线 `main@1787fb2`）；M2 已验收归档（代码验证基线 `main@a94ea85`，[m2-acceptance.md](m2-acceptance.md)）；M3 开发态收口（代码基线 `main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；**M5 开发/测试环境符合性验收收口（dev-done，代码基线 `main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)）**；M6 已于 2026-12-28 项目交付验收 done（`main@991428a`、v0.11.1）；当前应用代码基线为 Release v0.13.1（`main@65543db`） |
 | 目标 | 在开发/测试环境（本地 Compose、单节点 K3s、临时 PostgreSQL 16、协议模拟器与测试替身）对 M1–M4 已交付功能与系统设计 FR/NFR 的满足程度做全量、可执行、可追溯的核对与验收：重建 FR/NFR 追溯矩阵，重放自动化门禁与关键功能/安全/边界用例，关闭开发态缺口，明确残余风险并移交 M6 生产级输入 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D5 合规口径、D8 外部评审触发条件在 M5 入口复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；系统设计 V1.4 §3.2、§3.3、§3.5、§14.1、§15；playbook V2.0；STD-QA-001、STD-DOC-001、STD-BE-001、STD-FE-001、STD-DATA-001、STD-OPS-001；M1/M2/M3 验收报告与性能基线 |
@@ -24,6 +24,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.5 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.6 | 2026-12-29 | 文档全量复审同步：移除 M6 planned/外部依赖阻塞表述，记录 M6 done、原开放 Issue 关闭与当前发布 v0.13.1；适用基线 playbook V2.3 | 开发者 | 文档治理 |
 
 ## 1. 范围与定位
 

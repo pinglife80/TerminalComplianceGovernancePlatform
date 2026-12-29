@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | ADR-INDEX-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 架构组 |
 | 作者 | 架构组 |
-| 评审人 | 自审 + AI 复核（2026-12-27） |
-| 发布日期 | 2026-12-26 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | docs/design/system-design.md；docs/adr/README.md；docs/runbook.md |
 
 ## 修订记录
@@ -18,7 +18,7 @@
 |---|---|---|---|---|
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 | V1.1 | 2026-12-27 | 新增 ADR-0017（前端技术栈升级批准 React 19 / Ant Design 6 / Vite 8） | 架构组 | 架构决策 |
-| V1.1 | 2026-12-27 | 新增 ADR-0017（前端技术栈升级批准 React 19 / Ant Design 6 / Vite 8） | 架构组 | 架构决策 |
+| V1.2 | 2026-12-29 | 新增 ADR-0018（后端技术栈基线同步 Spring Boot 4.2.1）；去重 V1.1 修订行与 ADR-0017 表行重复记录 | 架构组 | 架构决策 |
 
 | 编号 | 标题 | 状态 | 日期 |
 |---|---|---|---|
@@ -40,6 +40,6 @@
 | [0015](0015-federation-query-approval.md) | 联邦设备级查询以权限域、字段白名单与审计替代独立审批门禁 | accepted（2026-12-26 规划需求复审整改） | 2026-12-26 |
 | [0016](0016-design-realization-deviations.md) | M5 复审确认的实现口径差异（Identity Pepper、配置快照、ALLOW 语义、状态命名、采集边界） | accepted（2026-12-26 规划需求复审整改） | 2026-12-26 |
 | [0017](0017-frontend-stack-upgrade.md) | 前端技术栈升级批准（React 19 / Ant Design 6 / Vite 8） | accepted（2026-12-27 前端审查整改） | 2026-12-27 |
-| [0017](0017-frontend-stack-upgrade.md) | 前端技术栈升级批准（React 19 / Ant Design 6 / Vite 8） | accepted（2026-12-27 前端审查整改） | 2026-12-27 |
+| [0018](0018-backend-stack-spring-boot-4.md) | 后端技术栈基线同步（Java 17 + Spring Boot 4.2.1） | accepted（2026-12-29 文档全量复审整改） | 2026-12-29 |
 
 新增 ADR 时使用 `0000-template.md`，编号递增，并在本表登记；状态变为 `accepted` 或 `superseded` 时同步更新。

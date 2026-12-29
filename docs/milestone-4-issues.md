@@ -3,17 +3,17 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M4-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-26） |
-| 发布日期 | 2026-12-26 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 里程碑 | M4：R3 开发态功能实现——10 万终端开发态容量模型与基线、行为基线与模型治理、合规标准库、SLO/错误预算代码路径、门户定制、成本模型、接入协议增强（对应系统设计 R3；生产级指标与目标环境验收已迁移至 M6，开发测试环境全量符合性验收由 M5 承担） |
 | 当前状态 | **dev-done（2026-12-25 M4 开发态收口，代码基线 `main@98acf2f`，验收报告 [m4-acceptance.md](m4-acceptance.md)）**；M4-01～M4-06、M4-09 与入口冻结（Issue #288～#295）全部按开发态完成并关闭，#296 随验收报告关闭；开发态遗留缺口 Issue #306（门户明细双语与 FR-POR-03 SSE 等价性 M5 复核）/ #307（目标环境容量校准与本地探测未达标项移交 M6-05）已建；M4 开发态跟踪关闭并移交 M5（[milestone-5-issues.md](milestone-5-issues.md)，入口条件已满足待冻结进入 active）；原 M4-08 生产级/目标环境验收统一归 M6（[milestone-6-issues.md](milestone-6-issues.md)），不将 M4 开发态结果外推为生产验收通过 |
-| 当前事实基线 | M1、M2 已完成并冻结（M2 代码验证基线 `main@a94ea85`，验收报告见 [m2-acceptance.md](m2-acceptance.md)）；M3 开发态已于 2026-12-25 收口（dev-done，代码基线 `main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 于 2026-12-25 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；M5 开发测试环境系统设计符合性验收为 planned（入口条件已满足待入口冻结），M6 生产级指标与目标环境验收为 planned（外部依赖阻塞） |
+| 当前事实基线 | M1、M2 已完成并冻结（M2 代码验证基线 `main@a94ea85`，验收报告见 [m2-acceptance.md](m2-acceptance.md)）；M3 开发态已于 2026-12-25 收口（dev-done，代码基线 `main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 于 2026-12-25 开发态收口（dev-done，代码基线 `main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；M5 已于 2026-12-25 dev-done（`main@8596d5d`）；M6 已于 2026-12-28 项目交付验收 done（`main@991428a`、v0.11.1）；当前应用代码基线为 Release v0.13.1（`main@65543db`） |
 | 目标 | 完成 R3 开发态功能实现：开发态容量模型与合成负载基线、行为基线与模型治理（默认只告警、灰度与漂移可回滚）、合规标准库、SLO/错误预算与灾备代码路径、门户定制/实时推送/国际化、成本模型、接入协议增强；功能实现与开发态符合性由 M5 全量重审，生产级指标与目标环境验收（含单区域试点上线 Go/No-Go）统一归 M6 |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D1/D3 按 ADR-0008/0009/0010 执行；D5 合规口径、D8 外部评审触发条件按 M4 入口复核并在 M6 入口再次复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；[milestone-2-issues.md](milestone-2-issues.md) §9 迁移映射；系统设计 V1.4 §3.5、§5.10–§5.13、§11.3、§14.1；playbook V2.0；[deployment-topologies.md](deployment-topologies.md)；[milestone-5-issues.md](milestone-5-issues.md)；[milestone-6-issues.md](milestone-6-issues.md) |
@@ -24,6 +24,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.1 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.2 | 2026-12-29 | 文档全量复审同步：当前事实基线更新为 M5 dev-done、M6 done 与当前发布 v0.13.1；适用基线 playbook V2.3 | 开发者 | 文档治理 |
 
 ## 1. 执行规划与入口冻结说明
 

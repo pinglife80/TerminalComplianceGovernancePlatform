@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-PLAY-001 |
-| 版本 | V2.2 |
+| 版本 | V2.3 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；十一份项目规范（五份基础规范 V1.2、六份专项规范 V1.0） |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-28） |
-| 发布日期 | 2026-12-18 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md；docs/user-manual.md；docs/dev-verification-records.md |
 | 适用对象 | 1 人开发者 + 1 个 AI 编码助手 |
 | 项目等级 | L3 |
@@ -22,6 +22,7 @@
 | V2.0 | 2026-12-27 | 前端技术栈基线同步为 React 19 / Ant Design 6 / Vite 8（ADR-0017）并补充前端包体/审计门禁 | 开发者 | 工程基线 |
 | V2.1 | 2026-12-27 | 同步运维管理手册 V2.0 与新增系统用户使用手册 TCGP-UM-001（文档清单、D3/D5 规则、§15 自检清单） | 开发者 | 文档规则 |
 | V2.2 | 2026-12-28 | 手册重构同步：运维手册 V3.0、用户手册 V2.0、新增开发态功能与验证记录文档（docs/dev-verification-records.md），更新文档地图 | 开发者 | 文档规则 |
+| V2.3 | 2026-12-29 | 控制面技术栈基线同步为 Java 17 + Spring Boot 4.2.1（ADR-0018） | 架构组 | 工程基线 |
 
 > 本文件是操作手册，不是理念介绍。每个步骤都有前置条件、可复制命令、验收命令与失败处理。
 > V2.0 已从“Node 单包模板”改为“多语言 monorepo + 中心/区域部署 + L3 安全要求”，与当前项目技术栈和十一份规范对齐。
@@ -77,7 +78,7 @@
 
 | # | 问题 | 本项目答案 |
 |---|---|---|
-| 1 | 语言与框架 | 前端 React 19 + TypeScript 5 + Ant Design 6 + Vite 8；控制面 Java 17 + Spring Boot 3.1；数据面 Go 1.26；算法 Python 3.11 |
+| 1 | 语言与框架 | 前端 React 19 + TypeScript 5 + Ant Design 6 + Vite 8；控制面 Java 17 + Spring Boot 4.2.1（ADR-0018）；数据面 Go 1.26；算法 Python 3.11 |
 | 2 | 包管理器 | 前端 `pnpm`；控制面 Maven Wrapper；数据面 Go modules；算法 `uv` |
 | 3 | 仓库形态 | monorepo |
 | 4 | 是否有外部用户 | 有：安全运营、审计、区域运维、依赖方，因此定为 **L3** |
@@ -201,7 +202,7 @@ pre-commit --version
 | `CONTRIBUTING.md` | 项目配置 + 分支/提交/本地命令约定 |
 | `CHANGELOG.md` | 自动生成，禁止手写 |
 | `frontend/` | React 19 + TS + AntD 6 + Vite 8 门户 |
-| `control-plane/` | Java 17 + Spring Boot 3.1 控制面 |
+| `control-plane/` | Java 17 + Spring Boot 4.2.1 控制面（ADR-0018） |
 | `data-plane/` | Go 1.26 数据面 |
 | `algorithm/` | Python 3.11 算法服务 |
 | `contracts/openapi/` | REST 契约 |
@@ -1571,7 +1572,7 @@ Closes #
 ## 项目配置
 - 等级：L3
 - 前端：React 19 + TypeScript + Ant Design 6 + Vite 8，pnpm
-- 控制面：Java 17 + Spring Boot 3.1，Maven Wrapper
+- 控制面：Java 17 + Spring Boot 4.2.1，Maven（ADR-0018）
 - 数据面：Go 1.26
 - 算法：Python 3.11，uv
 - 仓库形态：monorepo

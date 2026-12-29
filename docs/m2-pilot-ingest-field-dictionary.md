@@ -3,19 +3,19 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M2-DICT-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-26） |
-| 发布日期 | 2026-12-26 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191)、[#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179) |
 | 关联 Issue | [#191](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/191)、[#180](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/180)、[#179](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/179) |
-| 事实基线 | 文档/代码 `main@6d7b3f6` 历史基线；当前实现状态以 `main@d84b14f`（v0.10.0）后的 2026-12-26 复审整改与 runbook 为准 |
+| 事实基线 | 文档/代码 `main@6d7b3f6` 历史基线；当前实现状态以 Release v0.13.1（`main@65543db`）与 runbook 为准（历史 2026-12-26 复审整改见 dev-verification-records.md §4.65） |
 | 参考规范 | STD-BE-001 §5/§7/§11；STD-API-001 §5/§6；STD-DATA-001 §6/§10；STD-QA-001 §6–§9/§12 |
 | 适用模块 | 数据面 `internal/ingest/syslog`、`internal/ingest/httppull`、`internal/normalize`、`internal/pipeline`、`internal/ingest` DLQ |
-| 版本说明 | V1.1（2026-12-26 规划需求复审同步：多协议边界与生产 TLS 口径） |
+| 版本说明 | V1.2（2026-12-29 文档全量复审：事实基线与适用基线同步至 Release v0.13.1 / playbook V2.3；V1.1 为 2026-12-26 规划需求复审同步） |
 | 状态说明 | M2-04 试点字段字典（仅冻结 Syslog RFC5424 与 HTTP Pull 字段映射；其他协议另见 runbook） |
 
 ## 修订记录
@@ -23,6 +23,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.1 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.2 | 2026-12-29 | 文档全量复审：事实基线与适用基线同步至 Release v0.13.1 / playbook V2.3 | 开发者 | 文档治理 |
 
 ## 1. 目的与范围
 

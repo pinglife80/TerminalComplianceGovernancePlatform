@@ -3,19 +3,19 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M5-ACC-001 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-26） |
-| 发布日期 | 2026-12-25 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 | 里程碑 | M5：开发测试环境系统设计符合性验收（全量重审 M1–M4 功能实现与系统设计 V1.4 FR/NFR 的满足程度） |
 | 报告性质 | **开发/测试环境符合性验收（已收口，非生产验收）**；验收证据限定在本地 Compose、本地单节点 K3s staging 基线、临时 PostgreSQL 16、协议模拟器与测试替身、自动化测试/门禁；不纳入目标生产环境、外部资源与长时硬指标（统一归 M6） |
-| 代码基线 | `main@8596d5d`（M4 开发态收口合并后；M4 代码基线 `main@98acf2f`、M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新）；2026-12-26 开发态收尾应用代码基线 `main@8a2c383`（#335 G-01～G-17 内部缺口合并、#337 依赖与基础镜像批处理、Release v0.9.0；本地 staging 复验见 [staging-k3s.md](staging-k3s.md) §13、dev-verification-records.md §4.66）；当前 HEAD `main@d84b14f`（Release v0.10.0）＋工作区 2026-12-26 复审整改与原有 5 个 Keycloak/OIDC 开发态未提交文件，提交后以新 SHA 更新；历史验收结论按原基线保留，不改变代码路径 |
+| 代码基线 | `main@8596d5d`（M4 开发态收口合并后；M4 代码基线 `main@98acf2f`、M4-01 性能证据 `d5fef1b`）；#318 本地 K3s staging 复验基线 `main@6e3ca36`（仅 staging smoke/测试脚本与文档更新）；2026-12-26 开发态收尾应用代码基线 `main@8a2c383`（#335 G-01～G-17 内部缺口合并、#337 依赖与基础镜像批处理、Release v0.9.0；本地 staging 复验见 [staging-k3s.md](staging-k3s.md) §13、dev-verification-records.md §4.66）；当时 HEAD `main@d84b14f`（Release v0.10.0）＋工作区 2026-12-26 复审整改与原有 5 个 Keycloak/OIDC 开发态未提交文件，提交后以新 SHA 更新；历史验收结论按原基线保留，不改变代码路径 |
 | 需求事实源 | 系统设计 V1.4 §3.2 功能需求 60 条 + §3.3 非功能需求 21 条（共 81 条）逐条追溯，见 [m5-traceability.md](m5-traceability.md) |
-| 验收结论 | **M5 开发/测试环境符合性验收收口（历史口径 76/5；2026-12-26 规划需求复审修正为 60 条符合 / 21 条部分符合：16 条内部缺口 + 5 条 M6 外部依赖，内部缺口已按整改任务闭合或记录受控边界/后续内部计划，详见 §10）**：81 条需求全部有实现/契约/迁移/测试/命令证据与结论（76 条符合（含 ADR 豁免/本地代码路径与目标环境移交 M6 边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合但均有 Gap Issue 分类跟踪；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞）；开发态缺口 #307/#319 分类跟踪；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已实现并关闭（dev-verification-records.md §4.63、ADR-0012）；#317（门户 `/overview` 态势总览与 `/models` 模型治理页面）已实现并关闭（dev-verification-records.md §4.62）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；`make verify-strict`、`python3 scripts/check_docs.py` 等全量门禁 PASS；M6 输入清单已归档，M6 仍受外部依赖阻塞；2026-12-26 开发态收尾完成 G-01～G-17 内部缺口合并、v0.9.0 发布（`verify-release` PASS）与本地 staging 在当前基线升级至控制面 23 / 数据面 38 并四类 smoke PASS（Issue #338）。**本报告不胜任生产验收通过声明或单区域试点 Go/No-Go 结论。** |
+| 验收结论 | **M5 开发/测试环境符合性验收收口（历史口径 76/5；2026-12-26 规划需求复审修正为 60 条符合 / 21 条部分符合：16 条内部缺口 + 5 条 M6 外部依赖，内部缺口已按整改任务闭合或记录受控边界/后续内部计划，详见 §10）**：81 条需求全部有实现/契约/迁移/测试/命令证据与结论（76 条符合（含 ADR 豁免/本地代码路径与目标环境移交 M6 边界说明及 #306 双语/SSE 复核、#318 复验）、5 条部分符合但均有 Gap Issue 分类跟踪；无悬空需求、无未关闭的开发态 P0 功能缺陷、无未处理高危漏洞）；开发态缺口 #307/#319 分类跟踪；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已实现并关闭（dev-verification-records.md §4.63、ADR-0012）；#317（门户 `/overview` 态势总览与 `/models` 模型治理页面）已实现并关闭（dev-verification-records.md §4.62）；#318 已通过本地 K3s staging 重部署与四类 smoke 复验关闭（[staging-k3s.md](staging-k3s.md) §12，基线 `main@6e3ca36`）；`make verify-strict`、`python3 scripts/check_docs.py` 等全量门禁 PASS；M6 输入清单已归档（M6 后于 2026-12-28 项目交付验收通过，见 [m6-acceptance.md](m6-acceptance.md)）；2026-12-26 开发态收尾完成 G-01～G-17 内部缺口合并、v0.9.0 发布（`verify-release` PASS）与本地 staging 在当时基线升级至控制面 23 / 数据面 38 并四类 smoke PASS（Issue #338）。**本报告不胜任生产验收通过声明或单区域试点 Go/No-Go 结论。** |
 | 日期说明 | 2026-12-25（Asia/Shanghai） |
 
 ## 修订记录
@@ -23,6 +23,9 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.1 | 2026-12-29 | 文档全量复审：补充 2026-12-29 状态注记（验收结论不变、当前迁移 27/38、原开放 Issue 关闭）；修正历史"当前 HEAD/当前 24/38"措辞；适用基线 playbook V2.3 | 开发者 | 文档治理 |
+
+> 2026-12-29 状态注记（文档全量复审）：本报告 M5 验收结论与边界不变（整改后 75 条符合 / 6 条部分符合）；后续 V25～V27 迁移（规则发布提交人、独立审批记录、幂等跨副本 claim）与 Release v0.12.0/v0.13.0/v0.13.1、#403/#404 内部 mTLS/API Key 不改变 M5 结论；截至 2026-12-29 当前迁移 27/38、当前应用代码基线 v0.13.1（`main@65543db`）；原开放 Issue #269/#270/#271/#307/#319 已于 2026-12-29 按项目边界关闭并记录移交出处（[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5）。
 
 ## 1. M5 工作包完成情况
 
@@ -30,7 +33,7 @@
 |---|---|---|---|
 | M5-00 入口冻结与里程碑激活 | #309 | 冻结 M5 工作包 M5-01～M5-07、owner、验收命令、环境与缺口规则；确认 M4 dev-done 与入口条件；[milestone-5-issues.md](milestone-5-issues.md) V1.0、roadmap/README 状态同步；创建 Issue #309～#316 | 完成 |
 | M5-01 FR/NFR 全量追溯矩阵重建 | #311 | [m5-traceability.md](m5-traceability.md)：系统设计 V1.4 §3.2 全部 60 条 FR 与 §3.3 全部 21 条 NFR 逐条映射设计章节/实现位置/契约迁移/测试命令/结论/缺口或 M6 移交；无悬空或未归类需求 | 完成 |
-| M5-02 开发/测试环境全量门禁重放 | #313 | §2 命令矩阵（历史 M5 基线 `main@8596d5d`）：`make verify-strict`、`check_docs`、`contract_check --strict`、`helm lint`、`test-migrations.sh`（历史 17/35，后续 G-01～G-17 为 23/38，G2-25 后当前 24/38）、前端 142 tests/Playwright states+axe 85 passed/真实主链 e2e-mainline CI、控制面 361 tests/JaCoCo ≥70%、数据面 `go vet/test -race/build`、算法 23 tests/覆盖率 85.41%、M4 模型/观测/灾备脚本测试；当前复审整改后测试/迁移计数见 §10 与重跑输出 | 完成 |
+| M5-02 开发/测试环境全量门禁重放 | #313 | §2 命令矩阵（历史 M5 基线 `main@8596d5d`）：`make verify-strict`、`check_docs`、`contract_check --strict`、`helm lint`、`test-migrations.sh`（历史 17/35，后续 G-01～G-17 为 23/38，2026-12-26 复审整改后 24/38；截至 2026-12-29 为 27/38）、前端 142 tests/Playwright states+axe 85 passed/真实主链 e2e-mainline CI、控制面 361 tests/JaCoCo ≥70%、数据面 `go vet/test -race/build`、算法 23 tests/覆盖率 85.41%、M4 模型/观测/灾备脚本测试；当前复审整改后测试/迁移计数见 §10 与重跑输出 | 完成 |
 | M5-03 M1/M2（R1）功能与安全符合性复核 | #315 | §3.1：复核 OIDC/ADR-0006、break-glass、API Key/mTLS 代码路径、双链审计与篡改检测、L3 脱敏、处置幂等/回读/补偿/审批/急停、租户/区域 RLS、备份恢复脚本与本地恢复演练；现有冻结报告（[final-acceptance.md](final-acceptance.md)、[m2-acceptance.md](m2-acceptance.md)）与当前 SHA 门禁/测试一致，无回归 | 完成（目标环境/外部 IdP/KMS/WORM 移交 M6） |
 | M5-04 M3（R2）开发态证据复核 | #310 | §3.2：复核 M3-01～M3-12 验收项、契约/迁移（控制面已由 13 增至 17、数据面 35，迁移脚本 17/35 重放 PASS）、权限/脱敏/审计/门户回归与 M3-09 性能/混沌证据；M4 变更未破坏 M3 回归，历史冻结证据仅作对照并绑定当前 SHA 门禁 | 完成（目标环境 3 区域/24h/72h/真实 WORM/NAC 等移交 M6） |
 | M5-05 M4（R3）功能符合性验收 | #312 | §3.3：逐项核对 M4-01～M4-06、M4-09 与 FR/NFR（见追溯矩阵 M4 相关行）；结论符合开发态，边界/缺口 #307/#319 归档（#306 已复核并关闭，#317 已实现并关闭，#318 已复验关闭） | 完成 |

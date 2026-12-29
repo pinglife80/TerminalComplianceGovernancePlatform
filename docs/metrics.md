@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-METRICS-001 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-26） |
-| 发布日期 | 2026-12-26 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 
 ## 修订记录
@@ -17,6 +17,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
+| V1.1 | 2026-12-29 | 文档全量复审：M1 真实主链证据标题去除"当前"歧义；适用基线 playbook V2.3 | 开发者 | 文档治理 |
 
 单人 + AI 模式下只用少量指标驱动改进，避免度量本身成为负担。
 
@@ -65,7 +66,7 @@ Helm Chart 提供可选 Prometheus Operator `ServiceMonitor`（`tcgp.serviceMoni
 - **ServiceMonitor 本地 k3d**：在本地单节点 k3d `tcgp-staging` 临时安装 `servicemonitors.monitoring.coreos.com` CRD，使用 staging values 渲染并 server-side dry-run/apply control-plane/data-plane `ServiceMonitor`（control-plane `/actuator/prometheus`、data-plane `/metrics`，`release: monitoring`），查询对象后清理临时命名空间与 CRD；frontend 开启 `serviceMonitor.enabled=true` 按预期渲染失败；`test_helm.py` 25 项与 `test_observability.py` 通过。
 - **边界**：以上为本地 Compose/本地 k3d 标准组件与签名 Webhook 夹具演练，不包含商业 APM/日志平台、真实外部告警通道可达性、目标集群 Prometheus Operator 采集或多副本 HA 告警验证；上述目标环境项归 M6 现场验收，不将本地结果外推为生产就绪证据。
 
-## M1 真实主链当前证据（2026-12-22，代码验证基线 `main@1787fb2`，M1 已完成）
+## M1 真实主链证据（2026-12-22，代码验证基线 `main@1787fb2`，M1 已完成）
 
 审查基线为 `main` / `origin/main` @ `e550a3400012b5f04521b757aa6d158b083dc614`；整改 PR #156～#168 已合并入 `main@72b5d0d`，PR #171 修复本地 K3s staging 实测缺陷并合并入最终代码验证基线 `1787fb2691169465b870bbc0251f6bc267f24f6d`，main CI run [50961638892](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/50961638892) 全绿；以下为同一最终 SHA 上重跑的真实主链、恢复演练、覆盖率与本地单节点 K3s staging 证据，M1 已完成（#148 按用户授权以本地单节点 K3s 验收，边界见 [final-acceptance.md](final-acceptance.md) 与 [staging-k3s.md](staging-k3s.md)）。不得用 demo、模块单测或未来 M2/M3/M4 指标替代。
 

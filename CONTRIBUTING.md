@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-CONTRIB-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.0 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-27） |
-| 发布日期 | 2026-12-26 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md |
 
 ## 修订记录
@@ -18,12 +18,13 @@
 |---|---|---|---|---|
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 | V1.1 | 2026-12-27 | 项目配置前端技术栈同步为 React 19 / TypeScript 5 / Ant Design 6 / Vite 8（ADR-0017） | 开发者 | 开发约定 |
+| V1.2 | 2026-12-29 | 控制面技术栈同步为 Java 17 + Spring Boot 4.2.1（ADR-0018），适用基线同步 playbook V2.2 | 开发者 | 开发约定 |
 
 ## 项目配置
 
 - 等级：L3
 - 前端：React 19 + TypeScript 5 + Ant Design 6 + Vite 8，pnpm
-- 控制面：Java 17 + Spring Boot 3.1，Maven（wrapper 生成后统一用 `./mvnw`）
+- 控制面：Java 17 + Spring Boot 4.2.1（ADR-0018），Maven（当前仓库未入库 wrapper，`make` 兼容 `mvn` 与 `./mvnw`）
 - 数据面：Go 1.26
 - 算法：Python 3.11，uv
 - 仓库形态：monorepo

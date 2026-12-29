@@ -3,17 +3,17 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M6-001 |
-| 版本 | V0.10 |
+| 版本 | V0.11 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.2 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-28） |
-| 发布日期 | 2026-12-26 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | README.md；docs/playbook.md；docs/runbook.md；docs/user-manual.md；docs/dev-verification-records.md |
 | 里程碑 | M6：生产级指标与目标环境验收（承接原 M3 推后的生产级/目标环境验收、原 M4-08 生产就绪与单区域试点上线验证，以及 R3 目标环境容量、SLO/灾备、智能与成本指标验收） |
 | 当前状态 | done（2026-12-28 项目交付验收通过）：M6-01～M6-10 项目完成/交付条件全部满足并归档 [m6-acceptance.md](m6-acceptance.md)；客户侧现场部署/联调/风险接受签署/Go-NoGo 作为交付移交内容，不属项目任务与项目验收门禁 |
-| 当前事实基线 | M1 已冻结（`main@1787fb2`）；M2 已验收归档（`main@a94ea85`）；M3 开发态收口（`main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；M5 开发/测试环境符合性验收收口（`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)），2026-12-26 开发态收尾至 Release v0.10.0（HEAD `d84b14f`）；本里程碑不重复实现功能，按项目内可执行交付与现场移交两层完成生产级指标验收 |
+| 当前事实基线 | M1 已冻结（`main@1787fb2`）；M2 已验收归档（`main@a94ea85`）；M3 开发态收口（`main@2f324b0`，[m3-acceptance.md](m3-acceptance.md)）；M4 开发态收口（`main@98acf2f`，[m4-acceptance.md](m4-acceptance.md)）；M5 开发/测试环境符合性验收收口（`main@8596d5d`，[m5-acceptance.md](m5-acceptance.md)、[m5-traceability.md](m5-traceability.md)）；M6 已于 2026-12-28 项目交付验收 done（`main@991428a`、v0.11.1）；当前应用代码基线为 Release v0.13.1（`main@65543db`）；本里程碑不重复实现功能，按项目内可执行交付与现场移交两层完成生产级指标验收 |
 | 目标 | 在目标生产环境（单区域试点默认 Compose D 或 K3s E，逐环境风险接受；需要高可用或中大规模时按 ADR-0008 选择 A/B/C）以不可变制品和目标环境原始证据验证：部署与隔离基线、真实身份与 KMS/Vault 接入、可观测与外部告警、容量与性能（10 万终端/50,000 EPS、24h 稳态）、区域自治与灾备（72h 断网、主备切换、RPO/RTO）、审计 WORM 与合规留存、现网准入联动、SLO 与成本目标，并完成单区域试点上线 Go/No-Go |
 | 依赖决策 | D1–D8 已关闭（见 [决策清单](decision-list.md)）；D1/D3 按 ADR-0008/0009/0010；D5 合规口径与 D8 外部评审触发条件在 M6 入口复核 |
 | 参考基线 | [roadmap.md](roadmap.md)；系统设计 V1.4 §3.5、§10.3、§11.3、§12、§13、§14.1、§15；[m3-acceptance.md](m3-acceptance.md) §4；[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) T1–T10；[milestone-4-issues.md](milestone-4-issues.md) 原 M4-08 与各主题生产级条款；[deployment-topologies.md](deployment-topologies.md)；[runbook.md](runbook.md)；原 Issue #269/#270/#271/#307/#319 已于 2026-12-29 按项目边界统一关闭并记录移交出处（[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5 边界收口映射） |
@@ -31,6 +31,7 @@
 | V0.8 | 2026-12-28 | M6-01 随 PR #361 合并关闭（Issue #360）；创建 M6-02～M6-10 跟踪 Issue #362～#370；建立 [m6-project-baseline.md](m6-project-baseline.md) 记录 `main@82542cd` 项目内交付基线与复验证据（verify-strict、helm lint、88 项发布/部署脚本测试、verify-release v0.11.1、静态预检） | 开发者 | M6 项目内执行基线 |
 | V0.9 | 2026-12-28 | M6 项目交付验收收口（done）：明确“项目完成/交付条件”与“客户侧条件（非项目任务、不移交阻塞）”边界；归档 [m6-acceptance.md](m6-acceptance.md)（TCGP-M6-ACC-001，代码基线 `main@991428a`、制品 v0.11.1）；M6-01～M6-10 项目交付结果、命令矩阵、交付物清单与残余风险完成登记；M6-02～M6-10 跟踪 Issue #362～#370 随项目交付关闭 | 开发者 | M6 验收结论 |
 | V0.10 | 2026-12-29 | 原跟踪 Issue #269/#270/#271/#307/#319 按项目边界统一关闭，更新参考基线与 §8 现场移交项说明，记录移交出处（[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5 边界收口映射） | 开发者 | 现场移交登记 |
+| V0.11 | 2026-12-29 | 文档全量复审同步：当前事实基线更新为 M6 done 与当前发布 v0.13.1；适用基线 playbook V2.3 | 开发者 | 文档治理 |
 
 ## 1. 范围与承接关系
 
