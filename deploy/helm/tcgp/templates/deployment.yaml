@@ -53,9 +53,14 @@ spec:
               containerPort: {{ .containerPort }}
               protocol: {{ .protocol | default "TCP" }}
             {{- end }}
-          {{- if or .Values.config .Values.existingSecret .Values.extraEnvFrom }}
+            {{- if and .Values.internalMtls.enabled (eq .Values.role "control-plane") }}
+            - name: internal-mtls
+              containerPort: {{ .Values.internalMtls.port }}
+              protocol: TCP
+            {{- end }}
+          {{- if or .Values.config .Values.existingSecret .Values.extraEnvFrom .Values.internalMtls.enabled }}
           envFrom:
-            {{- if .Values.config }}
+            {{- if or .Values.config .Values.internalMtls.enabled }}
             - configMapRef:
                 name: {{ include "tcgp.fullname" . }}-config
             {{- end }}
@@ -124,6 +129,11 @@ spec:
             - name: algorithm-registry
               mountPath: {{ .Values.registry.mountPath | default "/var/lib/tcgp/algorithm" }}
             {{- end }}
+            {{- if .Values.internalMtls.enabled }}
+            - name: internal-mtls
+              mountPath: {{ .Values.internalMtls.mountPath }}
+              readOnly: true
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -154,6 +164,28 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        {{- end }}
+        {{- if .Values.internalMtls.enabled }}
+        - name: internal-mtls
+          secret:
+            secretName: {{ .Values.internalMtls.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: internal_mtls_ca
+                path: internal_mtls_ca
+              {{- if eq .Values.role "control-plane" }}
+              - key: internal_control_plane_cert
+                path: internal_control_plane_cert
+              - key: internal_control_plane_key
+                path: internal_control_plane_key
+              {{- else }}
+              - key: internal_data_plane_cert
+                path: internal_data_plane_cert
+              - key: internal_data_plane_key
+                path: internal_data_plane_key
+              - key: control_plane_api_key
+                path: control_plane_api_key
+              {{- end }}
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

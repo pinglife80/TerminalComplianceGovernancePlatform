@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.9 |
+| 版本 | V1.10 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
@@ -26,6 +26,7 @@
 | V1.7 | 2026-12-29 | 新增 §4.72 归档 v0.13.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS | 开发者 | 发布与证据归档 |
 | V1.8 | 2026-12-29 | 新增 §4.73 归档 v0.13.1 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS（含 #403/#404 控制面内部 mTLS 修复） | 开发者 | 发布与证据归档 |
 | V1.9 | 2026-12-29 | 新增 §4.74 记录项目文档全量复审与状态同步（P0/P1 漂移修正、ADR-0018、边界与遗留建议） | 开发者 | 文档治理 |
+| V1.10 | 2026-12-29 | 新增 §4.75 记录 Helm 形态 E/A/B/C 内部 mTLS/API Key 证书与 Secret 装配（#410）及 mvnw 入库评估结论 | 开发者 | 部署与安全 |
 
 ## 目的与范围
 
@@ -916,3 +917,14 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   2. `control-plane/mvnw` Maven Wrapper 未入库，`Makefile` 已兼容 `mvn`/`./mvnw`，是否入库作为低优先级工程项评估；
   3. 历史冻结文档 `发布日期` 保留原值，现行文档统一更新为最近修订日期。
 - **验证命令**：`python3 scripts/check_docs.py`、`python3 -m unittest scripts/test_check_docs.py`、`git diff --check`、`make verify-strict` 与过期表述扫描（结果见 PR 证据与 CI）。
+
+### 4.75 Helm 形态 E/A/B/C 内部 mTLS/API Key 证书与 Secret 装配（#410）
+
+> 记录 #403/#404 遗留的 Helm 内部 mTLS/API Key 装配缺口补齐（Issue #410）；不改变控制面/数据面业务逻辑、API 契约与 Compose D 既有实现。
+
+- **Chart 装配**：`deploy/helm/tcgp/values.yaml` 新增 `internalMtls`（`enabled`/`port`/`existingSecret`/`mountPath`/`controlPlaneURL`）；`_helpers.tpl` 增加校验（仅 control-plane/data-plane 可启用、必须配置 Secret 与挂载路径、端口合法且不与业务端口冲突、数据面 `controlPlaneURL` 必须为 `https://`、生产 profile 必须启用 `internalMtls` 且禁止 `AUTH_API_KEY_REQUIRE_MTLS=false`）。
+- **渲染**：控制面自动渲染 8443 容器/Service 端口 `internal-mtls`、`TCGP_SECURITY_INTERNAL_MTLS_*` 与 NetworkPolicy 同命名空间/`additionalFrom` 入站；数据面渲染 `CONTROL_PLANE_TLS_*`/`CONTROL_PLANE_API_KEY_FILE` 与 `AUTONOMY/RULE_SYNC/EMERGENCY_STOP/NODE_REGISTRY/AUDIT_ARCHIVE_CONTROL_PLANE_URL`；Secret 以 `defaultMode 0440` 仅投影本角色所需键（控制面 `tcgp-control-plane-internal-mtls` 3 键；数据面 `tcgp-data-plane-internal-mtls` 4 键）。
+- **values/入口**：`center-control-plane.yaml` 与 `region-data-plane.yaml` 生产基线启用；`k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 设为 `https://tcgp-control-plane:8443`（形态 E 同命名空间）；A/B/C 跨集群由 `rollout-region.sh` 的 `INTERNAL_CONTROL_PLANE_URL` 与 Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__` 显式注入，中心需放行区域网段 8443/TCP；`staging-*` 与 `m3-local-*` 显式关闭 `internalMtls` 保持本地测试身份模式。
+- **预检与测试**：`preflight-production.sh`/`preflight-k3s-single.sh` 增加静态装配检查与目标集群 Secret 键名检查；`test_helm.py` 增加生产内部 mTLS 正向装配、反向校验（缺 URL/非 HTTPS/缺 Secret/关闭 internalMtls/角色不支持）、staging 关闭与 NetworkPolicy 8443 断言；`test_k3s_single.py` 增加 E 单集群装配与 Secret 键缺失用例；Argo CD 模板与发布脚本测试同步。验证命令：`helm lint deploy/helm/tcgp`、`python3 -m unittest scripts/release/test_helm.py scripts/release/test_k3s_single.py scripts/release/test_argocd.py scripts/release/test_m3_multi_region.py`、`CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh`、`CHECK_CLUSTER=0 bash scripts/release/preflight-k3s-single.sh`、`make verify-strict`。
+- **文档同步**：`docs/runbook.md` V3.7、`docs/deployment-topologies.md` V1.4、`README.md` V1.7、`deploy/helm/tcgp/values/README.md`、`deploy/argocd/README.md`、`docs/roadmap.md` V3.29。
+- **`control-plane/mvnw` 入库评估结论**：建议作为独立低风险工程变更入库（不在本次安全装配 PR 混合）。实测在临时目录使用 `mvn -N org.apache.maven.plugins:maven-wrapper-plugin:3.3.2:wrapper -Dmaven=3.9.11 -Dtype=only-script` 可生成 `mvnw`、`mvnw.cmd`、`.mvn/wrapper/maven-wrapper.properties` 三个文本文件（无 jar，符合 `.gitignore` 忽略 `maven-wrapper.jar` 的现状），`./mvnw -v` 首次下载 Maven 3.9.11 到 `~/.m2/wrapper`（约 11 MiB）后正常运行；收益是与 playbook/CONTRIBUTING/CI 已预留的 `./mvnw` 分支一致并固定 Maven 3.9.11，代价是首次/CI 需下载发行包（离线环境需预置缓存）且系统 Maven 3.8.7 与 wrapper 插件 3.4.0 不兼容，需固定插件 3.3.2 与 `only-script`。当前保持现状（`Makefile`/CI 兼容 `mvn` 与 `./mvnw`），如采纳另立 Issue 实施并同步 CONTRIBUTING/playbook。

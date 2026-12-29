@@ -39,3 +39,5 @@ spec:
           value: __DATA_PLANE_DIGEST__
         - name: migrations.image.digest
           value: __FLYWAY_DIGEST__
+        - name: internalMtls.controlPlaneURL
+          value: __INTERNAL_CONTROL_PLANE_URL__

@@ -7,6 +7,7 @@ KUBE_CONTEXT="${KUBE_CONTEXT:?KUBE_CONTEXT 必填}"
 REGION_ID="${REGION_ID:?REGION_ID 必填，必须与该区域批准配置一致}"
 DATA_DIGEST="${DATA_DIGEST:?DATA_DIGEST 必填}"
 FLYWAY_DIGEST="${FLYWAY_DIGEST:?FLYWAY_DIGEST 必填}"
+INTERNAL_CONTROL_PLANE_URL="${INTERNAL_CONTROL_PLANE_URL:?INTERNAL_CONTROL_PLANE_URL 必填（中心内部 mTLS 入口，例如 https://control-plane-mtls.internal:8443）}"
 NAMESPACE="${NAMESPACE:-tcgp}"
 CHART="${CHART:-${ROOT_DIR}/deploy/helm/tcgp}"
 REPO_OWNER="${REPO_OWNER:-pinglife80}"
@@ -22,6 +23,10 @@ validate_digest() {
 }
 validate_digest DATA_DIGEST "${DATA_DIGEST}"
 validate_digest FLYWAY_DIGEST "${FLYWAY_DIGEST}"
+if [[ ! "${INTERNAL_CONTROL_PLANE_URL}" =~ ^https:// ]]; then
+  echo "FAIL INTERNAL_CONTROL_PLANE_URL 必须使用 HTTPS：${INTERNAL_CONTROL_PLANE_URL}" >&2
+  exit 1
+fi
 
 for tool in helm kubectl; do
   command -v "${tool}" >/dev/null 2>&1 || {
@@ -39,6 +44,7 @@ ARGS=(
   --set "image.digest=${DATA_DIGEST}"
   --set "migrations.image.digest=${FLYWAY_DIGEST}"
   --set "env.REGION_ID=${REGION_ID}"
+  --set "internalMtls.controlPlaneURL=${INTERNAL_CONTROL_PLANE_URL}"
 )
 
 helm --kube-context "${KUBE_CONTEXT}" template tcgp-data-plane "${CHART}" \

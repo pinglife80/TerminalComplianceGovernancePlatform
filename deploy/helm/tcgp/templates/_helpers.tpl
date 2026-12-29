@@ -175,9 +175,41 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if and (hasKey .Values.config "TCGP_SECURITY_API_KEY_REQUIRE_MTLS") (eq (lower (toString (get .Values.config "TCGP_SECURITY_API_KEY_REQUIRE_MTLS"))) "false") -}}
 {{- fail "生产 profile 禁止关闭 API Key mTLS 校验" -}}
 {{- end -}}
+{{- if and (hasKey .Values.config "AUTH_API_KEY_REQUIRE_MTLS") (eq (lower (toString (get .Values.config "AUTH_API_KEY_REQUIRE_MTLS"))) "false") -}}
+{{- fail "生产 profile 禁止关闭 API Key mTLS 校验" -}}
+{{- end -}}
+{{- if and (has .Values.role (list "control-plane" "data-plane")) (not .Values.internalMtls.enabled) -}}
+{{- fail (printf "生产 profile %s 必须启用 internalMtls（内部 mTLS + API Key 认证不得关闭）" .Values.role) -}}
+{{- end -}}
 {{- if eq .Values.role "control-plane" -}}
 {{- if and (hasKey .Values.config "TCGP_NODE_REQUIRE_MTLS") (eq (lower (toString (get .Values.config "TCGP_NODE_REQUIRE_MTLS"))) "false") -}}
 {{- fail "生产 profile 禁止关闭节点 mTLS 校验" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.internalMtls.enabled -}}
+{{- if not (has .Values.role (list "control-plane" "data-plane")) -}}
+{{- fail (printf "internalMtls 仅适用于 control-plane 或 data-plane，当前 role=%s" .Values.role) -}}
+{{- end -}}
+{{- if not .Values.internalMtls.existingSecret -}}
+{{- fail "启用 internalMtls 必须配置 internalMtls.existingSecret" -}}
+{{- end -}}
+{{- if not .Values.internalMtls.mountPath -}}
+{{- fail "启用 internalMtls 必须配置 internalMtls.mountPath" -}}
+{{- end -}}
+{{- if or (lt (int .Values.internalMtls.port) 1) (gt (int .Values.internalMtls.port) 65535) -}}
+{{- fail "internalMtls.port 必须在 1-65535" -}}
+{{- end -}}
+{{- if eq (int .Values.internalMtls.port) (int (include "tcgp.containerPort" .)) -}}
+{{- fail "internalMtls.port 不得与业务容器端口相同" -}}
+{{- end -}}
+{{- if eq .Values.role "data-plane" -}}
+{{- $controlPlaneURL := .Values.internalMtls.controlPlaneURL | default "" -}}
+{{- if not $controlPlaneURL -}}
+{{- fail "数据面启用 internalMtls 必须配置 internalMtls.controlPlaneURL（A/B/C 跨集群为可达 mTLS 入口，E 单集群为 https://tcgp-control-plane:8443）" -}}
+{{- end -}}
+{{- if not (regexMatch "^https://" $controlPlaneURL) -}}
+{{- fail "internalMtls.controlPlaneURL 必须使用 HTTPS" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

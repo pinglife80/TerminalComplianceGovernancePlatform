@@ -13,6 +13,20 @@
 
 单集群 staging 必须在对应生产角色基线之后叠加 `staging-control-plane.yaml`、`staging-data-plane.yaml` 或 `staging-frontend.yaml`。三个角色位于同一 namespace，副本数为 1，HPA/PDB 关闭；数据面 `DEMO_MODE=false`，只挂载 `R-STAGING-001.json` 合成规则，不使用 demo API 替代真实主链；staging 未部署算法服务时显式设置 `BEHAVIOR_BASELINE_URL=""`，部署 `region-algorithm.yaml` 后覆盖为同命名空间 `http://tcgp-algorithm:8082` 并使用持久注册表与 Secret。`staging-overrides.yaml` 仅保留旧调用兼容，新部署不得再用它代替角色 overlay。
 
+## 内部 mTLS 与数据面 API Key（形态 E/A/B/C）
+
+控制面内部 mTLS 连接器（8443）与数据面 `X-Api-Key` + mTLS 客户端认证（FR-GOV-03 / NFR-SEC-01）由 Chart 的 `internalMtls` 配置统一装配；证书与 API Key 只经 Secret 文件挂载注入，禁止写入 values、Git 或日志。
+
+- values：`internalMtls.enabled`（生产基线 `center-control-plane.yaml` 与 `region-data-plane.yaml` 默认 `true`；staging 与 `m3-local-*` 叠加层显式关闭）、`port`（默认 `8443`）、`existingSecret`、`mountPath`（默认 `/etc/tcgp/internal-mtls`）、`controlPlaneURL`（仅数据面，内部调用控制面的 HTTPS 基地址）。
+- Secret 与键名（仅检查键名，不输出值）：
+  - 控制面 `tcgp-control-plane-internal-mtls`：`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`；
+  - 数据面 `tcgp-data-plane-internal-mtls`：`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`。
+  - Chart 以 `defaultMode: 0440` 只读挂载并仅投影本角色所需键；控制面自动渲染 8443 容器/Service 端口、`TCGP_SECURITY_INTERNAL_MTLS_*` 与 NetworkPolicy 同命名空间/`additionalFrom` 入站；数据面自动渲染 `CONTROL_PLANE_TLS_*`、`CONTROL_PLANE_API_KEY_FILE` 与 `AUTONOMY/RULE_SYNC/EMERGENCY_STOP/NODE_REGISTRY/AUDIT_ARCHIVE_CONTROL_PLANE_URL`（若 `config` 已显式设置同名键则不覆盖）。
+- 形态 E（单集群）：`k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 设为 `https://tcgp-control-plane:8443`；同一命名空间内由控制面 `internal-mtls` Service 端口访问，NetworkPolicy 已放行 8443/TCP。
+- 形态 A/B/C（跨集群）：中心与区域集群分别创建本集群所需 Secret；区域必须在部署参数中显式提供可达的中心内部 mTLS 入口 `internalMtls.controlPlaneURL`（`https://<host>:8443`，Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__`，`rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`），并通过 TLS 透传/私网 LB 或集群互联直达中心控制面 `internal-mtls` Service 8443（不得经终止 TLS 的普通 Ingress，否则客户端证书无法到达控制面）；中心集群还需在 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。
+- 校验：生产 profile 的 control-plane/data-plane 必须启用 `internalMtls`，数据面 `controlPlaneURL` 必须为 `https://`；生产拒绝 `AUTH_API_KEY_REQUIRE_MTLS=false`。`preflight-production.sh` 与 `preflight-k3s-single.sh` 在静态渲染中检查装配，并在目标集群只读检查上述 Secret 键名。
+- 轮换与故障排查：按 [docs/runbook.md](../../../../docs/runbook.md) §7.1 轮换 Secret 并滚动重启；数据面内部调用 401/自治对账 `OFFLINE` 的排查见 runbook §3.8/§3.9。
+
 `deploymentProfile` 取值为：
 
 - `development`：允许显式 `image.tag`，缺省回退 Chart `appVersion`；仍禁止 `latest`，提供的 digest 也必须合法。

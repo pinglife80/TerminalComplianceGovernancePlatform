@@ -17,6 +17,7 @@ INGRESS_CLASS="${INGRESS_CLASS:-nginx}"
 CLUSTER_ISSUER="${CLUSTER_ISSUER:-letsencrypt-prod}"
 REQUIRE_SERVICEMONITOR="${REQUIRE_SERVICEMONITOR:-0}"
 DATA_PLANE_URL="${DATA_PLANE_URL:-https://region-gateway.example.com}"
+INTERNAL_CONTROL_PLANE_URL="${INTERNAL_CONTROL_PLANE_URL:-https://control-plane-mtls.example.com:8443}"
 
 fail=0
 pass() { echo "PASS: $*"; }
@@ -65,7 +66,10 @@ render_role() {
       --set "config.DATA_PLANE_URL=${DATA_PLANE_URL}"
     )
   elif [[ "${role}" == "data-plane" ]]; then
-    args+=(--set "migrations.image.digest=${FLYWAY_DIGEST}")
+    args+=(
+      --set "migrations.image.digest=${FLYWAY_DIGEST}"
+      --set "internalMtls.controlPlaneURL=${INTERNAL_CONTROL_PLANE_URL}"
+    )
   fi
   if "${HELM}" template "${release}" "${CHART}" "${args[@]}" >"${TMP_DIR}/${release}.yaml" 2>"${TMP_DIR}/${release}.err"; then
     if grep -q ':latest' "${TMP_DIR}/${release}.yaml"; then
@@ -74,6 +78,23 @@ render_role() {
       bad "${role} 渲染结果未固定不可变 digest"
     else
       pass "${role} 生产 profile 渲染（${baseline}，不可变 digest）"
+      if [[ "${role}" == "control-plane" ]]; then
+        if grep -Fq 'TCGP_SECURITY_INTERNAL_MTLS_ENABLED: "true"' "${TMP_DIR}/${release}.yaml" \
+          && grep -Fq 'secretName: tcgp-control-plane-internal-mtls' "${TMP_DIR}/${release}.yaml" \
+          && grep -Fq 'name: internal-mtls' "${TMP_DIR}/${release}.yaml"; then
+          pass "控制面内部 mTLS 装配（8443 + tcgp-control-plane-internal-mtls Secret 挂载）"
+        else
+          bad "控制面缺少内部 mTLS 装配（8443 端口/Secret/环境变量）"
+        fi
+      elif [[ "${role}" == "data-plane" ]]; then
+        if grep -Fq 'CONTROL_PLANE_API_KEY_FILE: "/etc/tcgp/internal-mtls/control_plane_api_key"' "${TMP_DIR}/${release}.yaml" \
+          && grep -Fq 'secretName: tcgp-data-plane-internal-mtls' "${TMP_DIR}/${release}.yaml" \
+          && grep -Fq "AUTONOMY_CONTROL_PLANE_URL: \"${INTERNAL_CONTROL_PLANE_URL}\"" "${TMP_DIR}/${release}.yaml"; then
+          pass "数据面内部 mTLS/API Key 装配（证书/API Key 文件挂载 + 内部控制面 URL）"
+        else
+          bad "数据面缺少内部 mTLS/API Key 装配"
+        fi
+      fi
     fi
   else
     bad "${role} 生产 profile 渲染失败"
@@ -166,6 +187,10 @@ if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
 fi
 check_secret_keys "${NAMESPACE}" tcgp-region-db-migrations \
   FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+check_secret_keys "${NAMESPACE}" tcgp-control-plane-internal-mtls \
+  internal_mtls_ca internal_control_plane_cert internal_control_plane_key
+check_secret_keys "${NAMESPACE}" tcgp-data-plane-internal-mtls \
+  internal_mtls_ca internal_data_plane_cert internal_data_plane_key control_plane_api_key
 
 if grep -Eq 'AUTH_OIDC_ENABLED:[[:space:]]*"?true"?' "${TMP_DIR}/tcgp-control-plane.yaml"; then
   if "${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-control-plane-secrets \

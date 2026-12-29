@@ -33,6 +33,7 @@ DIGESTS = {
 }
 FLYWAY_DIGEST = "sha256:" + "b" * 64
 EXTERNAL_DATA_PLANE_URL = "https://region-gateway.example.com"
+INTERNAL_CONTROL_PLANE_URL = "https://control-plane-mtls.example.com:8443"
 
 
 def helm_command(
@@ -80,6 +81,8 @@ def valid_settings(role: str, *, include_url: bool = True) -> tuple[tuple[str, s
         settings.append(("migrations.image.digest", FLYWAY_DIGEST))
     if role == "control-plane" and include_url:
         settings.append(("config.DATA_PLANE_URL", EXTERNAL_DATA_PLANE_URL))
+    if role == "data-plane":
+        settings.append(("internalMtls.controlPlaneURL", INTERNAL_CONTROL_PLANE_URL))
     return tuple(settings)
 
 
@@ -341,6 +344,12 @@ class HelmReleaseTest(unittest.TestCase):
             settings=valid_settings("data-plane")
             + (("config.TCGP_SECURITY_API_KEY_REQUIRE_MTLS", "false"),),
         )
+        self.expect_failure(
+            "control-plane",
+            "禁止关闭 API Key mTLS 校验",
+            settings=valid_settings("control-plane")
+            + (("config.AUTH_API_KEY_REQUIRE_MTLS", "false"),),
+        )
         # 开发 profile 允许显式关闭 mTLS 并保持明文入口，不阻断本地联调。
         render(
             "data-plane",
@@ -348,6 +357,180 @@ class HelmReleaseTest(unittest.TestCase):
             settings=valid_settings("data-plane")
             + (("config.TCGP_SECURITY_API_KEY_REQUIRE_MTLS", "false"),),
         )
+
+    def test_production_internal_mtls_wiring_for_control_plane_and_data_plane(self) -> None:
+        # FR-GOV-03 / NFR-SEC-01：E/A/B/C 生产 profile 必须装配内部 mTLS 与 API Key Secret 文件。
+        control = self.production["control-plane"]
+        control_config = document(
+            control, "ConfigMap", "tcgp-control-plane-config"
+        )["data"]
+        self.assertEqual(control_config["TCGP_SECURITY_INTERNAL_MTLS_ENABLED"], "true")
+        self.assertEqual(control_config["TCGP_SECURITY_INTERNAL_MTLS_PORT"], "8443")
+        self.assertEqual(
+            control_config["TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE"],
+            "/etc/tcgp/internal-mtls/internal_control_plane_cert",
+        )
+        self.assertEqual(
+            control_config["TCGP_SECURITY_INTERNAL_MTLS_KEY_FILE"],
+            "/etc/tcgp/internal-mtls/internal_control_plane_key",
+        )
+        self.assertEqual(
+            control_config["TCGP_SECURITY_INTERNAL_MTLS_CA_FILE"],
+            "/etc/tcgp/internal-mtls/internal_mtls_ca",
+        )
+        control_deployment = document(control, "Deployment", "tcgp-control-plane")
+        control_container = control_deployment["spec"]["template"]["spec"]["containers"][0]
+        ports = {port["name"]: port["containerPort"] for port in control_container["ports"]}
+        self.assertEqual(ports["internal-mtls"], 8443)
+        self.assertIn(
+            {
+                "name": "internal-mtls",
+                "mountPath": "/etc/tcgp/internal-mtls",
+                "readOnly": True,
+            },
+            control_container["volumeMounts"],
+        )
+        control_volumes = {
+            volume["name"]: volume
+            for volume in control_deployment["spec"]["template"]["spec"]["volumes"]
+        }
+        control_secret = control_volumes["internal-mtls"]["secret"]
+        self.assertEqual(control_secret["secretName"], "tcgp-control-plane-internal-mtls")
+        self.assertEqual(control_secret["defaultMode"], 0o440)
+        self.assertEqual(
+            {item["key"]: item["path"] for item in control_secret["items"]},
+            {
+                "internal_mtls_ca": "internal_mtls_ca",
+                "internal_control_plane_cert": "internal_control_plane_cert",
+                "internal_control_plane_key": "internal_control_plane_key",
+            },
+        )
+        control_service = document(control, "Service", "tcgp-control-plane")
+        self.assertIn("internal-mtls", [port["name"] for port in control_service["spec"]["ports"]])
+        control_policy = document(
+            control, "NetworkPolicy", "tcgp-control-plane"
+        )["spec"]
+        same_namespace_ports = {
+            (port["protocol"], port["port"])
+            for rule in control_policy["ingress"]
+            for port in rule.get("ports", [])
+            if rule.get("from") == [{"podSelector": {}}]
+        }
+        self.assertIn(("TCP", 8443), same_namespace_ports)
+
+        data = self.production["data-plane"]
+        data_config = document(data, "ConfigMap", "tcgp-data-plane-config")["data"]
+        self.assertEqual(
+            data_config["CONTROL_PLANE_TLS_CA_FILE"],
+            "/etc/tcgp/internal-mtls/internal_mtls_ca",
+        )
+        self.assertEqual(
+            data_config["CONTROL_PLANE_TLS_CLIENT_CERT_FILE"],
+            "/etc/tcgp/internal-mtls/internal_data_plane_cert",
+        )
+        self.assertEqual(
+            data_config["CONTROL_PLANE_TLS_CLIENT_KEY_FILE"],
+            "/etc/tcgp/internal-mtls/internal_data_plane_key",
+        )
+        self.assertEqual(
+            data_config["CONTROL_PLANE_API_KEY_FILE"],
+            "/etc/tcgp/internal-mtls/control_plane_api_key",
+        )
+        for key in (
+            "AUTONOMY_CONTROL_PLANE_URL",
+            "RULE_SYNC_CONTROL_PLANE_URL",
+            "EMERGENCY_STOP_CONTROL_PLANE_URL",
+            "NODE_REGISTRY_CONTROL_PLANE_URL",
+            "AUDIT_ARCHIVE_CONTROL_PLANE_URL",
+        ):
+            self.assertEqual(data_config[key], INTERNAL_CONTROL_PLANE_URL)
+        data_deployment = document(data, "Deployment", "tcgp-data-plane")
+        data_container = data_deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertIn(
+            {
+                "name": "internal-mtls",
+                "mountPath": "/etc/tcgp/internal-mtls",
+                "readOnly": True,
+            },
+            data_container["volumeMounts"],
+        )
+        data_volumes = {
+            volume["name"]: volume
+            for volume in data_deployment["spec"]["template"]["spec"]["volumes"]
+        }
+        data_secret = data_volumes["internal-mtls"]["secret"]
+        self.assertEqual(data_secret["secretName"], "tcgp-data-plane-internal-mtls")
+        self.assertEqual(
+            {item["key"]: item["path"] for item in data_secret["items"]},
+            {
+                "internal_mtls_ca": "internal_mtls_ca",
+                "internal_data_plane_cert": "internal_data_plane_cert",
+                "internal_data_plane_key": "internal_data_plane_key",
+                "control_plane_api_key": "control_plane_api_key",
+            },
+        )
+        data_policy = document(data, "NetworkPolicy", "tcgp-data-plane")["spec"]
+        egress_ports = {
+            (port["protocol"], port["port"])
+            for rule in data_policy["egress"]
+            for port in rule.get("ports", [])
+        }
+        self.assertIn(("TCP", 8443), egress_ports)
+
+    def test_internal_mtls_guards(self) -> None:
+        base = valid_settings("data-plane")
+        without_url = tuple(
+            (key, value) for key, value in base if key != "internalMtls.controlPlaneURL"
+        )
+        self.expect_failure("data-plane", "internalMtls.controlPlaneURL", settings=without_url)
+        self.expect_failure(
+            "data-plane",
+            "必须使用 HTTPS",
+            settings=base
+            + (("internalMtls.controlPlaneURL", "http://control-plane:8443"),),
+        )
+        self.expect_failure(
+            "control-plane",
+            "internalMtls.existingSecret",
+            settings=valid_settings("control-plane")
+            + (("internalMtls.existingSecret", ""),),
+        )
+        self.expect_failure(
+            "control-plane",
+            "必须启用 internalMtls",
+            settings=valid_settings("control-plane")
+            + (("internalMtls.enabled", "false"),),
+        )
+        self.expect_failure(
+            "data-plane",
+            "必须启用 internalMtls",
+            settings=base + (("internalMtls.enabled", "false"),),
+        )
+        self.expect_failure(
+            "frontend",
+            "internalMtls 仅适用于",
+            settings=valid_settings("frontend")
+            + (
+                ("internalMtls.enabled", "true"),
+                ("internalMtls.existingSecret", "tcgp-frontend-internal-mtls"),
+            ),
+        )
+
+    def test_staging_disables_internal_mtls(self) -> None:
+        for role in ("control-plane", "data-plane"):
+            with self.subTest(role=role):
+                config = document(
+                    self.staging[role], "ConfigMap", f"tcgp-{role}-config"
+                )["data"]
+                self.assertNotEqual(
+                    config.get("TCGP_SECURITY_INTERNAL_MTLS_ENABLED"), "true"
+                )
+                self.assertNotIn(
+                    "internal-mtls",
+                    [port["name"] for port in document(
+                        self.staging[role], "Service", f"tcgp-{role}"
+                    )["spec"]["ports"]],
+                )
 
     def test_staging_uses_same_namespace_service_discovery(self) -> None:
         config = document(
@@ -365,7 +548,7 @@ class HelmReleaseTest(unittest.TestCase):
     def test_network_policies_include_required_egress_and_syslog_ingress(self) -> None:
         required_ports = {
             "control-plane": {53, 443, 5432},
-            "data-plane": {22, 53, 443, 830, 5432, 9092, 9093},
+            "data-plane": {22, 53, 443, 830, 5432, 8443, 9092, 9093},
             "frontend": {53, 8080},
         }
         for role in ROLES:
@@ -505,6 +688,7 @@ class HelmReleaseTest(unittest.TestCase):
                 "DATA_DIGEST": DIGESTS["data-plane"],
                 "FRONTEND_DIGEST": DIGESTS["frontend"],
                 "FLYWAY_DIGEST": FLYWAY_DIGEST,
+                "INTERNAL_CONTROL_PLANE_URL": INTERNAL_CONTROL_PLANE_URL,
             }
         )
         result = subprocess.run(
@@ -527,6 +711,24 @@ class HelmReleaseTest(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DATA_DIGEST", result.stderr)
+
+        environment.update(
+            {
+                "KUBE_CONTEXT": "unused",
+                "REGION_ID": "region-test",
+                "DATA_DIGEST": DIGESTS["data-plane"],
+            }
+        )
+        environment.pop("INTERNAL_CONTROL_PLANE_URL", None)
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/release/rollout-region.sh")],
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("INTERNAL_CONTROL_PLANE_URL 必填", result.stderr)
 
         environment.update(
             {
@@ -574,6 +776,10 @@ class HelmReleaseTest(unittest.TestCase):
         }
         self.assertEqual(region_parameters["image.digest"], "__DATA_PLANE_DIGEST__")
         self.assertEqual(region_parameters["migrations.image.digest"], "__FLYWAY_DIGEST__")
+        self.assertEqual(
+            region_parameters["internalMtls.controlPlaneURL"],
+            "__INTERNAL_CONTROL_PLANE_URL__",
+        )
 
     def resolve_release_tag(self, **env: str) -> subprocess.CompletedProcess[str]:
         environment = {"PATH": os.environ["PATH"], **env}
@@ -894,6 +1100,10 @@ case "$1 $2" in
         keys=$'FLYWAY_URL\\nFLYWAY_USER\\nFLYWAY_PASSWORD' ;;
       tcgp-data-plane-secrets)
         keys=$'POSTGRES_DSN\\nKAFKA_BROKERS\\nDETECTION_IDENTITY_PEPPER\\nL3_VAULT_TOKEN' ;;
+      tcgp-control-plane-internal-mtls)
+        keys=$'internal_mtls_ca\\ninternal_control_plane_cert\\ninternal_control_plane_key' ;;
+      tcgp-data-plane-internal-mtls)
+        keys=$'internal_mtls_ca\\ninternal_data_plane_cert\\ninternal_data_plane_key\\ncontrol_plane_api_key' ;;
       *) exit 1 ;;
     esac
     if [[ -n "${MOCK_MISSING_SECRET_KEY:-}" ]]; then
@@ -926,6 +1136,8 @@ esac
             self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
             self.assertIn("preflight-production: PASS（静态 + 目标集群只读前置检查", ok.stdout)
             self.assertIn("Secret tcgp-data-plane-secrets 键齐全", ok.stdout)
+            self.assertIn("Secret tcgp-control-plane-internal-mtls 键齐全", ok.stdout)
+            self.assertIn("Secret tcgp-data-plane-internal-mtls 键齐全", ok.stdout)
             self.assertIn("Prometheus Operator ServiceMonitor CRD 存在", ok.stdout)
 
             failed_env = env.copy()

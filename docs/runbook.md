@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V3.6 |
+| 版本 | V3.7 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
@@ -28,6 +28,7 @@
 | V3.4 | 2026-12-28 | 同步控制面迁移数 27/38 与幂等跨副本并发互斥（V27 `api_idempotency_claim`、5s 轮询重放/409/504 口径） | 开发者 | 运维手册 |
 | V3.5 | 2026-12-29 | 形态 D 生产 Compose 补充控制面内部 mTLS（8443）与数据面 `X-Api-Key` + mTLS 内部调用配置、Secret 清单与自治对账 401/OFFLINE 排查说明（FR-GOV-03/NFR-SEC-01） | 开发者 | 部署运维 |
 | V3.6 | 2026-12-29 | 文档全量复审同步：适用基线 playbook V2.3；补充 E/A/B/C 内部 mTLS/API Key Secret 装配边界（需经 existingSecret/extraVolumes 注入，未装配时内部调用 401）；更新 §7.1 API Key 运维口径 | 开发者 | 部署运维 |
+| V3.7 | 2026-12-29 | Helm 形态 E/A/B/C 落地内部 mTLS/API Key 装配（#410）：更新 §3.2/§3.9 的 internalMtls values、专用 Secret 键名、E 单集群与 A/B/C 跨集群入口要求、预检检查项与 §7.1 轮换口径 | 开发者 | 部署运维 |
 
 > 本手册是终端合规治理平台（TCGP）的正式运维管理手册与 Runbook 总入口。生产变更必须先评估影响、在 staging 验证、记录变更单并按受控入口发布；最终用户与管理员操作指引见 [docs/user-manual.md](user-manual.md)，开发态功能边界与历史验证证据见 [docs/dev-verification-records.md](dev-verification-records.md)，目标生产环境现场验收边界归 M6（[docs/milestone-6-issues.md](milestone-6-issues.md)）。
 
@@ -418,7 +419,8 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    helm template tcgp-data-plane deploy/helm/tcgp \
      --values deploy/helm/tcgp/values/region-data-plane.yaml \
      --set "image.digest=${DATA_DIGEST}" \
-     --set "migrations.image.digest=${FLYWAY_DIGEST}" > /dev/null
+     --set "migrations.image.digest=${FLYWAY_DIGEST}" \
+     --set "internalMtls.controlPlaneURL=https://control-plane-mtls.example.com:8443" > /dev/null
 
    helm template tcgp-frontend deploy/helm/tcgp \
      --values deploy/helm/tcgp/values/center-frontend.yaml \
@@ -436,6 +438,7 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    DATA_DIGEST=sha256:<64位小写十六进制> \
    FRONTEND_DIGEST=sha256:<64位小写十六进制> \
    FLYWAY_DIGEST=sha256:<64位小写十六进制> \
+   INTERNAL_CONTROL_PLANE_URL=https://control-plane-mtls.example.com:8443 \
    CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
 
    # 目标集群就绪后追加只读前置检查（不创建/修改资源，不输出 Secret 值）：
@@ -444,7 +447,7 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
    FRONTEND_DIGEST=sha256:<64位小写十六进制> FLYWAY_DIGEST=sha256:<64位小写十六进制> \
    bash scripts/release/preflight-production.sh
    ```
-   `CHECK_CLUSTER=0` 只做静态渲染并显式输出 `SKIP`；`CHECK_CLUSTER=1` 检查 kube context、namespace、控制面/数据面与迁移 Secret 键名、可选 OIDC Secret 键、IngressClass（默认 `nginx`）、cert-manager ClusterIssuer（默认 `letsencrypt-prod`）、Argo CD CRD 与可选 ServiceMonitor CRD（`REQUIRE_SERVICEMONITOR=1`）。脚本不检查数据库/Kafka 连通性、迁移幂等、Ingress TLS 实际签发或发布演练，不代表目标环境验收。
+   `CHECK_CLUSTER=0` 只做静态渲染并显式输出 `SKIP`（同时校验控制面/数据面内部 mTLS 端口、Secret 挂载与内部控制面 URL）；`CHECK_CLUSTER=1` 检查 kube context、namespace、控制面/数据面与迁移 Secret 键名、内部 mTLS Secret 键名、可选 OIDC Secret 键、IngressClass（默认 `nginx`）、cert-manager ClusterIssuer（默认 `letsencrypt-prod`）、Argo CD CRD 与可选 ServiceMonitor CRD（`REQUIRE_SERVICEMONITOR=1`）。脚本不检查数据库/Kafka 连通性、迁移幂等、Ingress TLS 实际签发或发布演练，不代表目标环境验收。
 3. 生产部署检查清单（逐项在变更单/验收记录附证据）：
    - [ ] digest：四个 `image.digest`/`migrations.image.digest` 来自 `release-digests.txt`，无 `latest`；`verify-release.sh` 产物验证通过（真实 Release 由 M2-06 `prod` 审批后执行）。
    - [ ] 配置差异：`center-control-plane.yaml`/`region-data-plane.yaml` 的 `DATA_PLANE_URL` 为区域 HTTPS 网关；关闭 demo、`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`；真实 OIDC 启用时配置 `AUTH_OIDC_*` 非敏感项并保持 `AUTH_OIDC_CLIENT_SECRET` 仅在 Secret；未启用时保持 fail-closed 401。
@@ -453,6 +456,9 @@ Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）
      - 控制面迁移 `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
      - 数据面 `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`（或挂载 `L3_VAULT_TOKEN_FILE`）；环境 values/config 需设置 `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_HMAC_TENANT_KEY_ID` 与 `L3_VAULT_ADDR` 等 Vault Transit 配置（M2-02 适配器与 HMAC 盐 KDF 已实现，企业现场 Vault 配置与联调归 M6；生产 profile 禁止 `L3_FAKE_KMS_*` 与 `DETECTION_HMAC_KEY`）
      - 区域迁移 `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
+     - 控制面内部 mTLS `tcgp-control-plane-internal-mtls`：`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`（仅中心集群；由内部 CA 签发，服务端证书 SAN 含控制面内部主机名）
+     - 数据面内部 mTLS/API Key `tcgp-data-plane-internal-mtls`：`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`（仅区域集群；`control_plane_api_key` 为 `tcgp_ak_` 前缀、绑定租户/区域与角色 scope、默认 180 天轮换）
+     - A/B/C 跨集群：区域部署参数 `internalMtls.controlPlaneURL`（Argo CD 占位 `__INTERNAL_CONTROL_PLANE_URL__` / `rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`）必须指向可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联，禁止经终止 TLS 的普通 Ingress）；中心集群 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP
    - [ ] 集群前置：目标 namespace、IngressClass、cert-manager ClusterIssuer/DNS、Argo CD `Application` CRD 与 `tcgp` Project 就绪；如需指标采集，安装 Prometheus Operator 后开启 `serviceMonitor.enabled=true` 并配置 `serviceMonitor.additionalLabels`（`frontend` 不得启用；control-plane 路径 `/actuator/prometheus`、data-plane 路径 `/metrics`）。ServiceMonitor 模板与静态渲染由 `test_helm.py` 验证；目标集群采集由 M6 验收（原 M2-03 #183）。
    - [ ] 网络与安全：NetworkPolicy egress/CIDR、设备网段、Kafka/数据库端口、Syslog TLS mTLS 端口与 Secret 文件挂载、镜像拉取 Secret；无明文密钥或测试桩进入生产 profile。
    - [ ] 迁移与发布：Flyway Job 作为 Helm/Argo CD PreSync hook 执行；首次部署与重复部署/迁移幂等证据归档；回滚目标版本、回滚步骤与通知对象确认。
@@ -641,7 +647,10 @@ docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/dock
   - `tcgp-db-backup`：`BACKUP_PGUSER`、`BACKUP_PGPASSWORD`（备份/恢复管理账号，须为超级用户或 `BYPASSRLS`，用于绕过 `FORCE ROW LEVEL SECURITY` 逻辑备份；仅由 `backup-k3s-single.sh`/`restore-k3s-single.sh` 临时 Pod 挂载，禁止挂载到控制面/数据面应用 Pod）；
   - `tcgp-region-syslog-tls`：`syslog.crt`、`syslog.key`（Syslog TLS 服务端证书/私钥）；
   - ConfigMap `tcgp-region-rules`：至少包含一个已审批的 `*.json` 生产规则；禁止使用 staging/演示规则。
-- 内部 mTLS 与机器身份边界（E/A/B/C，v0.13.1 #403/#404 之后）：控制面生产默认 `AUTH_API_KEY_REQUIRE_MTLS=true` 且 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，数据面内部调用（自治对账、规则同步、急停同步、审计锚定上报）必须携带 `X-Api-Key` 并提供 mTLS 客户端证书。当前 Helm values 尚未内置内部 mTLS/API Key 的证书与 Secret 装配（仅形态 D 生产 Compose 提供完整模板）；E/A/B/C 须通过 `existingSecret`/`extraEnvFrom`/`extraVolumes` 注入控制面 `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`、`TCGP_SECURITY_INTERNAL_MTLS_PORT`、`TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE`/`KEY_FILE`/`CA_FILE` 与数据面 `CONTROL_PLANE_TLS_CA_FILE`/`CLIENT_CERT_FILE`/`CLIENT_KEY_FILE`、`CONTROL_PLANE_API_KEY_FILE`，并将内部控制面地址指向 mTLS 入口；未装配时生产 profile 的内部调用将返回 401（自治对账进入 `OFFLINE`），属于当前已知边界，目标环境须按此配置并验证。
+- 内部 mTLS 与机器身份（E/A/B/C，v0.13.1 #403/#404 + #410）：控制面生产默认 `AUTH_API_KEY_REQUIRE_MTLS=true` 且 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，数据面内部调用（自治对账、规则同步、急停同步、节点注册、审计锚定上报）必须携带 `X-Api-Key` 并提供 mTLS 客户端证书。Chart 已内置 `internalMtls` 装配：控制面 `center-control-plane.yaml` 启用 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 同命名空间与 `additionalFrom` 入站），仅挂载 `tcgp-control-plane-internal-mtls` 的 `internal_mtls_ca`/`internal_control_plane_cert`/`internal_control_plane_key` 到 `/etc/tcgp/internal-mtls`（`0440`）；数据面 `region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls` 的 `internal_mtls_ca`/`internal_data_plane_cert`/`internal_data_plane_key`/`control_plane_api_key` 到同路径，并渲染 `CONTROL_PLANE_TLS_*`、`CONTROL_PLANE_API_KEY_FILE` 与 `AUTONOMY/RULE_SYNC/EMERGENCY_STOP/NODE_REGISTRY/AUDIT_ARCHIVE_CONTROL_PLANE_URL`。
+  - 形态 E：`k3s-single-node-data-plane.yaml` 已将 `internalMtls.controlPlaneURL` 覆盖为 `https://tcgp-control-plane:8443`（同命名空间 Service），预检脚本会校验两套 Secret 键名与渲染装配。
+  - 形态 A/B/C：中心与区域集群分别创建本集群所需 Secret；区域必须在部署参数中显式设置 `internalMtls.controlPlaneURL` 为可达的中心内部 mTLS 入口（Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__`、`rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`），并经 TLS 透传/私网 LB/集群互联访问中心 `internal-mtls` Service 8443；中心集群需在 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`，审计锚定重试 401），排查方法见 §3.8。
+  - 生产 profile 校验：control-plane/data-plane 必须启用 `internalMtls`，数据面 `controlPlaneURL` 必须为 `https://`，禁止 `AUTH_API_KEY_REQUIRE_MTLS=false`；staging 与 `m3-local-*` 叠加层显式关闭 `internalMtls` 以保持本地测试身份模式。Secret 轮换按 §7.1 执行并滚动重启。
 - 镜像 digest 来自 `release-digests.txt`（#186）；环境变量/Secret 中不输出明文口令、不提交仓库。
 
 **预检与安装**
@@ -1065,7 +1074,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 |---|---|---|---|
 | Ingress/网关 TLS 证书 | 到期前 30 天预警、到期前完成续期 | §3.1、§3.8、§3.9；cert-manager/网关证书更新后重载并验证证书链 | 证书指纹、配置变更记录、旧证书保留窗口 |
 | 企业 IdP 客户端密钥/OIDC Secret | 按企业策略；泄露立即轮换 | Secret 更新（`oidc_client_secret`/K8s Secret）并重启控制面，验证登录/退出与审计 | 登录验证记录、轮换工单；不记录密钥值 |
-| 机器身份 API Key | 默认 180 天强制过期；泄露立即吊销 | 形态 D 已落地内部 mTLS（8443）+ `X-Api-Key`（v0.13.1 #403/#404，见 §3.8）；E/A/B/C 按 §3.9 通过 `existingSecret`/`extraVolumes` 注入证书与 `control_plane_api_key`；开发态接口/管理流程见 §4.10 | 吊销/轮换审计 `auth.api_key.*`、mTLS 验证 |
+| 机器身份 API Key 与内部 mTLS 证书 | 默认 180 天强制过期；证书到期前 30 天预警；泄露/到期立即吊销或轮换 | 形态 D 见 §3.8；E/A/B/C 已内置 `internalMtls` 装配（#410，见 §3.9）：更新 `tcgp-data-plane-internal-mtls` 的 `control_plane_api_key`/客户端证书/私钥及 `tcgp-control-plane-internal-mtls` 服务端证书/私钥后滚动重启控制面与数据面；开发态 API Key 管理接口见 §4.10 | 吊销/轮换审计 `auth.api_key.*`、mTLS 验证、旧证书保留窗口 |
 | 名单区域 DEK | 按密钥策略；泄露/到期立即轮换 | 门户 `/lists` →「轮换 DEK」或受控接口（§9.4） | 版本递增、旧版本读取窗口、`list.*` 审计 |
 | 设备/字段 HMAC 盐 | KMS 密钥策略轮换；使用双写窗口 | §7.3.2 `rebuild-hmac` 双写与索引重建 | 新旧盐配置、`unmapped=0`、审计与校验 |
 | Vault/KMS 租户主密钥 | 按组织密钥策略 | Vault Transit 轮换/历史读取；§7.3.1 接入清单 | Vault 审计、fail-closed 验证、轮换记录 |

@@ -23,3 +23,9 @@ spec:
       targetPort: {{ .name }}
       protocol: {{ .protocol | default "TCP" }}
     {{- end }}
+    {{- if and .Values.internalMtls.enabled (eq .Values.role "control-plane") }}
+    - name: internal-mtls
+      port: {{ .Values.internalMtls.port }}
+      targetPort: internal-mtls
+      protocol: TCP
+    {{- end }}

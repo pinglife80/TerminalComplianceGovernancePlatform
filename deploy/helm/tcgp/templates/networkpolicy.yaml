@@ -26,6 +26,10 @@ spec:
         - protocol: {{ .protocol | default "TCP" }}
           port: {{ .containerPort }}
         {{- end }}
+        {{- if and $.Values.internalMtls.enabled (eq $.Values.role "control-plane") }}
+        - protocol: TCP
+          port: {{ $.Values.internalMtls.port }}
+        {{- end }}
     {{- end }}
     {{- range $namespace := .Values.networkPolicy.ingressControllerNamespaces }}
     - from:
@@ -49,6 +53,10 @@ spec:
         {{- range $.Values.extraPorts }}
         - protocol: {{ .protocol | default "TCP" }}
           port: {{ .containerPort }}
+        {{- end }}
+        {{- if and $.Values.internalMtls.enabled (eq $.Values.role "control-plane") }}
+        - protocol: TCP
+          port: {{ $.Values.internalMtls.port }}
         {{- end }}
     {{- end }}
   egress:

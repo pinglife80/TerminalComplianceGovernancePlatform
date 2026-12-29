@@ -16,6 +16,15 @@ service:
 
 containerPort: 8080
 
+# 内部 mTLS（FR-GOV-03 / NFR-SEC-01）：控制面在 8443 提供要求客户端证书的内部连接器，
+# 供数据面以 X-Api-Key + mTLS 调用内部接口；证书仅经 Secret 文件挂载，不进入 Git/values。
+# Secret tcgp-control-plane-internal-mtls 键：internal_mtls_ca、internal_control_plane_cert、internal_control_plane_key。
+# A/B/C 跨集群部署时，中心集群还需在 networkPolicy.additionalFrom 放行区域数据面来源网段访问 8443/TCP。
+internalMtls:
+  enabled: true
+  port: 8443
+  existingSecret: tcgp-control-plane-internal-mtls
+
 config:
   # 中心与区域位于不同集群；必须替换为区域 Ingress/网关的 HTTPS 地址。
   # 不得填写 tcgp-data-plane、*.svc 或 *.svc.cluster.local。
@@ -23,6 +32,10 @@ config:
   SPRING_PROFILES_ACTIVE: ""
   # 生产默认关闭测试身份请求头；真实 OIDC 接入前业务接口 fail-closed 返回 401。
   TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"
+  # 机器身份 API Key 生产默认要求 mTLS 客户端证书（与 internalMtls 配套），禁止关闭。
+  AUTH_API_KEY_ENABLED: "true"
+  AUTH_API_KEY_STORE: "postgres"
+  AUTH_API_KEY_REQUIRE_MTLS: "true"
   # break-glass 应急账号（M2-02 本地代码路径）：默认关闭；启用时需 OIDC 已启用、
   # config.BREAK_GLASS_ENABLED=true、BREAK_GLASS_TENANT_ID/REGION_IDS/ACCOUNT_ID，
   # 并通过 extraVolumes/extraVolumeMounts 将 Secret 中的 PBKDF2 校验器文件只读挂载后

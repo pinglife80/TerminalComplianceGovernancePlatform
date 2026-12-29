@@ -2,6 +2,10 @@
 deploymentProfile: staging
 replicaCount: 1
 
+# staging 使用测试身份请求头做本地 smoke，不启用生产内部 mTLS/API Key 装配。
+internalMtls:
+  enabled: false
+
 autoscaling:
   enabled: false
 

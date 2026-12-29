@@ -15,6 +15,19 @@ service:
   port: 8081
 
 containerPort: 8081
+
+# 内部 mTLS 与机器身份 API Key（FR-GOV-03 / NFR-SEC-01）：数据面内部调用控制面必须携带
+# X-Api-Key 与 mTLS 客户端证书；证书与 API Key 仅经 Secret 文件挂载，不进入 Git/values。
+# Secret tcgp-data-plane-internal-mtls 键：internal_mtls_ca、internal_data_plane_cert、
+# internal_data_plane_key、control_plane_api_key。
+internalMtls:
+  enabled: true
+  port: 8443
+  existingSecret: tcgp-data-plane-internal-mtls
+  # A/B/C 跨集群必须覆盖为可达的中心内部 mTLS 入口（https://<host>:8443）；
+  # E 单集群由 k3s-single-node-data-plane.yaml 覆盖为 https://tcgp-control-plane:8443。
+  controlPlaneURL: ""
+
 # 非敏感区域配置；租户/区域标识部署时按区域覆盖。
 env:
   REGION_ID: "22222222-2222-4222-8222-222222222222"
@@ -133,6 +146,8 @@ networkPolicy:
           port: 9092
         - protocol: TCP
           port: 8082
+        - protocol: TCP
+          port: 8443
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
@@ -145,6 +160,8 @@ networkPolicy:
           port: 830
         - protocol: TCP
           port: 5432
+        - protocol: TCP
+          port: 8443
         - protocol: TCP
           port: 9093
 
