@@ -4,6 +4,10 @@ deploymentProfile: production
 
 replicaCount: 1
 
+# 单集群形态 E：控制面与数据面位于同一命名空间，内部 mTLS 走控制面同命名空间 Service 8443。
+internalMtls:
+  controlPlaneURL: https://tcgp-control-plane:8443
+
 podDisruptionBudget:
   enabled: false
   minAvailable: ""

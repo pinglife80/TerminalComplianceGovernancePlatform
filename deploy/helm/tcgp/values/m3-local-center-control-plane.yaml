@@ -2,6 +2,10 @@
 deploymentProfile: development
 replicaCount: 1
 
+# 本地多区域开发态使用测试身份请求头与明文 HTTP，不启用生产内部 mTLS/API Key 装配。
+internalMtls:
+  enabled: false
+
 image:
   tag: m3-local
 

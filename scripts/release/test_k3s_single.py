@@ -74,12 +74,26 @@ if args[:2] == ["get", "secret"]:
         "tcgp-region-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
         "tcgp-db-backup": ["BACKUP_PGUSER", "BACKUP_PGPASSWORD"],
         "tcgp-region-syslog-tls": ["syslog.crt", "syslog.key"],
+        "tcgp-control-plane-internal-mtls": [
+            "internal_mtls_ca",
+            "internal_control_plane_cert",
+            "internal_control_plane_key",
+        ],
+        "tcgp-data-plane-internal-mtls": [
+            "internal_mtls_ca",
+            "internal_data_plane_cert",
+            "internal_data_plane_key",
+            "control_plane_api_key",
+        ],
     }.get(name)
     if keys is None:
         sys.exit(1)
     missing = os.environ.get("FAKE_MISSING_SECRET_KEY")
     if name == "tcgp-region-syslog-tls" and missing:
         keys = [key for key in keys if key != missing]
+    missing_internal = os.environ.get("FAKE_MISSING_INTERNAL_MTLS_KEY")
+    if name in ("tcgp-control-plane-internal-mtls", "tcgp-data-plane-internal-mtls") and missing_internal:
+        keys = [key for key in keys if key != missing_internal]
     missing_backup = os.environ.get("FAKE_MISSING_BACKUP_KEY")
     if name == "tcgp-db-backup" and missing_backup:
         keys = [key for key in keys if key != missing_backup]
@@ -184,6 +198,9 @@ class K3sSingleHelmTest(K3sSingleTestBase):
         self.assertNotIn("kind: PodDisruptionBudget", control.stdout)
         self.assertIn('TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"', control.stdout)
         self.assertIn(f'DATA_PLANE_URL: "{BASE_ENV["DATA_PLANE_URL"]}"', control.stdout)
+        self.assertIn('TCGP_SECURITY_INTERNAL_MTLS_ENABLED: "true"', control.stdout)
+        self.assertIn("containerPort: 8443", control.stdout)
+        self.assertIn("secretName: tcgp-control-plane-internal-mtls", control.stdout)
 
         data = self.run_script(
             [
@@ -209,6 +226,10 @@ class K3sSingleHelmTest(K3sSingleTestBase):
         self.assertNotIn("containerPort: 5514", data.stdout)
         self.assertIn("containerPort: 6514", data.stdout)
         self.assertIn('secretName: tcgp-region-syslog-tls', data.stdout)
+        self.assertIn('CONTROL_PLANE_API_KEY_FILE: "/etc/tcgp/internal-mtls/control_plane_api_key"', data.stdout)
+        self.assertIn('AUTONOMY_CONTROL_PLANE_URL: "https://tcgp-control-plane:8443"', data.stdout)
+        self.assertIn('AUDIT_ARCHIVE_CONTROL_PLANE_URL: "https://tcgp-control-plane:8443"', data.stdout)
+        self.assertIn("secretName: tcgp-data-plane-internal-mtls", data.stdout)
         self.assertIn(f"cidr: {BASE_ENV['DEVICE_CIDR']}", data.stdout)
         self.assertNotIn("kind: HorizontalPodAutoscaler", data.stdout)
         self.assertNotIn("kind: PodDisruptionBudget", data.stdout)
@@ -242,6 +263,8 @@ class K3sSingleClusterPreflightTest(K3sSingleTestBase):
         self.assertIn("PASS: K3s 单节点集群：恰好 1 个节点", result.stdout)
         self.assertIn("PASS: Secret tcgp-db-backup 键齐全", result.stdout)
         self.assertIn("PASS: Secret tcgp-region-syslog-tls 键齐全", result.stdout)
+        self.assertIn("PASS: Secret tcgp-control-plane-internal-mtls 键齐全", result.stdout)
+        self.assertIn("PASS: Secret tcgp-data-plane-internal-mtls 键齐全", result.stdout)
         self.assertIn("PASS: 生产规则 ConfigMap tcgp-region-rules 包含 *.json", result.stdout)
 
     def test_cluster_preflight_rejects_missing_secret_key_and_fake_kms_when_strict(self) -> None:
@@ -253,6 +276,15 @@ class K3sSingleClusterPreflightTest(K3sSingleTestBase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("缺少键：syslog.key", result.stderr)
+
+        result = self.run_script(
+            ["bash", str(PREFLIGHT)],
+            CHECK_CLUSTER="1",
+            KUBECTL_BIN=str(self.fake_kubectl),
+            FAKE_MISSING_INTERNAL_MTLS_KEY="control_plane_api_key",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("缺少键：control_plane_api_key", result.stderr)
 
         result = self.run_script(
             ["bash", str(PREFLIGHT)],

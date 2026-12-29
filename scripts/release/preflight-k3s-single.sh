@@ -137,6 +137,15 @@ render_and_check() {
     control-plane)
       if grep -Fq 'TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"' "${file}"; then pass "控制面测试身份头关闭"; else bad "控制面缺少 TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false"; fi
       if grep -Fq "DATA_PLANE_URL: \"${DATA_PLANE_URL}\"" "${file}"; then pass "控制面 DATA_PLANE_URL 指向 HTTPS 区域入口"; else bad "控制面 DATA_PLANE_URL 未按预期配置"; fi
+      if grep -Fq 'TCGP_SECURITY_INTERNAL_MTLS_ENABLED: "true"' "${file}" \
+        && grep -Fq 'TCGP_SECURITY_INTERNAL_MTLS_PORT: "8443"' "${file}" \
+        && grep -Fq 'TCGP_SECURITY_INTERNAL_MTLS_CA_FILE: "/etc/tcgp/internal-mtls/internal_mtls_ca"' "${file}" \
+        && grep -Fq 'secretName: tcgp-control-plane-internal-mtls' "${file}" \
+        && grep -Fq 'containerPort: 8443' "${file}"; then
+        pass "控制面内部 mTLS 装配（8443 + tcgp-control-plane-internal-mtls Secret 挂载）"
+      else
+        bad "控制面缺少内部 mTLS 装配（8443 端口/Secret/环境变量）"
+      fi
       ;;
     data-plane)
       if grep -Fq 'INGEST_SYSLOG_TLS_ADDR: ":6514"' "${file}"; then pass "数据面启用 Syslog TLS 6514"; else bad "数据面缺少 INGEST_SYSLOG_TLS_ADDR=:6514"; fi
@@ -148,6 +157,15 @@ render_and_check() {
       if grep -Fq 'secretName: tcgp-region-data-tls' "${file}" && grep -Fq 'secretName: tcgp-region-syslog-tls' "${file}"; then pass "数据面 TLS/规则 Secret 引用齐全"; else bad "数据面缺少 TLS Secret 引用"; fi
       if grep -Fq "cidr: ${DEVICE_CIDR}" "${file}"; then pass "数据面 NetworkPolicy 限定设备 CIDR"; else bad "数据面 NetworkPolicy 未限定 DEVICE_CIDR"; fi
       if grep -A1 'name: DEMO_MODE' "${file}" | grep -Fq '"false"'; then pass "数据面 DEMO_MODE=false"; else bad "数据面 DEMO_MODE 未关闭"; fi
+      if grep -Fq 'CONTROL_PLANE_TLS_CA_FILE: "/etc/tcgp/internal-mtls/internal_mtls_ca"' "${file}" \
+        && grep -Fq 'CONTROL_PLANE_API_KEY_FILE: "/etc/tcgp/internal-mtls/control_plane_api_key"' "${file}" \
+        && grep -Fq 'secretName: tcgp-data-plane-internal-mtls' "${file}" \
+        && grep -Fq 'AUTONOMY_CONTROL_PLANE_URL: "https://tcgp-control-plane:8443"' "${file}" \
+        && grep -Fq 'AUDIT_ARCHIVE_CONTROL_PLANE_URL: "https://tcgp-control-plane:8443"' "${file}"; then
+        pass "数据面内部 mTLS/API Key 装配（证书/API Key 挂载 + 内部控制面 URL）"
+      else
+        bad "数据面缺少内部 mTLS/API Key 装配"
+      fi
       ;;
     frontend)
       if grep -Fq "host: \"${TCGP_DOMAIN}\"" "${file}"; then pass "前端 Ingress host 配置"; else bad "前端 Ingress host 未配置"; fi
@@ -254,6 +272,10 @@ check_secret_keys tcgp-db-backup \
   BACKUP_PGUSER BACKUP_PGPASSWORD
 check_secret_keys tcgp-region-syslog-tls \
   syslog.crt syslog.key
+check_secret_keys tcgp-control-plane-internal-mtls \
+  internal_mtls_ca internal_control_plane_cert internal_control_plane_key
+check_secret_keys tcgp-data-plane-internal-mtls \
+  internal_mtls_ca internal_data_plane_cert internal_data_plane_key control_plane_api_key
 
 data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
   -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"

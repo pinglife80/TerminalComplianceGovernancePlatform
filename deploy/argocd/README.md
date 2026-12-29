@@ -5,7 +5,7 @@ GitOps 应用清单目录。生产开启漂移检测但关闭自动 prune，删�
 ## 清单
 
 - `application-center.yaml`：中心 Application，多源 Helm 渲染 `tcgp-control-plane` 与 `tcgp-frontend` 两个 release。
-- `application-region-template.yaml`：区域 Application 模板，复制后替换 `__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`。
+- `application-region-template.yaml`：区域 Application 模板，复制后替换 `__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`、`__FLYWAY_DIGEST__` 与 `__INTERNAL_CONTROL_PLANE_URL__`（中心内部 mTLS 入口，例如 `https://control-plane-mtls.internal:8443`）。
 - `rollout-canary-template.yaml`：可选 Argo Rollouts 金丝雀 + Prometheus 指标越界自动中止/回滚模板（G2-29），仅作为 M6-09/M6-06 目标环境演练输入；需替换全部 `__PLACEHOLDER__` 且固定不可变 `__IMAGE_DIGEST__`，不替代现有 prod 审批与 digest 门禁。静态结构由 `python3 -m unittest scripts/release/test_argocd.py` 校验。
 
 ## 约定
@@ -19,6 +19,8 @@ GitOps 应用清单目录。生产开启漂移检测但关闭自动 prune，删�
   - `tcgp-control-plane-db-migrations`
   - `tcgp-data-plane-secrets`
   - `tcgp-region-db-migrations`
+  - `tcgp-control-plane-internal-mtls`（控制面内部 mTLS：`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`；仅中心集群）
+  - `tcgp-data-plane-internal-mtls`（数据面内部 mTLS/API Key：`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`；仅区域集群）
 - 迁移 Job 以 Helm/Argo CD PreSync hook 运行，失败会阻断本次同步。
 - 域名与证书占位（`tcgp.example.com`、`staging.tcgp.example.com`）按 [runbook](../../docs/runbook.md) §3.1 替换。
 - Argo CD 需要预先创建 `tcgp` Project（`AppProject`）并授权目标集群与命名空间；本目录不包含高权限集群凭证。

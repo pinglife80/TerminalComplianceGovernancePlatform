@@ -1,4 +1,4 @@
-{{- if .Values.config }}
+{{- if or .Values.config .Values.internalMtls.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,5 +8,52 @@ metadata:
 data:
   {{- range $key, $value := .Values.config }}
   {{ $key }}: {{ $value | quote }}
+  {{- end }}
+  {{- if and .Values.internalMtls.enabled (eq .Values.role "control-plane") }}
+  {{- if not (hasKey .Values.config "TCGP_SECURITY_INTERNAL_MTLS_ENABLED") }}
+  TCGP_SECURITY_INTERNAL_MTLS_ENABLED: "true"
+  {{- end }}
+  {{- if not (hasKey .Values.config "TCGP_SECURITY_INTERNAL_MTLS_PORT") }}
+  TCGP_SECURITY_INTERNAL_MTLS_PORT: {{ .Values.internalMtls.port | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE") }}
+  TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE: {{ printf "%s/internal_control_plane_cert" .Values.internalMtls.mountPath | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "TCGP_SECURITY_INTERNAL_MTLS_KEY_FILE") }}
+  TCGP_SECURITY_INTERNAL_MTLS_KEY_FILE: {{ printf "%s/internal_control_plane_key" .Values.internalMtls.mountPath | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "TCGP_SECURITY_INTERNAL_MTLS_CA_FILE") }}
+  TCGP_SECURITY_INTERNAL_MTLS_CA_FILE: {{ printf "%s/internal_mtls_ca" .Values.internalMtls.mountPath | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if and .Values.internalMtls.enabled (eq .Values.role "data-plane") }}
+  {{- if not (hasKey .Values.config "CONTROL_PLANE_TLS_CA_FILE") }}
+  CONTROL_PLANE_TLS_CA_FILE: {{ printf "%s/internal_mtls_ca" .Values.internalMtls.mountPath | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "CONTROL_PLANE_TLS_CLIENT_CERT_FILE") }}
+  CONTROL_PLANE_TLS_CLIENT_CERT_FILE: {{ printf "%s/internal_data_plane_cert" .Values.internalMtls.mountPath | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "CONTROL_PLANE_TLS_CLIENT_KEY_FILE") }}
+  CONTROL_PLANE_TLS_CLIENT_KEY_FILE: {{ printf "%s/internal_data_plane_key" .Values.internalMtls.mountPath | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "CONTROL_PLANE_API_KEY_FILE") }}
+  CONTROL_PLANE_API_KEY_FILE: {{ printf "%s/control_plane_api_key" .Values.internalMtls.mountPath | quote }}
+  {{- end }}
+  {{- $url := .Values.internalMtls.controlPlaneURL }}
+  {{- if not (hasKey .Values.config "AUTONOMY_CONTROL_PLANE_URL") }}
+  AUTONOMY_CONTROL_PLANE_URL: {{ $url | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "RULE_SYNC_CONTROL_PLANE_URL") }}
+  RULE_SYNC_CONTROL_PLANE_URL: {{ $url | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "EMERGENCY_STOP_CONTROL_PLANE_URL") }}
+  EMERGENCY_STOP_CONTROL_PLANE_URL: {{ $url | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "NODE_REGISTRY_CONTROL_PLANE_URL") }}
+  NODE_REGISTRY_CONTROL_PLANE_URL: {{ $url | quote }}
+  {{- end }}
+  {{- if not (hasKey .Values.config "AUDIT_ARCHIVE_CONTROL_PLANE_URL") }}
+  AUDIT_ARCHIVE_CONTROL_PLANE_URL: {{ $url | quote }}
+  {{- end }}
   {{- end }}
 {{- end }}

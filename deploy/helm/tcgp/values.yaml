@@ -32,6 +32,20 @@ containerPort: ""
 # 额外 Service/容器端口，例如区域 Syslog TCP/UDP。
 extraPorts: []
 
+# 控制面内部 mTLS 与数据面机器身份 API Key（FR-GOV-03 / NFR-SEC-01；形态 E/A/B/C）。
+# 启用后控制面在 internalMtls.port 提供要求客户端证书的内部连接器（默认 8443），
+# 数据面内部调用必须同时携带 X-Api-Key 与 mTLS 客户端证书；证书与 API Key 仅从 Secret 文件挂载注入。
+internalMtls:
+  enabled: false
+  port: 8443
+  # 控制面 Secret 键：internal_mtls_ca、internal_control_plane_cert、internal_control_plane_key；
+  # 数据面 Secret 键：internal_mtls_ca、internal_data_plane_cert、internal_data_plane_key、control_plane_api_key。
+  existingSecret: ""
+  mountPath: /etc/tcgp/internal-mtls
+  # 仅数据面：内部调用控制面的 mTLS 基地址（https://<host>:<port>）。
+  # 单集群 E/staging 使用同命名空间 Service；A/B/C 跨集群必须显式覆盖为可达 mTLS 入口。
+  controlPlaneURL: ""
+
 # 非敏感配置写入 ConfigMap 并以 envFrom 注入；禁止把密钥/连接串放入 values。
 config: {}
 # 兼容旧用法；仅放非敏感环境变量，密钥请使用 existingSecret。
