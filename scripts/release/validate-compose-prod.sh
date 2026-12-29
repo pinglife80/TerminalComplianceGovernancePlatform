@@ -78,18 +78,24 @@ else
   bad "规则目录不存在或没有 *.json：${RULES_DIR}"
 fi
 
-for secret in postgres_admin_password db_migrate_password db_app_password oidc_client_secret tls_cert tls_key syslog_tls_cert syslog_tls_key vault_token; do
+for secret in postgres_admin_password db_migrate_password db_app_password oidc_client_secret tls_cert tls_key syslog_tls_cert syslog_tls_key vault_token internal_mtls_ca internal_control_plane_cert internal_control_plane_key internal_data_plane_cert internal_data_plane_key control_plane_api_key; do
   if [ ! -f "${SECRETS_DIR}/${secret}" ]; then
     bad "缺少 secret 文件：${SECRETS_DIR}/${secret}"
   fi
 done
 
-for secret in postgres_admin_password db_migrate_password db_app_password tls_cert tls_key syslog_tls_cert syslog_tls_key vault_token; do
+for secret in postgres_admin_password db_migrate_password db_app_password tls_cert tls_key syslog_tls_cert syslog_tls_key vault_token internal_mtls_ca internal_control_plane_cert internal_control_plane_key internal_data_plane_cert internal_data_plane_key control_plane_api_key; do
   path="${SECRETS_DIR}/${secret}"
   if [ -f "${path}" ] && [ ! -s "${path}" ]; then
     bad "secret 文件为空：${path}"
   fi
 done
+
+if [ -f "${SECRETS_DIR}/control_plane_api_key" ] && [ -s "${SECRETS_DIR}/control_plane_api_key" ]; then
+  if ! grep -Eq '^tcgp_ak_[A-Za-z0-9_-]+$' "${SECRETS_DIR}/control_plane_api_key"; then
+    bad "control_plane_api_key 格式非法（应为 tcgp_ak_ 前缀的机器身份 API Key）"
+  fi
+fi
 
 for secret in postgres_admin_password db_migrate_password db_app_password; do
   path="${SECRETS_DIR}/${secret}"
@@ -108,26 +114,34 @@ if [ -f "${SECRETS_DIR}/db_migrate_password" ] && [ -f "${SECRETS_DIR}/db_app_pa
   bad "db_migrate_password 与 db_app_password 不得相同"
 fi
 
-for cert in tls_cert syslog_tls_cert; do
+for cert in tls_cert syslog_tls_cert internal_mtls_ca internal_control_plane_cert internal_data_plane_cert; do
   path="${SECRETS_DIR}/${cert}"
   if [ -f "${path}" ] && ! grep -q 'BEGIN CERTIFICATE' "${path}"; then
     bad "证书文件格式不合法（缺少 BEGIN CERTIFICATE）：${path}"
   fi
 done
-for key in tls_key syslog_tls_key; do
+for key in tls_key syslog_tls_key internal_control_plane_key internal_data_plane_key; do
   path="${SECRETS_DIR}/${key}"
   if [ -f "${path}" ] && ! grep -q 'PRIVATE KEY' "${path}"; then
     bad "私钥文件格式不合法（缺少 PRIVATE KEY）：${path}"
   fi
 done
 if command -v openssl >/dev/null 2>&1; then
-  for cert in tls_cert syslog_tls_cert; do
+  for cert in tls_cert syslog_tls_cert internal_mtls_ca internal_control_plane_cert internal_data_plane_cert; do
     path="${SECRETS_DIR}/${cert}"
     if [ -s "${path}" ] && ! openssl x509 -in "${path}" -noout -checkend 0 >/dev/null 2>&1; then
       bad "证书无法解析、已过期或无有效期限：${path}"
     fi
   done
-  for pair in "tls_cert tls_key" "syslog_tls_cert syslog_tls_key"; do
+  for issued in internal_control_plane_cert internal_data_plane_cert; do
+    path="${SECRETS_DIR}/${issued}"
+    if [ -s "${path}" ] && [ -s "${SECRETS_DIR}/internal_mtls_ca" ]; then
+      if ! openssl verify -CAfile "${SECRETS_DIR}/internal_mtls_ca" "${path}" >/dev/null 2>&1; then
+        bad "内部 mTLS 证书未由 internal_mtls_ca 签发：${path}"
+      fi
+    fi
+  done
+  for pair in "tls_cert tls_key" "syslog_tls_cert syslog_tls_key" "internal_control_plane_cert internal_control_plane_key" "internal_data_plane_cert internal_data_plane_key"; do
     set -- ${pair}
     cert_path="${SECRETS_DIR}/$1"
     key_path="${SECRETS_DIR}/$2"
@@ -148,6 +162,14 @@ if [ -f "${CONTROL_ENV_FILE}" ]; then
     '^AUDIT_STORE=memory$' \
     'REPLACE_' \
     'tcgp_dev_only'
+  if ! grep -Eq '^TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true$' "${CONTROL_ENV_FILE}"; then
+    bad "control-plane.env 必须启用 TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true（数据面内部调用需 mTLS）"
+  fi
+  for needed in TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE TCGP_SECURITY_INTERNAL_MTLS_KEY_FILE TCGP_SECURITY_INTERNAL_MTLS_CA_FILE; do
+    if ! grep -Eq "^${needed}=." "${CONTROL_ENV_FILE}"; then
+      bad "control-plane.env 缺少必要内部 mTLS 配置：${needed}"
+    fi
+  done
   if grep -Eq '^AUTH_OIDC_ENABLED=true$' "${CONTROL_ENV_FILE}"; then
     if [ ! -s "${SECRETS_DIR}/oidc_client_secret" ]; then
       bad "AUTH_OIDC_ENABLED=true 但 oidc_client_secret 为空"
@@ -192,11 +214,16 @@ if [ -f "${DATA_ENV_FILE}" ]; then
     bad "data-plane.env 必须启用 INGEST_SYSLOG_TLS_ADDR（仅 TLS 采集）"
   fi
   for needed in REGION_ID DETECTION_TENANT_ID POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER \
-    L3_KMS_PROVIDER L3_KMS_KEY_ID L3_HMAC_TENANT_KEY_ID L3_VAULT_ADDR L3_VAULT_TOKEN_FILE; do
+    L3_KMS_PROVIDER L3_KMS_KEY_ID L3_HMAC_TENANT_KEY_ID L3_VAULT_ADDR L3_VAULT_TOKEN_FILE \
+    CONTROL_PLANE_TLS_CA_FILE CONTROL_PLANE_TLS_CLIENT_CERT_FILE CONTROL_PLANE_TLS_CLIENT_KEY_FILE \
+    CONTROL_PLANE_API_KEY_FILE; do
     if ! grep -Eq "^${needed}=." "${DATA_ENV_FILE}"; then
       bad "data-plane.env 缺少必要配置：${needed}"
     fi
   done
+  if grep -Eq '^(AUTONOMY_CONTROL_PLANE_URL|AUDIT_ARCHIVE_CONTROL_PLANE_URL|RULE_SYNC_CONTROL_PLANE_URL|EMERGENCY_STOP_CONTROL_PLANE_URL)=http://' "${DATA_ENV_FILE}"; then
+    bad "data-plane.env 控制面内部调用必须使用 https://（mTLS），禁止明文 http://"
+  fi
 fi
 
 if [ "${fail}" -ne 0 ]; then

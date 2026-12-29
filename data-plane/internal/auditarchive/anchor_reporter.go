@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tcgp/data-plane/internal/controlplaneclient"
 	"github.com/tcgp/data-plane/internal/observability"
 )
 
@@ -19,6 +20,7 @@ type HTTPAnchorReporter struct {
 	BaseURL  string
 	TenantID string
 	RegionID string
+	APIKey   string
 	Client   *http.Client
 	Now      func() time.Time
 }
@@ -80,6 +82,7 @@ func (r *HTTPAnchorReporter) ReportAnchor(ctx context.Context, anchor Anchor) er
 	request.Header.Set("X-User-Id", "data-plane-audit-archive")
 	request.Header.Set("X-Roles", "ADMIN")
 	request.Header.Set("X-Request-Id", "audit-anchor-report")
+	controlplaneclient.ApplyAPIKey(request, r.APIKey)
 	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 	request.Header.Set("Idempotency-Key", fmt.Sprintf(
 		"audit-anchor-%s-%s-%d", r.RegionID, anchor.AnchorDate, anchor.ChainLength))

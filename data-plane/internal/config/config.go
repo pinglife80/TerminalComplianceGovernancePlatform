@@ -30,6 +30,17 @@ type Config struct {
 	DeviceLifecycle DeviceLifecycle
 	Inspection      Inspection
 	Behavior        Behavior
+	ControlPlane    ControlPlane
+}
+
+// ControlPlane 配置数据面访问控制面的机器身份（FR-GOV-03、NFR-SEC-01）：
+// 生产 profile 关闭测试身份请求头时使用 X-Api-Key + mTLS 客户端证书。
+type ControlPlane struct {
+	APIKey         string
+	APIKeyFile     string
+	CAFile         string
+	ClientCertFile string
+	ClientKeyFile  string
 }
 
 // Behavior 配置行为基线脱敏监控（FR-AI-03/04）：URL 为空时关闭；异常默认只告警不阻断。
@@ -820,6 +831,13 @@ func Load() Config {
 			BatchSize:     intEnv("BEHAVIOR_BATCH_SIZE", 20),
 			FlushInterval: durationEnv("BEHAVIOR_FLUSH_INTERVAL", 30*time.Second),
 			MaxBuffered:   intEnv("BEHAVIOR_MAX_BUFFERED_EVENTS", 500),
+		},
+		ControlPlane: ControlPlane{
+			APIKey:         os.Getenv("CONTROL_PLANE_API_KEY"),
+			APIKeyFile:     env("CONTROL_PLANE_API_KEY_FILE", ""),
+			CAFile:         env("CONTROL_PLANE_TLS_CA_FILE", ""),
+			ClientCertFile: env("CONTROL_PLANE_TLS_CLIENT_CERT_FILE", ""),
+			ClientKeyFile:  env("CONTROL_PLANE_TLS_CLIENT_KEY_FILE", ""),
 		},
 	}
 }

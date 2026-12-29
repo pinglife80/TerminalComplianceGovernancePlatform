@@ -28,6 +28,7 @@ import (
 	"github.com/tcgp/data-plane/internal/autonomy"
 	"github.com/tcgp/data-plane/internal/behavior"
 	"github.com/tcgp/data-plane/internal/config"
+	"github.com/tcgp/data-plane/internal/controlplaneclient"
 	"github.com/tcgp/data-plane/internal/datasource"
 	"github.com/tcgp/data-plane/internal/detection"
 	"github.com/tcgp/data-plane/internal/emergency"
@@ -71,6 +72,24 @@ func main() {
 		}
 	}
 	cfg := config.Load()
+	controlPlaneAuth := controlplaneclient.Config{
+		APIKey:         cfg.ControlPlane.APIKey,
+		APIKeyFile:     cfg.ControlPlane.APIKeyFile,
+		CAFile:         cfg.ControlPlane.CAFile,
+		ClientCertFile: cfg.ControlPlane.ClientCertFile,
+		ClientKeyFile:  cfg.ControlPlane.ClientKeyFile,
+	}
+	controlPlaneAPIKey, err := controlplaneclient.LoadAPIKey(controlPlaneAuth)
+	if err != nil {
+		log.Fatalf("configure control-plane api key: %v", err)
+	}
+	newControlPlaneHTTPClient := func(timeout time.Duration) *http.Client {
+		client, clientErr := controlplaneclient.HTTPClient(controlPlaneAuth, timeout)
+		if clientErr != nil {
+			log.Fatalf("configure control-plane mTLS client: %v", clientErr)
+		}
+		return client
+	}
 	maskPolicy, err := buildMaskPolicy(cfg)
 	if err != nil {
 		log.Fatalf("configure L3 mask policy: %v", err)
@@ -494,8 +513,11 @@ func main() {
 		}
 		var anchorReporter auditarchive.AnchorReporter
 		if strings.TrimSpace(cfg.AuditArchive.ControlPlaneURL) != "" {
-			anchorReporter = auditarchive.NewHTTPAnchorReporter(
+			reporter := auditarchive.NewHTTPAnchorReporter(
 				cfg.AuditArchive.ControlPlaneURL, cfg.Detection.TenantID, cfg.RegionID)
+			reporter.Client = newControlPlaneHTTPClient(3 * time.Second)
+			reporter.APIKey = controlPlaneAPIKey
+			anchorReporter = reporter
 		}
 		archiveService, err := auditarchive.NewService(auditarchive.Config{
 			TenantID:              cfg.Detection.TenantID,
@@ -601,6 +623,8 @@ func main() {
 	if cfg.EmergencyStop.Enabled {
 		stopSyncClient := emergency.NewHTTPClient(
 			cfg.EmergencyStop.ControlPlaneURL, cfg.Detection.TenantID, cfg.RegionID, 3*time.Second)
+		stopSyncClient.Client = newControlPlaneHTTPClient(3 * time.Second)
+		stopSyncClient.APIKey = controlPlaneAPIKey
 		stopSyncer, syncErr := emergency.NewSyncer(emergency.SyncOptions{
 			Client:   stopSyncClient,
 			Guard:    emergencyGuard,
@@ -770,10 +794,13 @@ func main() {
 		if actualPath == "" {
 			actualPath = filepath.Join(cfg.Autonomy.SnapshotDir, "actual.json")
 		}
+		desiredSource := autonomy.NewControlPlaneDesiredSource(cfg.Autonomy.ControlPlaneURL, cfg.Detection.TenantID, cfg.RegionID)
+		desiredSource.Client = newControlPlaneHTTPClient(3 * time.Second)
+		desiredSource.APIKey = controlPlaneAPIKey
 		reconciler, err := autonomy.NewReconciler(autonomy.Config{
 			TenantID: cfg.Detection.TenantID,
 			RegionID: cfg.RegionID,
-			Desired:  autonomy.NewControlPlaneDesiredSource(cfg.Autonomy.ControlPlaneURL, cfg.Detection.TenantID, cfg.RegionID),
+			Desired:  desiredSource,
 			Actual:   autonomy.NewFileActualSource(actualPath),
 			Cache:    autonomy.FileSnapshotStore{Dir: cfg.Autonomy.SnapshotDir},
 			State:    autonomy.FileStateStore{Dir: cfg.Autonomy.SnapshotDir},
@@ -828,6 +855,8 @@ func main() {
 		if err != nil {
 			log.Fatalf("configure rule sync client: %v", err)
 		}
+		ruleSyncClient.HTTP = newControlPlaneHTTPClient(5 * time.Second)
+		ruleSyncClient.APIKey = controlPlaneAPIKey
 		var ruleSyncAlerts rulesync.AlertSink
 		if alertRuntime != nil {
 			ruleSyncAlerts = &ruleSyncAlertSink{

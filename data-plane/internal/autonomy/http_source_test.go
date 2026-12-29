@@ -52,6 +52,26 @@ func TestControlPlaneDesiredSourceFetch(t *testing.T) {
 	}
 }
 
+// FR-GOV-03/NFR-SEC-01：期望状态拉取携带机器身份 X-Api-Key，兼容生产关闭测试身份头。
+func TestControlPlaneDesiredSourceSendsAPIKey(t *testing.T) {
+	var gotKey string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-Api-Key")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tenantId":"tenant-a","regionId":"region-east","releases":[]}`))
+	}))
+	defer server.Close()
+
+	source := NewControlPlaneDesiredSource(server.URL, "tenant-a", "region-east")
+	source.APIKey = "tcgp_ak_autonomy"
+	if _, err := source.Fetch(context.Background()); err != nil {
+		t.Fatalf("拉取期望状态失败: %v", err)
+	}
+	if gotKey != "tcgp_ak_autonomy" {
+		t.Fatalf("未携带 X-Api-Key: %q", gotKey)
+	}
+}
+
 // M3-02/NFR-AVL-02：中心不可达或返回非 2xx 时返回错误，由对账器保持缓存并累计失败。
 func TestControlPlaneDesiredSourceErrors(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

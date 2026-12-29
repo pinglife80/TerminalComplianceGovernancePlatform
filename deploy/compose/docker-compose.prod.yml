@@ -165,6 +165,9 @@ services:
       - db_app_password
       - oidc_client_secret
       - break_glass_credential
+      - internal_mtls_ca
+      - internal_control_plane_cert
+      - internal_control_plane_key
     volumes:
       - ./prod/control-plane-entrypoint.sh:/scripts/entrypoint.sh:ro
     entrypoint: ["/bin/sh", "/scripts/entrypoint.sh"]
@@ -208,6 +211,10 @@ services:
       - syslog_tls_cert
       - syslog_tls_key
       - vault_token
+      - internal_mtls_ca
+      - internal_data_plane_cert
+      - internal_data_plane_key
+      - control_plane_api_key
     volumes:
       - ${TCGP_RULES_DIR:?TCGP_RULES_DIR 必须指向已批准的规则目录}:/etc/tcgp/rules:ro
     ports:
@@ -300,3 +307,15 @@ secrets:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/tls_cert"
   tls_key:
     file: "${TCGP_SECRETS_DIR:-./prod/secrets}/tls_key"
+  internal_mtls_ca:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_mtls_ca"
+  internal_control_plane_cert:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_control_plane_cert"
+  internal_control_plane_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_control_plane_key"
+  internal_data_plane_cert:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_data_plane_cert"
+  internal_data_plane_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_data_plane_key"
+  control_plane_api_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/control_plane_api_key"

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tcgp/data-plane/internal/controlplaneclient"
 )
 
 const maxDesiredResponseBytes = 2 << 20
@@ -24,6 +26,7 @@ type ControlPlaneDesiredSource struct {
 	BaseURL  string
 	TenantID string
 	RegionID string
+	APIKey   string
 	Client   *http.Client
 	Now      func() time.Time
 }
@@ -71,6 +74,7 @@ func (s *ControlPlaneDesiredSource) Fetch(ctx context.Context) (Snapshot, error)
 	request.Header.Set("X-User-Id", "data-plane-autonomy")
 	request.Header.Set("X-Roles", "ADMIN")
 	request.Header.Set("X-Request-Id", "autonomy-reconcile")
+	controlplaneclient.ApplyAPIKey(request, s.APIKey)
 	response, err := client.Do(request)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("autonomy: fetch desired-state: %w", err)

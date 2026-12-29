@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tcgp/data-plane/internal/controlplaneclient"
 	"github.com/tcgp/data-plane/internal/observability"
 )
 
@@ -204,6 +205,7 @@ type HTTPClient struct {
 	BaseURL  string
 	TenantID string
 	RegionID string
+	APIKey   string
 	Client   *http.Client
 	Now      func() time.Time
 }
@@ -244,6 +246,7 @@ func (c *HTTPClient) Fetch(ctx context.Context) (Snapshot, error) {
 	request.Header.Set("X-User-Id", "data-plane-emergency-stop")
 	request.Header.Set("X-Roles", "ADMIN")
 	request.Header.Set("X-Request-Id", "emergency-stop-sync")
+	controlplaneclient.ApplyAPIKey(request, c.APIKey)
 	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 	client := c.Client
 	if client == nil {
