@@ -233,7 +233,7 @@ else
 fi
 
 echo "NOTE: 数据面已支持 Vault Transit 适配器（M2-02）；请确认环境 values 已设置 L3_KMS_PROVIDER=vault、L3_KMS_KEY_ID 与 L3_VAULT_ADDR，并完成目标环境 Vault 连接/轮换/故障现场验证（M4-08）。" >&2
-echo "NOTE: 本脚本不检查数据库/Kafka 连通性、迁移幂等、Ingress TLS 实际签发或发布演练，须按 runbook §3.2/§3.4 在目标环境单独取证。"
+echo "NOTE: 本脚本不检查数据库/Kafka 连通性、迁移幂等、Ingress TLS 实际签发或发布演练，须按 runbook §4.3/§7.2.2 在目标环境单独取证。"
 
 if [[ "${fail}" -ne 0 ]]; then
   echo "preflight-production: FAIL（目标集群前置检查存在缺口）" >&2

@@ -170,8 +170,8 @@ class ObservabilityConfigTest(unittest.TestCase):
     def test_runbook_covers_alert_grading_silence_and_contacts(self) -> None:
         runbook = (ROOT / "docs/runbook.md").read_text(encoding="utf-8")
         for expected in (
-            "### 5.1 SLO 告警处置与静默",
-            "### 6.1 值班表",
+            "#### 8.1.1 SLO 告警处置与静默",
+            "#### 8.1.3 值班表与响应时限",
             "静默流程",
             "维护窗口",
             "告警分级",

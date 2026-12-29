@@ -99,7 +99,7 @@ if [[ "${APPLY}" == "1" ]]; then
   for file in "${OUT_DIR}/center-control-plane.yaml" "${OUT_DIR}/region-east.yaml" "${OUT_DIR}/region-north.yaml" "${OUT_DIR}/region-south.yaml" "${OUT_DIR}/center-frontend.yaml"; do
     "${KUBECTL[@]}" apply -f "${file}" >/dev/null
   done
-  echo "APPLIED M3 本地多区域开发拓扑：center + east/north/south（rollback 见 runbook §3.2.1）"
+  echo "APPLIED M3 本地多区域开发拓扑：center + east/north/south（rollback 见 runbook §4.4.1）"
 else
   echo "RENDERED M3 本地多区域开发拓扑到 ${OUT_DIR}"
 fi
