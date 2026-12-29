@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V3.4 |
+| 版本 | V3.5 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -26,6 +26,7 @@
 | V3.2 | 2026-12-28 | 同步控制面迁移数 25/38 与规则发布审批分离校验（`submittedBy`/422 `SELF_APPROVAL_FORBIDDEN`）说明 | 开发者 | 运维手册 |
 | V3.3 | 2026-12-28 | 同步控制面迁移数 26/38 与规则发布独立审批记录（`rule_release_approval`、`GET /api/v1/rules:releases/{releaseId}/approvals`、可选 comment） | 开发者 | 运维手册 |
 | V3.4 | 2026-12-28 | 同步控制面迁移数 27/38 与幂等跨副本并发互斥（V27 `api_idempotency_claim`、5s 轮询重放/409/504 口径） | 开发者 | 运维手册 |
+| V3.5 | 2026-12-29 | 形态 D 生产 Compose 补充控制面内部 mTLS（8443）与数据面 `X-Api-Key` + mTLS 内部调用配置、Secret 清单与自治对账 401/OFFLINE 排查说明（FR-GOV-03/NFR-SEC-01） | 开发者 | 部署运维 |
 
 > 本手册是终端合规治理平台（TCGP）的正式运维管理手册与 Runbook 总入口。生产变更必须先评估影响、在 staging 验证、记录变更单并按受控入口发布；最终用户与管理员操作指引见 [docs/user-manual.md](user-manual.md)，开发态功能边界与历史验证证据见 [docs/dev-verification-records.md](dev-verification-records.md)，目标生产环境现场验收边界归 M6（[docs/milestone-6-issues.md](milestone-6-issues.md)）。
 
@@ -589,8 +590,9 @@ docker compose -p tcgp-mainline-e2e \
 - 单台 Linux 主机，Docker Engine + Compose v2；固定 IP/内部 DNS、NTP、宿主机防火墙默认拒绝（仅放行 HTTPS/HTTP 与设备 Syslog TLS 端口）和独立备份存储；建议按目标负载实测确定资源，不以本地 8C/30G 基线作为生产容量承诺。
 - 从 `deploy/compose/prod/compose.env.example` 复制 `compose.env`，从 `control-plane.env.example`、`data-plane.env.example` 复制对应环境文件，权限均 `chmod 600`；替换全部 `REPLACE_*`，镜像使用 `release-digests.txt` 中的不可变 digest。
 
-  - 形态 D 生产/联调必须在 `data-plane.env` 启用门户依赖的数据面功能开关，否则名单、自治对账、数据源与审计归档接口返回 404：`LISTS_ENABLED=true`（`LISTS_REGION_KEY_ID` 指向 Vault KMS key）、`AUTONOMY_ENABLED=true`（`AUTONOMY_CONTROL_PLANE_URL=http://control-plane:8080`、`AUTONOMY_SNAPSHOT_DIR`/`AUTONOMY_ACTUAL_SNAPSHOT_PATH`）、`DATASOURCE_ENABLED=true`、`AUDIT_ARCHIVE_ENABLED=true`（`AUDIT_ARCHIVE_STORE=file`、`AUDIT_ARCHIVE_WORM_DIR`、`AUDIT_ARCHIVE_STATE_DIR`、`AUDIT_ARCHIVE_CONTROL_PLANE_URL`）。数据面运行在 distroless nonroot（UID 65532），持久化目录需挂载为 UID 65532 可写；受限单机测试可使用 `/tmp/tcgp/...`。启用后重建 data-plane 并验证 `/api/v1/lists`、`/api/v1/regions/{regionId}/autonomy/status`、`/api/v1/datasources`、`/api/v1/audit:archives` 经 BFF 返回 200。
-- 按 [deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md) 在 `TCGP_SECRETS_DIR` 准备 `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`（未启用 OIDC 可为空文件）、`tls_cert`/`tls_key`、`syslog_tls_cert`/`syslog_tls_key`、`vault_token`；目录权限应为 `0700`，secret 文件设为 `0644`（Docker Compose 文件 secret 按宿主机文件权限挂载，控制面 UID 10001、网关 UID 101、数据面 nonroot 均为非 root 容器，`0600` 会导致读取 `/run/secrets/*` 时 `Permission denied`；`0700` 目录限制本机其他用户遍历），禁止提交仓库。
+  - 形态 D 生产/联调必须在 `data-plane.env` 启用门户依赖的数据面功能开关，否则名单、自治对账、数据源与审计归档接口返回 404：`LISTS_ENABLED=true`（`LISTS_REGION_KEY_ID` 指向 Vault KMS key）、`AUTONOMY_ENABLED=true`（`AUTONOMY_CONTROL_PLANE_URL=https://control-plane:8443`、`AUTONOMY_SNAPSHOT_DIR`/`AUTONOMY_ACTUAL_SNAPSHOT_PATH`）、`DATASOURCE_ENABLED=true`、`AUDIT_ARCHIVE_ENABLED=true`（`AUDIT_ARCHIVE_STORE=file`、`AUDIT_ARCHIVE_WORM_DIR`、`AUDIT_ARCHIVE_STATE_DIR`、`AUDIT_ARCHIVE_CONTROL_PLANE_URL=https://control-plane:8443`）。数据面运行在 distroless nonroot（UID 65532），持久化目录需挂载为 UID 65532 可写；受限单机测试可使用 `/tmp/tcgp/...`。启用后重建 data-plane 并验证 `/api/v1/lists`、`/api/v1/regions/{regionId}/autonomy/status`、`/api/v1/datasources`、`/api/v1/audit:archives` 经 BFF 返回 200。
+  - 控制面内部 mTLS（FR-GOV-03/NFR-SEC-01）：`control-plane.env` 设置 `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`、`TCGP_SECURITY_INTERNAL_MTLS_PORT=8443` 及 `/run/secrets/internal_control_plane_cert`、`internal_control_plane_key`、`internal_mtls_ca` 路径；`data-plane.env` 设置 `CONTROL_PLANE_TLS_CA_FILE=/run/secrets/internal_mtls_ca`、`CONTROL_PLANE_TLS_CLIENT_CERT_FILE=/run/secrets/internal_data_plane_cert`、`CONTROL_PLANE_TLS_CLIENT_KEY_FILE=/run/secrets/internal_data_plane_key`、`CONTROL_PLANE_API_KEY_FILE=/run/secrets/control_plane_api_key`，并将自治对账/规则同步/急停同步/审计锚定上报的控制面地址指向 `https://control-plane:8443`。生产 profile 关闭测试身份请求头后，数据面内部调用必须同时具备 `X-Api-Key`（按租户/区域绑定的机器身份）与 mTLS 客户端证书；否则控制面返回 401，自治对账会进入 `OFFLINE`（门户显示“中心不可达：区域处于离线自治状态”），审计锚定重试也会 401。控制面 8443 与主端口 8080 均不映射宿主机端口；API Key 与证书轮换按 §7 与 `secrets.example/README.md` 执行。
+- 按 [deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md) 在 `TCGP_SECRETS_DIR` 准备 `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`（未启用 OIDC 可为空文件）、`tls_cert`/`tls_key`、`syslog_tls_cert`/`syslog_tls_key`、`vault_token`、`internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`；目录权限应为 `0700`，secret 文件设为 `0644`（Docker Compose 文件 secret 按宿主机文件权限挂载，控制面 UID 10001、网关 UID 101、数据面 nonroot 均为非 root 容器，`0600` 会导致读取 `/run/secrets/*` 时 `Permission denied`；`0700` 目录限制本机其他用户遍历），禁止提交仓库。
 - 按 [deploy/compose/prod/rules.example/README.md](../deploy/compose/prod/rules.example/README.md) 在 `TCGP_RULES_DIR` 放置已审批生产规则 `*.json`；禁止使用 staging/演示规则。
 
 **部署与验证**
@@ -617,7 +619,8 @@ docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/dock
 
 - 部署与迁移重复执行必须幂等；生产 profile 明确关闭 `demo`/`DEMO_MODE`/测试身份请求头（`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`），未启用真实 OIDC 时控制面业务接口按 fail-closed 401 返回，不能以测试桩替代。
 - 控制面配置了 `/api/v1/health` 健康检查（`start_period` 30s、间隔 15s）；`frontend` 通过 `depends_on.control-plane.condition=service_healthy` 等待控制面健康后再启动，避免前端 Nginx 在启动阶段解析到错误上游。
-- 数据库/Kafka/应用 8080/8081 端口不映射宿主机；仅网关 80/443 与设备 Syslog TLS 6514 端口暴露。HTTPS 终止在 Nginx 网关，HTTP 仅 301 跳转 HTTPS；禁止明文 Syslog 监听。当前运行时代码未接入 Redis，生产 Compose 默认不启动 Redis；后续启用时按 ADR-0007 增加持久化与备份。
+- 数据库/Kafka/应用 8080/8081 与内部 mTLS 8443 端口不映射宿主机；仅网关 80/443 与设备 Syslog TLS 6514 端口暴露。HTTPS 终止在 Nginx 网关，HTTP 仅 301 跳转 HTTPS；禁止明文 Syslog 监听。当前运行时代码未接入 Redis，生产 Compose 默认不启动 Redis；后续启用时按 ADR-0007 增加持久化与备份。
+- 自治对账排查：若门户 `/autonomy` 显示“中心不可达：区域处于离线自治状态”，先查数据面日志 `autonomy escalation ... 最后错误` 与 `audit archive error`；出现 `HTTP 401` 时核对 `control_plane_api_key`（`tcgp_ak_` 前缀、未吊销/未过期且绑定当前租户/区域）、`internal_mtls_ca`/客户端证书与 `https://control-plane:8443` 配置，以及控制面 `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`；修复后重启或在门户点击“立即对账”，确认状态回到 `ONLINE`/`OUT_OF_SYNC` 且连续失败清零。
 - 证书续期、私钥轮换与 Secret 更新按 `secrets.example/README.md` 与变更流程执行；升级时先替换 `compose.env` 中的 digest 并重新校验，再执行迁移与滚动重建；回滚按 §4 与 §5.3 执行。
 - 生产 D 的备份/恢复演练见 §5.3；未完成目标主机启动、TLS、备份恢复与容量证据前，不得宣称形态 D 生产验收通过。
 

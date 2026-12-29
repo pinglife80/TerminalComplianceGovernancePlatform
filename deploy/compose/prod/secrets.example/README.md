@@ -14,6 +14,10 @@
 | `tls_cert` / `tls_key` | 网关 HTTPS 证书与私钥 | 真实证书或内部 CA 签发；禁止提交私钥 |
 | `syslog_tls_cert` / `syslog_tls_key` | 数据面 Syslog TLS 服务端证书与私钥 | 设备信任的证书或内部 CA 签发；禁止明文 Syslog |
 | `vault_token` | Vault Transit KMS 短期令牌（通过 `L3_VAULT_TOKEN_FILE` 挂载读取） | 由企业 Vault/Secret 系统按最小权限签发并定期轮换；禁止写入 env 模板、仓库或日志 |
+| `internal_mtls_ca` | 控制面内部 mTLS 客户端 CA 证书 | 内部 CA 公钥证书（PEM）；用于签发控制面服务端与数据面客户端证书 |
+| `internal_control_plane_cert` / `internal_control_plane_key` | 控制面内部 mTLS 服务端证书与私钥 | 由 `internal_mtls_ca` 签发，SAN 至少包含 `control-plane`；禁止提交私钥 |
+| `internal_data_plane_cert` / `internal_data_plane_key` | 数据面调用控制面的 mTLS 客户端证书与私钥 | 由 `internal_mtls_ca` 签发，EKU 为 clientAuth；禁止提交私钥 |
+| `control_plane_api_key` | 数据面机器身份 API Key（`X-Api-Key`） | 由控制面按租户/区域签发并绑定角色 scope，`tcgp_ak_` 前缀；默认 180 天轮换，禁止提交仓库或日志 |
 
 ## 初始化示例（仅在受控主机执行）
 
@@ -48,6 +52,28 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -subj "/CN=syslog.tcgp.local" \
   -keyout /etc/tcgp/secrets/syslog_tls_key -out /etc/tcgp/secrets/syslog_tls_cert
+
+# 内部服务 mTLS（FR-GOV-03/NFR-SEC-01）：控制面独立端口要求客户端证书；
+# 以下为内部 CA + 服务端/客户端证书示例，正式环境使用企业 PKI/ACME 并按周期轮换。
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+  -subj "/CN=tcgp-internal-ca" \
+  -keyout /run/tcgp-internal-ca.key -out /etc/tcgp/secrets/internal_mtls_ca
+printf 'subjectAltName=DNS:control-plane\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' > /run/server.ext
+openssl req -newkey rsa:2048 -nodes -subj "/CN=control-plane" \
+  -keyout /etc/tcgp/secrets/internal_control_plane_key -out /run/server.csr
+openssl x509 -req -days 365 -in /run/server.csr \
+  -CA /etc/tcgp/secrets/internal_mtls_ca -CAkey /run/tcgp-internal-ca.key -CAcreateserial \
+  -extfile /run/server.ext -out /etc/tcgp/secrets/internal_control_plane_cert
+printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=clientAuth\n' > /run/client.ext
+openssl req -newkey rsa:2048 -nodes -subj "/CN=data-plane" \
+  -keyout /etc/tcgp/secrets/internal_data_plane_key -out /run/client.csr
+openssl x509 -req -days 365 -in /run/client.csr \
+  -CA /etc/tcgp/secrets/internal_mtls_ca -CAkey /run/tcgp-internal-ca.key -CAcreateserial \
+  -extfile /run/client.ext -out /etc/tcgp/secrets/internal_data_plane_cert
+rm -f /run/tcgp-internal-ca.key /run/server.ext /run/server.csr /run/client.ext /run/client.csr
+
+# 数据面机器身份 API Key：受控流程由控制面 POST /api/v1/auth/api-keys 创建后写入 Secret（不得经 Git/日志传输）
+# printf '%s\n' '<tcgp_ak_...>' > /etc/tcgp/secrets/control_plane_api_key
 
 # 目录 0700 限制本机其他用户遍历；文件 0644 供非 root 容器读取挂载的 secret
 chmod 644 /etc/tcgp/secrets/*

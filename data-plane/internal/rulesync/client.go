@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tcgp/data-plane/internal/controlplaneclient"
 	"github.com/tcgp/data-plane/internal/observability"
 )
 
@@ -121,6 +122,7 @@ type Client struct {
 	TenantID string
 	RegionID string
 	UserID   string
+	APIKey   string
 	HTTP     *http.Client
 }
 
@@ -152,6 +154,7 @@ func (c *Client) headers(ctx context.Context, request *http.Request) {
 	request.Header.Set("X-User-Id", c.UserID)
 	request.Header.Set("X-Roles", "ADMIN")
 	request.Header.Set("X-Request-Id", "rule-sync")
+	controlplaneclient.ApplyAPIKey(request, c.APIKey)
 	observability.InjectHTTP(request.Header, observability.TraceID(ctx))
 }
 

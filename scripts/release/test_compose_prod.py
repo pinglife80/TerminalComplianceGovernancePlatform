@@ -71,11 +71,23 @@ class ComposeProdTestBase(unittest.TestCase):
         (self.aux / "oidc_client_secret").write_text("", encoding="utf-8")
         (self.aux / "break_glass_credential").write_text("", encoding="utf-8")
         (self.aux / "vault_token").write_text(self.root_hmac, encoding="utf-8")
+        (self.aux / "control_plane_api_key").write_text("tcgp_ak_" + "b" * 40, encoding="utf-8")
         placeholder_cert = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
         placeholder_key = "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n"
-        for name in ("tls_cert", "syslog_tls_cert"):
+        for name in (
+            "tls_cert",
+            "syslog_tls_cert",
+            "internal_mtls_ca",
+            "internal_control_plane_cert",
+            "internal_data_plane_cert",
+        ):
             (self.aux / name).write_text(placeholder_cert, encoding="utf-8")
-        for name in ("tls_key", "syslog_tls_key"):
+        for name in (
+            "tls_key",
+            "syslog_tls_key",
+            "internal_control_plane_key",
+            "internal_data_plane_key",
+        ):
             (self.aux / name).write_text(placeholder_key, encoding="utf-8")
         if shutil.which("openssl"):
             for prefix, host in (("tls", "tcgp.local"), ("syslog_tls", "syslog.tcgp.local")):
@@ -102,6 +114,7 @@ class ComposeProdTestBase(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
+            self.write_internal_mtls_pki()
         (self.rules / "R-PROD-001.json").write_text('{"id":"R-PROD-001"}\n', encoding="utf-8")
         self.control_env = self.root / "control-plane.env"
         self.control_env.write_text(
@@ -117,6 +130,52 @@ class ComposeProdTestBase(unittest.TestCase):
         self.compose_env = self.root / "compose.env"
         self.env = fixture_env(self.compose_env, self.aux, self.rules, self.control_env, self.data_env)
         self.env["PATH"] = f"{self.root / 'bin'}:{os.environ.get('PATH', '')}"
+
+    def write_internal_mtls_pki(self) -> None:
+        def run(args: list[str]) -> None:
+            result = subprocess.run(
+                args, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        ca_key = self.root / "internal_ca.key"
+        run(
+            [
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                "-subj", "/CN=tcgp-internal-ca",
+                "-keyout", str(ca_key), "-out", str(self.aux / "internal_mtls_ca"),
+            ]
+        )
+        for name, cn, usage, ext in (
+            ("control_plane", "control-plane", "serverAuth", "subjectAltName=DNS:control-plane\n"),
+            ("data_plane", "data-plane", "clientAuth", ""),
+        ):
+            csr = self.root / f"{name}.csr"
+            key = self.aux / f"internal_{name}_key"
+            ext_file = self.root / f"{name}.ext"
+            ext_file.write_text(
+                ext
+                + "basicConstraints=CA:FALSE\n"
+                + "keyUsage=digitalSignature,keyEncipherment\n"
+                + f"extendedKeyUsage={usage}\n",
+                encoding="utf-8",
+            )
+            run(
+                [
+                    "openssl", "req", "-newkey", "rsa:2048", "-nodes",
+                    "-subj", f"/CN={cn}", "-keyout", str(key), "-out", str(csr),
+                ]
+            )
+            run(
+                [
+                    "openssl", "x509", "-req", "-days", "1", "-in", str(csr),
+                    "-CA", str(self.aux / "internal_mtls_ca"),
+                    "-CAkey", str(ca_key),
+                    "-CAcreateserial",
+                    "-extfile", str(ext_file),
+                    "-out", str(self.aux / f"internal_{name}_cert"),
+                ]
+            )
 
     def run_command(self, command: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         merged = os.environ.copy()
@@ -201,6 +260,10 @@ class ComposeProdConfigTest(ComposeProdTestBase):
         self.assertIn("tls_key", secret_sources(services["gateway"]))
         self.assertIn("syslog_tls_cert", secret_sources(services["data-plane"]))
         self.assertIn("db_app_password", secret_sources(services["control-plane"]))
+        self.assertIn("internal_mtls_ca", secret_sources(services["control-plane"]))
+        self.assertIn("internal_control_plane_cert", secret_sources(services["control-plane"]))
+        self.assertIn("internal_mtls_ca", secret_sources(services["data-plane"]))
+        self.assertIn("control_plane_api_key", secret_sources(services["data-plane"]))
 
         control_healthcheck = services["control-plane"].get("healthcheck")
         self.assertIsNotNone(control_healthcheck, "control-plane 必须配置健康检查")
@@ -244,6 +307,20 @@ class ComposeProdConfigTest(ComposeProdTestBase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true", result.stderr)
         self.control_env.write_text(original_control, encoding="utf-8")
+
+        # 数据面内部调用使用明文 http:// 必须被拒绝
+        original_data = self.data_env.read_text(encoding="utf-8")
+        self.data_env.write_text(
+            original_data.replace(
+                "AUTONOMY_CONTROL_PLANE_URL=https://control-plane:8443",
+                "AUTONOMY_CONTROL_PLANE_URL=http://control-plane:8080",
+            ),
+            encoding="utf-8",
+        )
+        result = self.run_command(["bash", str(VALIDATE_SCRIPT)], self.env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("禁止明文 http://", result.stderr)
+        self.data_env.write_text(original_data, encoding="utf-8")
 
     @unittest.skipUnless(shutil.which(DOCKER), "需要 Docker CLI 执行配置校验")
     def test_validate_script_rejects_missing_tls_secret(self) -> None:
