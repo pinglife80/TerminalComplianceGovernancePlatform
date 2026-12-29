@@ -3,9 +3,9 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DEP-001 |
-| 版本 | V1.4 |
+| 版本 | V1.5 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
 | 评审人 | 自审 + AI 复核（2026-12-29） |
@@ -23,6 +23,7 @@
 | V1.2 | 2026-12-28 | 新增 §2.8 形态 D/E 量级与资源配额建议（项目交付基线）；明确目标形态已由 ADR-0008/0010 固定，外部生产服务与客户现场参数作为现场移交项，不阻塞项目开发、验收与交付 | 开发者 | 部署资源规划 |
 | V1.3 | 2026-12-29 | 文档全量复审同步：状态口径更新为 M6 项目交付验收通过（2026-12-28）与现场移交边界；补充 D 形态内部 mTLS（8443）与 API Key Secret 清单；补充 E/A/B/C Helm 内部 mTLS/API Key 装配边界 | 开发者 | 部署资源规划 |
 | V1.4 | 2026-12-29 | Helm 形态 E/A/B/C 落地内部 mTLS/API Key 装配（#410）：更新 E/A/B/C 的 `internalMtls` values、专用 Secret 键名与跨集群 `controlPlaneURL` 说明 | 开发者 | 部署资源规划 |
+| V1.5 | 2026-12-29 | 同步文档体系重构（#415）：Runbook V4.0 章节引用更新为 §4.1/§4.2/§4.3/§6.5.1/§6.6.3；适用基线同步 playbook V2.4 | 开发者 | 部署资源规划 |
 
 > 口径说明：本文中的“支持 A/B/C”指同一套代码、契约与 Helm Chart `deploy/helm/tcgp` 可按三种真实部署形态部署，并给出了各形态的架构、前置要求、优劣、最小约束与推荐场景。**支持不等于已在目标环境验证**；当前仅本地单节点 K3s staging、本地 Compose 主链/恢复/2,000 终端基线有实测证据（M2-01 已在 `main@454b479` 复验 staging，M2-05 已在本地 k3d 完成备份-恢复演练）；M6 已于 2026-12-28 项目交付验收通过（[m6-acceptance.md](m6-acceptance.md)），目标环境部署、现场联调、逐环境风险接受与 Go/No-Go 作为交付移交内容由使用方按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) 执行。[ADR-0009](adr/0009-compose-single-host.md) 定义 Compose 单机受限形态 D，其生产 Compose 清单、TLS/Secret 模板、校验与备份恢复脚本已实现；[ADR-0010](adr/0010-minimal-production-modes.md) 进一步明确 **Compose D 与 K3s 单节点 E 是最小规模生产形态**，并作为单区域试点默认最小规模生产形态，允许接受单机架构冗余不足，但必须完成逐环境风险接受与目标主机验收。D 已提供生产 Compose、TLS/Secret、内部 mTLS/API Key 配置与备份恢复脚本；E 已提供 `k3s-single-node-*` 最小生产 values 及 `preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh`。
 >
@@ -236,7 +237,7 @@ flowchart LR
 
 **推荐与边界**：仅用于单机受限最小规模生产场景；2026-12-23 M2 重新基线后，D 明确为单区域试点默认最小规模生产形态之一（与 K3s E 并列），在 M6 目标主机验收时按 ADR-0010 完成逐环境风险接受；需要高可用、多节点或中大规模时选择 A/B/C（K8s/K3s）。M2 仅完成 D 的生产配置、脚本与本地可验证测试；M6 已于 2026-12-28 项目交付验收通过，目标主机部署与风险接受属交付移交内容。详见 [ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)。
 
-**内部 mTLS 与机器身份（v0.13.1 #403/#404）**：控制面内部 mTLS 连接器监听 8443（与 8080 均不映射宿主机端口），数据面内部调用必须同时携带 `X-Api-Key` 与 mTLS 客户端证书；生产 Secret 清单为 `internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`（`tcgp_ak_` 前缀，默认 180 天轮换）。配置步骤、401/OFFLINE 排查与轮换见 [runbook.md](runbook.md) §3.8 与 §7.1、[deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。
+**内部 mTLS 与机器身份（v0.13.1 #403/#404）**：控制面内部 mTLS 连接器监听 8443（与 8080 均不映射宿主机端口），数据面内部调用必须同时携带 `X-Api-Key` 与 mTLS 客户端证书；生产 Secret 清单为 `internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`（`tcgp_ak_` 前缀，默认 180 天轮换）。配置步骤、401/OFFLINE 排查与轮换见 [runbook.md](runbook.md) §4.1 与 §6.5.1、[deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。
 
 ### 2.6 形态 E：K3s 单节点最小规模生产（ADR-0010，最小 values 与脚本已实现，目标主机验收待验证）
 
@@ -246,9 +247,9 @@ flowchart LR
 
 **脚本与要求**：已提供 `scripts/release/preflight-k3s-single.sh`（静态渲染与单节点只读预检）、`install-k3s-single.sh`（先预检再 Helm 部署并做健康冒烟）、`backup-k3s-single.sh`/`restore-k3s-single.sh`（临时 Pod + 迁移 Secret `FLYWAY_URL` + 独立 `tcgp-db-backup` 管理账号 Secret 备份恢复；该管理账号仅挂载临时 Pod，用于绕过 `FORCE RLS`）。M2 已在本地单节点 k3d staging 复验部署/迁移幂等/重启恢复，并完成备份-恢复演练（[staging-k3s.md](staging-k3s.md) §11、[recovery-drill.md](recovery-drill.md) §4）；外部 KMS/IdP 适配代码按 M2-02 在本地标准组件验证，现场接入与生产 profile 复核、TLS/Secret/不可变 digest、目标主机恢复演练、监控告警与目标硬件容量验证归 M6；Kafka 当前客户端不支持 SASL/TLS，只能依赖隔离网络。目标主机安装、目标环境恢复演练、容量与风险接受尚未完成，不得宣称 E 已验收。
 
-**内部 mTLS/API Key 装配（#410）**：控制面生产默认要求 `X-Api-Key` + mTLS 客户端证书；Helm Chart 已内置 `internalMtls` 装配，`center-control-plane.yaml` 启用控制面 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 入站），挂载 `tcgp-control-plane-internal-mtls`（`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`）；`region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls`（`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`）并渲染 `CONTROL_PLANE_TLS_*`/`CONTROL_PLANE_API_KEY_FILE` 与内部控制面 URL。形态 E 由 `k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 指向同命名空间 `https://tcgp-control-plane:8443`；A/B/C 跨集群必须在区域部署参数显式提供可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联），并在中心 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`）；详见 [runbook.md](runbook.md) §3.9 与 [values/README.md](../deploy/helm/tcgp/values/README.md)。
+**内部 mTLS/API Key 装配（#410）**：控制面生产默认要求 `X-Api-Key` + mTLS 客户端证书；Helm Chart 已内置 `internalMtls` 装配，`center-control-plane.yaml` 启用控制面 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 入站），挂载 `tcgp-control-plane-internal-mtls`（`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`）；`region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls`（`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`）并渲染 `CONTROL_PLANE_TLS_*`/`CONTROL_PLANE_API_KEY_FILE` 与内部控制面 URL。形态 E 由 `k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 指向同命名空间 `https://tcgp-control-plane:8443`；A/B/C 跨集群必须在区域部署参数显式提供可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联），并在中心 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`）；详见 [runbook.md](runbook.md) §4.2 与 [values/README.md](../deploy/helm/tcgp/values/README.md)。
 
-**推荐**：E 为单区域试点默认最小规模生产形态之一（与 Compose D 并列），仅在单机/最小规模且接受单点后果时选择，并在 M6 完成逐环境风险接受；需要高可用或中大规模时必须迁移到 A/B/C。详见 [ADR-0010](adr/0010-minimal-production-modes.md) 与 [runbook §3.9 / §5.4](runbook.md)。
+**推荐**：E 为单区域试点默认最小规模生产形态之一（与 Compose D 并列），仅在单机/最小规模且接受单点后果时选择，并在 M6 完成逐环境风险接受；需要高可用或中大规模时必须迁移到 A/B/C。详见 [ADR-0010](adr/0010-minimal-production-modes.md) 与 [runbook §4.2 / §6.6.3](runbook.md)。
 
 ### 2.7 A/B/C 最小约束对比
 
@@ -266,7 +267,7 @@ flowchart LR
 | 最低运维能力 | 中（云运维） | 最高（K8s + 中间件 + 机房） | 中高（跨域 + 区域） |
 | 目标环境证据 | 必须 | 必须 | 必须 |
 
-> 上表是生产/试点目标环境的最小约束，不是本地开发资源要求。本地开发/测试见下一节。A/B/C 共用 `deploy/helm/tcgp`，内部 mTLS/API Key 由 Chart `internalMtls` 配置与专用 Secret 装配（控制面 `tcgp-control-plane-internal-mtls`、数据面 `tcgp-data-plane-internal-mtls`）；跨集群区域须配置可达的中心内部 mTLS 入口 `internalMtls.controlPlaneURL`，并按 [runbook.md](runbook.md) §3.2/§3.9 放行网络与轮换 Secret。
+> 上表是生产/试点目标环境的最小约束，不是本地开发资源要求。本地开发/测试见下一节。A/B/C 共用 `deploy/helm/tcgp`，内部 mTLS/API Key 由 Chart `internalMtls` 配置与专用 Secret 装配（控制面 `tcgp-control-plane-internal-mtls`、数据面 `tcgp-data-plane-internal-mtls`）；跨集群区域须配置可达的中心内部 mTLS 入口 `internalMtls.controlPlaneURL`，并按 [runbook.md](runbook.md) §4.3/§4.2 放行网络与轮换 Secret。
 
 ### 2.8 形态 D/E 量级与资源配额建议（项目交付基线）
 

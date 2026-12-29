@@ -25,7 +25,7 @@
 - 形态 E（单集群）：`k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 设为 `https://tcgp-control-plane:8443`；同一命名空间内由控制面 `internal-mtls` Service 端口访问，NetworkPolicy 已放行 8443/TCP。
 - 形态 A/B/C（跨集群）：中心与区域集群分别创建本集群所需 Secret；区域必须在部署参数中显式提供可达的中心内部 mTLS 入口 `internalMtls.controlPlaneURL`（`https://<host>:8443`，Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__`，`rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`），并通过 TLS 透传/私网 LB 或集群互联直达中心控制面 `internal-mtls` Service 8443（不得经终止 TLS 的普通 Ingress，否则客户端证书无法到达控制面）；中心集群还需在 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。
 - 校验：生产 profile 的 control-plane/data-plane 必须启用 `internalMtls`，数据面 `controlPlaneURL` 必须为 `https://`；生产拒绝 `AUTH_API_KEY_REQUIRE_MTLS=false`。`preflight-production.sh` 与 `preflight-k3s-single.sh` 在静态渲染中检查装配，并在目标集群只读检查上述 Secret 键名。
-- 轮换与故障排查：按 [docs/runbook.md](../../../../docs/runbook.md) §7.1 轮换 Secret 并滚动重启；数据面内部调用 401/自治对账 `OFFLINE` 的排查见 runbook §3.8/§3.9。
+- 轮换与故障排查：按 [docs/runbook.md](../../../../docs/runbook.md) §6.5.1 轮换 Secret 并滚动重启；数据面内部调用 401/自治对账 `OFFLINE` 的排查见 runbook §4.1/§4.2。
 
 `deploymentProfile` 取值为：
 
@@ -44,7 +44,7 @@
 - staging 控制面显式使用同 namespace 的 `http://tcgp-data-plane:8081`。
 - 生产控制面 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`（默认 fail-closed，测试身份请求头返回 401 `AUTH_401`）；仅 staging 覆盖层与本地 demo/测试 profile 显式开启。
 - OIDC 本地技术准备已完成（#207/#208）：非敏感配置通过 `config` 注入 `AUTH_OIDC_ISSUER`、`AUTH_OIDC_CLIENT_ID`、`AUTH_OIDC_AUDIENCE`、`AUTH_OIDC_REDIRECT_URI`、`AUTH_GROUP_CLAIM`、`AUTH_OIDC_COOKIE_SECURE` 等，`AUTH_OIDC_CLIENT_SECRET` 仅由 `existingSecret` 注入，禁止进入 Git；启用时 `AUTH_OIDC_ENABLED=true` 且必须保持 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，启动断言会拒绝两者并存或缺少必填项/非安全 Cookie。真实企业 IdP/AD、break-glass 与外部 KMS/Vault 的适配代码在 M2-02 用本地标准组件验证，企业生产服务现场接入与目标环境验证归 M6。
-- break-glass 应急账号（M2-02 本地代码路径）：默认关闭（`BREAK_GLASS_ENABLED=false`）；启用时必须同时启用 OIDC、保持测试请求头关闭，并配置 `BREAK_GLASS_ACCOUNT_ID`、`BREAK_GLASS_TENANT_ID`、`BREAK_GLASS_REGION_IDS` 与 `BREAK_GLASS_CREDENTIAL_FILE`。凭证由外部 KMS/Vault/Secret 生成 PBKDF2-SHA256 校验器 JSON（只含 `accountId/salt/verifier/iterations`，不含明文口令），通过 `extraVolumes`/`extraVolumeMounts` 只读挂载到 `/run/secrets` 并在 `config` 中仅写文件路径；双人审批（请求人不可自批）、24 小时窗口、登录与全部应急操作强制审计并触发 CRITICAL（P1）告警、支持紧急吊销。本地演练与操作见 runbook §7.3.3；多副本共享状态与离线审批现场流程归 M6。
+- break-glass 应急账号（M2-02 本地代码路径）：默认关闭（`BREAK_GLASS_ENABLED=false`）；启用时必须同时启用 OIDC、保持测试请求头关闭，并配置 `BREAK_GLASS_ACCOUNT_ID`、`BREAK_GLASS_TENANT_ID`、`BREAK_GLASS_REGION_IDS` 与 `BREAK_GLASS_CREDENTIAL_FILE`。凭证由外部 KMS/Vault/Secret 生成 PBKDF2-SHA256 校验器 JSON（只含 `accountId/salt/verifier/iterations`，不含明文口令），通过 `extraVolumes`/`extraVolumeMounts` 只读挂载到 `/run/secrets` 并在 `config` 中仅写文件路径；双人审批（请求人不可自批）、24 小时窗口、登录与全部应急操作强制审计并触发 CRITICAL（P1）告警、支持紧急吊销。本地演练与操作见 runbook §5.1.1；多副本共享状态与离线审批现场流程归 M6。
 - 生产控制面必须显式设置 `config.DATA_PLANE_URL` 为区域 Ingress/网关的 HTTPS 地址；空地址、明文 HTTP、裸 Service 名称和 `*.svc*` 均渲染失败。不得假设另一集群的 ClusterIP Service 可达。
 - 多区域路由（M3-01 开发态）：中心可通过非敏感 `config.REGION_DATA_PLANE_ROUTES`（格式 `regionId=http://...;regionId=http://...`）按区域 ID 路由到各区域数据面；未匹配区域回退 `DATA_PLANE_URL`。本地/专用测试环境使用 `m3-local-*` 叠加层模拟中心 + 3 区域，生产环境仍必须使用跨集群 HTTPS 网关且不启用 `m3-local-*` 叠加层。
 - 生产 NetworkPolicy 同时声明 Ingress/Egress，空 egress 会渲染失败。生产基线的 `0.0.0.0/0` 仅配合端口限制，实际部署必须按区域网关、数据库、Kafka 与设备 CIDR 进一步收敛。
@@ -85,7 +85,7 @@ bash scripts/release/deploy-staging.sh
 
 ### K3s 单节点最小生产（形态 E，ADR-0010）
 
-`k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml` 是在对应生产角色基线上的叠加层：单副本、关闭 HPA/PDB/拓扑打散；数据面仅启用 Syslog TLS 6514，挂载 `tcgp-region-syslog-tls` Secret 与 `tcgp-region-rules` ConfigMap；不能替代目标环境验收。请使用 `scripts/release/preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh` 与 runbook §3.9/§5.4，外部 KMS #182 与 Kafka SASL/TLS 仍待完成。
+`k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml` 是在对应生产角色基线上的叠加层：单副本、关闭 HPA/PDB/拓扑打散；数据面仅启用 Syslog TLS 6514，挂载 `tcgp-region-syslog-tls` Secret 与 `tcgp-region-rules` ConfigMap；不能替代目标环境验收。请使用 `scripts/release/preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh` 与 runbook §4.2/§6.6.3，外部 KMS #182 与 Kafka SASL/TLS 仍待完成。
 
 ## 可重复静态与空库校验
 

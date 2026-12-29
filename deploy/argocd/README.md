@@ -22,5 +22,5 @@ GitOps 应用清单目录。生产开启漂移检测但关闭自动 prune，删�
   - `tcgp-control-plane-internal-mtls`（控制面内部 mTLS：`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`；仅中心集群）
   - `tcgp-data-plane-internal-mtls`（数据面内部 mTLS/API Key：`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`；仅区域集群）
 - 迁移 Job 以 Helm/Argo CD PreSync hook 运行，失败会阻断本次同步。
-- 域名与证书占位（`tcgp.example.com`、`staging.tcgp.example.com`）按 [runbook](../../docs/runbook.md) §3.1 替换。
+- 域名与证书占位（`tcgp.example.com`、`staging.tcgp.example.com`）按 [runbook](../../docs/runbook.md) §7.1.1 替换。
 - Argo CD 需要预先创建 `tcgp` Project（`AppProject`）并授权目标集群与命名空间；本目录不包含高权限集群凭证。

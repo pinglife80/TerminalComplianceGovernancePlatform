@@ -3,14 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V3.7 |
+| 版本 | V4.0 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
 | 评审人 | 自审 + AI 复核（2026-12-29） |
 | 发布日期 | 2026-12-29 |
-| 关联文档 | docs/user-manual.md；docs/dev-verification-records.md；docs/deployment-topologies.md；docs/disaster-recovery.md；docs/metrics.md；docs/recovery-drill.md；docs/design/system-design.md；规范/项目部署运维最佳实践规范.md |
+| 关联文档 | docs/user-manual.md；docs/deployment-topologies.md；docs/disaster-recovery.md；docs/metrics.md；docs/recovery-drill.md；docs/design/system-design.md；docs/dev-verification-records.md；规范/项目部署运维最佳实践规范.md |
 
 ## 修订记录
 
@@ -29,64 +29,28 @@
 | V3.5 | 2026-12-29 | 形态 D 生产 Compose 补充控制面内部 mTLS（8443）与数据面 `X-Api-Key` + mTLS 内部调用配置、Secret 清单与自治对账 401/OFFLINE 排查说明（FR-GOV-03/NFR-SEC-01） | 开发者 | 部署运维 |
 | V3.6 | 2026-12-29 | 文档全量复审同步：适用基线 playbook V2.3；补充 E/A/B/C 内部 mTLS/API Key Secret 装配边界（需经 existingSecret/extraVolumes 注入，未装配时内部调用 401）；更新 §7.1 API Key 运维口径 | 开发者 | 部署运维 |
 | V3.7 | 2026-12-29 | Helm 形态 E/A/B/C 落地内部 mTLS/API Key 装配（#410）：更新 §3.2/§3.9 的 internalMtls values、专用 Secret 键名、E 单集群与 A/B/C 跨集群入口要求、预检检查项与 §7.1 轮换口径 | 开发者 | 部署运维 |
-
-> 本手册是终端合规治理平台（TCGP）的正式运维管理手册与 Runbook 总入口。生产变更必须先评估影响、在 staging 验证、记录变更单并按受控入口发布；最终用户与管理员操作指引见 [docs/user-manual.md](user-manual.md)，开发态功能边界与历史验证证据见 [docs/dev-verification-records.md](dev-verification-records.md)，目标生产环境现场验收边界归 M6（[docs/milestone-6-issues.md](milestone-6-issues.md)）。
-
-## 目录
-
-- [快速响应卡（事故首查）](#快速响应卡事故首查)
-- [目的与范围](#目的与范围)
-- [规范性引用](#规范性引用)
-- [术语与缩略语](#术语与缩略语)
-- [1. 环境、部署形态与本地启动](#1-环境部署形态与本地启动)
-- [2. 健康检查与可观测性](#2-健康检查与可观测性)
-- [3. 发布与变更](#3-发布与变更)
-- [4. 回滚与应急操作](#4-回滚与应急操作)
-- [5. 告警处置、备份恢复与灾备](#5-告警处置备份恢复与灾备)
-- [6. 值班、升级与事件管理](#6-值班升级与事件管理)
-- [7. 密钥、KMS/Vault 与 break-glass 受控接入](#7-密钥kmsvault-与-break-glass-受控接入)
-- [8. 日常巡检与预防性维护](#8-日常巡检与预防性维护)
-- [9. 运维管理流程](#9-运维管理流程)
-- [10. 告警 Runbook 详细操作（RB-OPS-01～RB-OPS-12）](#10-告警-runbook-详细操作rb-ops-01rb-ops-12)
-- [11. 常见故障处置](#11-常见故障处置)
-- [12. 演练场景与验收标准](#12-演练场景与验收标准)
-- [附录 A 告警 Runbook 索引（STD-OPS-001 附录 A 模板）](#附录-a-告警-runbook-索引std-ops-001-附录-a-模板)
-- [附录 B 运维检查清单与记录模板](#附录-b-运维检查清单与记录模板)
-- [附录 C 命令行与脚本速查](#附录-c-命令行与脚本速查)
-- [附录 D 环境变量参考（数据面配置摘要）](#附录-d-环境变量参考数据面配置摘要)
-- [附录 E 文档评审、培训与演练记录](#附录-e-文档评审培训与演练记录)
-- [附录 F 历史章节编号迁移对照](#附录-f-历史章节编号迁移对照)
+| V4.0 | 2026-12-29 | 面向系统维护者深度重组：新增系统能力全景、5 种部署形态选型/前置条件/部署指南、配置模型与 Secret/模板示例、按功能域的功能配置手册；开发态验证内容压缩至本地开发小节并链接既有记录；重排日常运维、发布回滚、告警/故障、制度与附录并保留旧→新章节映射（#415） | 开发者 | 运维手册 |
 
 ## 快速响应卡（事故首查）
 
-> 适用于收到 P1/P2 告警或人工发现业务异常时的前 5 分钟。先确认影响范围与最近变更，再止损或回滚，最后定位根因；不要在未留证据、未确认影响的情况下执行不可逆操作。
-
-1. **确认级别与通知**：P1（核心链路不可用、批量误阻断、数据泄露、审计不可用、证书过期等）立即按 §6.1 响应并通知值班主管；P2/P3/P4 按 §6.1 时限处理。重大事件每 30 分钟同步一次进展。
-2. **记录现场**：记录告警名称、触发时间、当前发布版本/commit、最近变更单、影响租户/区域与已观察到的现象；需要排查的日志与响应保存脱敏摘要与 traceId，禁止写入密钥、令牌或 L3 明文。
-3. **执行健康检查**（按部署形态替换变量与地址，见 §2）：
-
-   ```bash
-   export TENANT=11111111-1111-4111-8111-111111111111
-   export REGION=22222222-2222-4222-8222-222222222222
-   export CONTROL_URL=http://127.0.0.1:18080     # 形态 D/生产改为 HTTPS 网关地址
-   export DATA_URL=http://127.0.0.1:18081
-   curl -fsS "$CONTROL_URL/api/v1/health"
-   curl -fsS "$DATA_URL/api/v1/health"
-   curl -fsS "$CONTROL_URL/api/v1/health" | jq .
-   docker compose --env-file deploy/compose/prod/compose.env      -f deploy/compose/docker-compose.prod.yml ps   # 形态 D 本机检查；K8s 使用 kubectl -n tcgp get pods
-   ```
-
-4. **按告警对应 Runbook 处置**：先在 §10 找到 `RB-OPS-01`～`RB-OPS-12` 的详细步骤；告警与 Runbook 索引见附录 A。若涉及自动处置失控，立即按 §4.4 启用急停/只读/单区域摘流；若涉及越权或 IdP 不可用，按 §7.3.3 走 break-glass 流程。
-5. **止损优先**：优先摘流、回滚到上一不可变 digest、关闭自动处置或降低流量；回滚命令见 §4，数据库迁移仅允许向前兼容，禁止破坏性 down。发布冻结或 SLO 燃烧见 §5.1 与 RB-OPS-07。
-6. **恢复验证与留痕**：恢复后按对应 Runbook 的“验证”执行健康、SLO、对账、审计链与主链 smoke；创建/更新 `p:0` Issue 并记录证据（告警 ID、traceId、命令输出、发布 run、审批人与时间）；24 小时内初步复盘，5 个工作日内无责复盘（§6.2）。
+| 场景 | 首查动作 | 处置入口 |
+|---|---|---|
+| 门户/API 不可用 | 查控制面 `/api/v1/health`、`/actuator/health`、网关/Ingress、数据库连接与最近发布 | [RB-OPS-01](#rb-ops-01-控制面不可用controlplanedown)、[§8.2](#82-告警-runbook-详细操作rb-ops-01rb-ops-12) |
+| 区域数据不更新/离线 | 查数据面 `/api/v1/health`、`/api/v1/metrics`、网络链路、自治状态 `/autonomy` | [RB-OPS-02](#rb-ops-02-数据面不可用dataplanedown)、[RB-OPS-06](#rb-ops-06-区域断网对账滞后regionsynclagofflinereconcile) |
+| 处置成功率下降/疑似批量误阻断 | 查 `/actions`、处置统计与回读结果；立即评估是否急停/只读 | [§7.5 应急操作](#75-应急操作)、[RB-OPS-05](#rb-ops-05-处置成功率下降enforcementsuccessratewarningcritical)、[RB-OPS-12](#rb-ops-12-急停只读模型漂移安全事件break-glass) |
+| 检测延迟/积压/死信 | 查 `/api/v1/metrics`、`/api/v1/ingest/stats`、Outbox/死信与 Kafka 消费 | [RB-OPS-04](#rb-ops-04-检测时延超标detectionlatencyp95warningcritical)、[RB-OPS-08](#rb-ops-08-kafkaoutbox-积压与死信backlogdlq) |
+| 审计链/归档异常 | `GET /api/v1/audit:verify`、`/audit` 验链/归档校验；冻结相关写入保留现场 | [RB-OPS-10](#rb-ops-10-审计链根哈希worm-异常) |
+| 证书/磁盘/备份异常 | 巡检报告 `certificate/disk/backup` 项、`df -h`、备份目录校验 | [RB-OPS-09](#rb-ops-09-证书到期备份失败与磁盘容量) |
+| 发布冻结 | `GET /api/v1/release-freeze`、SLO 评估；暂停非紧急发布 | [RB-OPS-07](#82-告警-runbook-详细操作rb-ops-01rb-ops-12) |
+| 通知/规则/策略/配置同步失败 | 查 `/alerts` 时间线、`/rules`、`/policies`、`/configs` 对账与校验错误 | [RB-OPS-11](#rb-ops-11-通知失败与规则策略配置同步失败) |
 
 ### 常用首查命令速查
 
 ```bash
 # 形态 D（Compose 单机受限部署）
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml ps
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml logs --tail=200 control-plane
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml logs --tail=200 data-plane
+export COMPOSE_ENV=deploy/compose/prod/compose.env
+export COMPOSE_FILE=deploy/compose/docker-compose.prod.yml
+docker compose --env-file "$COMPOSE_ENV" -f "$COMPOSE_FILE" ps
 curl -fsS http://127.0.0.1/healthz
 curl --cacert /etc/tcgp/secrets/tls_cert -fsS https://<domain>/api/v1/health
 
@@ -94,33 +58,116 @@ curl --cacert /etc/tcgp/secrets/tls_cert -fsS https://<domain>/api/v1/health
 kubectl -n tcgp get pods,svc
 kubectl -n tcgp logs deploy/tcgp-control-plane --tail=200
 kubectl -n tcgp logs deploy/tcgp-data-plane --tail=200
-kubectl -n tcgp rollout status deploy/tcgp-control-plane --timeout=120s
+curl -fsS "$CONTROL_URL/api/v1/health"
+curl -fsS "$DATA_URL/api/v1/health"
 
 # 关键只读校验（需租户/区域上下文；生产走 OIDC/网关，不在命令行写明文密钥）
-curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITOR' \
-  "$CONTROL_URL/api/v1/audit:verify" | jq .
-curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWER' \
-  "$CONTROL_URL/api/v1/rules:diff" | jq .
+curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: AUDITOR' "$CONTROL_URL/api/v1/audit:verify" | jq .
+curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWER' "$CONTROL_URL/api/v1/rules:diff" | jq .
+curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWER' "$CONTROL_URL/api/v1/release-freeze" | jq .
 ```
 
-> 本地开发/测试的 `X-Roles` 仅在其可信头模式开启时有效；生产门户与 BFF 使用 OIDC 会话、CSRF 与 `Idempotency-Key`，禁止把测试头用于生产。
+## 目录
+
+- [目的与范围](#目的与范围)
+- [规范性引用](#规范性引用)
+- [术语与缩略语](#术语与缩略语)
+- [读者与手册导航](#读者与手册导航)
+- [1. 系统概览：这个系统能做什么](#1-系统概览这个系统能做什么)
+  - [1.1 系统定位与核心价值](#11-系统定位与核心价值)
+  - [1.2 能力全景](#12-能力全景)
+  - [1.3 架构与数据流](#13-架构与数据流)
+  - [1.4 组件、端口与依赖矩阵](#14-组件端口与依赖矩阵)
+  - [1.5 安全与合规基线](#15-安全与合规基线)
+  - [1.6 权限与调用约定](#16-权限与调用约定)
+- [2. 部署形态选型与运行条件](#2-部署形态选型与运行条件)
+  - [2.1 五种部署形态总览](#21-五种部署形态总览)
+  - [2.2 选型决策树与场景映射](#22-选型决策树与场景映射)
+  - [2.3 资源与容量基线](#23-资源与容量基线)
+  - [2.4 通用前置条件](#24-通用前置条件)
+  - [2.5 环境分层与验收边界](#25-环境分层与验收边界)
+- [3. 配置模型、模板与 Secret](#3-配置模型模板与-secret)
+  - [3.1 配置分层与优先级](#31-配置分层与优先级)
+  - [3.2 配置文件与模板索引](#32-配置文件与模板索引)
+  - [3.3 Secret 与证书清单](#33-secret-与证书清单)
+  - [3.4 通用必填配置与最小示例](#34-通用必填配置与最小示例)
+  - [3.5 网络端口与防火墙矩阵](#35-网络端口与防火墙矩阵)
+  - [3.6 配置变更与生效方式](#36-配置变更与生效方式)
+- [4. 五种部署方式详细指南](#4-五种部署方式详细指南)
+  - [4.1 形态 D：Compose 单机最小生产](#41-形态-dcompose-单机最小生产)
+  - [4.2 形态 E：K3s 单节点最小生产](#42-形态-ek3s-单节点最小生产)
+  - [4.3 形态 A/B/C：K8s/K3s 集群生产](#43-形态-abck8sk3s-集群生产)
+  - [4.4 本地开发与测试环境](#44-本地开发与测试环境)
+  - [4.5 部署后统一验证清单](#45-部署后统一验证清单)
+- [5. 功能配置手册](#5-功能配置手册)
+  - [5.1 认证与会话](#51-认证与会话)
+  - [5.2 机器身份与内部 mTLS/API Key](#52-机器身份与内部-mtlsapi-key)
+  - [5.3 租户、区域与数据范围](#53-租户区域与数据范围)
+  - [5.4 接入与数据源](#54-接入与数据源)
+  - [5.5 标准化、身份与 L3 脱敏](#55-标准化身份与-l3-脱敏)
+  - [5.6 检测与规则治理](#56-检测与规则治理)
+  - [5.7 策略与名单](#57-策略与名单)
+  - [5.8 处置执行与审批](#58-处置执行与审批)
+  - [5.9 告警、通知与维护窗口](#59-告警通知与维护窗口)
+  - [5.10 审计、归档与报表](#510-审计归档与报表)
+  - [5.11 模型治理与行为基线](#511-模型治理与行为基线)
+  - [5.12 区域自治与对账](#512-区域自治与对账)
+  - [5.13 门户与 BFF](#513-门户与-bff)
+  - [5.14 可观测性与巡检](#514-可观测性与巡检)
+  - [5.15 备份、归档与灾备](#515-备份归档与灾备)
+  - [5.16 功能开关与依赖速查矩阵](#516-功能开关与依赖速查矩阵)
+- [6. 日常运维与健康检查](#6-日常运维与健康检查)
+  - [6.1 健康检查端点与分形态命令](#61-健康检查端点与分形态命令)
+  - [6.2 指标、日志、追踪与告警](#62-指标日志追踪与告警)
+  - [6.3 自动巡检与报告](#63-自动巡检与报告)
+  - [6.4 健康检查失败速查](#64-健康检查失败速查)
+  - [6.5 证书、密钥、账号权限与轮换](#65-证书密钥账号权限与轮换)
+  - [6.6 备份、恢复、重建与故障切换](#66-备份恢复重建与故障切换)
+  - [6.7 日常巡检与预防性维护](#67-日常巡检与预防性维护)
+- [7. 发布、变更与回滚](#7-发布变更与回滚)
+  - [7.1 发布流水线与产物](#71-发布流水线与产物)
+  - [7.2 发布前检查与 Go/No-Go](#72-发布前检查与-gono-go)
+  - [7.3 变更实施](#73-变更实施)
+  - [7.4 回滚矩阵与操作](#74-回滚矩阵与操作)
+  - [7.5 应急操作](#75-应急操作)
+- [8. 告警与故障处置](#8-告警与故障处置)
+  - [8.1 告警分级、响应时限、升级与交接](#81-告警分级响应时限升级与交接)
+  - [8.2 告警 Runbook 详细操作（RB-OPS-01～RB-OPS-12）](#82-告警-runbook-详细操作rb-ops-01rb-ops-12)
+  - [8.3 常见故障处置](#83-常见故障处置)
+  - [8.4 事件与问题管理](#84-事件与问题管理)
+- [9. 运维管理流程与制度](#9-运维管理流程与制度)
+  - [9.1 角色职责与交接](#91-角色职责与交接)
+  - [9.2 变更、发布与 Go/No-Go 管理](#92-变更发布与-gono-go-管理)
+  - [9.3 备份、恢复与灾备演练制度](#93-备份恢复与灾备演练制度)
+  - [9.4 证书、密钥与账号权限轮换制度](#94-证书密钥与账号权限轮换制度)
+  - [9.5 日常巡检制度](#95-日常巡检制度)
+  - [9.6 事件与问题管理](#96-事件与问题管理)
+  - [9.7 培训、演练与度量](#97-培训演练与度量)
+  - [9.8 Runbook 索引与模板说明](#98-runbook-索引与模板说明)
+- [附录 A 告警 Runbook 索引](#附录-a-告警-runbook-索引)
+- [附录 B 运维检查清单与记录模板](#附录-b-运维检查清单与记录模板)
+- [附录 C 命令与脚本速查](#附录-c-命令行与脚本速查)
+- [附录 D 环境变量与配置参考](#附录-d-环境变量与配置参考)
+- [附录 E 配置文件模板示例](#附录-e-配置文件模板示例)
+- [附录 F 历史章节编号迁移对照](#附录-f-历史章节编号迁移对照)
+- [附录 G 文档评审、培训与演练记录](#附录-g-文档评审培训与演练记录)
 
 ## 目的与范围
 
-- **目的**：为运维、值班、发布负责人、安全合规与开发交付人员提供统一、可执行、可审计的运维操作手册：覆盖环境与部署、健康检查、日常巡检、发布与回滚、备份恢复与灾备、监控告警与值班、逐告警 Runbook、常见故障、应急操作及培训演练。
-- **读者**：运维/值班/SRE、发布负责人、安全与审计人员、开发交付负责人；最终用户与业务支持人员使用 [docs/user-manual.md](user-manual.md)。
-- **范围**：覆盖系统设计 V1.4 定义的本地开发环境与 A/B/C/D/E 部署形态；开发/测试/本地验证与目标生产环境约定明确区分，目标环境现场验收按 M6 与 [docs/milestone-6-issues.md](milestone-6-issues.md) 执行。
+- **目的**：为系统维护者、运维值班、发布负责人、安全合规与交付人员提供统一、可执行、可审计的运维手册：覆盖系统能力、5 种部署形态选型与部署、配置模型与模板、功能配置、健康检查、日常巡检、发布与回滚、备份恢复与灾备、密钥/证书轮换、告警 Runbook、应急操作与运维制度。
+- **读者**：运维/值班/SRE、发布负责人、系统维护者、安全与审计人员、开发交付负责人；最终用户与业务支持人员使用 [docs/user-manual.md](user-manual.md)。
+- **范围**：覆盖系统设计 V1.4 定义的本地开发环境与 A/B/C/D/E 五种部署形态；开发/测试/本地验证与目标生产环境约定明确区分，目标环境现场验收与逐环境风险接受按 M6 与 [docs/milestone-6-issues.md](milestone-6-issues.md) 执行。
 - **不适用范围**：不包含业务功能使用指南、规则 DSL 编写教学、代码开发流程（见 [docs/playbook.md](playbook.md)）与设计决策记录（见 `docs/adr/`）；不替代目标生产环境的风险接受与外部现场验收。
 
 ## 规范性引用
 
-- [系统设计方案](design/system-design.md)（SDS-TCGP-V1.4）§11、§12、§13
+- [系统设计方案](design/system-design.md)（SDS-TCGP-V1.4）§2–§5、§8–§9、§11–§13
 - [项目部署运维最佳实践规范](../规范/项目部署运维最佳实践规范.md)（STD-OPS-001）
 - [项目文档编写管理最佳实践规范](../规范/项目文档编写管理最佳实践规范.md)（STD-DOC-001）
-- [playbook.md](playbook.md)（TCGP-PLAY-001）§7 文档规则、§14 发布、§15 自检
-- [disaster-recovery.md](disaster-recovery.md)、[recovery-drill.md](recovery-drill.md)、[deployment-topologies.md](deployment-topologies.md)、[metrics.md](metrics.md)、[staging-k3s.md](staging-k3s.md)
+- [playbook.md](playbook.md)（TCGP-PLAY-001）§7 文档规则、§11 环境与配置、§14 发布、§15 自检
+- [deployment-topologies.md](deployment-topologies.md)、[disaster-recovery.md](disaster-recovery.md)、[recovery-drill.md](recovery-drill.md)、[metrics.md](metrics.md)、[staging-k3s.md](staging-k3s.md)
 - [dev-verification-records.md](dev-verification-records.md)（开发态功能与验证记录）
-- [ADR-0007](adr/0007-middleware-selection.md)、[ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)、[ADR-0016](adr/0016-design-realization-deviations.md)
+- [ADR-0004](adr/0004-kms-vault.md)、[ADR-0007](adr/0007-middleware-selection.md)、[ADR-0008](adr/0008-deployment-topologies.md)、[ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)、[ADR-0016](adr/0016-design-realization-deviations.md)、[ADR-0018](adr/0018-backend-stack-spring-boot-4.md)
 
 ## 术语与缩略语
 
@@ -129,116 +176,1071 @@ curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWE
 | 中心 / 控制面 | 负责全局治理、门户 BFF、鉴权、审计与配置下发的中央服务（Control Plane） |
 | 区域 / 数据面 | 部署在区域侧、负责采集、检测、处置与本地自治的数据服务（Data Plane） |
 | 形态 D / E | 形态 D 为 Compose 单机受限生产部署（ADR-0009）；形态 E 为 K3s 单节点最小生产部署（ADR-0010） |
-| 形态 A / B / C | K8s 部署形态：A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s（ADR-0008） |
+| 形态 A / B / C | K8s 部署形态：A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s（ADR-0008，默认推荐 C） |
 | L3 脱敏 | 终端敏感字段默认脱敏展示，原始值需受控授权并写审计 |
 | 区域自治 / 对账 | 中心不可达时区域按最后已知状态继续运行，恢复后对版本/策略/名单进行差异对账与冲突确认 |
-| 急停 / 只读 / 单区域摘流 | 应急控制：急停停止自动处置；只读冻结写接口；摘流丢弃指定区域新采集事件（§4.4） |
-| Break-glass | 应急账号激活流程，限时、限权、留痕，事后 24 小时内复核（§7.3.3） |
-| RPO / RTO | 恢复点目标 / 恢复时间目标；目标口径见 §5.6 与 `docs/deployment-topologies.md` |
-| SLO / 错误预算 | 服务级别目标与可消耗错误预算；预算耗尽可触发发布冻结（§5.1、RB-OPS-07） |
+| 急停 / 只读 / 单区域摘流 | 应急控制：急停停止自动处置；只读冻结写接口；摘流丢弃指定区域新采集事件（§7.5） |
+| Break-glass | 应急账号激活流程，限时、限权、留痕，事后 24 小时内复核（§5.1.3） |
+| RPO / RTO | 恢复点目标 / 恢复时间目标；目标口径见 §6.6 与 `docs/deployment-topologies.md` |
+| SLO / 错误预算 | 服务级别目标与可消耗错误预算；预算耗尽可触发发布冻结（§8.1、RB-OPS-07） |
 | Go/No-Go | 上线前检查结论；所有 P0 项通过方可 Go（附录 B.1） |
-| RB-OPS-xx | 本手册告警 Runbook 编号，索引见附录 A，详细步骤见 §10 |
+| RB-OPS-xx | 本手册告警 Runbook 编号，索引见附录 A，详细步骤见 §8.2 |
 
 > **边界声明**：本地 Compose/本地单节点 K3s、协议模拟器与测试替身验证不等同于托管云/目标生产环境验收（[staging-k3s.md](staging-k3s.md)、[m5-acceptance.md](m5-acceptance.md)）。企业 IdP、外部 KMS/Vault、WORM、APM/通知通道、72 小时断网、主备切换与目标环境容量验收归 M6；本文凡标注“归 M6”的能力在完成现场验收前不得对外宣称生产 SLA 就绪。
 
-## 1. 环境、部署形态与本地启动
+## 读者与手册导航
 
-### 1.1 组件与端口
-
-| 组件 | 作用 | 本地开发默认入口 | 健康检查 |
-|---|---|---|---|
-| 控制面 Control Plane | 治理 API、门户 BFF、OIDC/会话、审计、规则/策略/配置下发 | `127.0.0.1:18080`（容器 8080） | `GET /api/v1/health`、`GET /actuator/health` |
-| 数据面 Data Plane | 采集、标准化、检测、处置执行、自治对账、区域审计 | `127.0.0.1:18081`（容器 8081） | `GET /api/v1/health`、`GET /api/v1/metrics` |
-| 门户 Frontend | Nginx 静态托管与 `/api` 反向代理 | `http://localhost:15173`（容器 8080） | `GET /healthz`、`GET /api/v1/health`（经代理） |
-| 形态 D 网关 Gateway | TLS 终止、HTTPS 入口与 `/api` 转发 | `80/443`（容器 8080/8443） | `GET http://127.0.0.1/healthz`、`GET https://<domain>/api/v1/health` |
-| PostgreSQL 16 | 控制面/区域持久库（V* 迁移、RLS、审计链） | Compose 内部 `postgres:5432`（不映射宿主机） | 容器健康检查 / `pg_isready`（受控环境） |
-| Kafka 3.7 | 检测结果 Outbox 投递与事件回放 | Compose 内部 `kafka:9092`（不映射宿主机） | 容器健康检查、消费位点/积压指标 |
-| 算法服务（可选） | 行为基线推理（仅告警，不直接阻断） | 本地 Compose `127.0.0.1:18082`（容器 8082） | `GET /api/v1/health` |
-| 可观测栈（可选） | Prometheus / Alertmanager / Grafana | `19090` / `19093` / `13000`（仅本地 profile） | 见 §2 |
-
-> 生产端口以部署形态与 values 为准：形态 D 仅暴露网关 `80/443` 与设备 Syslog TLS `6514`；数据库/Kafka/应用内部端口不映射宿主机。形态 E 仅暴露 Ingress 与设备接入端口。
-
-### 1.2 部署形态与环境
-
-| 环境/形态 | 用途 | 入口与说明 |
+| 我要做什么 | 先读 | 再读 |
 |---|---|---|
-| 本地开发 Compose | 开发、单测、主链 E2E、联调 | `deploy/compose/docker-compose.dev.yml`；内置 Keycloak 测试 IdP（仅开发/演示）；默认 `VITE_AUTH_MODE=oidc` |
-| 形态 D：Compose 单机受限生产 | 单台 Linux 主机、小规模试点 | `deploy/compose/docker-compose.prod.yml` 与 `deploy/compose/prod/`；无 HA/PDB/NetworkPolicy/Argo CD；需按 ADR-0009/0010 风险接受（§3.8） |
-| 形态 E：K3s 单节点最小生产 | 单节点 K3s、小规模试点 | 最小 values 与 `install-k3s-single.sh`/`preflight-k3s-single.sh`；无 HA；需风险接受（§3.9） |
-| 形态 A/B/C：K8s/K3s 集群 | 高可用 / 中大规模 | Helm Chart + Argo CD（`deploy/argocd/`）；形态选择见 [deployment-topologies.md](deployment-topologies.md) 与 ADR-0008（§3.2） |
-| staging | 研发/发布前验证 | 与生产同构 1/4（脱敏样本）；禁止直连生产库；本地单节点 K3s staging 证据见 [staging-k3s.md](staging-k3s.md)（§3.7） |
-| prod | 真实业务 | 手动触发发布 + `prod` Environment 审批；真实数据；变更走变更单与窗口（§3、§9.2） |
+| 了解系统能做什么、组件与边界 | §1 | §1.2 能力全景、§1.4 端口依赖 |
+| 选择部署形态并确认需要哪些资源/前提 | §2 | [deployment-topologies.md](deployment-topologies.md) |
+| 准备配置文件、Secret、证书与模板 | §3、附录 E | 对应形态部署指南 §4.1–§4.3 |
+| 部署/升级形态 D、E 或 A/B/C | §4.1、§4.2、§4.3 | §7 发布与回滚、§6.6 备份恢复 |
+| 配置某项功能（接入、KMS、规则、名单、告警、审计、模型等） | §5 对应小节 | 附录 D 环境变量参考 |
+| 日常巡检、健康检查、证书轮换、备份恢复 | §6 | 附录 B 检查清单、附录 C 命令速查 |
+| 处理告警、故障与应急事件 | 快速响应卡、§8 | 附录 A 索引、§7.5 应急操作 |
+| 发布、变更、回滚与 Go/No-Go | §7、§9.2 | 附录 B.1、附录 B.6 |
+| 管理值班、事件、演练与文档培训 | §8.1、§8.4、§9 | 附录 G 记录 |
 
-目标生产环境（A/B/C/D/E 任一形态）必须完成 M6 目标环境验收与逐环境风险接受；本地结果不得作为生产验收结论。
+---
 
-### 1.3 本地开发环境启动
+## 1. 系统概览：这个系统能做什么
+
+### 1.1 系统定位与核心价值
+
+TCGP 是“中心治理、区域自治、闭环处置”的终端合规治理基础设施，面向安全运营、审计、区域运维与合规管理角色，解决终端接入分散、合规判定口径不一、高风险处置缺少审批与回读、区域断网无法自治、跨域数据主权难以保障等问题。
+
+核心价值：
+
+1. **统一接入与标准化**：把交换机、DHCP/DNS/RADIUS、SNMP、Flow、日志与指标等异构数据统一为标准事件与设备身份。
+2. **规则驱动的合规检测**：结构化规则 DSL + 策略/名单组合判定，支持版本化、审批、灰度、定时下发与区域对账。
+3. **闭环处置与审计**：高风险动作双人复核、生效窗口、命令幂等、回读校验与补偿回滚，全过程写入哈希链审计。
+4. **区域自治与数据主权**：L3 明细只落区域数据库，中心不直连区域库；区域断网时本地闭环，恢复后对账与冲突人工确认。
+5. **可运营的门户**：18 个业务页面覆盖态势、设备、检测、处置、告警、规则/策略/配置/名单、自治对账、审计、报表、模型、数据源、设置与应急。
+
+### 1.2 能力全景
+
+| 能力域 | 关键功能 | 主要配置入口 |
+|---|---|---|
+| 接入与数据源 | Syslog UDP/TCP/TLS、HTTP Pull/Push/Webhook、DHCP、DNS、RADIUS、SNMP、NetFlow/IPFIX/sFlow、TACACS+、Prometheus Pull/Remote Write、OTel HTTP/gRPC、Influx、Fluent Forward、Beats；限流/并发/背压、死信队列与重放、采集任务调度 | §5.4、附录 D |
+| 标准化与身份 | 字段映射/单位/时区/枚举归一、事件质量分、设备唯一身份、IP/MAC 绑定历史、指纹库、身份合并/拆分、配置快照 | §5.5 |
+| L3 脱敏与密钥 | 默认脱敏占位与保留位数、授权查看明文并审计、区域 DEK 信封加密、Vault Transit KMS、租户 HMAC 盐 KDF 与双写轮换、identity pepper | §5.5、§6.5 |
+| 检测与规则 | 规则 DSL、版本/校验/影响面/审批/发布/灰度/定时/停用/回滚、区域 ACK/对账、发布冻结、规则样例抽取 | §5.6 |
+| 策略与名单 | 策略优先级/动作/审批/绑定/生效窗口；名单精确/模式/正则/CIDR、批量导入与回执、临时放行、应急批量撤销、动态解封、DEK 轮换、到期回收、自动拉黑 | §5.7 |
+| 处置执行 | BLOCK/ALLOW/QUARANTINE/RATE_LIMIT/PORT_ISOLATE/VLAN_MOVE；`command_id` 幂等、重试退避、死信、熔断、回读校验、补偿回滚、高风险审批/生效窗口 | §5.8 |
+| 告警与通知 | 告警生命周期 NEW→ACK→ESCALATED→RESOLVED→CLOSED、自动升级、通知渠道（Webhook/Email/SMS/IM/Log）、模板、维护窗口、抑制、平台运维与容量告警 | §5.9 |
+| 审计、归档与报表 | 操作/数据审计哈希链、冷热分层、WORM 归档、区域根哈希锚点、删除证明、验链、带审批导出、聚合报表与订阅投递 | §5.10 |
+| 模型治理 | 行为基线离线训练/在线推理、模型注册/签名/指标、灰度/生产路由、回滚、漂移评估与自动回滚；模型异常默认只告警不阻断 | §5.11 |
+| 区域自治与联邦 | 中心不可达时区域本地缓存运行、离线缓冲、恢复对账与冲突确认；联邦查询下推仅返回聚合，不返回明细 | §5.12 |
+| 门户与 BFF | OIDC 登录/会话/CSRF、RBAC 四角色、18 个业务页面、SSE 实时刷新、品牌/主题/文案/通知模板/术语表、中英文/时区 | §5.13、[user-manual.md](user-manual.md) |
+| 可观测与巡检 | 指标/结构化日志/追踪、Prometheus/Alertmanager/Grafana、SLO 与错误预算、自动巡检报告（证书/磁盘/积压/对账/备份） | §5.14、§6 |
+
+### 1.3 架构与数据流
+
+```mermaid
+flowchart LR
+  U["最终用户 / 运维 / 审计"] --> FE["门户 frontend（静态资源 + /api BFF 代理）"]
+  FE --> CP["中心控制面 control-plane"]
+  CP --> CPG[("中心 PostgreSQL 16")]
+  CP --> CK[("中心 Kafka 3.7")]
+  D["终端 / 交换机 / DHCP / DNS / 认证系统"] -->|"Syslog TLS / Pull / Push / 原生协议"| DP["区域数据面 data-plane"]
+  DP --> RPG[("区域 PostgreSQL 16")]
+  DP --> RK[("区域 Kafka 3.7")]
+  DP --> ALG["算法服务 algorithm（可选）"]
+  CP -->|"HTTPS + mTLS + X-Api-Key（8443）"| DP
+  DP -->|"脱敏事件 / 审计锚点"| CK
+```
+
+- **中心**：门户 BFF、治理 API、RBAC/会话、规则/策略/配置/名单/模型管理、审计查询与归档、报表。
+- **区域**：采集与标准化、身份与检测、名单/策略执行、处置与回读、区域审计与告警、自治对账。
+- **数据主权**：终端 L3 明细与区域密文只落区域数据库；中心不直连区域数据库；跨域只传配置/规则、脱敏摘要、聚合指标与审计锚点。区域到中心 Kafka 仅传输脱敏事件；中心到区域控制调用必须经内部 mTLS + 机器身份 API Key。
+
+### 1.4 组件、端口与依赖矩阵
+
+| 组件 | 作用 | 端口/入口 | 健康检查 | 主要依赖 |
+|---|---|---|---|---|
+| 控制面 `control-plane` | 治理 API、BFF、OIDC/会话、审计、规则/策略/配置下发 | HTTP 8080（集群/内部）；内部 mTLS 8443（生产必启） | `GET /api/v1/health`、`GET /actuator/health`、`GET /actuator/prometheus` | PostgreSQL 16、OIDC IdP、区域数据面 HTTPS 网关、内部 mTLS Secret、可选 Kafka |
+| 数据面 `data-plane` | 采集、标准化、检测、处置、自治对账、区域审计、告警与巡检 | HTTP 8081；设备接入端口按协议启用（Syslog TLS 6514 等） | `GET /api/v1/health`、`GET /api/v1/metrics` | PostgreSQL 16、Kafka 3.7、Vault Transit、内部 mTLS/API Key、可选 Redis 7、可选算法服务 8082 |
+| 门户 `frontend` | 静态托管与 `/api` 反向代理 | HTTP 8080（由 Ingress/网关暴露 443） | `GET /healthz`、经代理 `/api/v1/health` | 控制面 `CONTROL_PLANE_URL`、TLS/Ingress |
+| 算法服务 `algorithm`（可选） | 行为基线离线训练与在线推理 | HTTP 8082 | `GET /api/v1/health` | 模型注册表 PVC、签名 Secret、训练/漂移 ConfigMap |
+| 形态 D 网关 `gateway` | TLS 终止、HTTP→HTTPS 跳转、`/api` 转发 | 80/443（唯一 Web 暴露） | `GET http://127.0.0.1/healthz`、HTTPS `/api/v1/health` | 网关证书 Secret、控制面/门户 |
+| PostgreSQL 16 | 控制面/区域持久库、迁移、RLS、审计链 | 5432（不映射宿主机/不对外暴露） | `pg_isready` / 托管健康检查 | 备份存储、迁移角色 |
+| Kafka 3.7 | 检测结果 Outbox 投递、事件回放、区域到中心脱敏事件 | 9092（内部）/ 9093（跨域 TLS） | broker/消费积压指标 | 分区/副本、SASL/TLS（目标环境） |
+| Redis 7（可选） | 名单版本缓存失效、事件去重 | 6379（内部） | 健康检查/降级监控 | 仅缓存/协调，不作为唯一持久化 |
+
+> 生产端口以部署形态与 values 为准：形态 D 仅暴露网关 80/443 与设备 Syslog TLS 6514；形态 E/A/B/C 仅暴露 Ingress、必要的设备接入端口与内部 Service；数据库/Kafka/应用内部端口不得暴露到公网或宿主机。
+
+### 1.5 安全与合规基线
+
+- **身份与访问**：门户使用企业 OIDC Authorization Code + PKCE、HttpOnly 会话 Cookie、双提交 CSRF、`Idempotency-Key`；RBAC 四角色（ADMIN/OPERATOR/AUDITOR/VIEWER）+ 租户/区域数据域；服务端校验并写审计，前端按钮禁用仅为体验优化。
+- **机器身份**：生产控制面启用内部 mTLS 8443，数据面内部调用同时携带 mTLS 客户端证书与 `X-Api-Key`（`tcgp_ak_` 前缀，按租户/区域绑定、默认 180 天轮换）；禁止关闭 `AUTH_API_KEY_REQUIRE_MTLS`。
+- **数据保护**：生产关闭测试身份头与 demo/fake KMS；L3 字段默认脱敏；区域 DEK 使用 Vault Transit 信封加密，租户 HMAC 盐由 KMS 按 `KDF(租户主密钥, region_id)` 派生且仅驻留进程内存；生产 profile 缺配置或 Vault 不可用时 fail-closed。
+- **隔离与审计**：PostgreSQL RLS（`tcgp.tenant_id`/`tcgp.region_id`）隔离；`tcgp_migrate`/`tcgp_app` 非 owner/非 BYPASSRLS；审计哈希链按区域分链，支持验链、WORM 归档、删除证明与带审批导出；跨区域越权返回 403 并写 DENY 审计。
+- **供应链与发布**：镜像使用不可变 `sha256:` digest，禁止 `latest`；发布经 `prod` Environment 审批、Trivy 漏洞门禁、SBOM 与 cosign 签名；密钥/证书禁止入库、入日志、入工单或截图。
+- **边界**：企业 IdP/KMS/APM、WORM 与目标环境 72 小时断网/主备切换/容量验收归 M6 交付移交；未完成现场验收前不得宣称生产 SLA 就绪。
+
+### 1.6 权限与调用约定
+
+- **门户角色**：ADMIN（中心管理员）、OPERATOR（区域运营）、AUDITOR（审计员）、VIEWER（只读观察员）；权限由服务端会话派生，跨租户/区域访问返回 403 并写 DENY 审计。
+- **生产调用**：经 HTTPS 网关 + OIDC 会话 + CSRF + `Idempotency-Key`；控制面仅信任服务端会话身份，不信任伪造的 `X-Tenant-Id`/`X-Roles`/`X-User-Id`。
+- **本地/测试调用**：仅当显式 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true`（仅本地 demo/staging 覆盖层）时可用 `X-Tenant-Id`/`X-Region-Id`/`X-Roles` 调试；生产与 staging 联调不得开启。
+- **内部调用**：数据面调用控制面内部接口（自治对账、规则同步、急停同步、节点注册、审计锚定上报）必须使用 `https://<control-plane>:8443` + mTLS 客户端证书 + `X-Api-Key`；未配置或不可达返回 401，自治对账进入 `OFFLINE`。
+
+---
+
+## 2. 部署形态选型与运行条件
+
+### 2.1 五种部署形态总览
+
+| 维度 | A 全托管 | B 全自建/私有云 | C 中心托管 + 区域 K3s（推荐） | D Compose 单机 | E K3s 单节点 |
+|---|---|---|---|---|---|
+| 典型场景 | 无本地机房约束、希望最快上线、预算可承担 | 数据不出机房、私有云/本地机房、有运维团队 | 中心上云、区域在客户机房/边缘；兼顾 HA 与数据不出域 | 单台服务器、无 K8s、内网/边缘/小规模试点 | 单台主机/VM、有 K3s、小规模试点 |
+| 中心 K8s | 托管 K8s 1.26+，跨可用区 | 自建 K8s 1.26+，≥3 节点跨故障域 | 托管 K8s 1.26+，跨 3 AZ | 无（单机 Docker Compose） | 无（单节点 K3s 同集群） |
+| 区域 K8s | 托管 K8s 1.26+ | K3s 1.26+，1–3 节点 | K3s 1.26+，1–3 节点 | 无 | 单节点 K3s 1.26+ |
+| 中间件 | 托管 PostgreSQL 16 主备、Kafka 3.7（3 broker）、Redis 7 HA | 自建 PG 主备 + WAL、Kafka 3 broker/RF=3、Redis 3 主 3 从/Sentinel | 中心托管中间件；区域 PG/Kafka/Redis 按区域部署 | 单机容器 PG/Kafka（或外部独立中间件）；无 Redis 默认 | 外部 PostgreSQL 16/Kafka 3.7（可选 Redis） |
+| 入口与证书 | 云 LB/Ingress + 托管证书 | Ingress + cert-manager/内部 CA | 中心托管入口 + 区域入口/证书 | Nginx 网关终止 TLS（80/443） | Ingress + cert-manager/内部 CA |
+| 镜像/GitOps | 托管 registry + Argo CD | 自建 registry + Argo CD | 托管/企业 registry + Argo CD | `compose.env` 固定 digest | 固定 digest + Helm（脚本或 Argo CD） |
+| HA / 规模 | 高可用；中大规模 | 高可用；中大规模 | 中心高可用；区域 1–3 节点 | 单机无 HA；≤10,000 终端试点 | 单机无 HA；≤10,000 终端试点 |
+| 运维复杂度 | 中（云运维） | 最高（K8s + 中间件 + 机房） | 中高（跨域 + 区域） | 低（单机，但需手工备份/证书） | 中（K3s + 外部中间件） |
+| 风险接受 | 按目标环境验收 | 按目标环境验收；区域单节点需正式风险接受 | 按目标环境验收；区域单节点需风险接受 | 必须按 ADR-0010 完成逐环境风险接受 | 必须按 ADR-0010 完成逐环境风险接受 |
+| 部署指南 | [§4.3](#43-形态-abck8sk3s-集群生产) | [§4.3](#43-形态-abck8sk3s-集群生产) | [§4.3](#43-形态-abck8sk3s-集群生产) | [§4.1](#41-形态-dcompose-单机最小生产) | [§4.2](#42-形态-ek3s-单节点最小生产) |
+
+> 关键限制：D/E 不提供应用层高可用、跨故障域、NetworkPolicy（D）、PDB/HPA（D/E）、多区域；当前数据面 Kafka 客户端未支持 SASL/TLS，D 的 Kafka 仅内部网络、E 需依赖隔离网络，若要求端到端 Kafka TLS/SASL 选择 A/B/C 或后续适配。
+
+### 2.2 选型决策树与场景映射
+
+```mermaid
+flowchart TD
+  A["需要部署 TCGP"] --> B{"是否需要高可用 / 多区域 / >10,000 终端?"}
+  B -->|"否：单区域小规模试点"| C{"目标主机是否已有 K8s/K3s?"}
+  C -->|"否，仅单台 Linux + Docker"| D["形态 D：Compose 单机"]
+  C -->|"是，可装单节点 K3s"| E["形态 E：K3s 单节点"]
+  B -->|"是"| F{"中心/区域是否可上公有云托管?"}
+  F -->|"中心与区域都托管"| G["形态 A：全托管"]
+  F -->|"全部本地/私有云"| H["形态 B：全自建"]
+  F -->|"中心托管、区域在机房/边缘"| I["形态 C：混合（推荐）"]
+```
+
+| 场景 | 默认选择 | 说明 |
+|---|---|---|
+| 单区域小规模试点上线（≤10,000 终端） | **D 或 E** | 接受单机单点，完成 ADR-0010 逐环境风险接受与目标主机验收；无需同时建设多种形态 |
+| 需要高可用、多区域或中大规模 | **A/B/C**（默认推荐 C） | 中心高可用 + 区域按机房/边缘部署；跨域仅 443/9093 受控通道 |
+| 数据必须留在本地机房 | **B** 或 **C**（区域本地） | 区域 L3 明细不出域；中心可按合规要求选托管或自建 |
+| 无 K8s 且预算/运维能力有限 | **D** | 单台 Linux + Docker Compose；必须接受单点风险 |
+| 有 K3s 经验、希望保留 Helm 生态 | **E** | 单节点 K3s + 外部 PG/Kafka；必须接受单点风险 |
+| 开发、联调、E2E、本地演练 | **本地 Compose / 本地 k3d** | 不代表生产验收，详见 §4.4 |
+
+### 2.3 资源与容量基线
+
+| 档位 | 建议承载规模 | CPU / 内存 | 本地磁盘 | 独立备份/归档存储 | 依据与边界 |
+|---|---|---|---|---|---|
+| 最小验证/试运行 | ≤2,000 终端（本地约 22 EPS） | 8 vCPU / 30 GiB | 100 GiB SSD | ≥100 GiB 加密备份 | 已实测本地主链/恢复/2,000 终端基线 |
+| 小规模试点推荐（默认 D/E） | ≤10,000 终端（约 16.67 EPS 稳态、3 倍突发 ≤50 EPS） | 16 vCPU / 64 GiB | 200 GiB SSD（按热数据窗口与 20% 余量复核） | ≥1 TiB 独立加密备份/WORM | 10,000 终端短时合成已测；16C/64G 为覆盖 24h 稳态/观测/安全余量建议（待压测复核） |
+| 超出单机量级 | >10,000 终端、高事件密度（50,000 EPS）、高可用或多区域 | 按容量模型规划 | 按容量模型规划 | 按容量模型规划 | 选择 K8s A/B/C；容量公式见 [capacity-model-m4.md](capacity-model-m4.md) |
+
+- A/B/C 最小约束：中心托管/自建 K8s 1.26+ 跨故障域、PostgreSQL 16 主备 + WAL/托管高可用、Kafka 3.7 3 broker/RF=3/min ISR=2、Redis 7 高可用；区域 K3s 1–3 节点与区域中间件/备份；完整对比见 [deployment-topologies.md](deployment-topologies.md) §2.7。
+- 本地开发/测试基线：完整 Compose 主链/E2E/恢复/本地 K3s staging 推荐 8 vCPU / 30 GiB RAM / 100 GiB SSD；轻量编码最低建议 4 vCPU / 8 GiB（工程建议，非验收基线）。
+
+### 2.4 通用前置条件
+
+1. **域名与证书**：生产域名不能使用 `example.com` 占位；目标 TLS 在入口 Ingress/云 LB/网关终止，仅开放 HTTPS，HTTP 301 跳转 HTTPS；证书支持企业 CA 或 ACME/cert-manager（`ClusterIssuer` 默认 `letsencrypt-prod`）。参考约定（占位，实施时替换）：中心 `tcgp.example.com`、区域控制面 `<region>.tcgp.example.com`、区域数据面 `<region>-data.tcgp.example.com`、staging `staging.tcgp.example.com`。
+2. **镜像与制品**：四个镜像（control-plane、data-plane、algorithm、frontend）与 Flyway 镜像使用 `release-digests.txt` 中的 `sha256:` digest；禁止 `latest`；生产/staging profile 缺失或非法 digest 会渲染失败。
+3. **身份与密钥**：企业 OIDC IdP（issuer/client/audience/redirect/secret）、内部 CA 签发的 mTLS 证书、机器身份 API Key（`tcgp_ak_`）、Vault Transit（`L3_KMS_PROVIDER=vault`、`L3_VAULT_ADDR`、token/文件、区域与租户 key 名称）；所有 Secret 经 External Secrets/Sealed Secrets/Compose 文件/受控 Secret 系统注入，禁止入库。
+4. **中间件**：PostgreSQL 16（控制面与区域分别独立库/账号）、Kafka 3.7、可选 Redis 7；迁移角色 `tcgp_migrate`、应用角色 `tcgp_app` 非 owner/非 BYPASSRLS；生产 L3 密钥使用 Vault Transit。
+5. **网络**：中心与区域之间只开放必要端口（控制面内部 mTLS 8443、Kafka TLS 9093、必要时 HTTPS 443）；区域到数据库/Kafka/算法服务；设备网段到区域采集端口；NetworkPolicy 默认拒绝并按 CIDR/端口收敛。
+6. **主机/集群基础**：NTP/时钟同步、DNS、固定 IP（D）、镜像拉取 Secret、备份存储（独立于数据盘/加密）、监控/日志接入路径；D/E 需接受单点风险并签字。
+7. **生产规则**：至少一个已审批生产规则 `*.json`（不得使用 staging/演示规则）；规则来源为规则发布流程并落盘/ConfigMap。
+
+### 2.5 环境分层与验收边界
+
+| 环境/形态 | 用途 | 关键约束 |
+|---|---|---|
+| dev / 本地 Compose | 开发、单测、E2E、联调 | 允许内置 Keycloak 测试 IdP、demo/fake KMS 与可信测试头；禁止用于生产 |
+| staging / 本地 k3d | 发布前验证、同构缩容 | 与生产同构 1/4 脱敏样本；使用合成规则；本地 staging 未安装 Ingress 控制器时通过 port-forward 访问 |
+| prod（D/E/A/B/C） | 真实业务 | 关闭 demo/测试头/fake KMS；启用 OIDC + mTLS + API Key；真实域名/TLS/Vault/备份；变更走变更单与窗口；`prod` Environment 审批发布 |
+| 目标环境验收 | 上线前 Go/No-Go | 按选定形态完成部署、迁移、TLS/GitOps、密钥、备份恢复、观测、容量与（D/E）风险接受证据；归 M6 交付移交，本地结果不替代 |
+
+---
+
+## 3. 配置模型、模板与 Secret
+
+### 3.1 配置分层与优先级
+
+- **镜像与版本**：所有形态必须固定不可变 digest；Helm `deploymentProfile=production/staging` 要求 `image.digest` 与 `migrations.image.digest`；Compose 使用 `${*_IMAGE}@sha256:...`。
+- **非敏感配置**：
+  - 形态 D：`compose.env`（Compose 变量/端口/路径）、`control-plane.env`、`data-plane.env`（应用环境变量，文件 `0600`）。
+  - 形态 E/A/B/C：Helm `values.yaml` + `values/*.yaml` 分层（角色基线 + 环境/形态覆盖），非敏感项放 `config`/`env` 渲染为 ConfigMap 并以 `envFrom` 注入；`extraVolumes`/`extraVolumeMounts` 挂载证书/规则。
+- **敏感配置（Secret）**：数据库口令/DSN、Kafka 地址（按环境可视为敏感）、OIDC client secret、Vault token、`DETECTION_IDENTITY_PEPPER`、内部 mTLS 证书/私钥、API Key、算法签名密钥、break-glass 校验器；只经 Secret/文件挂载或受控 Secret 系统注入，禁止写入 values/ConfigMap/Git/日志。
+- **优先级**：应用环境变量 > ConfigMap/env > 代码默认值；Compose 中 `environment` 会覆盖 `env_file` 同名项；Helm 中 values 覆盖顺序为“基础 `values.yaml` → 角色基线 → 形态/环境覆盖 → `--set`/Argo CD 参数”；生产 profile 的 fail-closed 校验优先于任何宽松覆盖。
+- **不可变制品**：Chart/镜像/迁移脚本同源发布；`release-digests.txt`、SBOM、cosign 签名与 `verify-release.sh` 校验一致。
+
+### 3.2 配置文件与模板索引
+
+| 路径 | 用途 | 适用形态/说明 |
+|---|---|---|
+| `.env.example` | 本地开发环境变量示例 | 仅本地；禁止真实凭证 |
+| `deploy/compose/docker-compose.dev.yml` | 本地开发 Compose（含 Keycloak 测试 IdP、可选观测 profile） | 本地开发/联调 |
+| `deploy/compose/docker-compose.prod.yml` | 形态 D 生产 Compose（postgres/db-init/migrate/kafka/control-plane/data-plane/frontend/gateway） | 形态 D；仅暴露网关 80/443 与 Syslog TLS 6514 |
+| `deploy/compose/prod/compose.env.example` | 形态 D 顶层变量模板（镜像 digest、路径、端口） | 复制为 `compose.env`（`chmod 600`） |
+| `deploy/compose/prod/control-plane.env.example` | 控制面环境变量模板（DB、内部 mTLS、OIDC、break-glass） | 复制为 `control-plane.env`（`chmod 600`） |
+| `deploy/compose/prod/data-plane.env.example` | 数据面环境变量模板（区域/租户、Kafka、Vault、Syslog TLS、功能开关、审批、内部 mTLS） | 复制为 `data-plane.env`（`chmod 600`） |
+| `deploy/compose/prod/secrets.example/README.md` | 形态 D Secret 文件清单、权限与生成示例 | 目录 `0700`、文件 `0644`（非 root 容器可读） |
+| `deploy/compose/prod/rules.example/README.md` | 形态 D 生产规则目录说明 | 至少一个已审批 `*.json` |
+| `deploy/helm/tcgp/values.yaml` | Chart 默认值与全部可配置项（镜像/端口/internalMtls/config/existingSecret/探针/资源/Ingress/NetworkPolicy/PDB/HPA/ServiceMonitor/迁移/算法 registry/training/drift） | A/B/C/E 通用 |
+| `deploy/helm/tcgp/values/center-control-plane.yaml` | 中心控制面生产基线（3 副本、HPA/PDB/拓扑、内部 mTLS、NetworkPolicy、迁移 Job） | A/B/C 中心 |
+| `deploy/helm/tcgp/values/center-frontend.yaml` | 中心门户生产基线（2 副本、Ingress/TLS、HPA/PDB、NetworkPolicy） | A/B/C 中心 |
+| `deploy/helm/tcgp/values/region-data-plane.yaml` | 区域数据面生产基线（2 副本、内部 mTLS、Syslog 默认关闭、算法 URL、HPA/PDB、NetworkPolicy） | A/B/C 区域 |
+| `deploy/helm/tcgp/values/region-algorithm.yaml` | 区域算法服务（2 副本、PVC 注册表、训练 CronJob、可选漂移 CronJob、签名 Secret） | A/B/C/E 区域 |
+| `deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml` | 形态 E 控制面覆盖层（单副本、关闭 HPA/PDB/拓扑） | 叠加在 `center-control-plane.yaml` 之上 |
+| `deploy/helm/tcgp/values/k3s-single-node-data-plane.yaml` | 形态 E 数据面覆盖层（单副本、Syslog TLS 6514、规则 ConfigMap、`controlPlaneURL=https://tcgp-control-plane:8443`） | 叠加在 `region-data-plane.yaml` 之上 |
+| `deploy/helm/tcgp/values/k3s-single-node-frontend.yaml` | 形态 E 门户覆盖层（单副本、Ingress） | 叠加在 `center-frontend.yaml` 之上 |
+| `deploy/helm/tcgp/values/staging-*.yaml`、`staging-overrides.yaml` | staging 覆盖层（单副本、合成规则、关闭 internalMtls、`BEHAVIOR_BASELINE_URL=""` 等） | 仅 staging；不得用于生产 |
+| `deploy/helm/tcgp/values/m3-local-*.yaml` | 本地多区域开发拓扑覆盖层 | 仅本地/专用测试；不得用于生产 |
+| `deploy/helm/tcgp/values/README.md` | values 分层、internalMtls、Secret、迁移、网络、ServiceMonitor、告警、审批等详细说明 | 与本章配合阅读 |
+| `deploy/argocd/application-center.yaml` | 中心 Argo CD Application（control-plane + frontend 多源） | A/B/C GitOps |
+| `deploy/argocd/application-region-template.yaml` | 区域 Application 模板（替换 `__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`、`__FLYWAY_DIGEST__`、`__INTERNAL_CONTROL_PLANE_URL__`） | A/B/C GitOps |
+| `deploy/argocd/rollout-canary-template.yaml` | 可选 Argo Rollouts 金丝雀模板（占位替换，固定 digest） | 目标环境演练输入；不替代 prod 审批/digest 门禁 |
+| `deploy/observability/` | Prometheus/Alertmanager/Grafana 配置、告警与记录规则、SLO 看板 | 可观测接入/本地 profile |
+
+### 3.3 Secret 与证书清单
+
+| Secret/文件 | 键/文件名 | 用途 | 适用形态 | 生成/注入与要求 |
+|---|---|---|---|---|
+| `tcgp-control-plane-secrets` / `oidc_client_secret` + `db_app_password` | `CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`、启用 OIDC 时 `AUTH_OIDC_CLIENT_SECRET` | 控制面数据库与 OIDC | E/A/B/C | External Secrets/Sealed Secrets；禁止明文；OIDC secret 与 DB 口令分离 |
+| `tcgp-control-plane-db-migrations` / `db_migrate_password` | `FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD` | 中心 Flyway 迁移 Job | E/A/B/C | 迁移角色非 owner；迁移 Job 成功后业务 Pod 启动 |
+| `tcgp-data-plane-secrets` / `vault_token` 等 | `POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`（或挂载 `L3_VAULT_TOKEN_FILE`） | 区域数据库/Kafka/身份与 Vault | E/A/B/C | `DETECTION_IDENTITY_PEPPER` 独立于 HMAC 主密钥；生产禁止 `L3_FAKE_KMS_*`/`DETECTION_HMAC_KEY` |
+| `tcgp-region-db-migrations` / `db_migrate_password` | `FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD` | 区域 Flyway 迁移 Job | E/A/B/C | 与中心库分离 |
+| `tcgp-control-plane-internal-mtls` / `internal_mtls_ca` 等 | `internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key` | 控制面内部 mTLS 服务端 | E/A/B/C（仅中心） | 内部 CA 签发，SAN 含控制面内部主机名；`0440` 挂载 |
+| `tcgp-data-plane-internal-mtls` / `internal_data_plane_*` + `control_plane_api_key` | `internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key` | 数据面 mTLS 客户端与机器身份 API Key | E/A/B/C（仅区域） | API Key `tcgp_ak_` 前缀、绑定租户/区域/角色、默认 180 天轮换；`0440` 挂载 |
+| `tcgp-db-backup` | `BACKUP_PGUSER`、`BACKUP_PGPASSWORD` | 备份/恢复管理账号（超级用户或 `BYPASSRLS`） | 形态 E | 仅备份/恢复临时 Pod 挂载，禁止挂载应用 Pod |
+| `tcgp-region-syslog-tls` / `syslog_tls_cert` + `syslog_tls_key` | `syslog.crt`、`syslog.key` | Syslog TLS 服务端证书 | 形态 E/D（D 文件名不同） | 设备信任 CA 签发；禁止明文 Syslog |
+| `tcgp-region-rules`（ConfigMap） / `TCGP_RULES_DIR` | `*.json` | 生产规则 | 形态 E/D | 至少一个已审批规则；禁止 staging/演示规则 |
+| `tcgp-algorithm-secrets` | `BEHAVIOR_SIGNING_KEY` | 算法模型签名密钥 | 算法部署 | 仅 Secret 注入；禁止 values/ConfigMap |
+| `tcgp-algorithm-training` / `tcgp-algorithm-drift`（ConfigMap） | `training-config.json` / `drift-config.json` | 训练/漂移评估输入 | 算法部署 | 脱敏特征窗口；漂移默认关闭 |
+| 形态 D `TCGP_SECRETS_DIR` 文件 | `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`、`break_glass_credential`、`tls_cert`、`tls_key`、`syslog_tls_cert`、`syslog_tls_key`、`vault_token`、`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key` | 形态 D 全部 Secret | 形态 D | 目录 `0700`、文件 `0644`（非 root 容器可读）；禁止入库/备份混放 |
+| break-glass 校验器 | `break_glass_credential` | PBKDF2-SHA256 校验器 JSON（`accountId/salt/verifier/iterations`） | D/E/A/B/C | 仅 `BREAK_GLASS_ENABLED=true` 时必需；由 KMS/Vault/Secret 生成；不含明文口令 |
+
+### 3.4 通用必填配置与最小示例
+
+| 配置项 | 示例/要求 | 说明 |
+|---|---|---|
+| 镜像 digest | `sha256:<64位小写十六进制>` | 来自 `release-digests.txt`；禁止 `latest` |
+| 租户/区域 UUID | `TENANT_ID=11111111-1111-4111-8111-111111111111`、`REGION_ID=22222222-2222-4222-8222-222222222222` | 实际环境替换；区域与租户必须匹配数据范围 |
+| 域名 | `tcgp.internal` / `region-data.internal` | 生产禁用 `example.com` 占位 |
+| 数据库 | 控制面 `jdbc:postgresql://<host>:5432/tcgp_control`；区域 `postgres://tcgp_app:<pass>@<host>:5432/tcgp_data?sslmode=require` | 生产启用 TLS；连接串/口令仅 Secret |
+| Kafka | `KAFKA_BROKERS=<broker>:9092`（跨域 TLS 9093） | D 内部网络；A/B/C 目标环境 TLS/SASL |
+| Vault Transit | `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID=region-<id>-l3`、`L3_HMAC_TENANT_KEY_ID=tenant-<id>-hmac`、`L3_VAULT_ADDR=https://vault.internal:8200` | 令牌 `L3_VAULT_TOKEN` 或 `L3_VAULT_TOKEN_FILE`；生产禁止 fake KMS |
+| OIDC | `AUTH_OIDC_ENABLED=true`、`AUTH_OIDC_ISSUER=https://idp.example.com/realms/tcgp`、`AUTH_OIDC_CLIENT_ID=tcgp-portal`、`AUTH_OIDC_REDIRECT_URI=https://<portal>/api/v1/auth/callback` | `AUTH_OIDC_CLIENT_SECRET` 仅 Secret；`AUTH_OIDC_COOKIE_SECURE=true` |
+| 内部 mTLS | `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`、`TCGP_SECURITY_INTERNAL_MTLS_PORT=8443`；数据面 `CONTROL_PLANE_TLS_*`、`CONTROL_PLANE_API_KEY_FILE` | 证书路径由 Secret 挂载；数据面 `internalMtls.controlPlaneURL=https://<host>:8443` |
+| Syslog TLS | `INGEST_SYSLOG_TLS_ADDR=:6514`、`INGEST_SYSLOG_TLS_CERT_FILE=/run/secrets/syslog_tls_cert`、`INGEST_SYSLOG_TLS_KEY_FILE=/run/secrets/syslog_tls_key` | 生产关闭 `INGEST_SYSLOG_TCP_ADDR/UDP_ADDR`（置空） |
+| 数据面功能开关 | `LISTS_ENABLED=true`、`AUTONOMY_ENABLED=true`、`DATASOURCE_ENABLED=true`、`AUDIT_ARCHIVE_ENABLED=true` | 缺失时门户对应接口 404；持久化目录需 UID 65532 可写 |
+| 备份/归档目录 | `AUTONOMY_SNAPSHOT_DIR=/var/lib/tcgp/autonomy`、`AUDIT_ARCHIVE_WORM_DIR=/var/lib/tcgp/audit-archive/worm`、`AUDIT_ARCHIVE_STATE_DIR=/var/lib/tcgp/audit-archive/state` | 生产持久化并独立备份；受限测试可用 `/tmp` |
+
+### 3.5 网络端口与防火墙矩阵
+
+| 方向/端口 | 形态 D | 形态 E/A/B/C | 说明 |
+|---|---|---|---|
+| 入站 443/80 | 网关暴露（HTTP 301→HTTPS） | Ingress/LB 暴露 443（HTTP 301） | 唯一 Web 入口；禁止明文业务入口 |
+| 设备接入 6514/TCP（Syslog TLS） | 暴露（仅 TLS） | 按 values `extraPorts`/NetworkPolicy 暴露 | 设备网段 CIDR 白名单；禁止明文 5514 |
+| 内部控制面 mTLS 8443 | 不映射宿主机，Compose 内网可达 | 集群内 Service `internal-mtls` 8443；A/B/C 跨集群经私网 LB/TLS 透传 | 数据面必须能访问；普通终止 TLS Ingress 不适用 |
+| 控制面 8080 / 数据面 8081 | 不映射宿主机，内部网络 | ClusterIP，不对外暴露 | 仅门户/内部服务/运维 port-forward |
+| PostgreSQL 5432 / Kafka 9092 | 不映射宿主机，内部网络 | 集群内/托管私网 | 出站按实际数据库/Kafka CIDR 收敛 |
+| Kafka 跨域 9093/TLS | 不适用 | 区域→中心 9093 | A/B/C 目标环境配置 SASL/TLS |
+| 出站 443/8443/9093/5432 | 按实际 Vault/OIDC/Kafka/DB | 按实际依赖 | NetworkPolicy 默认拒绝，按需白名单 |
+
+### 3.6 配置变更与生效方式
+
+- **应用环境/values 变更**：形态 D 更新 `*.env`/`compose.env` 后 `validate-compose-prod.sh` 校验并 `up -d` 滚动重建；形态 E/A/B/C 更新 values/Argo CD 清单并同步/滚动重启；生产通过变更单与窗口执行。
+- **Secret/证书轮换**：按 §6.5 更新 Secret/文件后滚动重启对应组件；不重启不保证进程读取新值；轮换前确认旧值回滚窗口。
+- **规则/策略/配置/门户配置**：通过门户或控制面版本化发布/回滚，写入审计并经 `rules:desired-state`/对账下发；不得手工改区域库。
+- **数据库迁移**：仅向前兼容；生产由 Flyway Job/Compose 迁移服务按发布顺序执行并保留输出；禁止破坏性 down。
+- **禁止项**：不得通过关闭校验/降级测试头/回退 fake KMS/明文 HTTP/`latest` 镜像来绕过配置问题。
+
+---
+
+## 4. 五种部署方式详细指南
+
+> 所有形态部署前请先完成 §2.4 通用前置条件与 §3.3 Secret 准备。生产部署必须使用 `release-digests.txt` 的不可变 digest、真实域名/证书、企业 OIDC、Vault Transit 与内部 mTLS/API Key；目标主机/集群验收、逐环境风险接受与现场联调归 M6 交付移交。
+
+### 4.1 形态 D：Compose 单机最小生产
+
+**适用场景**：单台 Linux 主机、无 Kubernetes 集群的内网/边缘/小规模试点（≤10,000 终端）；单区域试点默认最小生产形态之一。**不承诺**高可用、跨故障域、NetworkPolicy、PDB/HPA、Argo CD 或多区域；必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。
+
+**前置条件**
+
+- 单台 Linux 主机，Docker Engine + Compose v2；固定 IP/内部 DNS、NTP；宿主机防火墙默认拒绝，仅放行 80/443 与设备 Syslog TLS 6514；独立加密备份存储。
+- 已获取发布 digest：`CONTROL_PLANE_IMAGE`、`DATA_PLANE_IMAGE`、`FRONTEND_IMAGE`、`FLYWAY_IMAGE`、`POSTGRES_IMAGE`、`KAFKA_IMAGE`、`GATEWAY_IMAGE`。
+- 已准备企业 OIDC、Vault Transit 与内部 CA；Kafka 仅在 Compose 内部网络运行（当前客户端不支持 SASL/TLS；如需端到端 Kafka TLS/SASL 请选 A/B/C）。
+- 已准备至少一个已审批生产规则 `*.json` 与生产证书（TLS/Syslog TLS/内部 mTLS）。
+
+**4.1.1 准备目录与配置文件**
 
 ```bash
+# 受控主机执行；所有含密钥的文件不得提交仓库
+sudo install -d -m 700 /etc/tcgp/secrets /etc/tcgp/rules
+sudo install -d -m 750 /etc/tcgp
+
+cp deploy/compose/prod/compose.env.example /etc/tcgp/compose.env
+cp deploy/compose/prod/control-plane.env.example /etc/tcgp/control-plane.env
+cp deploy/compose/prod/data-plane.env.example /etc/tcgp/data-plane.env
+chmod 600 /etc/tcgp/compose.env /etc/tcgp/control-plane.env /etc/tcgp/data-plane.env
+```
+
+`/etc/tcgp/compose.env` 最小示例（替换占位）：
+
+```dotenv
+COMPOSE_PROJECT_NAME=tcgp-prod
+CONTROL_PLANE_IMAGE=ghcr.io/pinglife80/tcgp-control-plane@sha256:<64位小写十六进制>
+DATA_PLANE_IMAGE=ghcr.io/pinglife80/tcgp-data-plane@sha256:<64位小写十六进制>
+FRONTEND_IMAGE=ghcr.io/pinglife80/tcgp-frontend@sha256:<64位小写十六进制>
+FLYWAY_IMAGE=flyway/flyway:10.20.1@sha256:<64位小写十六进制>
+POSTGRES_IMAGE=postgres:16-alpine@sha256:<64位小写十六进制>
+KAFKA_IMAGE=apache/kafka:3.7.0@sha256:<64位小写十六进制>
+GATEWAY_IMAGE=nginxinc/nginx-unprivileged:1.27-alpine@sha256:<64位小写十六进制>
+TCGP_SECRETS_DIR=/etc/tcgp/secrets
+TCGP_RULES_DIR=/etc/tcgp/rules
+CONTROL_PLANE_ENV_FILE=/etc/tcgp/control-plane.env
+DATA_PLANE_ENV_FILE=/etc/tcgp/data-plane.env
+HTTP_PORT=80
+HTTPS_PORT=443
+SYSLOG_TLS_BIND=0.0.0.0
+SYSLOG_TLS_PORT=6514
+```
+
+`control-plane.env` 关键项（完整模板见 `deploy/compose/prod/control-plane.env.example`）：
+
+```dotenv
+SPRING_PROFILES_ACTIVE=
+TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false
+AUDIT_STORE=postgres
+CONTROL_PLANE_DB_URL=jdbc:postgresql://postgres:5432/tcgp_control
+CONTROL_PLANE_DB_USERNAME=tcgp_app
+CONTROL_PLANE_DB_POOL_SIZE=20
+DATA_PLANE_URL=http://data-plane:8081
+TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true
+TCGP_SECURITY_INTERNAL_MTLS_PORT=8443
+TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE=/run/secrets/internal_control_plane_cert
+TCGP_SECURITY_INTERNAL_MTLS_KEY_FILE=/run/secrets/internal_control_plane_key
+TCGP_SECURITY_INTERNAL_MTLS_CA_FILE=/run/secrets/internal_mtls_ca
+AUTH_OIDC_ENABLED=true
+AUTH_OIDC_ISSUER=https://idp.example.com/realms/tcgp
+AUTH_OIDC_CLIENT_ID=tcgp-portal
+AUTH_OIDC_AUDIENCE=tcgp-portal
+AUTH_OIDC_REDIRECT_URI=https://<portal-domain>/api/v1/auth/callback
+AUTH_OIDC_COOKIE_SECURE=true
+BREAK_GLASS_ENABLED=false
+```
+
+`data-plane.env` 关键项（完整模板见 `deploy/compose/prod/data-plane.env.example`）：
+
+```dotenv
+REGION_ID=22222222-2222-4222-8222-222222222222
+DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111
+DEMO_MODE=false
+DETECTION_RULES_PATH=/etc/tcgp/rules
+KAFKA_BROKERS=kafka:9092
+POSTGRES_DSN=postgres://tcgp_app:<db_app_password>@postgres:5432/tcgp_data?sslmode=disable
+DETECTION_IDENTITY_PEPPER=<至少32字节随机值，仅Secret>
+L3_KMS_PROVIDER=vault
+L3_KMS_KEY_ID=region-local-l3
+L3_HMAC_TENANT_KEY_ID=tenant-local-hmac
+L3_VAULT_ADDR=https://vault.internal.example:8200
+L3_VAULT_TRANSIT_MOUNT=transit
+L3_VAULT_KEY_PREFIX=tcgp-
+L3_VAULT_TOKEN_FILE=/run/secrets/vault_token
+INGEST_SYSLOG_TLS_ADDR=:6514
+INGEST_SYSLOG_TLS_CERT_FILE=/run/secrets/syslog_tls_cert
+INGEST_SYSLOG_TLS_KEY_FILE=/run/secrets/syslog_tls_key
+INGEST_PULL_REQUIRE_TLS=true
+ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS=2
+ENFORCEMENT_SINGLE_OPERATOR_MODE=false
+LISTS_ENABLED=true
+LISTS_REGION_KEY_ID=region-local-l3
+AUTONOMY_ENABLED=true
+AUTONOMY_SNAPSHOT_DIR=/var/lib/tcgp/autonomy
+AUTONOMY_ACTUAL_SNAPSHOT_PATH=/var/lib/tcgp/autonomy/actual.json
+DATASOURCE_ENABLED=true
+AUDIT_ARCHIVE_ENABLED=true
+AUDIT_ARCHIVE_STORE=file
+AUDIT_ARCHIVE_WORM_DIR=/var/lib/tcgp/audit-archive/worm
+AUDIT_ARCHIVE_STATE_DIR=/var/lib/tcgp/audit-archive/state
+AUTONOMY_CONTROL_PLANE_URL=https://control-plane:8443
+AUDIT_ARCHIVE_CONTROL_PLANE_URL=https://control-plane:8443
+RULE_SYNC_CONTROL_PLANE_URL=https://control-plane:8443
+EMERGENCY_STOP_CONTROL_PLANE_URL=https://control-plane:8443
+CONTROL_PLANE_TLS_CA_FILE=/run/secrets/internal_mtls_ca
+CONTROL_PLANE_TLS_CLIENT_CERT_FILE=/run/secrets/internal_data_plane_cert
+CONTROL_PLANE_TLS_CLIENT_KEY_FILE=/run/secrets/internal_data_plane_key
+CONTROL_PLANE_API_KEY_FILE=/run/secrets/control_plane_api_key
+```
+
+**4.1.2 准备 Secret、证书与规则**
+
+- 按 [secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md) 生成/放入 `TCGP_SECRETS_DIR`：数据库口令、OIDC client secret、`break_glass_credential`（未启用可空）、`tls_cert`/`tls_key`、`syslog_tls_cert`/`syslog_tls_key`、`vault_token`、内部 mTLS CA/服务端/客户端证书与私钥、`control_plane_api_key`（由控制面 `POST /api/v1/auth/api-keys` 签发后写入，禁止经 Git/日志传输）。
+- 目录 `0700`、文件 `0644`（非 root 容器控制面 UID 10001、网关 UID 101、数据面 UID 65532 需可读）；禁止与备份混放。
+- `TCGP_RULES_DIR` 放置已审批生产规则 `*.json`；不得使用 staging/演示规则。
+- 数据面运行在 distroless nonroot（UID 65532），自治/归档持久化目录需挂载为 UID 65532 可写；受限单机测试可使用 `/tmp/tcgp/...`。
+
+**4.1.3 部署步骤**
+
+```bash
+# 1) 静态/TLS/Secret 校验（不修改主机、不启动容器）
+COMPOSE_ENV_FILE=/etc/tcgp/compose.env bash scripts/release/validate-compose-prod.sh
+
+# 2) 启动 PostgreSQL、初始化角色/数据库、执行两侧 Flyway 迁移
+docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml up -d postgres
+docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml run --rm db-init
+docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml run --rm migrate-control
+docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml run --rm migrate-region
+
+# 3) 启动应用与 TLS 网关
+docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml up -d control-plane data-plane frontend gateway
+```
+
+**4.1.4 部署后验证**
+
+```bash
+docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml ps
+curl -fsS http://127.0.0.1/healthz
+curl --cacert /etc/tcgp/secrets/tls_cert -fsS https://<portal-domain>/api/v1/health | jq .
+docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml exec -T frontend wget -qO- http://data-plane:8081/api/v1/health
+# 功能接口经门户/BFF 验证（OIDC 登录后）：/lists、/autonomy、/datasources、/audit 返回 200
+```
+
+- 生产 profile 关闭 `demo`/`DEMO_MODE`/测试身份请求头；未启用真实 OIDC 时业务接口 fail-closed 401，不能以测试桩替代。
+- 控制面 8443 与主端口 8080 均不映射宿主机；数据库/Kafka 不映射宿主机；仅网关 80/443 与 Syslog TLS 6514 暴露。
+- 自治对账排查：门户 `/autonomy` 显示“中心不可达：区域处于离线自治状态”时，先查数据面日志 `autonomy escalation ... 最后错误` 与 `audit archive error`；`HTTP 401` 核对 `control_plane_api_key`（`tcgp_ak_` 前缀、未吊销/未过期且绑定当前租户/区域）、`internal_mtls_ca`/客户端证书与 `https://control-plane:8443`、控制面 `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`；修复后重启或门户点击“立即对账”，确认状态回到 `ONLINE`/`OUT_OF_SYNC` 且连续失败清零。
+
+**4.1.5 升级、回滚、备份恢复与常见问题**
+
+- 升级：替换 `compose.env` 中 digest → `validate-compose-prod.sh` → 执行迁移 → `up -d` 重建应用；迁移只向前兼容。
+- 回滚：将 digest 回退到上一已验证版本，重新校验后 `up -d --remove-orphans`；数据库迁移需要恢复时按 §6.6.2 使用备份，禁止破坏性 down。
+- 备份恢复：`backup-compose.sh`/`restore-compose.sh` 见 §6.6.2；备份不包含 Secret/TLS 私钥。
+- 常见问题：证书/Secret 权限 `Permission denied`（检查 `0644`/`0700`）；Vault 不可用导致启动 fail-closed（检查 `L3_VAULT_ADDR`/token/网络）；数据面功能 404（检查功能开关与重建 data-plane）；内部调用 401/OFFLINE（见上）。
+
+### 4.2 形态 E：K3s 单节点最小生产
+
+**适用场景**：单台 Linux 主机/VM 上的单节点 K3s 1.26+ 小规模试点（≤10,000 终端）；与 D 并列单区域默认最小生产形态。**不提供**高可用、跨故障域、自动故障切换、PDB/HPA 横向扩容；必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。
+
+**前置条件**
+
+- 单节点 K3s 1.26+，已安装 Ingress 控制器（默认 `INGRESS_CLASS=nginx`；可关闭 traefik 安装 ingress-nginx 或指定实际值）与 cert-manager；`kubectl`、`helm` 可用。
+- 目标 namespace（默认 `tcgp`）、不可变镜像 digest、区域/租户 UUID、真实域名、设备网段 CIDR；目标域名不能使用 `example.com` 占位。
+- 外部 PostgreSQL 16、Kafka 3.7、可选 Redis 7；K8s Secret/ConfigMap 已创建（见 §3.3）：`tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`、`tcgp-data-plane-secrets`、`tcgp-region-db-migrations`、`tcgp-control-plane-internal-mtls`、`tcgp-data-plane-internal-mtls`、`tcgp-db-backup`、`tcgp-region-syslog-tls`、`tcgp-region-rules`（至少一个已审批规则 `*.json`）。
+- 生产 profile 强制 `internalMtls.enabled=true`、数据面 `internalMtls.controlPlaneURL=https://tcgp-control-plane:8443`、禁止 `AUTH_API_KEY_REQUIRE_MTLS=false`；`k3s-single-node-data-plane.yaml` 已覆盖内部 URL、Syslog TLS 6514 与规则 ConfigMap 挂载。
+
+**4.2.1 准备 values 与 Secret 示例**
+
+```yaml
+# 形态 E 使用的 values 叠加关系（脚本内部按此顺序渲染）
+# control-plane: values/center-control-plane.yaml + values/k3s-single-node-control-plane.yaml
+# data-plane:    values/region-data-plane.yaml    + values/k3s-single-node-data-plane.yaml
+# frontend:      values/center-frontend.yaml      + values/k3s-single-node-frontend.yaml
+# 由 preflight/install 脚本注入：image.digest、migrations.image.digest、DATA_PLANE_URL、
+# ingress host/tls、networkPolicy.additionalFrom（DEVICE_CIDR:6514）、internalMtls.controlPlaneURL。
+```
+
+最小 K8s Secret 创建示例（仅演示键名与占位，实际由 External Secrets/Sealed Secrets 生成，禁止写入仓库）：
+
+```bash
+kubectl -n tcgp create secret generic tcgp-control-plane-internal-mtls \
+  --from-file=internal_mtls_ca=/path/internal_mtls_ca \
+  --from-file=internal_control_plane_cert=/path/internal_control_plane_cert \
+  --from-file=internal_control_plane_key=/path/internal_control_plane_key
+kubectl -n tcgp create secret generic tcgp-data-plane-internal-mtls \
+  --from-file=internal_mtls_ca=/path/internal_mtls_ca \
+  --from-file=internal_data_plane_cert=/path/internal_data_plane_cert \
+  --from-file=internal_data_plane_key=/path/internal_data_plane_key \
+  --from-file=control_plane_api_key=/path/control_plane_api_key
+kubectl -n tcgp create configmap tcgp-region-rules --from-file=rule.json=/path/approved-rule.json
+```
+
+**4.2.2 预检与安装**
+
+```bash
+export CONTROL_DIGEST=sha256:<64位小写十六进制>
+export DATA_DIGEST=sha256:<64位小写十六进制>
+export FRONTEND_DIGEST=sha256:<64位小写十六进制>
+export FLYWAY_DIGEST=sha256:<64位小写十六进制>
+export DEVICE_CIDR=192.0.2.0/24
+export TCGP_DOMAIN=tcgp.internal
+export REGION_DATA_HOST=region-data.internal
+export DATA_PLANE_URL=https://region-data.internal
+export REGION_ID=22222222-2222-4222-8222-222222222222
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+
+# 1) 静态预检（不访问集群）
+CHECK_CLUSTER=0 bash scripts/release/preflight-k3s-single.sh
+
+# 2) 目标单节点只读预检（节点数=1、K3s 版本、Secret 键、规则 ConfigMap、IngressClass/ClusterIssuer）
+CHECK_CLUSTER=1 KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+  INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
+  bash scripts/release/preflight-k3s-single.sh
+
+# 3) 安装（内部先执行 CHECK_CLUSTER=1 预检，再 Helm 渲染/部署三角色并等待 rollout）
+KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+  INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
+  bash scripts/release/install-k3s-single.sh
+```
+
+手工分步部署（脚本不可用时，渲染校验后逐角色安装）：
+
+```bash
+helm upgrade --install tcgp-control-plane deploy/helm/tcgp \
+  --namespace tcgp --values deploy/helm/tcgp/values/center-control-plane.yaml \
+  --values deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml \
+  --set image.digest=$CONTROL_DIGEST --set migrations.image.digest=$FLYWAY_DIGEST \
+  --set config.DATA_PLANE_URL=$DATA_PLANE_URL --wait
+helm upgrade --install tcgp-data-plane deploy/helm/tcgp \
+  --namespace tcgp --values deploy/helm/tcgp/values/region-data-plane.yaml \
+  --values deploy/helm/tcgp/values/k3s-single-node-data-plane.yaml \
+  --set image.digest=$DATA_DIGEST --set migrations.image.digest=$FLYWAY_DIGEST \
+  --set env.REGION_ID=$REGION_ID --wait
+helm upgrade --install tcgp-frontend deploy/helm/tcgp \
+  --namespace tcgp --values deploy/helm/tcgp/values/center-frontend.yaml \
+  --values deploy/helm/tcgp/values/k3s-single-node-frontend.yaml \
+  --set image.digest=$FRONTEND_DIGEST --wait
+```
+
+**4.2.3 部署后验证**
+
+```bash
+kubectl -n tcgp get pods,svc,ingress
+kubectl -n tcgp rollout status deploy/tcgp-control-plane --timeout=180s
+kubectl -n tcgp rollout status deploy/tcgp-data-plane --timeout=180s
+kubectl -n tcgp rollout status deploy/tcgp-frontend --timeout=180s
+kubectl -n tcgp port-forward svc/tcgp-control-plane 18080:8080
+# 另一终端：
+curl -fsS http://127.0.0.1:18080/api/v1/health | jq .
+curl -fsS http://127.0.0.1:18080/api/v1/audit:verify -H "X-Tenant-Id: $TENANT_ID" -H "X-Region-Id: $REGION_ID" -H 'X-Roles: AUDITOR' | jq .
+```
+
+- 目标验收仍需：TLS 实际签发/续期、主链/权限/RLS/审计/L3 反例、重复迁移幂等、重启恢复、备份恢复演练、目标硬件容量与风险接受；未完成前不得宣称形态 E 已验收。
+- 常见问题：预检失败（Secret 键缺失/IngressClass/ClusterIssuer/节点数不符）；Pod 启动失败（Vault 不可达 fail-closed、Secret 权限、迁移失败）；内部调用 401（`controlPlaneURL`/证书/API Key/NetworkPolicy 8443）；升级/回滚见 §7.4。
+
+### 4.3 形态 A/B/C：K8s/K3s 集群生产
+
+**适用场景**：需要高可用、多区域或中大规模的生产/试点环境。A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s（默认推荐）。三种形态共用 `deploy/helm/tcgp` Chart 与镜像，差异在基础设施、values/Secret、GitOps 目标与网络/证书实现。完整架构与最小约束对比见 [deployment-topologies.md](deployment-topologies.md) §2.2–§2.7。
+
+**A/B/C 差异配置要点**
+
+| 维度 | A 全托管 | B 全自建/私有云 | C 混合（推荐） |
+|---|---|---|---|
+| 中心/区域 K8s | 托管 K8s 多 AZ | 自建 K8s ≥3 节点跨故障域；区域 K3s 1–3 节点 | 中心托管 K8s 跨 3 AZ；区域 K3s 1–3 节点 |
+| PostgreSQL/Kafka/Redis | 托管主备/3 broker/HA | 自建主备+WAL/3 broker/HA | 中心托管；区域按区域部署 |
+| Ingress/TLS | 云 LB/Ingress + 托管证书 | ingress-nginx + cert-manager/内部 CA | 中心托管入口 + 区域入口/证书 |
+| Secret | External Secrets + 云 KMS | External Secrets/Sealed Secrets + Vault | 企业 Secret 系统 + Vault |
+| 镜像/GitOps | 云 registry + Argo CD | 本地/企业 registry + Argo CD | 托管/企业 registry + Argo CD |
+| 跨域链路 | 云私网/对等连接 | 专线/防火墙白名单 | 中心托管入口 + 区域专线/私网 |
+| 备份/监控 | 云备份 + 托管监控 | 自建备份存储 + Prometheus/Grafana | 中心托管备份 + 区域备份/监控 |
+
+**4.3.1 中心集群部署**
+
+1. 准备中心 namespace（默认 `tcgp`）、Secret（§3.3）、`center-control-plane.yaml` / `center-frontend.yaml` / `region-algorithm.yaml` 所需 values 覆盖（如 `config.DATA_PLANE_URL`、`config.AUTH_OIDC_*`、`config.L3_*`、镜像 digest、`internalMtls.controlPlaneURL` 仅区域使用）。
+2. 静态渲染与预检：
+
+```bash
+helm lint deploy/helm/tcgp
+
+export CONTROL_DIGEST=sha256:<64位小写十六进制>
+export DATA_DIGEST=sha256:<64位小写十六进制>
+export FRONTEND_DIGEST=sha256:<64位小写十六进制>
+export FLYWAY_DIGEST=sha256:<64位小写十六进制>
+export INTERNAL_CONTROL_PLANE_URL=https://control-plane-mtls.internal:8443
+
+helm template tcgp-control-plane deploy/helm/tcgp \
+  --values deploy/helm/tcgp/values/center-control-plane.yaml \
+  --set image.digest=$CONTROL_DIGEST \
+  --set migrations.image.digest=$FLYWAY_DIGEST \
+  --set config.DATA_PLANE_URL=https://region-gateway.example.com > /dev/null
+
+helm template tcgp-frontend deploy/helm/tcgp \
+  --values deploy/helm/tcgp/values/center-frontend.yaml \
+  --set image.digest=$FRONTEND_DIGEST > /dev/null
+
+# 静态预检 + 目标集群只读预检（检查 namespace/Secret 键/IngressClass/ClusterIssuer/Argo CD CRD）
+CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
+KUBE_CONTEXT=<中心上下文> NAMESPACE=tcgp CHECK_CLUSTER=1 \
+  CONTROL_DIGEST=$CONTROL_DIGEST DATA_DIGEST=$DATA_DIGEST \
+  FRONTEND_DIGEST=$FRONTEND_DIGEST FLYWAY_DIGEST=$FLYWAY_DIGEST \
+  INTERNAL_CONTROL_PLANE_URL=$INTERNAL_CONTROL_PLANE_URL \
+  bash scripts/release/preflight-production.sh
+```
+
+3. 通过 Argo CD 部署中心：`deploy/argocd/application-center.yaml`（多源渲染 control-plane 与 frontend）；自动同步关闭 prune、保留 selfHeal，删除资源需人工确认；Flyway Job 作为 PreSync hook 运行，失败阻断同步。也可用 `helm upgrade --install` 按相同 values 部署。
+4. 部署 `region-algorithm.yaml`（如启用行为基线）：准备 PVC `tcgp-algorithm-registry`、Secret `tcgp-algorithm-secrets`（`BEHAVIOR_SIGNING_KEY`）、ConfigMap `tcgp-algorithm-training`（训练）与可选 `tcgp-algorithm-drift`；`registry.existingClaim` 生产必填。
+5. 验证：`kubectl get pods,svc,ingress`、`rollout status`、健康端点、门户 OIDC 登录、`/audit` 验链、内部 mTLS 8443 Service/端口存在、控制面 `NetworkPolicy` 放行区域来源 8443/TCP。
+
+**4.3.2 区域集群部署**
+
+1. 区域 namespace/Secret（`tcgp-data-plane-secrets`、`tcgp-region-db-migrations`、`tcgp-data-plane-internal-mtls`、`tcgp-region-rules`、Syslog TLS Secret）；区域 values 覆盖 `env.REGION_ID`、`config.INGEST_SYSLOG_TLS_*`、`config.L3_KMS_*`、`config.BEHAVIOR_BASELINE_URL`、镜像 digest。
+2. 跨集群内部 mTLS 入口：区域必须显式提供 `internalMtls.controlPlaneURL=https://<host>:8443`（Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__`，`rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`），经 TLS 透传/私网 LB/集群互联直达中心 `internal-mtls` Service 8443；不得经终止 TLS 的普通 Ingress。中心集群需在 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。
+3. 渲染/预检与部署：
+
+```bash
+helm template tcgp-data-plane deploy/helm/tcgp \
+  --values deploy/helm/tcgp/values/region-data-plane.yaml \
+  --set image.digest=$DATA_DIGEST \
+  --set migrations.image.digest=$FLYWAY_DIGEST \
+  --set internalMtls.controlPlaneURL=$INTERNAL_CONTROL_PLANE_URL > /dev/null
+
+KUBE_CONTEXT=<区域上下文> REGION_ID=<区域UUID> \
+  DATA_DIGEST=$DATA_DIGEST FLYWAY_DIGEST=$FLYWAY_DIGEST \
+  INTERNAL_CONTROL_PLANE_URL=$INTERNAL_CONTROL_PLANE_URL \
+  bash scripts/release/rollout-region.sh
+```
+
+4. 复制 `deploy/argocd/application-region-template.yaml`，替换 `__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`、`__FLYWAY_DIGEST__`、`__INTERNAL_CONTROL_PLANE_URL__` 后交由 Argo CD 管理；如启用算法服务叠加 `region-algorithm.yaml` 与区域 PVC/Secret/ConfigMap。
+5. 验证：区域 Pod/rollout、数据面健康与指标、Syslog TLS 6514 可达、`/autonomy` 状态 `ONLINE`、`rules:diff` 一致、审计链校验有效；跨区域/跨集群网络按 §3.5 收敛。
+
+**4.3.3 生产配置模板片段（按需覆盖）**
+
+`center-control-plane.yaml` 已包含生产基线；常用覆盖示例（通过环境 values 文件或 Argo CD Helm values 注入，禁止写入密钥）：
+
+```yaml
+# 中心控制面覆盖示例（非敏感项）
+config:
+  DATA_PLANE_URL: https://region-data.internal
+  AUTH_OIDC_ENABLED: "true"
+  AUTH_OIDC_ISSUER: https://idp.example.com/realms/tcgp
+  AUTH_OIDC_CLIENT_ID: tcgp-portal
+  AUTH_OIDC_AUDIENCE: tcgp-portal
+  AUTH_OIDC_REDIRECT_URI: https://tcgp.internal/api/v1/auth/callback
+  AUTH_OIDC_COOKIE_SECURE: "true"
+  TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"
+internalMtls:
+  enabled: true
+  existingSecret: tcgp-control-plane-internal-mtls
+networkPolicy:
+  enabled: true
+  additionalFrom:
+    - ipBlock:
+        cidr: 10.20.0.0/24   # 区域来源网段（示例，按实际收敛）
+      # 端口 8443/TCP 由 internalMtls 渲染放行
+```
+
+```yaml
+# 区域数据面覆盖示例（非敏感项）
+env:
+  REGION_ID: "22222222-2222-4222-8222-222222222222"
+  DEMO_MODE: "false"
+internalMtls:
+  enabled: true
+  existingSecret: tcgp-data-plane-internal-mtls
+  controlPlaneURL: https://control-plane-mtls.internal:8443
+config:
+  L3_KMS_PROVIDER: vault
+  L3_KMS_KEY_ID: region-22222222-l3
+  L3_HMAC_TENANT_KEY_ID: tenant-11111111-hmac
+  L3_VAULT_ADDR: https://vault.internal:8200
+  L3_VAULT_TRANSIT_MOUNT: transit
+  L3_VAULT_KEY_PREFIX: tcgp-
+  INGEST_SYSLOG_TCP_ADDR: ""
+  INGEST_SYSLOG_UDP_ADDR: ""
+  INGEST_SYSLOG_TLS_ADDR: ":6514"
+  INGEST_SYSLOG_TLS_CERT_FILE: /etc/tcgp/tls/syslog.crt
+  INGEST_SYSLOG_TLS_KEY_FILE: /etc/tcgp/tls/syslog.key
+  INGEST_PULL_REQUIRE_TLS: "true"
+  ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS: "2"
+  ENFORCEMENT_SINGLE_OPERATOR_MODE: "false"
+  LISTS_ENABLED: "true"
+  AUTONOMY_ENABLED: "true"
+  DATASOURCE_ENABLED: "true"
+  AUDIT_ARCHIVE_ENABLED: "true"
+  BEHAVIOR_BASELINE_URL: http://tcgp-algorithm:8082
+  AUTO_BLOCK_BEHAVIOR_ANOMALY: "false"
+```
+
+> 数据面功能开关（`LISTS_ENABLED`/`AUTONOMY_ENABLED`/`DATASOURCE_ENABLED`/`AUDIT_ARCHIVE_ENABLED`）在 Chart 生产基线中默认需按门户需求显式开启；缺失时对应接口 404。`serviceMonitor.enabled=true` 需集群已安装 `monitoring.coreos.com` CRD 并配置 `additionalLabels`，frontend 不得启用。
+
+**4.3.4 升级、回滚与灰度**
+
+- 升级：先通过 release 产出不可变 digest → 更新 Argo CD/values 中 digest 与配置 → PreSync 迁移 Job 成功 → 滚动发布；观察错误率、P95、处置成功率与对账差异。
+- 回滚：Argo CD 回退 Git 清单/Helm revision 到上一不可变 digest；禁止集群内手工改资源；数据库迁移仅向前兼容，必要时按 §6.6 备份恢复。
+- 灰度：区域按 5% → 25% → 100% 通过 `rollout-region.sh` 或 Argo CD 分批；`deploy/argocd/rollout-canary-template.yaml` 仅作为目标环境演练输入，不替代 prod 审批/digest 门禁。
+
+**4.3.5 常见问题**
+
+- `helm template` 失败：缺/非法 digest、生产 `DATA_PLANE_URL` 为空或非 HTTPS/为 `*.svc`、NetworkPolicy egress 为空、internalMtls `controlPlaneURL` 非 HTTPS、Secret 键缺失；按报错修正 values。
+- 内部调用 401/自治 OFFLINE：检查区域 `controlPlaneURL` 可达性（8443 TLS 透传）、中心 NetworkPolicy `additionalFrom`、两套 Secret 键、证书 SAN/EKU、API Key 绑定与有效期；修复后重启/立即对账。
+- 门户 502/504：检查 frontend `CONTROL_PLANE_URL`、控制面健康、Ingress/Service/NetworkPolicy 与 OIDC 配置。
+- 迁移 Job 失败：检查 `FLYWAY_URL`/账号权限/数据库连通/迁移版本；不要手工改 `flyway_schema_history`；修复后重跑。
+- 数据面功能 404：检查 §5.16 功能开关与对应依赖（Vault/持久化目录/算法服务）。
+
+### 4.4 本地开发与测试环境
+
+> 本节仅用于开发、联调、E2E 与本地演练，不代表生产验收；完整历史验证记录见 [dev-verification-records.md](dev-verification-records.md)、[staging-k3s.md](staging-k3s.md)、[recovery-drill.md](recovery-drill.md)。
+
+**本地 Compose 开发环境**
+
+```bash
+cp .env.example .env
 docker compose -f deploy/compose/docker-compose.dev.yml up -d --build
 make contract-check
 make verify
 make smoke
 ```
 
-- 访问入口：Web `http://localhost:15173`、控制面 `http://127.0.0.1:18080`、数据面 `http://127.0.0.1:18081`、Keycloak 管理控制台 `http://localhost:18083/admin`（仅本地开发）。
-- 本地开发登录使用内置 Keycloak 测试 IdP（realm `tcgp`、client `tcgp-portal`），门户默认走 OIDC Authorization Code + PKCE；预置账号仅用于本地/演示，禁止用于生产：
+- 访问入口：Web `http://localhost:15173`、控制面 `http://127.0.0.1:18080`、数据面 `http://127.0.0.1:18081`、Keycloak 管理控制台 `http://localhost:18083/admin`（仅本地）。
+- 本地登录使用内置 Keycloak 测试 IdP（realm `tcgp`、client `tcgp-portal`），演示账号 `operator/admin/auditor/viewer`（口令见 README/本地环境说明）；禁止用于生产。
+- 非 `localhost` 访问：在 `deploy/compose/.env` 或命令行注入 `DEV_PUBLIC_HOST=<宿主机 IP/域名>`。
+- 可观测栈（可选）：`docker compose -f deploy/compose/docker-compose.dev.yml --profile observability up -d`（Prometheus 19090、Alertmanager 19093、Grafana 13000）。
+- 清理：`docker compose -f deploy/compose/docker-compose.dev.yml down -v --remove-orphans`；E2E 残留栈 `tcgp-mainline-e2e` 按 §4.4 末尾命令清理。
 
-| 账号 | 口令 | 角色 |
-|---|---|---|
-| `operator` | `operator123456` | OPERATOR（区域运营） |
-| `admin` | `admin123456` | ADMIN（中心管理员） |
-| `auditor` | `auditor123456` | AUDITOR（审计员） |
-| `viewer` | `viewer123456` | VIEWER（只读观察员） |
+**本地单节点 K3s staging 访问**
 
-- 非 `localhost` 访问：在 `deploy/compose/.env` 或命令行注入 `DEV_PUBLIC_HOST=<宿主机 IP/域名>`（Compose 项目目录下，已被 `.gitignore` 忽略），使 `KC_HOSTNAME`、`AUTH_OIDC_ISSUER` 与回调地址同源切换。
-- 前端生产构建（发布镜像/`pnpm build`）不启用测试身份选择器；真实登录/退出 E2E：`bash tests/e2e/oidc-login.sh`。
-- 可观测栈（可选）：`docker compose -f deploy/compose/docker-compose.dev.yml --profile observability up -d`；Prometheus `http://localhost:19090`、Alertmanager `http://localhost:19093`、Grafana `http://localhost:13000`。
-- 清理本地环境：`docker compose -f deploy/compose/docker-compose.dev.yml down -v --remove-orphans`；E2E 残留栈 `tcgp-mainline-e2e` 按 §3.7 清理。
-- 依赖/工具链检查：提交前执行 `make verify-strict`（缺工具链即失败）；本地缺工具链时 `make verify` 会跳过对应模块。
-
-### 1.4 本地形态 D（tcgp-prod）只读核对
-
-用于本地已有形态 D 部署的只读检查（不执行写入与生产变更）；完整部署见 §3.8：
+- 适用：本机 k3d 创建的 `tcgp-staging` 命名空间；集群禁用 traefik 且未安装 ingress-nginx/cert-manager，Chart 渲染的 Ingress 不能通过域名访问，使用 `kubectl port-forward`：
 
 ```bash
-COMPOSE_ENV=deploy/compose/prod/compose.env
-COMPOSE_FILE=deploy/compose/docker-compose.prod.yml
-docker compose --env-file "$COMPOSE_ENV" -f "$COMPOSE_FILE" ps
-curl -fsS http://127.0.0.1/healthz
-curl -sk https://127.0.0.1/api/v1/health | jq .   # 本地自签证书可用 -k；生产使用 --cacert 或系统信任链
-docker compose --env-file "$COMPOSE_ENV" -f "$COMPOSE_FILE"   exec -T frontend wget -qO- http://data-plane:8081/api/v1/health
+kubectl -n tcgp-staging get pods,svc
+kubectl -n tcgp-staging port-forward svc/tcgp-frontend 18082:8080
+kubectl -n tcgp-staging port-forward svc/tcgp-control-plane 18080:8080
+kubectl -n tcgp-staging port-forward svc/tcgp-data-plane 18081:8081
 ```
 
-> 本地测试自签证书只允许在本地/隔离环境使用 `curl -k`；生产禁止关闭证书校验。
-
-### 1.5 配置与安全基线
-
-- 生产配置模板：`deploy/compose/prod/compose.env.example`、`control-plane.env.example`、`data-plane.env.example`；Secret 示例与权限要求见 `deploy/compose/prod/secrets.example/README.md`。目录权限建议 `0700`，Compose 文件 Secret 需让非 root 容器可读（`0644`），禁止提交仓库。
-- 生产 profile 强制：关闭 demo/测试身份（`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`、`DEMO_MODE=false`）；真实企业 OIDC（`AUTH_OIDC_ENABLED=true` 与 `AUTH_OIDC_*`）或保持 fail-closed；数据面 `L3_KMS_PROVIDER=vault` 并使用 Vault Transit（禁止 fake KMS 与 `DETECTION_HMAC_KEY` 落入生产）。
-- 配置差异：`DATA_PLANE_URL` 指向区域 HTTPS 网关；受控环境按实际域名、证书、Ingress/网关与 Secret 配置；不得使用 `latest` 镜像标签，必须固定 digest。
-- 本手册命令示例的常用变量：
+- 浏览器访问 `http://127.0.0.1:18082`；命令行验证 `curl -sS http://127.0.0.1:18080/api/v1/health`、`http://127.0.0.1:18082/api/v1/health`；本地基础设施（PostgreSQL/Kafka StatefulSet、pull-fixture 等）来自 `.artifacts/staging/k8s/`，不在 Chart/仓库中，完整清单见 [staging-k3s.md](staging-k3s.md)。
+- 本地多区域开发拓扑：`scripts/release/m3-local-multi-region.sh` 生成中心 + 3 区域清单到 `.artifacts/m3-local-multi-region/`（`APPLY=1 KUBE_CONTEXT=<context>` 应用）；仅本地/专用测试。
+- 本地验证脚本（开发态）：`recovery-drill.sh`、`disaster-recovery-drill.sh`、`perf-baseline.sh`、`perf-m3-baseline.sh`、`chaos-m3-drill.sh`、`observability-drill.sh`、`test-migrations.sh`、`m3-local-multi-region.sh`；脚本用途与产物见附录 C 与对应验证文档。
+- 本地 Compose E2E 残留清理：
 
 ```bash
-export TENANT=11111111-1111-4111-8111-111111111111
-export REGION=22222222-2222-4222-8222-222222222222
-export CONTROL_URL=http://127.0.0.1:18080
-export DATA_URL=http://127.0.0.1:18081
-export WEB_URL=http://localhost:15173
-export COMPOSE_ENV=deploy/compose/prod/compose.env
-export COMPOSE_FILE=deploy/compose/docker-compose.prod.yml
+docker compose -p tcgp-mainline-e2e \
+  -f deploy/compose/docker-compose.dev.yml \
+  -f tests/e2e/docker-compose.mainline.yml down -v --remove-orphans
 ```
 
-- 环境变量完整参考见附录 D、`.env.example` 与各部署模板；密钥/令牌只通过 Secret 挂载或受控环境注入，禁止出现在命令历史、工单或截图中。
+#### 4.4.1 本地多区域开发拓扑（M3-01 开发态）
 
-### 1.6 权限与调用约定
+- 用途：在单集群内以独立命名空间模拟“中心控制面 + 3 区域数据面”（仅本地/专用测试），不依赖真实多区域网络。
+- 渲染与验证：`scripts/release/m3-local-multi-region.sh` 生成中心与区域清单到 `.artifacts/m3-local-multi-region/`；`python3 -m unittest scripts/release/test_m3_multi_region.py` 校验路由/隔离/重复渲染；`APPLY=1 KUBE_CONTEXT=<context>` 可应用到本地 K3s/Kind。
+- 边界：本地多区域拓扑不替代目标多区域网络、审计跨域完整性与容量验收（归 M6）。
 
-- 门户角色：ADMIN（中心管理员）、OPERATOR（区域运营）、AUDITOR（审计员）、VIEWER（只读观察员）；权限由服务端校验并写审计，前端按钮禁用仅为体验优化。
-- 生产调用走 OIDC 会话（HttpOnly Cookie）、双提交 CSRF 与 `Idempotency-Key`；控制面仅信任 OIDC 会话派生身份，不信任伪造的 `X-Tenant-Id`/`X-Roles`/`X-User-Id`。
-- 本地/测试环境在显式开启 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=true` 时可用 `X-Tenant-Id`/`X-Region-Id`/`X-Roles` 调试；生产与 staging 联调不得开启。数据范围越域返回 403 并写 DENY 审计。
+#### 4.4.2 本地验证与演练命令
 
-## 2. 健康检查与可观测性
+```bash
+bash scripts/release/recovery-drill.sh
+```
 
-### 2.1 健康检查端点与期望
+- 演练验证空库/重复迁移、真实 Syslog/HTTP Pull 主链、设备拒绝与回读补偿、控制面/数据面重启恢复、命令跨进程恢复、DLQ 跨重启幂等重放、审计篡改/删尾/整链检测与告警、待补写审计落链；产物在 `.artifacts/recovery/`。
+- 仅覆盖单区域 Compose 真实主链（模拟适配器与本地 fake KMS），不替代目标环境灾备验收；历史结果与边界见 [recovery-drill.md](recovery-drill.md)。
+
+#### 4.4.3 灾备演练与 RPO/RTO（开发态）
+
+```bash
+bash scripts/release/disaster-recovery-drill.sh
+```
+
+- 演练内容：控制面进程重启 RTO、PostgreSQL 停止/恢复、控制面与区域逻辑备份-恢复、Kafka 与 Redis 故障恢复；产物 `.artifacts/dr-drill/`。
+- 边界：单机 Compose + 合成数据结果不证明目标环境 `RTO ≤ 30min / RPO ≤ 5min` 达标；目标环境主备切换与灾备演练归 M6-06，步骤见 [disaster-recovery.md](disaster-recovery.md) 与 §6.6.1–§6.6.3。
+
+#### 4.4.4 性能基线（本地）
+
+```bash
+bash scripts/release/perf-baseline.sh
+```
+
+- 2,000 终端真实主链基线：默认 90 秒窗口，采样检测/处置时延、Outbox 积压、错误率与资源；结果在 `.artifacts/perf/`。
+- 仅作本地回归基线，不替代 `NFR-PERF-03` 50,000 EPS、24 小时稳态或目标环境容量验收；历史数据见 [perf-baseline.md](perf-baseline.md)。
+
+#### 4.4.5 合成负载与混沌演练（开发态）
+
+```bash
+bash scripts/release/perf-m3-baseline.sh   # 10,000 终端稳态 + 3 倍突发短基线，产物 .artifacts/perf-m3/
+bash scripts/release/chaos-m3-drill.sh     # 断网/中心不可达、Kafka、PostgreSQL、对象存储故障
+```
+
+- 两者用于脚本与回归验证；合成负载不替代 24 小时/目标环境容量验收，PostgreSQL 故障注入为停止/恢复替身而非目标环境主备切换；目标环境执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)、[perf-m3-baseline.md](perf-m3-baseline.md) 与 M6。
+
+#### 4.4.6 本地单节点 K3s staging 访问方式
+
+适用环境：本机 k3d 创建的 `tcgp-staging` 命名空间（本地单节点 K3s，版本/digest/验证证据与边界见 [staging-k3s.md](staging-k3s.md)）。该集群禁用 traefik 且未安装 ingress-nginx/cert-manager，Chart 渲染的 `Ingress`（`staging.tcgp.example.com`）没有可用控制器、地址与证书，**不能通过域名访问**；当前本机通过 `kubectl port-forward` 访问三个 Service，外部访问需另行安装 Ingress 控制器、配置 DNS 与 TLS。
+
+1. 确认工作负载就绪：
+
+   ```bash
+   kubectl -n tcgp-staging get pods
+   kubectl -n tcgp-staging get svc
+   ```
+
+2. 三个独立终端分别建立端口转发（前台运行，关闭终端即断开）：
+
+   ```bash
+   kubectl -n tcgp-staging port-forward svc/tcgp-frontend 18082:8080
+   kubectl -n tcgp-staging port-forward svc/tcgp-control-plane 18080:8080
+   kubectl -n tcgp-staging port-forward svc/tcgp-data-plane 18081:8081
+   ```
+
+3. 浏览器访问 `http://127.0.0.1:18082`：前端由 Nginx 托管静态资源并把 `/api` 代理到同命名空间控制面。M3-11 起门户优先调用 `/api/v1/auth/session`：启用 OIDC 时进入登录/会话流程（未登录显示 OIDC 登录页，401/503/依赖失败有明确提示，租户/区域/角色只取自服务端会话，不展示测试身份选择器）；生产构建即使未启用 OIDC 也不会降级为测试身份头，需配置 `AUTH_OIDC_*` 后使用。仅在本地 DEV（`pnpm dev`）开发构建中保留测试身份选择器与开发桩请求头。
+4. 命令行验证控制面、前端代理与 BFF：
+
+   ```bash
+   curl -sS http://127.0.0.1:18080/api/v1/health
+   curl -sS http://127.0.0.1:18082/api/v1/health
+
+   TENANT=11111111-1111-4111-8111-111111111111
+   REGION=22222222-2222-4222-8222-222222222222
+   curl -sS -H "X-Tenant-Id: ${TENANT}" -H "X-Region-Id: ${REGION}" -H 'X-Roles: VIEWER' \
+     http://127.0.0.1:18082/api/v1/bff/runtime
+   ```
+
+   直接调用控制面业务接口（不经前端）时同样必须携带 `X-Tenant-Id`、`X-Region-Id`、`X-Roles` 等请求头；角色可使用 `ADMIN`/`OPERATOR`/`AUDITOR`/`VIEWER`，权限由服务端校验并写审计。
+5. 数据面 API 与指标：`http://127.0.0.1:18081/api/v1/health`、`http://127.0.0.1:18081/api/v1/metrics`。Syslog UDP/TCP 入口 `tcgp-data-plane:5514` 为集群内 ClusterIP 服务，未暴露 NodePort/LoadBalancer；当前通过集群内 `pull-fixture` Pod 或 `kubectl -n tcgp-staging exec` 发送。
+6. 可重复 staging smoke 见 §7.2.2；`deploy-staging.sh` 只在自身执行期间临时建立 18080/18081/18082 端口转发并在退出时清理，人工访问需自行保持上述 port-forward。
+
+**本地基础设施边界**：当前 K3s staging 的 PostgreSQL/Kafka StatefulSet、`postgres-credentials` Secret、预创建 `detected.results` topic、`pull-fixture`、本地 registry mirror 与 staging-only NetworkPolicy 来自本地 `.artifacts/staging/k8s/` 编排产物（仓库忽略、不在 Chart 与仓库中）；仅按本 Runbook 的 Helm 步骤无法重建出相同的本地集群，正式 staging/生产需使用目标环境中间件与镜像仓库。本地 staging 的 `tcgp-data-plane-secrets` 需额外注入 `INGEST_PULL_URL=http://pull-fixture:9000/records`、`INGEST_PULL_SOURCE_ID=http-pull-staging`、`INGEST_PULL_INTERVAL=200ms` 以启用 HTTP Pull fixture；本地 staging 前端镜像为浏览器 smoke 以 `--build-arg VITE_AUTH_MODE=dev-headers` 显式构建，禁止用于生产/发布镜像。完整清单与验证记录见 [staging-k3s.md](staging-k3s.md)（M5-02/#318 复验见 §9.7.1）。
+
+**本地 Compose E2E 残留清理**：`make smoke` 使用的 `tcgp-mainline-e2e` Compose 栈不会自动销毁，验证完成后执行：
+
+```bash
+docker compose -p tcgp-mainline-e2e \
+  -f deploy/compose/docker-compose.dev.yml \
+  -f tests/e2e/docker-compose.mainline.yml down -v --remove-orphans
+```
+
+`recovery-drill.sh` 与 `perf-baseline.sh` 使用独立 Compose 项目并在退出时由脚本清理容器与卷。
+
+### 4.5 部署后统一验证清单
+
+- [ ] 四个镜像/迁移镜像 digest 来自 `release-digests.txt`，无 `latest`；`verify-release.sh` 产物校验通过（发布时）。
+- [ ] 域名/DNS/TLS 证书有效；HTTP 301 跳转 HTTPS；生产禁用 `example.com` 占位。
+- [ ] 生产 profile 关闭 demo/测试身份头/fake KMS；OIDC 登录/退出/会话正常；未启用 OIDC 时保持 fail-closed 401。
+- [ ] 控制面与数据面健康检查 200；门户 `/healthz` 与 `/api/v1/health` 经代理正常；迁移 Job 成功且重复部署幂等。
+- [ ] 内部 mTLS 8443 + 数据面 `X-Api-Key` 装配生效：`/autonomy` 状态非 OFFLINE、`rules:diff` 一致、审计锚定上报正常。
+- [ ] 数据面功能开关（lists/autonomy/datasource/audit_archive）对应接口经 BFF 返回 200。
+- [ ] Syslog TLS 6514（或实际启用协议）可达且证书有效；明文 Syslog 关闭；生产规则已挂载。
+- [ ] 告警/巡检/备份恢复路径验证：至少完成一次备份校验与恢复演练（目标环境按 M6）；`/audit` 双链校验有效。
+- [ ] 监控/日志/追踪接入路径可用（或明确目标环境接入计划）；容量/资源余量满足 §2.3。
+- [ ] D/E 完成 ADR-0010 逐环境风险接受；A/B/C 完成目标环境 Go/No-Go（附录 B.1）。
+
+---
+
+## 5. 功能配置手册
+
+> 本章按功能域说明“开关/配置 → 默认值 → 依赖 → 生产建议 → 缺失/异常表现”。完整环境变量见附录 D，模板示例见附录 E；如与代码/模板不一致，以代码、`.env.example` 与 `deploy/` 模板为准。
+
+### 5.1 认证与会话
+
+- **能力**：OIDC Authorization Code + PKCE 登录/退出/会话刷新、HttpOnly+Secure+SameSite Cookie、双提交 CSRF、MFA 断言（`amr`）、IdP 组映射四角色、break-glass 应急账号。
+- **关键配置**：`AUTH_OIDC_ENABLED=true`、`AUTH_OIDC_ISSUER`、`AUTH_OIDC_CLIENT_ID`、`AUTH_OIDC_AUDIENCE`、`AUTH_OIDC_REDIRECT_URI`、`AUTH_OIDC_SCOPE`、`AUTH_GROUP_CLAIM`、`AUTH_OIDC_TENANT_CLAIM`、`AUTH_OIDC_REGION_CLAIM`、`AUTH_OIDC_AMR_CLAIM`、`AUTH_OIDC_COOKIE_SECURE=true`、`AUTH_OIDC_ALLOW_INSECURE_COOKIES=false`；`AUTH_OIDC_CLIENT_SECRET` 仅 Secret。`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`（生产）。
+- **生产建议**：启用企业 OIDC；ADMIN/AUDITOR 组要求 MFA；管理员组独占；不启用本地测试身份头；OIDC 与测试头不能同时开启（启动断言 fail-closed）。
+- **验证**：浏览器 OIDC 登录/退出、会话刷新、`GET /api/v1/auth/session`；未登录 401、无权限 403 并写审计；IdP 故障走 break-glass。
+- **常见问题**：登录失败（IdP 拒绝/缺组/MFA 未完成）；Cookie 不生效（Secure/域名/时钟）；回调失败（`AUTH_OIDC_REDIRECT_URI` 与门户域名不一致）。
+
+#### 5.1.1 Break-glass 应急账号（受控）
+
+- 仅用于企业 IdP 不可用或管理员被锁定；每个环境最多 1 个本地应急账号；凭证明文不落库，服务端仅保存外部 Secret/KMS 挂载的 PBKDF2-SHA256 校验器。
+- 启用要求：`BREAK_GLASS_ENABLED=true`、`AUTH_OIDC_ENABLED=true`、`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`、`BREAK_GLASS_ACCOUNT_ID`、`BREAK_GLASS_TENANT_ID`、`BREAK_GLASS_REGION_IDS`、`BREAK_GLASS_CREDENTIAL_FILE`；`BREAK_GLASS_SESSION_TTL` 默认/最大 24h、`BREAK_GLASS_APPROVAL_TTL` 默认 1h；任何不满足组合启动 fail-closed。
+- 操作流程：
+  1. 在受控终端生成 PBKDF2 校验器 JSON（`accountId/salt/verifier/iterations`，不含明文口令），写入 Secret 文件/挂载路径；形态 D 放 `TCGP_SECRETS_DIR/break_glass_credential`（目录 `0700`、文件 `0644`）。
+  2. 正常 OIDC ADMIN 会话调用 `POST /api/v1/auth/break-glass/activations`（Body `{"reason":"...","changeTicket":"CHG-BG-001"}`，需 `Idempotency-Key`/CSRF）；由两名不同 ADMIN（请求人不可自批）分别 `POST /api/v1/auth/break-glass/activations/{activationId}:approve`（可选 `note`）；两人批准后 `ACTIVE`，窗口为批准时刻起 TTL（≤24h）。
+  3. 应急登录：`POST /api/v1/auth/break-glass/login`（`{"accountId":"break-glass","password":"<临时口令>","regionId":"<可选UUID>"}`），成功下发 `TCGP_SESSION` 与 `TCGP_CSRF`，响应不含口令/令牌；失败返回通用 `AUTH_401`。
+  4. 全程审计 `auth.break-glass.*` 与 `break-glass.access`，每次请求触发 `severity=CRITICAL`（P1）告警；吊销：`POST /api/v1/auth/break-glass/activations/{activationId}:revoke`（立即撤销会话）；查询：`GET /api/v1/auth/break-glass/status`。
+  5. 事件结束立即更换校验器、禁用 `BREAK_GLASS_ENABLED` 并滚动重启；24 小时内复核并归档审批/审计/告警证据。
+- 边界：多副本共享状态与离线双人审批流程归 M6；未完成现场验证前不得将本地应急账号用于生产。
+
+### 5.2 机器身份与内部 mTLS/API Key
+
+- **能力**：控制面内部连接器 8443 要求客户端证书；数据面内部调用（自治对账、规则同步、急停同步、节点注册、审计锚定上报）同时携带 mTLS 客户端证书与 `X-Api-Key`（`tcgp_ak_` 前缀、按租户/区域绑定、默认 180 天轮换）。
+- **控制面配置**：`TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`、`TCGP_SECURITY_INTERNAL_MTLS_PORT=8443`、`TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE`/`KEY_FILE`/`CA_FILE`；`AUTH_API_KEY_ENABLED=true`、`AUTH_API_KEY_STORE=postgres`、`AUTH_API_KEY_REQUIRE_MTLS=true`（生产禁止 false）；Helm `internalMtls.enabled=true`、`existingSecret=tcgp-control-plane-internal-mtls`。
+- **数据面配置**：Helm `internalMtls.enabled=true`、`existingSecret=tcgp-data-plane-internal-mtls`、`internalMtls.controlPlaneURL=https://<中心内部入口>:8443`（E 为 `https://tcgp-control-plane:8443`）；环境变量 `CONTROL_PLANE_TLS_CA_FILE`、`CONTROL_PLANE_TLS_CLIENT_CERT_FILE`、`CONTROL_PLANE_TLS_CLIENT_KEY_FILE`、`CONTROL_PLANE_API_KEY_FILE`，以及 `AUTONOMY/RULE_SYNC/EMERGENCY_STOP/NODE_REGISTRY/AUDIT_ARCHIVE_CONTROL_PLANE_URL` 指向 `https://...:8443`。
+- **证书/Secret 要求**：内部 CA 签发控制面服务端证书（SAN 含控制面内部主机名）与数据面客户端证书（EKU clientAuth）；Secret 以 `0440` 只读挂载；禁止写入 values/Git/日志。
+- **验证**：门户 `/autonomy` 状态非 OFFLINE、`/audit` 锚定正常、数据面日志无 401；`kubectl get svc tcgp-control-plane` 可见 `internal-mtls` 8443 端口。
+- **常见问题**：内部调用 401（API Key 被吊销/过期/租户区域不匹配、mTLS 证书 SAN/EKU/CA 不匹配、`controlPlaneURL` 不可达或经终止 TLS Ingress）；A/B/C 跨集群还需检查中心 `networkPolicy.additionalFrom` 8443/TCP；修复后滚动重启或立即对账。轮换见 §6.5。
+
+### 5.3 租户、区域与数据范围
+
+- **能力**：租户/区域/设备组三级数据域；RLS 会话变量 `tcgp.tenant_id`/`tcgp.region_id`；区域与租户 UUID 必须匹配；门户顶栏切换数据范围；越域请求 403 并写 DENY 审计。
+- **配置**：数据面 `DETECTION_TENANT_ID`、`REGION_ID`、`env.REGION_ID`；控制面 `REGION_DATA_PLANE_ROUTES`（格式 `regionId=http://...;regionId=http://...`，未匹配回退 `DATA_PLANE_URL`；仅多区域路由）；Helm 区域 values 覆盖 `env.REGION_ID`；`config.DATA_PLANE_URL` 生产必须为区域 HTTPS 网关。
+- **验证**：门户顶栏租户/区域切换后数据变化；跨区域 API 返回 403 `AUTHZ_403` 并可在 `/audit` 查到 DENY；数据库 RLS 反例测试（会话区域 A 插入区域 B 被 42501 拒绝）。
+- **注意**：数据库角色 `tcgp_migrate`/`tcgp_app` 非 owner/非 BYPASSRLS；禁止跨区域直连数据库或把区域明细汇聚到中心。
+
+### 5.4 接入与数据源
+
+- **能力**：内置协议插件 + Pull/Push/Hybrid 采集、按数据源限流/并发/背压、死信队列（DLQ）与重放、采集任务（Cron/立即执行/重试）、第三方采集器旁路接入（Zeek/Suricata/Filebeat 等，平台不托管进程）。
+- **接入协议与关键开关**（按需启用；未配置则不监听）：
+
+| 协议/适配器 | 关键环境变量（默认值） | 端口/示例 | 生产要求 |
+|---|---|---|---|
+| Syslog 明文 | `INGEST_SYSLOG_UDP_ADDR`/`TCP_ADDR`（空） | `:5514` | 生产置空关闭，改用 TLS |
+| Syslog TLS | `INGEST_SYSLOG_TLS_ADDR`（空）、`INGEST_SYSLOG_TLS_CERT_FILE`/`KEY_FILE`、可选 `CLIENT_CA_FILE` | `:6514` | 必须证书/私钥；客户端 CA 启用 mTLS；D/E 仅暴露 6514 |
+| HTTP Pull | `INGEST_PULL_URL`、`INGEST_PULL_INTERVAL`（`30s`）、`INGEST_PULL_REQUIRE_TLS`（`false`）、`INGEST_PULL_CA_FILE`、`INGEST_PULL_CLIENT_CERT_FILE`/`KEY_FILE` | `https://...` | `INGEST_PULL_REQUIRE_TLS=true`；生产 HTTPS/mTLS |
+| Webhook（Push） | `INGEST_WEBHOOK_ADDR`、`INGEST_WEBHOOK_PATH`（`/api/v1/ingest/webhook`）、`INGEST_WEBHOOK_TOKEN`、`INGEST_WEBHOOK_MAX_BODY_BYTES`（1048576） | `:18090` | 必须配置 token（16–512 字符，Secret）；`Authorization: Bearer`/`X-Webhook-Token` |
+| DHCP | `INGEST_DHCP_UDP_ADDR`、`INGEST_DHCP_SOURCE_ID`（`dhcp-default`） | `:6767` | 按需启用；Compose 默认容器内启用 |
+| DNS | `INGEST_DNS_UDP_ADDR`/`TCP_ADDR`（至少一个）、`INGEST_DNS_SOURCE_ID` | `:5353` | 按需启用 |
+| RADIUS | `INGEST_RADIUS_UDP_ADDR`、`INGEST_RADIUS_SECRET`、`INGEST_RADIUS_SOURCE_ID` | `:1813` | 必须共享密钥（16–128 字符，Secret） |
+| SNMP | `INGEST_SNMP_UDP_ADDR`、`INGEST_SNMP_COMMUNITY` 或 `INGEST_SNMP_V3_USER`/`AUTH_PASS`/`PRIV_PASS` 等 | `:1162` | 团体字/v3 口令仅 Secret；v3 协议 `MD5/SHA/SHA256/SHA512`、`AES` |
+| Flow | `INGEST_FLOW_UDP_ADDR`、`INGEST_FLOW_SOURCE_ID` | `:2055`（sFlow 可用 `:6343`） | NetFlow v5/v9、IPFIX、sFlow v5 |
+| TACACS+ | `INGEST_TACACS_TCP_ADDR`、`INGEST_TACACS_SECRET` | `:1049` | 必须共享密钥（16–128 字符，Secret） |
+| Prometheus Pull | `INGEST_PROMETHEUS_PULL_URL`、`INGEST_PROMETHEUS_PULL_INTERVAL`（`30s`）、`TIMEOUT`（`10s`） | `http(s)://prometheus:9090/metrics` | 按需启用；生产优先 HTTPS |
+| Prometheus Remote Write | `INGEST_PROMETHEUS_WRITE_ADDR`、`PATH`、`TOKEN`、`MAX_BODY_BYTES` | `:19091` | 必须 token（Secret） |
+| OpenTelemetry | `INGEST_OTEL_ADDR` 与/或 `INGEST_OTEL_GRPC_ADDR`、`INGEST_OTEL_TOKEN`、`MAX_BODY_BYTES` | `:4318`/`:4317` | 必须 token（Secret）；支持 logs/metrics |
+| Influx 行协议 | `INGEST_INFLUX_ADDR`、`PATH`、`TOKEN`、`MAX_BODY_BYTES` | `:19093` | 必须 token（Secret）；兼容 v1/v2 标准路径 |
+| Fluent Forward | `INGEST_FLUENT_TCP_ADDR`、`MAX_FRAME_BYTES`、`READ_TIMEOUT` | `:24224` | 按需启用 |
+| Beats | `INGEST_BEATS_TCP_ADDR`、`MAX_FRAME_BYTES`、`READ_TIMEOUT`、`ACK_FLUSH_INTERVAL`、`MAX_UNACKED_FRAMES` | `:5044` | 按需启用 |
+
+- **通用保护**：`INGEST_RATE_PER_SEC`/`INGEST_BURST`（1000/1000）、`INGEST_MAX_IN_FLIGHT`（256）、`INGEST_DLQ_SIZE`（1000）、`INGEST_DLQ_MAX_SAMPLE_BYTES`（4096）；`INGEST_ERROR_POLICY_REFRESH_INTERVAL`（30s）刷新数据源 `config.errorPolicy`（SKIP/DEGRADE/BLOCK）与独立限流；`INGEST_DEDUP_TTL`（24h）/`INGEST_DEDUP_MAX_ENTRIES`（100000），可选 `INGEST_DEDUP_REDIS_ADDR`/`DB`/`PASSWORD[_FILE]`（Redis 故障回落内存去重）；`INGEST_PROCESS_PLUGINS_FILE` 可选独立进程插件定义。
+- **数据源与任务**：门户 `/datasources` 配置协议/模式/端点/限流/JSON 配置，测试连通性、创建 Cron 任务、立即执行、重试、启停；死信面板按 `sourceId`/`replayState` 筛选分页并二次确认重放（只读角色禁用）。真实凭据由运维经 Secret 管理，禁止页面填写明文凭据。
+- **生产建议**：仅启用实际需要的协议；生产关闭明文 Syslog/HTTP；所有 token/secret 仅 Secret；按设备网段收敛 NetworkPolicy；死信与背压阈值纳入告警/巡检；PUSH 模式不支持定时任务。
+
+### 5.5 标准化、身份与 L3 脱敏
+
+- **标准化**：字段映射、单位换算、时区归一（UTC 存储）、枚举归一、质量分（完整度/时效性/来源可信度）；解析失败进入 DLQ 保留原始样本与原因，支持重放。
+- **身份**：`device_id` 候选键优先级（全局唯一 MAC > 802.1X 证书指纹 > 设备证明账号 > ip:hostname > SNMP sysName）；被动指纹（UA/TLS JA3/DHCP/SNMP）输出设备类型与置信度；在线状态默认 5 分钟窗口；IP/MAC 绑定历史、IP 池、指纹库、人工合并/拆分、配置快照/恢复。
+- **L3 密钥与脱敏**：
+  - `DETECTION_IDENTITY_PEPPER`（≥32 字节，仅 Secret，独立于 HMAC 主密钥）；`L3_KMS_PROVIDER=fake|vault`（生产必须 `vault`）；`L3_KMS_KEY_ID`、`L3_HMAC_TENANT_KEY_ID`、`L3_VAULT_ADDR`（HTTPS；仅回环本地允许 HTTP）、`L3_VAULT_TRANSIT_MOUNT`（`transit`）、`L3_VAULT_KEY_PREFIX`、`L3_VAULT_TOKEN`/`L3_VAULT_TOKEN_FILE`、`L3_VAULT_NAMESPACE`、`L3_VAULT_TLS_CA_FILE`/`CLIENT_CERT_FILE`/`CLIENT_KEY_FILE`、`L3_VAULT_TIMEOUT`（`5s`）。
+  - `L3_MASK_PLACEHOLDER`（`***`）、`L3_MASK_HOSTNAME_PREFIX/SUFFIX`（2/2）、`L3_MASK_IPV4_OCTETS`（2）、`L3_MASK_IPV6_SEGMENTS`（1）、`L3_MASK_MAC_OCTETS`（3）、`L3_MASK_ACCOUNT_CHARS`（1）；非法值启动 fail-closed。
+  - HMAC 盐由 KMS 按 `KDF(租户主密钥, region_id)` 派生，只在进程内存按 `(tenant, region)` 缓存，不落库/不导出；`L3_LEGACY_DECRYPTION_KEY` 仅历史只读兼容。
+- **Vault/KMS 行为**：`WrapDEK`/`UnwrapDEK`/`CurrentVersion`/`DeriveHMACSalt`；信封 `keyID + KEK version + wrapped DEK`；支持 Vault 轮换后历史读取与 `DecryptAndRotate` 懒重加密；依赖故障/鉴权失败/5xx/超时返回 `l3.ErrKMSUnavailable` 并 fail-closed，禁止回落 fake KMS。
+- **HMAC 盐轮换双写窗口**（仅受控变更窗口；`identity_pepper` 不参与，`device_id` 不变）：
+  1. KMS/Vault 侧轮换租户主密钥并记录旧/新版本/keyID；按 §6.6 备份区域库并确认可恢复；先 staging 演练。
+  2. 所有数据面配置 `L3_HMAC_TENANT_KEY_ID`（新）与 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`（旧至少一个），滚动重启；启动校验新旧盐不同且 KMS 可用，失败停止发布。
+  3. 同一数据面镜像执行：`/dataplane rebuild-hmac --batch-size 200 --pause 50ms --dry-run`（确认 `unmapped=0`）→ `/dataplane rebuild-hmac --batch-size 200 --pause 50ms`；按主键游标可重入，异常 fail-closed 回滚当前批次；`unmapped>0` 必须保留旧代配置排查。
+  4. 再次执行确认 `updated=0`、`unmapped=0`；抽查查询/L3 授权查看/审计链有效；移除 `L3_HMAC_PREVIOUS_*` 并滚动重启；过渡列保留至后续 contract 清理（`data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 人工受控发布）。
+- **验证**：`/devices` 默认脱敏；ADMIN/OPERATOR 查看明文需授权并写审计；AUDITOR/VIEWER 无明文权限；跨租户/区域 HMAC 索引不可关联；Vault 不可用时启动/读写 fail-closed。
+
+#### 5.5.1 外部 KMS/Vault 适配与运维清单
+
+- provider 接口（`data-plane/internal/l3.KMS`）：`WrapDEK(ctx, keyID, dek)` 返回版本化 `WrappedDEK{Version, Ciphertext}`、`UnwrapDEK(ctx, keyID, version, ciphertext)` 解封历史版本、`CurrentVersion(ctx, keyID)` 查询当前 KEK 版本、`DeriveHMACSalt(ctx, tenantMasterKeyID, regionID)` 按 `KDF(租户主密钥, region_id)` 派生 32 字节 HMAC 盐；`EnvelopeService` 每次加密生成一次性 32 字节 DEK（AES-256-GCM），密文头自描述 `keyID + KEK version + wrapped DEK`，`DecryptAndRotate` 支持旧格式/旧 KEK 版本读取并返回当前版本密文用于读路径懒重加密；identity pepper 与字段/审计 HMAC 盐独立于 DEK/KEK。
+- **已实现**：`data-plane/internal/l3.VaultKMS` 通过 Vault Transit HTTP API 实现上述接口：
+  - `L3_KMS_PROVIDER=vault` 选择外部 provider；`L3_KMS_KEY_ID` 为区域密钥域，可按 `L3_VAULT_KEY_PREFIX` 拼接 Vault key 名称，`L3_VAULT_TRANSIT_MOUNT` 默认 `transit`，可选 `L3_VAULT_NAMESPACE`。
+  - 认证令牌仅经 `L3_VAULT_TOKEN` 或 `L3_VAULT_TOKEN_FILE`（Secret 文件挂载）注入；`L3_VAULT_ADDR` 强制 HTTPS（仅回环地址本地开发允许 HTTP），支持 `L3_VAULT_TLS_CA_FILE` 与 mTLS 客户端证书/私钥，`L3_VAULT_TIMEOUT` 默认 `5s`。
+  - `WrapDEK` 调用 Transit encrypt 并按 `vault:vN:` 前缀记录版本；`UnwrapDEK` 校验信封版本与密文版本一致后调用 decrypt；`CurrentVersion` 读取 `latest_version`，支持 Vault 侧轮换后的历史读取与 `DecryptAndRotate` 懒重加密。
+  - **HMAC 盐 KDF 改造（M2-02）**：`DeriveHMACSalt` 对本地 fake KMS 使用租户主密钥以 HMAC-SHA256 计算 `KDF(租户主密钥, region_id)`；对 Vault 调用 Transit `hmac` 接口（`sha2-256`）在 Vault 内完成相同 KDF，租户主密钥不离开 Vault。`identity.Deriver` 只在进程内存按 `(tenant, region)` 缓存盐（启动时 `Prepare` 预取并 fail-closed），不新增任何数据库盐字段，不写日志、不随导出；字段/审计索引由盐再派生，跨租户/跨区域不可关联。本地/测试用 `L3_HMAC_TENANT_KEY_ID` + fake KMS 的 `DETECTION_HMAC_KEY` 租户主密钥验证，生产 Vault 使用 `L3_HMAC_TENANT_KEY_ID`（映射 `<L3_VAULT_KEY_PREFIX><L3_HMAC_TENANT_KEY_ID>`）。
+  - **HMAC 盐轮换双写与索引重建（M2-02）**：`DeriveHMACSaltVersion` 支持按 KMS 密钥版本派生旧盐（fake KMS `RotateHMACKey` / Vault Transit `hmac` 的 `key_version`），`KMSHMACSaltSource` 按 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 提供上一代盐；启动时同时预取新旧盐并校验不同，失败或相同均 fail-closed。V11 迁移仅新增过渡列（`device.*_hmac_previous`、`device_identity_history.value_hmac_previous`、`event_record/compliance_result/action.device_id_hash_previous`），写入路径双写、查询路径双读，不改变既有列与 `command_id`；`dataplane rebuild-hmac [--batch-size N] [--pause D] [--dry-run]` 分批解密 L3 密文重算新索引，逐行校验旧索引与上一代盐一致后回填，按主键游标可重入；无法映射的行计数 >0 时非零退出，必须保留上一代配置排查，不得关闭窗口。盐仍仅在进程内存使用，过渡列仅存 32 字节 HMAC 值。**contract 清理（G2-15）**：待官方双写窗口结束并确认所有区域 `unmapped=0` 后，按 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 计划由人工受控发布删除过渡列/索引，不属于自动 Flyway 迁移；清理前须评估旧版本应用回滚窗口并更新 schema 断言与契约（见 `data-plane/migrations-contract/README.md`）。
+  - 依赖故障、鉴权失败、5xx、超时与响应异常返回可识别的 `l3.ErrKMSUnavailable` 并 fail-closed，禁止回落 fake KMS；错误与日志不包含令牌、KEK、租户主密钥、盐或明文。
+  - 本地契约测试（`data-plane/internal/l3/vault_test.go`、`salt_test.go` 与 `internal/identity/identity_test.go`）覆盖 HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、未知 key、503/403/取消超时 fail-closed、令牌文件、配置校验，以及 fake/Vault 同租户主密钥盐一致性、租户/区域隔离、盐内存缓存与失败 fail-closed。
+- 采集与规则运行态整改补充：Syslog/HTTP Pull 及内置协议插件支持连接级并发上限（`maxConnections`，默认 1024，超限立即关闭并计数）；数据面检测引擎运行态注入区域名单快照（`lists-detection-catalog` 每 15s 刷新）与进程内按设备历史事件，`time_window.threshold` 支持 count/sum/distinct/rate；`DETECTION_SHADOW_MODE=true` 仅评估落结果/审计不生成处置；规则样本抽取与控制面 BFF `POST /api/v1/rule-samples:extract`（`rule:read` 且下游要求 ADMIN/OPERATOR/AUDITOR；写 `rule.sample.extract` 控制面审计，写接口需 `Idempotency-Key`，见 `docs/rule-library.md`）；死信查询/重放控制面 BFF `GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`（`task:read`/`task:write`，写操作需 `Idempotency-Key` 并写 `ingest.dead_letter.replay` 控制面审计，数据面同时写区域审计）。
+- **仍待完成（归 M6 现场或后续 M2-02 切片）**：
+  1. **密钥域现场映射**：企业 Vault 命名空间、租户/区域到 keyID 与 `L3_HMAC_TENANT_KEY_ID` 的映射、权限策略与租户主密钥创建/轮换流程现场确认；HMAC 盐轮换双写窗口与 `rebuild-hmac` 索引重建代码路径已实现并经本地契约/集成测试验证（§5.5.2）；过渡列 contract 清理（G2-15）已形成 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 受控计划并归内部持续轨道，企业 Vault 现场轮换演练按 M6 执行。
+  2. **远程认证方式**：当前支持短期令牌文件/环境变量；Vault K8s Auth/AppRole 自动换取短期令牌与轮换由目标环境接入时补充（M6）。
+  3. **现场验收证据**：企业 Vault 测试环境完成连接、密钥创建/轮换、历史读取、懒重加密、依赖故障与回滚演练，并保留原始输出与 Secret 扫描结果；在此之前保持矩阵“本地适配器与 HMAC 盐 KDF 已验证、目标环境现场接入待 M6”口径。
+- break-glass 应急账号（M2-02 本地代码路径已实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault/Secret 挂载的 PBKDF2 校验器、双人审批后启用（请求人不可自批）、TTL 上限 24 小时、登录与全部操作强制审计并触发 P1（CRITICAL）告警、支持紧急吊销并即时撤销全部应急会话；本地演练与操作步骤见 §5.1.1。企业 IdP 现场联调、多副本共享状态与离线审批流程归 M6；完成前本地测试账号不得进入生产 profile。
+
+#### 5.5.2 HMAC 盐轮换双写窗口与索引重建操作
+
+> 仅适用于需要轮换租户 HMAC 主密钥盐的受控变更窗口；`identity_pepper` 不参与该流程，`device_id` 保持不变。盐始终只在 KMS 派生并驻留进程内存，不写入数据库、日志或导出。
+
+1. **准备与备份**：在 KMS/Vault 侧完成租户主密钥轮换（Vault Transit `rotate` 生成新版本，或新建租户主密钥 keyID），记录旧/新版本号或 keyID；按 §6.6.1 对区域库执行备份并确认可恢复；先在 staging 演练。
+2. **开启双写窗口**：在所有数据面实例配置 `L3_HMAC_TENANT_KEY_ID`（新 key 或已轮换 key）及 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`（旧 key/版本至少一个），滚动重启全部实例。启动会预取新旧盐并校验非相同与 KMS 可用性，失败必须停止发布且禁止回落 fake KMS。此时新写同时写入当前列与 `*_previous` 过渡列，查询同时匹配新旧索引。
+3. **分批重建索引**：使用同一数据面镜像在区域执行（与常驻进程共享同一套 KMS/PostgreSQL 配置）：
+   ```bash
+   # 先 dry-run 校验旧索引与上一代盐一致性；确认 unmapped=0 后再正式执行
+   /dataplane rebuild-hmac --batch-size 200 --pause 50ms --dry-run
+   /dataplane rebuild-hmac --batch-size 200 --pause 50ms
+   ```
+   命令按 `device` → `device_identity_history` → `event_record`/`compliance_result`/`action`/`action_dead_letter`/`action_alert`/`alert` 顺序分批处理，按主键游标可重入；遇到旧索引与上一代盐不匹配或密文无法解密立即 fail-closed 并回滚当前批次。`unmapped>0` 时命令非零退出，必须保留上一代配置排查无法映射的旧行（例如从未记录可重建密文的历史键），不得关闭窗口。
+4. **验收与关闭窗口**：再次执行 `rebuild-hmac` 确认 `updated=0`、`unmapped=0`；抽查设备/检测结果/处置/告警按新索引查询与 L3 授权明文查看正常，审计链校验 (`GET /api/v1/audit-records:verify`) 保持有效，`action.command_id` 与历史审计关联未被改写。随后从配置中移除 `L3_HMAC_PREVIOUS_*` 并滚动重启所有实例，确认无实例仍引用上一代盐。过渡列保留至后续 contract 发布再清理。
+5. **回滚**：关闭窗口前如发现异常，可恢复上一代配置并重启（新写主列已切到新盐，切勿在未重建完成时直接把旧 salt 当作当前盐；必要时以备份恢复并按变更单记录影响面）。旧盐不匹配错误不得通过跳过校验或手工改行掩盖。
+
+### 5.6 检测与规则治理
+
+- **配置**：数据面 `DETECTION_RULES_PATH`（文件或目录；为空关闭检测）、`DETECTION_TENANT_ID`、`DETECTION_OUTBOX_TOPIC`（`detected.results`）、`DETECTION_OUTBOX_INTERVAL`/`BATCH_SIZE`、`DETECTION_STORE_ATTEMPTS`/`OUTBOX_PUBLISH_ATTEMPTS`/`BACKOFF`、`DETECTION_BUDGET`/`P95_BUDGET`、`DETECTION_RISK_WINDOW`（5m）、`DETECTION_SHADOW_MODE`（仅评估落结果/审计不处置）；`RULE_SYNC_ENABLED`、`RULE_SYNC_CONTROL_PLANE_URL`（默认复用 `AUTONOMY_CONTROL_PLANE_URL`）、`RULE_SYNC_INTERVAL`（30s，本地 Compose 5s）、`RULE_SYNC_STATE_PATH`、`RULE_SYNC_ACTUAL_SNAPSHOT_PATH`；`BEHAVIOR_BASELINE_URL`/`BEHAVIOR_MODEL_NAME`/`BEHAVIOR_TIMEOUT`。
+- **规则生命周期**：门户 `/rules` 编辑 DSL → 校验 → 影响面评估 → 选择下发模式（`FULL/INCREMENTAL/CANARY/SCHEDULED`、灰度比例、生效窗口）→ 阻断类规则需审批 → 发布 → 区域 ACK/对账；发布人 ≠ 审批人（否则 422 `SELF_APPROVAL_FORBIDDEN`）；独立审批记录 `rule_release_approval`（`GET /api/v1/rules:releases/{releaseId}/approvals`）；灰度/增量失败 ACK 自动 `PAUSED` 并写 `rule.release.paused`；停用/回滚写审计。
+- **数据面热生效**：周期拉取 `GET /api/v1/rules:desired-state`；仅 `DISTRIBUTING/ACKED/ACTIVE` 且在生效窗口内、DSL 合法、canonical checksum 一致（SHA-256）才编译热替换；`CANARY/INCREMENTAL` 按 `sha256(ruleId|deviceIdHash) % 100 < canaryPercent` 稳定分桶；`PAUSED/FAILED`/编译失败不降级已生效版本；`EffectiveUntil` 到期回退上一版本并 ACK `outcome=EXPIRED`；失败 `outcome=FAILED` 带幂等重试；状态持久化到 `rule-sync-state.json` 与 `actual.json`。
+- **规则样本抽取**：门户 `/rules` 或 `POST /api/v1/rule-samples:extract`（`rule:read` 且下游 ADMIN/OPERATOR/AUDITOR，写 `rule.sample.extract` 审计，需 `Idempotency-Key`）；仅返回脱敏摘要与设备 HMAC。
+- **发布冻结**：SLO 错误预算耗尽或手动冻结时 `409 RELEASE_FROZEN`；回滚保持可用；紧急变更需 ADMIN + 变更单并写 `release.freeze.override` 审计。
+- **验证**：`/rules` 校验/审批/灰度/停用/回滚/对账；`GET /api/v1/rules:diff` 一致；数据面 ACK/`actual.json`；审计 `rule.release.*`；发布人/审批人分离与 422。
+
+### 5.7 策略与名单
+
+- **策略**：门户 `/policies` 定义策略名称/优先级（数值小者优先）/动作与目标/审批要求/匹配规则或风险/发布模式/绑定（区域、设备组、生效窗口）；同优先级冲突拒绝优先于放行；禁用/对账写审计 `policy.*`；回滚到历史版本后等待区域对账一致。
+- **名单**：门户 `/lists` 支持精确/模式/正则/CIDR；新建（区域/生效窗口/到期）、批量导入 CSV/TSV/JSON/XLSX（XLSX 为 base64/data URL 前缀，回执含行号/原因，不回显 L3 明文）、按条目/值解封（原因 1–500 字）、应急批量撤销（全部 ACTIVE 或指定条目 ID，原因必填，版本递增并写审计）、DEK 轮换、到期回收、停用（软删除，不物理删除）；导出脱敏 CSV（占位 + HMAC，最多 10000 条，写审计）。
+- **配置开关**：`LISTS_ENABLED=true`（缺失接口 404）、`LISTS_REGION_KEY_ID`/`LISTS_REGION_KEY_IDS`（UUID/keyId 映射，非法启动 fail-closed）、`LISTS_CACHE_SIZE`（128）、`LISTS_REDIS_ADDR`/`PASSWORD[_FILE]`/`DB`（跨副本版本失效）；自动拉黑 `AUTO_BLOCK_ENABLED`（false）、`AUTO_BLOCK_LIST_ID`（启用必填）、`AUTO_BLOCK_FIELD`（`ip`/`mac`）、`AUTO_BLOCK_TTL`（`24h`，1m–30d）、`AUTO_BLOCK_COMPLIANCE`（true）、`AUTO_BLOCK_THREAT_RULES`、`AUTO_BLOCK_BEHAVIOR_ANOMALY`（false，模型异常默认只告警）。
+- **数据保护**：名单条目仅存密文与 HMAC；按名单版本 DEK + 目标区域 KEK 封装跨域信封加密；非目标区域无法解封；缓存解封明文仅在区域进程内存，不落盘/不写 Redis；Redis 失效事件只删除不高于事件版本的缓存。
+- **验证**：导入回执/解封/撤销/轮换/回收；区域检测不再命中已撤销/解封条目；`/audit` 查 `list.*` 与区域审计链。
+
+### 5.8 处置执行与审批
+
+- **动作模型**：`BLOCK/ALLOW/QUARANTINE/RATE_LIMIT/PORT_ISOLATE/VLAN_MOVE`；指令带 `command_id` 幂等、指数退避重试（含抖动）、死信、按设备熔断、回读校验失败补偿回滚并告警；支持准入联动（802.1X/MAB/Portal、RADIUS CoA、DHCP 强制、隔离 VLAN）与设备配置快照/差异/一键恢复。
+- **审批配置**：`ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS`（默认 2，仅 1/2；同一审批人重复提交幂等不计第二人）、`ENFORCEMENT_SINGLE_OPERATOR_MODE`（false；启用时阈值降为 1 且必须提交 `changeTicket`，生产启用需变更单授权）、`ENFORCEMENT_APPROVAL_TTL`（24h，逾期转 `REJECTED/EXPIRED` 不可执行）、`ENFORCEMENT_EFFECTIVE_WINDOW`（24h，到期自动回滚并写审计，续期需重新审批）、`ENFORCEMENT_WORKER_INTERVAL`（2s）、`ENFORCEMENT_CIRCUIT_FAILURE_THRESHOLD`（5）、`ENFORCEMENT_CIRCUIT_OPEN_TIMEOUT`（30s）。
+- **生产建议**：保持双人复核与 `ENFORCEMENT_SINGLE_OPERATOR_MODE=false`；高风险动作审批前核对设备/动作/影响范围；回滚前确认无进行中的阻断指令；禁止重复下发同一 `command_id`；批量误阻断立即急停/只读并按 §7.5。
+- **验证**：`/actions` 待审批/通过/拒绝/生效/回滚；`/api/v1/enforcement/stats` 成功率；审计与 `action_approval`；设备回读结果。
+
+### 5.9 告警、通知与维护窗口
+
+- **告警生命周期**：NEW → ACKNOWLEDGED → ESCALATED → RESOLVED → CLOSED；非法迁移 409；来源含处置执行/对账/投递通知/证书/容量/接入/审计/平台；门户 `/alerts` 支持筛选、详情、事件时间线、确认/升级/解决/关闭、维护窗口与抑制规则、误报标记。
+- **升级与通知配置**：`ALERT_WORKER_INTERVAL`（2s）、`ALERT_ESCALATE_HIGH`/`CRITICAL`（15m/5m）、`ALERT_ESCALATE_HIGH_SECOND`/`CRITICAL_SECOND`（30m/15m）、`ALERT_ESCALATION_TARGETS`（`HIGH=区域负责人别名,中心值班别名;CRITICAL=一级,二级`）、`ALERT_ESCALATION_CHANNELS`（按级别/升级等级选渠道）、`ALERT_NOTIFY_MAX_ATTEMPTS`（3）、`ALERT_NOTIFY_BACKOFF`（1s）、`ALERT_NOTIFY_CHANNELS`（`webhook,email,sms,im,log` 顺序，未配置显式渠道启动失败，失败按顺序降级最后 `log`）。
+- **渠道配置**：
+  - Webhook：`ALERT_WEBHOOK_URL`、`ALERT_WEBHOOK_TIMEOUT`（3s）、`ALERT_WEBHOOK_SECRET[_FILE]`（HMAC-SHA256，`X-TCGP-Timestamp`/`X-TCGP-Signature`）。
+  - Email：`ALERT_EMAIL_SMTP_ADDR`、`ALERT_EMAIL_FROM`、`ALERT_EMAIL_TO`、`ALERT_EMAIL_TIMEOUT`（5s）、`ALERT_EMAIL_USERNAME`、`ALERT_EMAIL_PASSWORD[_FILE]`（STARTTLS 最低 TLS 1.3、AUTH PLAIN）。
+  - SMS/IM：`ALERT_SMS_URL`/`TIMEOUT`/`SECRET[_FILE]`、`ALERT_IM_URL`/`TIMEOUT`/`SECRET[_FILE]`（POST 摘要 JSON，`X-TCGP-Channel`）。
+  - 模板：`ALERT_NOTIFY_TEMPLATES`/`_FILE`（`default/email/webhook/sms/im/log` 的 `subject/body` 占位符）。
+- **维护窗口/抑制**：`ALERT_MAINTENANCE_WINDOWS`/`_FILE`（JSON 数组，字段 `name/startsAt/endsAt/sources/levels/kinds/note`，窗口内保留告警与审计、延迟通知到窗口结束补发并写 `alert.notification.deferred`）；运行期 `GET/POST/DELETE /api/v1/alert-maintenance-windows`；抑制规则按设备摘要/规则 ID/动作类型起止时间；维护窗口不超过 30 天，禁止长期静默 P0/P1。
+- **平台运维告警**：`ALERT_CAPACITY_BACKPRESSURE_THRESHOLD`（1000）、`ALERT_CAPACITY_DLQ_THRESHOLD`（100）、`ALERT_CERT_WARNING`（720h）、`ALERT_CERT_FILES`、`ALERT_PLATFORM_OPS_INTERVAL`（30s）、`ALERT_DISK_PATHS`、`ALERT_DISK_WARNING_RATIO`/`CRITICAL_RATIO`（0.80/0.90）、`ALERT_ERROR_RATE_THRESHOLD`/`MIN_SAMPLES`（0.02/20）。
+- **验证**：`scripts/release/observability-drill.sh` 覆盖 Prometheus/Alertmanager、签名 Webhook 失败重试降级、维护窗口延迟通知、死信容量告警与静默；`/alerts` 时间线与投递状态；`NOTIFICATION_FAILED` 告警需人工确认。
+
+### 5.10 审计、归档与报表
+
+- **审计**：控制面与区域审计链按 `region:<region_id>` 分链，序号从 1 递增，`hash=SHA256(prev_hash+canonical(record))`；`GET /api/v1/audit` 聚合双链并支持时间/用户/动作/资源/决策/traceId/设备摘要/命令资源过滤；`GET /api/v1/audit:verify` 分别返回控制面与区域链结果；写入失败进入有界重试队列并触发 `AUDIT_WRITE_FAILED`/`AUDIT_RETRY_FAILED`，每小时校验篡改触发 `AUDIT_CHAIN_TAMPERED`；查询本身也写审计。
+- **归档/WORM/导出**：门户 `/audit` 支持刷新/校验归档、区域根哈希锚点连续性、删除证明列表、立即归档（仅 ADMIN）、到期删除审批（必填审批编号与用途，仅到期归档与已过期热数据，生成不可变删除证明）、审计导出（筛选条件 + 审批编号/用途，返回水印、HMAC-SHA256 签名、链域根哈希与导出记录预览）；导出写审计。
+- **配置开关**：`AUDIT_STORE=postgres`；数据面 `AUDIT_ARCHIVE_ENABLED=true`、`AUDIT_ARCHIVE_STORE=file`、`AUDIT_ARCHIVE_WORM_DIR`、`AUDIT_ARCHIVE_STATE_DIR`、`AUDIT_ARCHIVE_CONTROL_PLANE_URL=https://control-plane:8443`；持久化目录需 UID 65532 可写。保留策略按系统设计（在线热数据 180 天、WORM 归档默认 3 年可配 1/3 年）。
+- **报表**：`/reports` 查询聚合指标（合规率/覆盖率/处置率/误报率）与规则维度、区域对比（ADMIN 可见同租户其他区域，非 ADMIN 仅当前区域）、导出（需审批编号/用途，水印/签名）、订阅（每小时/每天/每周、IANA 时区、渠道 `LOG/WEBHOOK/EMAIL/IM`、立即投递/启停/编辑/运行记录/失败重试）；仅聚合不含设备/IP/MAC/主机名明细。
+- **验证**：`/audit` 验链/归档校验/导出；`audit:verify` 双链有效；导出文件带水印/签名并写审计；`/reports` 订阅投递与失败告警。
+
+### 5.11 模型治理与行为基线
+
+- **服务**：`algorithm`（role=algorithm）端口 8082，`GET /api/v1/health`；`BEHAVIOR_MODEL_NAME`（`behavior-baseline`）、`BEHAVIOR_TIMEOUT_MS`（100）、`BEHAVIOR_REGISTRY_DIR`（`/var/lib/tcgp/algorithm/registry`）、`PYTHONDONTWRITEBYTECODE=1`；`registry.existingClaim` 生产必填；`existingSecret` 默认 `tcgp-algorithm-secrets` 提供 `BEHAVIOR_SIGNING_KEY`。
+- **训练/漂移**：`training.enabled=true`（默认每日 02:00，读取 ConfigMap `tcgp-algorithm-training` 的 `training-config.json`，调用 `python -m tcgp_algorithm.trainer` 注册 CANDIDATE，样本不足可 `fallbackSamples`/`fallbackGroupKey`）；`drift.enabled=false` 默认关闭，准备 `tcgp-algorithm-drift` ConfigMap `drift-config.json` 后开启，调用 `python -m tcgp_algorithm.drift` 写漂移审计并触发越界告警/自动回滚。
+- **路由与安全**：门户 `/models` 注册版本（名称/版本/分组键/特征版本/校验和 64 位十六进制/签名/负责人/指标 JSON）、发布（CANARY 需设备组或比例；PRODUCTION）、回滚、记录漂移（PSI/KL/阈值）、路由解析；模型异常默认只告警（`AUTO_BLOCK_BEHAVIOR_ANOMALY=false`，`action=ALERT_ONLY`），漂移越界按路由自动回滚（如有上一稳定版本）否则仅告警；数据面算法不可用时降级为仅规则判定（`BEHAVIOR_TIMEOUT` 100ms）。
+- **验证**：`/models` 版本/路由/漂移；`GET /api/v1/models/{name}:routing?deviceGroup=`；审计 `model.*`；算法不可用时数据面仍可检测（规则降级）。
+
+### 5.12 区域自治与对账
+
+- **能力**：中心不可达时区域按最后已知缓存继续本地检测/处置并缓冲事件；恢复后按版本对账，差异可自动追平，冲突需 ADMIN/OPERATOR 人工确认（幂等，仅标记并写审计，不自动覆盖区域版本）；联邦查询下推只返回聚合，不返回明细。
+- **配置**：`AUTONOMY_ENABLED=true`、`AUTONOMY_CONTROL_PLANE_URL=https://control-plane:8443`、`AUTONOMY_SNAPSHOT_DIR`、`AUTONOMY_ACTUAL_SNAPSHOT_PATH`；依赖内部 mTLS + API Key；规则同步/急停同步/审计锚定/节点注册 URL 同样指向 8443。门户 `/autonomy` 与 `/federation`。
+- **接口**：控制面 BFF `GET /api/v1/regions/{regionId}/autonomy/status`、`GET .../diff`（CSV，写 `autonomy.diff.export`）、`POST .../reconcile`、`POST .../conflicts/{ruleId}:confirm`；数据面 `POST /api/v1/autonomy/reconcile`、`GET /api/v1/autonomy/status`、`GET /api/v1/autonomy/diff`、`POST /api/v1/autonomy/conflicts/{ruleId}:confirm`（要求租户/区域上下文一致）。
+- **处置**：状态 `ONLINE/OFFLINE/OUT_OF_SYNC`、期望/实际版本、差异、连续失败次数（阈值 3）、离线时长与缓冲；中心不可达时确认控制面/网络，区域保持本地闭环，不手工改本地策略；恢复后触发对账/等待周期；冲突人工确认前核对 ruleId/版本/校验和/影响与风险；验证 `inSync=true`、连续失败清零、审计 `autonomy.*`、补传无重复/丢失。
+- **边界**：本地确定性 72 小时断网演练见 [dev-verification-records.md](dev-verification-records.md) §4.3；目标环境真实 72 小时断网与 5 分钟对账归 M6。
+
+### 5.13 门户与 BFF
+
+- **能力**：门户静态托管 + `/api` 反向代理；OIDC 会话；SSE 实时事件流（告警/处置/节点摘要，断线 1s–30s 退避并轮询降级）；品牌/主题/文案/通知模板/术语表配置（按租户/区域持久化并写审计）；中英文与 UTC/本地时区切换；18 个业务页面（见 [user-manual.md](user-manual.md)）。
+- **配置**：Helm `center-frontend.yaml` 中 `config.CONTROL_PLANE_URL=http://tcgp-control-plane:8080`；Ingress host/TLS/`cert-manager.io/cluster-issuer`；D 网关 `gateway-nginx.conf` 与 `tls_cert`/`tls_key`；前端构建生产不发布 source map，Nginx 统一安全头/CSP/RUM；`VITE_RUM_ENDPOINT` 可选上报（未配置仅内存缓冲），RUM 仅采集脱敏路径/状态码/耗时/错误摘要，不采集 L3 明文/请求体/堆栈。
+- **生产建议**：真实 OIDC；`VITE_AUTH_MODE=dev-headers` 仅本地浏览器 smoke 显式构建，禁止生产/发布流水线；门户配置不得写入 L3 明文/密钥/内部地址；发布前执行前端 lint/typecheck/test/build/size:check/audit。
+- **验证**：OIDC 登录/退出/会话刷新、SSE 状态（实时已连接/轮询降级）、18 页面访问、权限按钮禁用/只读提示、`/settings` 保存/发布/回滚审计；`/healthz` 与 `/api/v1/health`。
+
+### 5.14 可观测性与巡检
+
+- **指标/日志/追踪**：控制面 `/actuator/prometheus`、`/api/v1/metrics`（`rulesTotal`、`reconciliationDiff`）；数据面 `/api/v1/metrics`（`throughput`、`detection_latency`、`enforcement`、`ingest_events_total`、`detection_outbox_*`、`enforcement_*`、`ingest.shed`）；结构化日志与 W3C `traceparent`/`X-Trace-Id`，响应回写 `X-Trace-Id`，日志 MDC `traceId`，日志脱敏；Prometheus 抓取 `deploy/observability/prometheus/{prometheus,alerts,recording}.yml`，Grafana 看板 `tcgp-slo.json`；ServiceMonitor（`serviceMonitor.enabled=false` 默认；安装 CRD 后开启，control-plane 路径 `/actuator/prometheus`、data-plane `/metrics`，frontend 不得启用）。
+- **SLO/发布冻结**：`GET /api/v1/slos`、`POST /api/v1/slos:evaluate`（ADMIN）、`GET/POST /api/v1/release-freeze`；预算耗尽自动冻结（恢复 10% 滞回自动解除或 ADMIN 手动解除并写审计）；`SLO_STORE`（默认 postgres，demo/测试 memory）、`SLO_PROMETHEUS_URL`、`SLO_EVALUATION_SCOPES`、`SLO_WORKER_ENABLED`、`SLO_EVALUATION_INTERVAL_MS`。
+- **自动巡检**：`INSPECTION_ENABLED`（false）、`INSPECTION_INTERVAL`（1h）、`INSPECTION_REPORT_DIR`（`.artifacts/inspection`；Compose/staging `/tmp/inspection`）；巡检项 `certificate`（≤7 天 FAIL、预警窗口 WARN）、`disk`（按 `INSPECTION_DISK_PATHS`/阈值）、`backlog`（outbox/死信/待发告警）、`reconcile`（未对账 WARN、OFFLINE 或连续失败 ≥3 FAIL、差异 WARN）、`backup`（最近产物年龄，未配置 SKIPPED、不可访问/超龄 FAIL）；`INSPECTION_CERT_FILES`/`CERT_WARNING`、`INSPECTION_BACKLOG_WARN/FAIL`、`INSPECTION_BACKUP_DIR`/`MAX_AGE`（36h）；报告 `inspection-<YYYY-MM-DD>.json` 与 `latest.json`（原子替换、`0640`），写 `inspection.report.generated`；接口 `GET /api/v1/inspections/latest`、`GET /api/v1/inspections/{YYYY-MM-DD}`、`POST /api/v1/inspections:run`（ADMIN/OPERATOR）。
+- **本地演练**：`scripts/release/observability-drill.sh`、`deploy/compose/docker-compose.dev.yml --profile observability`；外部 APM/告警通道现场接入归 M6。
+
+### 5.15 备份、归档与灾备
+
+- **备份范围**：PostgreSQL `tcgp_control`/`tcgp_data` 为事实源；Kafka 可回放；Redis 仅缓存/协调（如启用需持久化与备份）；Secret/TLS 私钥/密钥不包含在数据库备份中，另行加密备份；备份目录权限受控、校验和与 `manifest.txt`（`secrets_included=false`）；区域备份保留在区域域内，不跨域汇聚原始明细。
+- **形态 D**：`backup-compose.sh`（默认 `.artifacts/compose-backups/<UTC>/`，`BACKUP_DIR` 可指定；`BACKUP_KEEP=14`）与 `restore-compose.sh`（`CONFIRM_RESTORE=1`；默认只恢复数据库不启动应用；`RESTORE_START_SERVICES=1` 可自动启动）详见 §6.6.2。
+- **形态 E**：`backup-k3s-single.sh`/`restore-k3s-single.sh` 使用临时 Pod、迁移 Secret `FLYWAY_URL` 与 `tcgp-db-backup` 管理账号；默认恢复先缩容三角色（`RESTORE_STOP_APPS=1`），恢复后不自动启动（`RESTORE_START_APPS=1` 或手工 scale）；详见 §6.6.3。
+- **A/B/C**：按目标中间件执行逻辑备份或物理基础备份 + WAL 归档/PITR；控制面与各区域库分别备份；恢复先隔离实例验证再切换；Kafka topic/分区/消费者位点与 Outbox 检查；恢复后健康、迁移幂等、RLS 反例、审计链与主链 smoke 验证；目标 RPO ≤5min/RTO ≤30min 由 M6 现场验证。详见 §6.6.1。
+- **归档**：审计 WORM/对象存储版本化与生命周期、删除证明；`AUDIT_ARCHIVE_*` 见 §5.10；归档/删除审批与审计留痕；目标环境 WORM 验收归 M6。
+
+### 5.16 功能开关与依赖速查矩阵
+
+| 功能 | 关键开关/配置 | 默认 | 依赖 | 缺失/异常表现 |
+|---|---|---|---|---|
+| 名单管理 | `LISTS_ENABLED`、`LISTS_REGION_KEY_ID[S]`、`LISTS_CACHE_SIZE`、`LISTS_REDIS_*` | 视部署模板；D 模板 true | Vault Transit、区域 DB、可选 Redis | 门户 `/lists` 接口 404；启动校验失败 |
+| 区域自治/对账 | `AUTONOMY_ENABLED`、`AUTONOMY_SNAPSHOT_DIR`、`AUTONOMY_CONTROL_PLANE_URL` | 视模板；D 模板 true | 内部 mTLS + API Key、可写目录 | `/autonomy` 404 或 OFFLINE/401 |
+| 数据源/采集任务 | `DATASOURCE_ENABLED`、`DATASOURCE_SCHEDULER_INTERVAL`（30s） | 视模板；D 模板 true | 区域 DB、协议插件 | `/datasources` 404；任务不执行 |
+| 审计归档 | `AUDIT_ARCHIVE_ENABLED`、`AUDIT_ARCHIVE_STORE=file`、`AUDIT_ARCHIVE_WORM_DIR`、`AUDIT_ARCHIVE_STATE_DIR`、`AUDIT_ARCHIVE_CONTROL_PLANE_URL` | 视模板；D 模板 true | 可写持久目录、内部 mTLS/API Key | `/audit` 归档 404/401；归档失败告警 |
+| 规则同步 | `RULE_SYNC_ENABLED`、`RULE_SYNC_CONTROL_PLANE_URL`、`RULE_SYNC_INTERVAL`、`RULE_SYNC_STATE_PATH` | 需显式启用（Compose 本地启用） | 内部 mTLS/API Key、可写状态目录 | 规则不热生效/对账差异 |
+| 行为基线 | `BEHAVIOR_BASELINE_URL`、`BEHAVIOR_MODEL_NAME`、`BEHAVIOR_TIMEOUT`、`AUTO_BLOCK_BEHAVIOR_ANOMALY=false`、`registry.existingClaim`、`training/drift` | 区域生产基线启用 URL、默认只告警 | 算法服务/PVC/签名 Secret | 算法不可用降级为仅规则判定；无 PVC 渲染失败 |
+| 告警通知 | `ALERT_NOTIFY_CHANNELS`、各渠道 URL/Secret、模板、维护窗口/抑制 | 默认 log 渠道 | 外部通道可达、Secret | 通知失败产生 `NOTIFICATION_FAILED` 告警并降级 |
+| 自动巡检 | `INSPECTION_ENABLED`、`INSPECTION_INTERVAL`、`INSPECTION_REPORT_DIR` | false | 可写报告目录、证书/备份路径 | 无巡检报告；告警项 SKIPPED |
+| 自动拉黑 | `AUTO_BLOCK_ENABLED`、`AUTO_BLOCK_LIST_ID`、`AUTO_BLOCK_FIELD`、`AUTO_BLOCK_TTL`、`AUTO_BLOCK_COMPLIANCE`、`AUTO_BLOCK_THREAT_RULES`、`AUTO_BLOCK_BEHAVIOR_ANOMALY` | false / 空 / `ip` / `24h` / true / 空 / false | 目标名单、名单功能 | 启用缺 LIST_ID 启动失败；行为异常不自动拉黑 |
+| 内部 mTLS/API Key | `internalMtls.enabled`、`existingSecret`、`controlPlaneURL`、`AUTH_API_KEY_REQUIRE_MTLS=true` | 生产基线启用 | 证书/API Key Secret、网络 8443 | 内部调用 401、自治 OFFLINE、审计锚定失败 |
+| OIDC 登录 | `AUTH_OIDC_ENABLED`、`AUTH_OIDC_*`、`AUTH_OIDC_CLIENT_SECRET` | 生产启用 | 企业 IdP、HTTPS/回调域名 | 未启用 fail-closed 401；回调失败无法登录 |
+| Vault/KMS | `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_HMAC_TENANT_KEY_ID`、`L3_VAULT_ADDR`、token 文件 | 生产必须 vault | Vault Transit 可达、token 有效 | 启动/读写 fail-closed，不回落 fake |
+| 审计/告警/报表 | `AUDIT_STORE=postgres`、`SLO_*`、`ALERT_*` | 生产 postgres | PostgreSQL、Prometheus（SLO） | 审计失败告警；SLO 无数据 |
+| 门户配置/实时 | 前端 `CONTROL_PLANE_URL`、OIDC、SSE 代理 | 生产 OIDC | 控制面、网关/代理支持 SSE | 页面 401/502/504；实时降级轮询 |
+
+
+---
+
+## 6. 日常运维与健康检查
+
+### 6.1 健康检查端点与分形态命令
+
+
 
 | 组件 | 端点 | 期望 |
 |---|---|---|
@@ -258,7 +1260,7 @@ curl -fsS "$DATA_URL/api/v1/metrics" | jq .
 curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: ADMIN'   "$CONTROL_URL/api/v1/metrics" | jq .
 ```
 
-### 2.2 按部署形态执行健康检查
+
 
 **本地开发 Compose**
 
@@ -289,7 +1291,7 @@ kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE"   port-forward svc/tcgp-contro
 curl -fsS http://127.0.0.1:18080/api/v1/health
 ```
 
-### 2.3 指标、日志与追踪
+### 6.2 指标、日志、追踪与告警
 
 | 指标/字段 | 来源 | 用途与关注点 |
 |---|---|---|
@@ -303,7 +1305,7 @@ curl -fsS http://127.0.0.1:18080/api/v1/health
 - 追踪：入口读取 `traceparent` 或 `X-Trace-Id`，非法值忽略并由请求号兜底；响应回写 `X-Trace-Id`，日志 MDC 字段 `traceId` 可关联。排查时记录 traceId，不记录请求体和 L3 明文。
 - 本地可观测栈：Prometheus 抓取 `data-plane`、`control-plane-runtime`、`control-plane-business`，告警规则在 `deploy/observability/prometheus/alerts.yml`，记录规则 `recording.yml`，看板 `TCGP 核心 SLO`。
 
-### 2.4 巡检报告与验证
+### 6.3 自动巡检与报告
 
 - 自动巡检报告：`INSPECTION_ENABLED=true` 时按 UTC 日期幂等生成（默认每小时调度/启动生成，同日不重复写审计），输出到 `INSPECTION_REPORT_DIR/inspection-<YYYY-MM-DD>.json` 与 `latest.json`，并写区域审计 `inspection.report.generated`。
 - 巡检项与阈值：`certificate`（过期/剩余 ≤7 天 FAIL、预警窗口 WARN）、`disk`（按 `INSPECTION_DISK_PATHS`/阈值分级）、`backlog`（outbox、死信、待发告警）、`reconcile`（未对账 WARN、OFFLINE 或连续失败 ≥3 FAIL、差异 WARN）、`backup`（最近产物年龄，未配置 `SKIPPED`、不可访问/超龄 FAIL）。单项无数据源时标记 `SKIPPED`，整体取最严重等级。
@@ -312,17 +1314,221 @@ curl -fsS http://127.0.0.1:18080/api/v1/health
   - `POST /api/v1/inspections:run`（`ADMIN`/`OPERATOR` 立即重新生成当日报告）。
 - 验证告警链路：`bash scripts/release/observability-drill.sh` 覆盖 Prometheus/Alertmanager 抓取、告警规则、签名 Webhook 失败重试降级、维护窗口延迟通知、死信容量告警与静默；证据归档 `.artifacts/m2-03-obs/`。外部商业 APM/告警通道仍属 M6 现场接入。
 
-### 2.5 健康检查失败速查
+### 6.4 健康检查失败速查
 
 | 现象 | 首查 | 下一步 |
 |---|---|---|
 | 控制面 `/api/v1/health` 非 200 / 超时 | 容器/Pod 状态、最近发布、数据库连接与日志 | 按 RB-OPS-01 停止变更并回滚/修复；必要时摘流或只读 |
-| 数据面 `/api/v1/health` 非 200 | 容器/Pod 状态、配置加载（Vault/Kafka/Postgres）、日志 | 按 RB-OPS-02 处置；异常自动处置时先急停（§4.4） |
-| 门户首页正常但 `/api` 401/503/504 | 控制面健康、网关/Ingress、OIDC 配置与时钟 | 按 §11.5 排查认证与代理；IdP 故障走 §7.3.3 |
+| 数据面 `/api/v1/health` 非 200 | 容器/Pod 状态、配置加载（Vault/Kafka/Postgres）、日志 | 按 RB-OPS-02 处置；异常自动处置时先急停（§7.5） |
+| 门户首页正常但 `/api` 401/503/504 | 控制面健康、网关/Ingress、OIDC 配置与时钟 | 按 §8.3.5 排查认证与代理；IdP 故障走 §5.1.1 |
 | `/api/v1/metrics` 401/403 | 是否缺少租户/区域上下文或角色权限 | 补 `X-Tenant-Id`/`X-Region-Id`/`X-Roles`（仅可信头模式）或使用已认证会话 |
 | 检查超时但无 5xx | 抓包/代理超时、线程池/连接池、数据库慢查询 | 检查请求耗时与资源；按对应告警 Runbook 止损 |
 
-## 3. 发布与变更
+### 6.5 证书、密钥、账号权限与轮换
+
+#### 6.5.1 证书、密钥与账号权限管理
+
+
+| 对象 | 轮换/复核周期 | 操作入口与步骤 | 证据与回滚 |
+|---|---|---|---|
+| Ingress/网关 TLS 证书 | 到期前 30 天预警、到期前完成续期 | §7.1.1、§4.1、§4.2；cert-manager/网关证书更新后重载并验证证书链 | 证书指纹、配置变更记录、旧证书保留窗口 |
+| 企业 IdP 客户端密钥/OIDC Secret | 按企业策略；泄露立即轮换 | Secret 更新（`oidc_client_secret`/K8s Secret）并重启控制面，验证登录/退出与审计 | 登录验证记录、轮换工单；不记录密钥值 |
+| 机器身份 API Key 与内部 mTLS 证书 | 默认 180 天强制过期；证书到期前 30 天预警；泄露/到期立即吊销或轮换 | 形态 D 见 §4.1；E/A/B/C 已内置 `internalMtls` 装配（#410，见 §4.2）：更新 `tcgp-data-plane-internal-mtls` 的 `control_plane_api_key`/客户端证书/私钥及 `tcgp-control-plane-internal-mtls` 服务端证书/私钥后滚动重启控制面与数据面；开发态 API Key 管理接口见 [dev-verification-records.md](dev-verification-records.md) §4.10 | 吊销/轮换审计 `auth.api_key.*`、mTLS 验证、旧证书保留窗口 |
+| 名单区域 DEK | 按密钥策略；泄露/到期立即轮换 | 门户 `/lists` →「轮换 DEK」或受控接口（§9.4） | 版本递增、旧版本读取窗口、`list.*` 审计 |
+| 设备/字段 HMAC 盐 | KMS 密钥策略轮换；使用双写窗口 | §5.5.2 `rebuild-hmac` 双写与索引重建 | 新旧盐配置、`unmapped=0`、审计与校验 |
+| Vault/KMS 租户主密钥 | 按组织密钥策略 | Vault Transit 轮换/历史读取；§5.5.1 接入清单 | Vault 审计、fail-closed 验证、轮换记录 |
+| Break-glass 校验器 | 事件结束立即更换并禁用开关 | §5.1.1 生成校验器、双人审批、激活、吊销、收尾 | 审批单、P1 告警、操作审计、24h 内复核 |
+| 账号与权限 | 每季度复核；离职/转岗当日回收 | 企业 IdP 组映射调整、重新登录验证；禁止共享账号 | 复核记录、回收工单、访问审计 |
+
+- 任何证书/密钥/令牌/口令不得写入仓库、日志、命令历史、工单或截图；仅使用受控 Secret 挂载/企业 KMS/Vault。
+- 轮换前确认回滚与旧密钥/证书可用窗口；轮换后按对应 Runbook 验证服务健康、审计与业务主链；失败时恢复上一版本配置并排查，不通过关闭校验绕过。
+
+
+#### 6.5.2 账号与权限运维
+
+
+- 最小权限：默认只读，按岗位授予 OPERATOR/AUDITOR/ADMIN；管理员/审计员须完成 MFA（`amr` 含 `mfa`/`otp`/`webauthn`/`hwk`）；ADMIN 组必须独占。
+- 用户与组由企业 IdP 管理，平台无用户 CRUD/口令存储（ADR-0011/0014）；`/access` 仅只读展示角色矩阵与 OIDC 组映射。
+- 离职/转岗当日回收 IdP 组与相关 Secret；每季度复核账号、API Key、break-glass 状态与审计异常访问；发现共享账号或异常授权立即吊销并按事件管理处置。
+
+
+#### 6.5.3 证书、密钥与账号权限巡检步骤
+
+
+```bash
+# 1) 自动巡检报告（按数据面内部端口部署形态访问，带租户/区域上下文）
+curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: ADMIN' \
+  "$DATA_URL/api/v1/inspections/latest" | jq .
+# 立即重新生成当日报告（ADMIN/OPERATOR）
+curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: OPERATOR' \
+  "$DATA_URL/api/v1/inspections:run" | jq .
+```
+
+- 证书：检查巡检报告 `certificate` 状态与到期时间；接近到期按 §6.5.1 续期/替换并记录指纹与验证结果；本地/受控环境可用 `openssl x509 -noout -subject -enddate -fingerprint -sha256 -in <cert>`（只读取公钥证书，不输出私钥）。
+- 密钥与账号：核对 §6.5.1 表中到期项、API Key 180 天有效期、DEK/ HMAC 盐轮换记录与 break-glass 状态；检查 `/audit` 中异常登录/失败/越权 DENY；每季度完成权限复核并留痕。
+- 积压/对账：按 §8.3.4 与 §7.4.4 检查；备份目录权限 `0700`、备份产物 `secrets_included=false`、不得与 Secret 混放。
+
+
+### 6.6 备份、恢复、重建与故障切换
+
+#### 6.6.1 目标环境备份、恢复、重建与故障切换清单
+
+> 边界：本节是选定部署形态（A/B/C，见 [deployment-topologies.md](deployment-topologies.md)）的目标生产形态环境操作约定与验证清单，尚未在目标集群/目标中间件上执行；本地 Compose 恢复演练证据（§4.4）与本地单节点 K3s 经验不等同于本节验收。托管或自建中间件的实际命令按最终选型替换，但前置检查、验证点、回滚与证据要求不得删减。所有连接串/密钥仅通过 Secret 或受控执行环境注入，不写入命令记录或仓库。
+
+**前置检查（每次备份/恢复/切换前）**
+- [ ] 确认操作窗口、变更单号、影响租户/区域、通知对象与回滚决策人；冻结规则/配置变更，避免备份与恢复期间期望状态漂移。
+- [ ] 记录当前代码/Chart 版本、四个镜像 digest、迁移版本（控制面 2 / 区域 11）、Kafka topic 与分区、PostgreSQL 实例/角色、备份时间点与 RPO/RTO 目标。
+- [ ] 只读校验：`GET /api/v1/health`、数据面 `/api/v1/health`、`GET /api/v1/audit:verify`（`valid=true`）、`GET /api/v1/rules:desired-state` 与区域 ACK、待处理审批/告警与 Outbox 积压；确认无进行中的阻断/回滚动作。
+- [ ] 确认备份目的地可写且加密、密钥由 KMS/Secret 管理、备份保留策略与恢复权限已授权；禁止把备份与明文密钥放在同一存储。
+- [ ] 确认目标 PostgreSQL 16、Kafka、可选 Redis（仅缓存/会话类用途，不作为唯一持久化）的恢复拓扑与连接 Secret 引用；按变更流程暂停非必要发布。
+
+**备份步骤（按目标中间件选型执行其一并记录产物路径）**
+```bash
+# PostgreSQL 自建/可直连场景：逻辑备份（小-中规模）或物理基础备份 + WAL 归档（满足 RPO）
+pg_dump --format=custom --no-owner --file="tcgp_$(date -u +%Y%m%dT%H%M%SZ).dump" "$PG_DSN"
+# 校验备份可读与对象数量（不输出连接串/口令）：
+pg_restore --list "tcgp_<timestamp>.dump" | wc -l
+
+# 托管 PostgreSQL：按产品执行 PITR/快照/跨可用区备份，记录备份 ID、覆盖时间点与保留期；
+# 控制面库与各区域库必须分别备份，区域备份保留在区域域内，不得跨域汇聚原始明细。
+```
+- [ ] Kafka：记录 topic、分区、消费者组与当前位点；按目标产品执行 topic 配置备份与多副本留存确认（消息保留期内不额外导出原始事件到中心）。
+- [ ] 将备份 ID/路径、时间点、校验结果、执行人、变更单号与原始输出归档至受控归档位置（如 `.artifacts/m2-05/<run-id>/`），不写入仓库。
+
+**恢复与重建步骤**
+```bash
+# 1) 在隔离恢复实例/新命名空间先恢复并验证，再切换流量（禁止直接覆盖生产实例）
+pg_restore --clean --if-exists --no-owner --dbname="$TARGET_PG_DSN" "tcgp_<timestamp>.dump"
+# 2) 确认迁移版本与角色边界：Flyway schema history、tcgp_migrate/tcgp_app 非 owner/非 BYPASSRLS、FORCE RLS 有效
+# 3) 托管实例按产品控制台/API 执行 PITR 到指定时间点，记录 restore ID 与完成时间
+```
+- [ ] 恢复后执行迁移幂等校验与 RLS 反例（跨租户/区域 0 行）；确认 `tcgp_control` 与区域库表隔离、审计链锚点与 `audit_record` 连续。
+- [ ] 重建/重新部署：按 `release-digests.txt` 的不可变 digest 使用同一 Helm/Argo CD 清单重建，迁移 Job 先于业务 Pod 成功；确认无 `latest`、明文密钥或测试桩配置。
+- [ ] Kafka：确认 `detected.results` topic 分区与消费者组位点；消费方按 `result_id` 去重，禁止直接重置位点造成重复执行；检查 Outbox 未发布积压逐步归零。
+- [ ] Redis 故障（如已启用）：确认只影响缓存/限流且可降级回源，不丢失审批、告警、审计或处置持久状态；恢复后清理陈旧缓存键。
+- [ ] 故障切换（数据库主备/托管故障转移、Kafka broker 故障、节点故障）：触发或等待切换，观察连接重建、重试、告警与 `AUDIT_WRITE_FAILED`/`AUDIT_RETRY_FAILED`/`DataPlaneDown` 状态；记录切换耗时与数据损失窗口。
+
+**恢复后验证与验收证据（中心 RPO ≤ 5min / RTO ≤ 30min；区域按 ADR-0007 3 节点或单节点正式风险接受）**
+- [ ] 健康与主链：`/api/v1/health` UP，按 §7.2.2 执行四类 smoke（主链/授权/Web/恢复）或等价真实命令，留存当前 SHA、环境、命令与原始输出。
+- [ ] 数据一致性：控制面/区域关键表行数与时间点对比、Outbox 无异常积压、设备/动作/告警状态与审计链 `valid=true`；抽查最近规则版本、审批记录与告警事件连续。
+- [ ] 时延测量：记录从故障注入/备份时间点到可用与数据恢复完成的实际 RPO/RTO；未达标项建 Issue 并注明整改或正式豁免。
+- [ ] 回滚方案：若恢复后发现数据或版本不一致，停止流量并回退到已验证的上一恢复点/不可变 digest；数据库迁移只允许向前兼容，不使用破坏性 down；回滚操作同样留原始输出与决策记录。
+- [ ] 归档并更新 [recovery-drill.md](recovery-drill.md) 或新增目标环境演练报告（绑定 SHA、环境、命令、原始输出与边界），完成前方可关闭 M6 目标环境验收项。
+
+#### 6.6.2 形态 D：Compose 单机受限部署备份与恢复（ADR-0009）
+
+> 边界：脚本已在本地容器环境验证数据库初始化/迁移与备份恢复基本链路，尚未在目标主机完成演练；单机 D 不提供高可用。备份只覆盖 PostgreSQL `tcgp_control`/`tcgp_data`，不包含 Secret/TLS 私钥；Kafka/Redis 不作为唯一事实源（如后续启用 Redis，按 ADR-0007 补充备份）。
+
+```bash
+# 备份：默认写入 .artifacts/compose-backups/<UTC 时间戳>/，可通过 BACKUP_DIR 指定外部备份存储
+COMPOSE_ENV_FILE=deploy/compose/prod/compose.env \
+BACKUP_DIR=/var/backups/tcgp/compose \
+  bash scripts/release/backup-compose.sh
+
+# 恢复：必须显式确认；默认只恢复数据库，不自动启动应用
+CONFIRM_RESTORE=1 \
+COMPOSE_ENV_FILE=deploy/compose/prod/compose.env \
+  bash scripts/release/restore-compose.sh /var/backups/tcgp/compose/<UTC 时间戳>
+```
+
+- 备份产物包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256` 与 `manifest.txt`；`manifest.txt` 明确 `secrets_included=false`，不得把 secret 与备份混放。备份目录按 `BACKUP_KEEP`（默认 14）保留最近目录，建议复制到独立加密存储。
+- 恢复前确认已停止写入与变更窗口，`checksums.sha256` 校验通过；恢复使用 `pg_restore --clean --if-exists --exit-on-error`，完成后按 §4.1 启动应用并执行健康、TLS、主链 smoke、RLS/审计链与迁移幂等验证。需要自动启动应用可显式设置 `RESTORE_START_SERVICES=1`。
+- 脚本仅校验备份/恢复与 Compose 配置，M2-05 负责本地脚本与演练，不替代 M6 目标环境 RPO/RTO 与故障切换演练；后续目标主机演练必须留存当前 SHA、命令、原始输出、备份校验与恢复耗时。
+
+#### 6.6.3 形态 E：K3s 单节点备份与恢复（ADR-0010）
+
+> 边界：使用临时 Pod、迁移 Secret 中的 `FLYWAY_URL`（仅取 JDBC 地址）与独立 `tcgp-db-backup` 中的管理账号执行 PostgreSQL 逻辑备份/恢复；备份只覆盖 `tcgp_control`/`tcgp_data`，不包含 Secret/TLS 私钥，不包含 Kafka/Redis 唯一事实源假设。当前已在本地单节点 k3d staging 完成备份-恢复演练（见 [recovery-drill.md](recovery-drill.md) §7.4 与 [staging-k3s.md](staging-k3s.md) §8.3）；目标主机仍待 M6 完成演练与 RPO/RTO/风险接受验收。
+
+**前置检查**
+- [ ] 确认变更单/维护窗口、已通知业务方、应用写入可停止（脚本会先缩容三角色为 0），并记录当前代码 SHA、四个镜像 digest、迁移版本（控制面 2 / 区域 11）与备份时间点。
+- [ ] 确认 Secret `tcgp-db-backup` 存在且包含 `BACKUP_PGUSER`/`BACKUP_PGPASSWORD`（超级用户或 `BYPASSRLS`，仅临时 Pod 挂载，不挂载到应用）；迁移 Secret 仅提供 `FLYWAY_URL`，不读取迁移口令。
+- [ ] 确认 `BACKUP_PG_IMAGE` 固定 `@sha256` digest，备份目录 `BACKUP_DIR` 具有 0700 权限且位于独立/受控存储；如外部源为 HTTP Pull fixture 或可重放队列，先冻结/清空源记录，避免恢复后立即重放备份时间点之后的输入。
+- [ ] 只读确认备份前双链校验 `valid=true`、规则发布记录存在、Outbox 未发布积压为 0 并记录关键表计数。
+
+**备份与恢复命令**
+
+```bash
+# 备份：需要固定 digest 的 postgres 客户端镜像与目标上下文
+BACKUP_PG_IMAGE=postgres:16-alpine@sha256:<...> \
+KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+BACKUP_DIR=/var/backups/tcgp/k3s \
+  bash scripts/release/backup-k3s-single.sh
+
+# 恢复：默认先缩容三角色为 0（RESTORE_STOP_APPS=1），恢复后不自动启动；
+# 确认数据后再设置 RESTORE_START_APPS=1 或手工 scale 回 1
+CONFIRM_RESTORE=1 BACKUP_PG_IMAGE=postgres:16-alpine@sha256:<...> \
+KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+  bash scripts/release/restore-k3s-single.sh /var/backups/tcgp/k3s/<UTC 时间戳>
+```
+
+**验证点**
+- [ ] 备份产物包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256`、`manifest.txt`（`secrets_included=false`）；`sha256sum -c checksums.sha256` 通过；篡改任一 dump 后恢复脚本必须在校验阶段失败且不触碰集群。
+- [ ] 恢复后三角色 Deployment 达到 Ready/健康检查通过；`tcgp_control`/`tcgp_data` 迁移数保持 2/11；关键表计数与备份时间点一致；备份后新增事件/动作被回退；原审计记录前缀指纹一致且双链校验 `valid=true`；规则发布记录保留。
+- [ ] 恢复后可继续处置与审计：向真实入口发送新合成事件→检测结果→高风险动作审批→EFFECTIVE→终态命令审计与 Outbox 排空，且审计链保持有效。
+- [ ] 记录备份/恢复耗时（本地 k3d 为约 68–69 s，含临时 Pod 调度与清理，不等同生产 RTO）；原始输出归档至 `.artifacts/m2-05-k3s/` 并绑定 SHA 与边界，存档前清理备份目录中的临时 Secret（脚本不写 Secret）。
+
+**回滚**
+- [ ] 恢复后发现数据或版本不一致：停止流量并重新使用上一已验证备份目录/不可变 digest 执行恢复；不要在未确认备份校验的情况下重复覆盖。恢复前保留当前备份目录；数据库迁移仅允许前向兼容，禁止破坏性 down。回滚操作同样留原始输出与决策记录。
+
+**单点风险与补偿（F-06）**
+- 见 §6.6.4 单点风险清单；本地单节点 K3s/Compose D 的单点不可免除，目标环境按 M6 逐环境风险接受。
+- 临时 Pod 使用 `runAsNonRoot=true/10001`、只读根文件系统与 emptyDir `/tmp`；失败时由 trap 清理；本脚本不替代目标 K3s 单节点的 RPO/RTO 与故障切换演练。
+
+#### 6.6.4 关键区域/中心单点风险清单与补偿措施（内部评审 F-06）
+
+> 目标环境运行前须结合选定形态（D/E 单机或 A/B/C 高可用）按 [ADR-0010](adr/0010-minimal-production-modes.md) 第 4 节逐环境风险接受；本地演练结果不替代目标环境验收。
+
+| 风险点 | 影响 | 本地已实施补偿（M2-05） | 目标环境升级/接受边界（M6） |
+|---|---|---|---|
+| 单节点 PostgreSQL 故障/损坏 | 区域数据/控制面数据不可用或丢失最后备份后写入 | 逻辑全量备份 + 校验清单 + 篡改拒绝 + 恢复演练；恢复后校验哈希链与计数并完成新处置（[recovery-drill.md](recovery-drill.md) §7.4） | 关键区域按 ADR-0007/0010 升级主备/3 节点与 WAL/PITR；单节点 D/E 明确可接受 RPO/RTO 并逐环境签字 |
+| 单节点 Kafka 故障 | 检测结果投递/消费中断 | Outbox 持久化于 PostgreSQL（事实源）、按 `result_id` 去重、恢复后检查 `detected.results` 分区与消费积压 | 关键区域升级 3 broker/RF=3；A/B/C 使用托管/自建高可用 Kafka |
+| 控制面/数据面单进程 | 管理入口或处置链路中断 | 重启恢复、命令租约恢复、待审批动作中断恢复（#232）与双链校验；本地 k3d staging 重启 smoke | 多副本 + 反亲和/PDB/HPA（A/B/C）；D/E 接受停机窗口并保留回滚 digest 与恢复手册 |
+| 单主机磁盘/宿主机故障 | 应用、数据库与备份同机丢失 | 备份写入独立/受控 `BACKUP_DIR`、不包含 Secret、脚本保留最近 `BACKUP_KEEP` 份并支持外拷；本机恢复演练通过 | 独立异地/加密备份存储、定期恢复抽检与容量告警；D/E 必须接受单主机停机风险 |
+| 密钥/Secret 丢失 | 无法恢复文件或启动组件 | 数据库管理账号使用独立 Secret，不在备份产物中；审计/脱敏密钥职责分离；Secret 另行加密备份 | 由企业 KMS/Vault/Secret 管理流程托管与轮换，M6 现场验证 |
+| 恢复期间外部源重放 | 备份时间点后输入在恢复后再次进入系统 | 演练中在恢复前清空 HTTP Pull 源记录并核对计数；Outbox/Kafka 按幂等与去重规则处理 | 目标环境冻结上游/切流与恢复后对账方案须在变更单明确并现场验证 |
+
+#### 6.6.5 故障切换与目标环境 RPO/RTO
+
+目标环境数据库主备/托管故障切换、Kafka/Redis 降级、节点故障切换与 RPO ≤ 5min / RTO ≤ 30min（或 ADR-0007/ADR-0010 对应目标）由 M6 现场验证并按 §6.6.1 归档证据；本地演练只覆盖单机备份-恢复与重启恢复，不宣称高可用或目标环境 RTO 达标。
+
+### 6.7 日常巡检与预防性维护
+
+#### 6.7.1 巡检总表
+
+
+
+| 频率 | 检查项 | 关键命令/入口 | 阈值/期望 | 责任与输出 |
+|---|---|---|---|---|
+| 每日 | 健康检查（控制面/数据面/门户/网关） | §6.1 对应形态命令 | 均 HTTP 200；`status=UP`；`/healthz` 返回 `ok` | 值班/自动巡检报告 |
+| 每日 | 证书到期 | `GET /api/v1/inspections/latest` 的 `certificate` 项；本地可 `openssl x509 -noout -enddate -in <cert>` | 过期或剩余 ≤7 天 FAIL；≤预警窗口 WARN | 巡检报告 + 工单 |
+| 每日 | 磁盘水位 | `df -h`（宿主/持久卷）；巡检 `disk` 项 | 默认 ≥80% WARN、≥90% FAIL（按配置） | 巡检报告 + 扩容/清理 |
+| 每日 | Kafka/Outbox/死信/告警积压 | 巡检 `backlog` 项；`/api/v1/ingest/stats`、`/api/v1/detection/stats`、`/api/v1/enforcement/stats`、SQL 查询 §8.3.4 | 未发布 outbox/死信/待发告警持续为 0；超阈值告警 | 巡检报告 + 建单 |
+| 每日 | 对账差异与自治状态 | 巡检 `reconcile` 项；`/autonomy` 或 `autonomy/status` | `inSync=true`；OFFLINE/连续失败 ≥3 FAIL；差异 WARN | 巡检报告 + 对账处置 |
+| 每日 | 审计链校验 | `GET /api/v1/audit:verify` | `valid=true`；链域/序号连续；异常立即按 RB-OPS-10 | 审计/值班 |
+| 每日 | 备份结果 | `INSPECTION_BACKUP_DIR` 巡检项；`ls -l` 最近备份目录与 `checksums.sha256` | 最近备份年龄 ≤36h（默认）且校验可读 | 巡检报告 + 备份记录 |
+| 每周 | 告警噪声、容量趋势、慢查询、ES/存储健康、未关闭故障、权限异常 | Prometheus/Grafana、数据库慢查询/统计、`/audit`、告警列表 | 趋势不劣化、无未关闭 P1/P2 超期 | 周报 + 改进项 |
+| 每月 | 补丁与漏洞、密钥轮换、备份恢复抽样、SLO 与错误预算 | 漏洞扫描/Dependabot、§6.5.1、§6.6.2/§6.6.3、`/api/v1/slos` | 高危漏洞 7 天内处置；备份恢复抽样通过；SLO 预算受控 | 月报 + 漏洞 SLA 记录 |
+| 每季度 | 灾备演练、回滚演练、权限复核、容量复核、Runbook 有效性 | §9.7.1 演练脚本/变更单；§6.5.2 | 演练通过率 100%；权限无异常；容量余量满足 | 演练/复核记录（附录 G） |
+| 每半年 | 全链路压测、混沌演练、供应链与镜像签名审计 | `perf-baseline.sh`/`perf-m3-baseline.sh`/`chaos-m3-drill.sh`、`verify-release.sh`、SBOM/签名检查 | 达到既定门槛与边界说明；无未处理高危 | 压测/混沌/供应链证据 |
+
+巡检必须自动生成报告并留痕；异常项必须建单、定责、限期关闭；禁止用手工口头确认替代记录；生产目标环境演练与容量验收归 M6。
+
+
+#### 6.7.2 巡检报告与异常闭环
+
+
+- 巡检报告持久化：`INSPECTION_REPORT_DIR/inspection-<YYYY-MM-DD>.json` 与 `latest.json`（原子替换、权限 `0640`），写审计 `inspection.report.generated`；报告/审计失败仅记录错误日志不阻断服务，审计失败时不落盘报告。
+- 异常闭环：报告出现 `FAIL`/`WARN` 时创建或更新 Issue（`p:0`/`p:1`），在巡检记录中写明项、阈值、证据路径、责任人与关闭期限；下一周期复核直至关闭。
+- 巡检记录模板见附录 B.2；巡检制度与职责见 §9.5；目标环境备份/演练巡检归 M6。
+
+
+---
+
+## 7. 发布、变更与回滚
+
+### 7.1 发布流水线与产物
+
+
 
 > 发布管理与 Go/No-Go 检查见 §9.2 与附录 B.1。
 
@@ -368,7 +1574,7 @@ curl -fsS http://127.0.0.1:18080/api/v1/health
    NAMESPACE=tcgp-staging \
    bash scripts/release/deploy-staging.sh
    ```
-   `deploy-staging.sh` 只使用这四个 digest（不读取 `TAG`），部署前需已存在目标命名空间所需的 Secret、数据库/Kafka 与 staging 规则等前置资源。脚本会部署控制面/数据面/前端、等待 rollout，并通过临时 port-forward 执行四类 smoke（`scripts/release/smoke-staging.sh`）后清理转发。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §3.2；本地单节点 K3s staging 的前置资源与人工访问方式见 §3.7。
+   `deploy-staging.sh` 只使用这四个 digest（不读取 `TAG`），部署前需已存在目标命名空间所需的 Secret、数据库/Kafka 与 staging 规则等前置资源。脚本会部署控制面/数据面/前端、等待 rollout，并通过临时 port-forward 执行四类 smoke（`scripts/release/smoke-staging.sh`）后清理转发。完整生产基线（迁移 Job、Ingress、NetworkPolicy、PDB/HPA）通过 `deploy/helm/tcgp/values/` 与 Argo CD 落地，见 §4.3；本地单节点 K3s staging 的前置资源与人工访问方式见 §4.4。
 7. 冒烟通过后按 5% → 25% → 100% 灰度；每个区域执行：
    ```bash
    KUBE_CONTEXT=region-a \
@@ -380,8 +1586,8 @@ curl -fsS http://127.0.0.1:18080/api/v1/health
    `rollout-region.sh` 只发布区域数据面，必填 `KUBE_CONTEXT`、`REGION_ID`、`DATA_DIGEST`、`FLYWAY_DIGEST`（`NAMESPACE` 默认 `tcgp`）；不读取 `TAG`、`CONTROL_URL` 或 `DATA_URL`。
 8. 每档观察至少 30 分钟：错误率、P95 时延、处置成功率、对账差异。
 
+#### 7.1.1 生产域名与证书目标约定
 
-### 3.1 生产域名与证书目标约定（外部环境未就绪）
 
 | 项 | 值 |
 |---|---|
@@ -391,87 +1597,18 @@ curl -fsS http://127.0.0.1:18080/api/v1/health
 | staging | `staging.tcgp.example.com`、`<region>-staging.tcgp.example.com` |
 
 - `example.com` 为占位域名，备案与采购完成后替换为真实域名；替换时同步 Ingress、证书以及冒烟/回滚脚本中的 `CONTROL_URL`、`DATA_URL`。#85 关闭仅表示该约定与值班流程已收口，不表示真实域名或证书已签发。
-- 本地单节点 K3s staging 的 Ingress 对象（`staging.tcgp.example.com`）仅为 Chart 渲染基线：集群禁用了 traefik 且未安装 ingress-nginx/cert-manager，没有可用 IngressClass、地址与证书，**不能通过域名访问**；当前人工访问统一使用 §3.7 的 `kubectl port-forward`。
+- 本地单节点 K3s staging 的 Ingress 对象（`staging.tcgp.example.com`）仅为 Chart 渲染基线：集群禁用了 traefik 且未安装 ingress-nginx/cert-manager，没有可用 IngressClass、地址与证书，**不能通过域名访问**；当前人工访问统一使用 §4.4 的 `kubectl port-forward`。
 - 目标 TLS 在入口 Ingress 或云负载均衡终止，仅开放 HTTPS；HTTP 请求返回 301 跳转 HTTPS。
 - 目标采用 ACME（Let's Encrypt）与 cert-manager `ClusterIssuer` 自动签发；单域名走 HTTP-01，泛域名走 DNS-01。该链路尚未在真实集群部署验证。
 - 私钥与 ACME 账户密钥目标存放于集群 Secret（生产外部 Vault/KMS 见 [ADR-0004](adr/0004-kms-vault.md)），禁止写入 Git、镜像、日志或环境变量明文；数据面 Vault Transit 适配器已实现（M2-02），企业 Vault 现场配置与联调归 M6，不能仅凭 Secret 引用宣称落地。
 - 目标证书有效期 90 天、到期前 30 天自动续期；续期失败的目标路径为 cert-manager 告警并转发至 IM 群，到期前 30 天仍未续期则升级一级值班。外部 IM 通道与演练由 M6 验收（原 M2-03 目标环境部分）。
 
-### 3.2 选定部署形态（A/B/C 或 D/E）的生产部署目标与检查清单（Helm + Argo CD / Compose / K3s 单节点；本地 staging 已验证子集，目标环境验收归 M6）
 
-Chart 通过 `role` 复用同一套模板：`control-plane`（中心控制面）、`data-plane`（区域数据面）、`frontend`（门户静态托管 + `/api` 反向代理）。A/B/C 三种部署形态共用同一套镜像和清单，环境差异只落在基础设施、values/Secret 与 GitOps 目标上（形态说明见 [deployment-topologies.md](deployment-topologies.md)）。现有 Chart 已在代码基线 `1787fb2` 的本地单节点 K3s `tcgp-staging` 上以不可变 digest 完成三角色部署、迁移、四类真实 smoke 与生产 profile 前端 HPA/PDB/拓扑对象验证（[staging-k3s.md](staging-k3s.md)）；Argo CD 控制器同步、任一形态的目标生产集群、Ingress 控制器与 cert-manager TLS 未在本地验证，不得据此宣称生产已部署。
+### 7.2 发布前检查与 Go/No-Go
 
-1. 本地校验 Chart（CI 与 `publish-chart` 执行相同检查）；生产/预发 profile 强制要求显式不可变 digest，控制面生产 profile 还必须显式配置跨集群 `DATA_PLANE_URL`：
-   ```bash
-   helm lint deploy/helm/tcgp
+#### 7.2.1 发布前迁移验证（本地/CI）
 
-   CONTROL_DIGEST=sha256:<64位小写十六进制>
-   DATA_DIGEST=sha256:<64位小写十六进制>
-   FRONTEND_DIGEST=sha256:<64位小写十六进制>
-   FLYWAY_DIGEST=sha256:<64位小写十六进制>
 
-   helm template tcgp-control-plane deploy/helm/tcgp \
-     --values deploy/helm/tcgp/values/center-control-plane.yaml \
-     --set "image.digest=${CONTROL_DIGEST}" \
-     --set "migrations.image.digest=${FLYWAY_DIGEST}" \
-     --set "config.DATA_PLANE_URL=https://region-gateway.example.com" > /dev/null
-
-   helm template tcgp-data-plane deploy/helm/tcgp \
-     --values deploy/helm/tcgp/values/region-data-plane.yaml \
-     --set "image.digest=${DATA_DIGEST}" \
-     --set "migrations.image.digest=${FLYWAY_DIGEST}" \
-     --set "internalMtls.controlPlaneURL=https://control-plane-mtls.example.com:8443" > /dev/null
-
-   helm template tcgp-frontend deploy/helm/tcgp \
-     --values deploy/helm/tcgp/values/center-frontend.yaml \
-     --set "image.digest=${FRONTEND_DIGEST}" > /dev/null
-
-   helm template tcgp-frontend deploy/helm/tcgp \
-     --values deploy/helm/tcgp/values/center-frontend.yaml \
-     --values deploy/helm/tcgp/values/staging-frontend.yaml \
-     --set "image.digest=${FRONTEND_DIGEST}" > /dev/null
-   ```
-   单仓库机读正反例回归可执行 `python3 scripts/release/test_helm.py`（覆盖缺失 digest、生产 URL、ServiceMonitor 与 staging egress）。
-2. 生产部署预检（原 M2-01 #213，只读；静态/本地验证属 M2，目标集群预检归 M6）：
-   ```bash
-   CONTROL_DIGEST=sha256:<64位小写十六进制> \
-   DATA_DIGEST=sha256:<64位小写十六进制> \
-   FRONTEND_DIGEST=sha256:<64位小写十六进制> \
-   FLYWAY_DIGEST=sha256:<64位小写十六进制> \
-   INTERNAL_CONTROL_PLANE_URL=https://control-plane-mtls.example.com:8443 \
-   CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
-
-   # 目标集群就绪后追加只读前置检查（不创建/修改资源，不输出 Secret 值）：
-   KUBE_CONTEXT=<目标上下文> NAMESPACE=tcgp CHECK_CLUSTER=1 \
-   CONTROL_DIGEST=sha256:<64位小写十六进制> DATA_DIGEST=sha256:<64位小写十六进制> \
-   FRONTEND_DIGEST=sha256:<64位小写十六进制> FLYWAY_DIGEST=sha256:<64位小写十六进制> \
-   bash scripts/release/preflight-production.sh
-   ```
-   `CHECK_CLUSTER=0` 只做静态渲染并显式输出 `SKIP`（同时校验控制面/数据面内部 mTLS 端口、Secret 挂载与内部控制面 URL）；`CHECK_CLUSTER=1` 检查 kube context、namespace、控制面/数据面与迁移 Secret 键名、内部 mTLS Secret 键名、可选 OIDC Secret 键、IngressClass（默认 `nginx`）、cert-manager ClusterIssuer（默认 `letsencrypt-prod`）、Argo CD CRD 与可选 ServiceMonitor CRD（`REQUIRE_SERVICEMONITOR=1`）。脚本不检查数据库/Kafka 连通性、迁移幂等、Ingress TLS 实际签发或发布演练，不代表目标环境验收。
-3. 生产部署检查清单（逐项在变更单/验收记录附证据）：
-   - [ ] digest：四个 `image.digest`/`migrations.image.digest` 来自 `release-digests.txt`，无 `latest`；`verify-release.sh` 产物验证通过（真实 Release 由 M2-06 `prod` 审批后执行）。
-   - [ ] 配置差异：`center-control-plane.yaml`/`region-data-plane.yaml` 的 `DATA_PLANE_URL` 为区域 HTTPS 网关；关闭 demo、`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`；真实 OIDC 启用时配置 `AUTH_OIDC_*` 非敏感项并保持 `AUTH_OIDC_CLIENT_SECRET` 仅在 Secret；未启用时保持 fail-closed 401。
-   - [ ] Secret 键（仅引用，禁止入库）：
-     - 控制面 `tcgp-control-plane-secrets`：`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`；启用 OIDC 时另含 `AUTH_OIDC_CLIENT_SECRET`
-     - 控制面迁移 `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
-     - 数据面 `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`（或挂载 `L3_VAULT_TOKEN_FILE`）；环境 values/config 需设置 `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_HMAC_TENANT_KEY_ID` 与 `L3_VAULT_ADDR` 等 Vault Transit 配置（M2-02 适配器与 HMAC 盐 KDF 已实现，企业现场 Vault 配置与联调归 M6；生产 profile 禁止 `L3_FAKE_KMS_*` 与 `DETECTION_HMAC_KEY`）
-     - 区域迁移 `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`
-     - 控制面内部 mTLS `tcgp-control-plane-internal-mtls`：`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`（仅中心集群；由内部 CA 签发，服务端证书 SAN 含控制面内部主机名）
-     - 数据面内部 mTLS/API Key `tcgp-data-plane-internal-mtls`：`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`（仅区域集群；`control_plane_api_key` 为 `tcgp_ak_` 前缀、绑定租户/区域与角色 scope、默认 180 天轮换）
-     - A/B/C 跨集群：区域部署参数 `internalMtls.controlPlaneURL`（Argo CD 占位 `__INTERNAL_CONTROL_PLANE_URL__` / `rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`）必须指向可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联，禁止经终止 TLS 的普通 Ingress）；中心集群 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP
-   - [ ] 集群前置：目标 namespace、IngressClass、cert-manager ClusterIssuer/DNS、Argo CD `Application` CRD 与 `tcgp` Project 就绪；如需指标采集，安装 Prometheus Operator 后开启 `serviceMonitor.enabled=true` 并配置 `serviceMonitor.additionalLabels`（`frontend` 不得启用；control-plane 路径 `/actuator/prometheus`、data-plane 路径 `/metrics`）。ServiceMonitor 模板与静态渲染由 `test_helm.py` 验证；目标集群采集由 M6 验收（原 M2-03 #183）。
-   - [ ] 网络与安全：NetworkPolicy egress/CIDR、设备网段、Kafka/数据库端口、Syslog TLS mTLS 端口与 Secret 文件挂载、镜像拉取 Secret；无明文密钥或测试桩进入生产 profile。
-   - [ ] 迁移与发布：Flyway Job 作为 Helm/Argo CD PreSync hook 执行；首次部署与重复部署/迁移幂等证据归档；回滚目标版本、回滚步骤与通知对象确认。
-   - [ ] 备份与演练：目标环境备份/恢复、故障切换与重建演练按 M6 执行并归档原始输出；M2-05 负责备份/恢复脚本与本地演练；发布后按 §3.4 执行四类 smoke，留存当前 SHA、集群版本、values、digest 与输出。
-4. 通过 Argo CD 应用 `deploy/argocd/application-center.yaml` 与各区域复制替换后的 `application-region-template.yaml` 部署；自动同步关闭 prune、保留 selfHeal 检测漂移，删除资源需人工确认。目录约定见 [deploy/argocd/README.md](../deploy/argocd/README.md)。
-
-### 3.2.1 本地多区域开发拓扑（M3-01 开发态）
-
-- 用途：在单集群内以独立命名空间模拟“中心控制面 + 3 区域数据面”（仅本地/专用测试），不依赖真实多区域网络。
-- 渲染与验证：`scripts/release/m3-local-multi-region.sh` 生成中心与区域清单到 `.artifacts/m3-local-multi-region/`；`python3 -m unittest scripts/release/test_m3_multi_region.py` 校验路由/隔离/重复渲染；`APPLY=1 KUBE_CONTEXT=<context>` 可应用到本地 K3s/Kind。
-- 边界：本地多区域拓扑不替代目标多区域网络、审计跨域完整性与容量验收（归 M6）。
-
-### 3.3 发布前迁移验证（本地/CI）
 
 ```bash
 POSTGRES_IMAGE=postgres:16-alpine FLYWAY_IMAGE=flyway/flyway:10.20.1 \
@@ -481,11 +1618,13 @@ POSTGRES_IMAGE=postgres:16-alpine FLYWAY_IMAGE=flyway/flyway:10.20.1 \
 - 脚本在一次性 PostgreSQL 中断言控制面/数据面连续版本、空库与重复迁移幂等、角色与表边界；当前迁移数基线以脚本输出为准（控制面 27 / 数据面 38），不得跳过或删除迁移脚本。V27 `api_idempotency_claim`（RLS 租户/区域隔离）提供同键跨副本首次执行短租约互斥，等待副本 5s 内轮询重放持久化结果，超时返回 504、同键不同摘要返回 409。
 - 迁移只允许向前兼容；破坏性 down 禁止用于发布回滚。生产迁移由 Helm/Compose 迁移 Job（Flyway）按发布顺序执行并保留输出；具体 schema 细节与开发态变更见 [dev-verification-records.md](dev-verification-records.md)。
 
-### 3.4 staging 核心旅程验证（真实集群入口）
+
+#### 7.2.2 staging 核心旅程验证（真实集群入口）
+
 
 前置条件：staging 已部署且控制面、数据面、Web 地址可达；本机具有 `kubectl`、`python3`、`curl` 与 `pnpm`（Web 浏览器回归）。必填 `CONTROL_BASE`、`DATA_BASE`、`WEB_BASE_URL`；`NAMESPACE` 默认 `tcgp-staging`，`KUBE_CONTEXT` 默认空。健康地址默认取 `${CONTROL_BASE}/api/v1/health`、`${DATA_BASE}/api/v1/health`，Web 地址默认取 `WEB_BASE_URL`，可分别用 `CONTROL_URL`、`DATA_URL`、`WEB_URL` 覆盖。
 
-本地单节点 K3s staging 未安装 Ingress 控制器，需先按 §3.7 建立 18080/18081/18082 端口转发（`deploy-staging.sh` 执行期间会自动创建并在退出时清理）；`staging-web.sh` 依赖主链生成的 `JOURNEY_ENV`（默认 `.artifacts/staging/journey.env`），单独运行 Web smoke 前须先完成主链脚本或由 `smoke-staging.sh` 顺序执行。
+本地单节点 K3s staging 未安装 Ingress 控制器，需先按 §4.4 建立 18080/18081/18082 端口转发（`deploy-staging.sh` 执行期间会自动创建并在退出时清理）；`staging-web.sh` 依赖主链生成的 `JOURNEY_ENV`（默认 `.artifacts/staging/journey.env`），单独运行 Web smoke 前须先完成主链脚本或由 `smoke-staging.sh` 顺序执行。
 
 ```bash
 CONTROL_BASE='http://127.0.0.1:18080' \
@@ -498,196 +1637,32 @@ bash scripts/release/smoke-staging.sh
 
 - 主链：`tests/e2e/staging-journey.sh`（已部署集群内真实 Syslog UDP + HTTP Pull、重复幂等、PostgreSQL/Outbox/Kafka、设备拒绝 FAILED、回读不一致 ROLLED_BACK、TIMEOUT→RETRYING→删除数据面 Pod→RecoverPending 重试、审计与关联产物）；
 - 授权：`tests/e2e/staging-auth.sh`（租户/区域上下文、角色矩阵、规则写权限、L3 明文授权与审计、双链校验）；
-- Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程，并对本地 Vite dev 服务按 CI 同口径执行门户页面五态/axe/安全回归；本地 staging 浏览器 smoke 的已部署前端需显式 `--build-arg VITE_AUTH_MODE=dev-headers`，仅限本地测试身份注入，生产/发布流水线不得传入，见 [staging-k3s.md](staging-k3s.md) §12；目标环境按 OIDC 正式登录验收）；
+- Web：`tests/e2e/staging-web.sh`（对已部署前端执行 Playwright 真实旅程，并对本地 Vite dev 服务按 CI 同口径执行门户页面五态/axe/安全回归；本地 staging 浏览器 smoke 的已部署前端需显式 `--build-arg VITE_AUTH_MODE=dev-headers`，仅限本地测试身份注入，生产/发布流水线不得传入，见 [staging-k3s.md](staging-k3s.md) §9.7.1；目标环境按 OIDC 正式登录验收）；
 - 恢复：`tests/e2e/staging-recovery.sh`（控制面/数据面 Pod 真实重启后规则状态、持久数据与审计链保持）。
 
 四类命令均可用 `STAGING_MAINLINE_SMOKE_CMD`、`AUTHORIZATION_SMOKE_CMD`、`WEB_SMOKE_CMD`、`RECOVERY_SMOKE_CMD` 覆盖为真实等价命令，经 `bash -c` 执行，任一步失败即返回非零并阻断发布。不得用 `true`、`echo` 或历史 demo 输出冒充子命令结果。脚本名称或最终 PASS 文案本身不构成证据；执行后必须留存当前 SHA、集群版本、values、digest 与四类检查的原始输出（本地单节点 K3s 验证记录与边界见 [staging-k3s.md](staging-k3s.md) 与 [final-acceptance.md](final-acceptance.md)）。
 
 
-### 3.5 恢复演练（本地真实主链）
 
-```bash
-bash scripts/release/recovery-drill.sh
-```
+#### 7.2.3 发布前检查清单
 
-- 演练验证空库/重复迁移、真实 Syslog/HTTP Pull 主链、设备拒绝与回读补偿、控制面/数据面重启恢复、命令跨进程恢复、DLQ 跨重启幂等重放、审计篡改/删尾/整链检测与告警、待补写审计落链；产物在 `.artifacts/recovery/`。
-- 仅覆盖单区域 Compose 真实主链（模拟适配器与本地 fake KMS），不替代目标环境灾备验收；历史结果与边界见 [recovery-drill.md](recovery-drill.md)。
+- [ ] 附录 B.1 全部检查项通过；`make verify-strict`、`make contract-check`（契约改动）、`helm lint deploy/helm/*`（deploy 改动）、`make release-check TAG=vX.Y.Z` 通过。
+- [ ] 四个镜像/迁移镜像 digest 来自 `release-digests.txt`，无 `latest`；SBOM/Chart/前端包可核对。
+- [ ] 迁移只向前兼容且已备份/验证可恢复；回滚目标版本与步骤明确。
+- [ ] 监控/告警/Runbook/值班表就绪；`prod` 审批与变更单完整。
 
-### 3.5.1 灾备演练与 RPO/RTO（开发态）
+### 7.3 变更实施
 
-```bash
-bash scripts/release/disaster-recovery-drill.sh
-```
+1. **准备**：确认变更单（附录 B.6）、影响租户/区域、回滚方案、通知对象与维护窗口；冻结非必要发布；完成备份与健康/审计链只读检查。
+2. **执行**：
+   - 形态 D：替换 `compose.env` digest → `validate-compose-prod.sh` → 执行迁移（`migrate-control`/`migrate-region`）→ `up -d` 重建应用；配置/Secret 变更需滚动重启。
+   - 形态 E：按 §4.2 预检后执行 `install-k3s-single.sh` 或 `helm upgrade --install`；确认迁移 Job/rollout 成功。
+   - 形态 A/B/C：更新 Argo CD/Helm values 中不可变 digest 与配置；PreSync 迁移 Job 成功；按 5% → 25% → 100% 灰度（`rollout-region.sh` 或 Argo CD）；观察错误率、P95、处置成功率、对账差异。
+3. **验证**：健康检查、门户登录、主链 smoke、`audit:verify`、`rules:diff`、关键功能接口与告警/巡检；留存命令输出、run URL、digest 与变更单。
+4. **收尾**：更新变更单与附录 B.6，记录观察窗口与遗留项；失败按 §7.4 回滚并保留现场。
 
-- 演练内容：控制面进程重启 RTO、PostgreSQL 停止/恢复、控制面与区域逻辑备份-恢复、Kafka 与 Redis 故障恢复；产物 `.artifacts/dr-drill/`。
-- 边界：单机 Compose + 合成数据结果不证明目标环境 `RTO ≤ 30min / RPO ≤ 5min` 达标；目标环境主备切换与灾备演练归 M6-06，步骤见 [disaster-recovery.md](disaster-recovery.md) 与 §5.2–§5.4。
+### 7.4 回滚矩阵与操作
 
-### 3.6 性能基线（本地）
-
-```bash
-bash scripts/release/perf-baseline.sh
-```
-
-- 2,000 终端真实主链基线：默认 90 秒窗口，采样检测/处置时延、Outbox 积压、错误率与资源；结果在 `.artifacts/perf/`。
-- 仅作本地回归基线，不替代 `NFR-PERF-03` 50,000 EPS、24 小时稳态或目标环境容量验收；历史数据见 [perf-baseline.md](perf-baseline.md)。
-
-### 3.6.1 合成负载与混沌演练（开发态）
-
-```bash
-bash scripts/release/perf-m3-baseline.sh   # 10,000 终端稳态 + 3 倍突发短基线，产物 .artifacts/perf-m3/
-bash scripts/release/chaos-m3-drill.sh     # 断网/中心不可达、Kafka、PostgreSQL、对象存储故障
-```
-
-- 两者用于脚本与回归验证；合成负载不替代 24 小时/目标环境容量验收，PostgreSQL 故障注入为停止/恢复替身而非目标环境主备切换；目标环境执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)、[perf-m3-baseline.md](perf-m3-baseline.md) 与 M6。
-
-### 3.7 本地单节点 K3s staging 访问方式
-
-适用环境：本机 k3d 创建的 `tcgp-staging` 命名空间（本地单节点 K3s，版本/digest/验证证据与边界见 [staging-k3s.md](staging-k3s.md)）。该集群禁用 traefik 且未安装 ingress-nginx/cert-manager，Chart 渲染的 `Ingress`（`staging.tcgp.example.com`）没有可用控制器、地址与证书，**不能通过域名访问**；当前本机通过 `kubectl port-forward` 访问三个 Service，外部访问需另行安装 Ingress 控制器、配置 DNS 与 TLS。
-
-1. 确认工作负载就绪：
-
-   ```bash
-   kubectl -n tcgp-staging get pods
-   kubectl -n tcgp-staging get svc
-   ```
-
-2. 三个独立终端分别建立端口转发（前台运行，关闭终端即断开）：
-
-   ```bash
-   kubectl -n tcgp-staging port-forward svc/tcgp-frontend 18082:8080
-   kubectl -n tcgp-staging port-forward svc/tcgp-control-plane 18080:8080
-   kubectl -n tcgp-staging port-forward svc/tcgp-data-plane 18081:8081
-   ```
-
-3. 浏览器访问 `http://127.0.0.1:18082`：前端由 Nginx 托管静态资源并把 `/api` 代理到同命名空间控制面。M3-11 起门户优先调用 `/api/v1/auth/session`：启用 OIDC 时进入登录/会话流程（未登录显示 OIDC 登录页，401/503/依赖失败有明确提示，租户/区域/角色只取自服务端会话，不展示测试身份选择器）；生产构建即使未启用 OIDC 也不会降级为测试身份头，需配置 `AUTH_OIDC_*` 后使用。仅在本地 DEV（`pnpm dev`）开发构建中保留测试身份选择器与开发桩请求头。
-4. 命令行验证控制面、前端代理与 BFF：
-
-   ```bash
-   curl -sS http://127.0.0.1:18080/api/v1/health
-   curl -sS http://127.0.0.1:18082/api/v1/health
-
-   TENANT=11111111-1111-4111-8111-111111111111
-   REGION=22222222-2222-4222-8222-222222222222
-   curl -sS -H "X-Tenant-Id: ${TENANT}" -H "X-Region-Id: ${REGION}" -H 'X-Roles: VIEWER' \
-     http://127.0.0.1:18082/api/v1/bff/runtime
-   ```
-
-   直接调用控制面业务接口（不经前端）时同样必须携带 `X-Tenant-Id`、`X-Region-Id`、`X-Roles` 等请求头；角色可使用 `ADMIN`/`OPERATOR`/`AUDITOR`/`VIEWER`，权限由服务端校验并写审计。
-5. 数据面 API 与指标：`http://127.0.0.1:18081/api/v1/health`、`http://127.0.0.1:18081/api/v1/metrics`。Syslog UDP/TCP 入口 `tcgp-data-plane:5514` 为集群内 ClusterIP 服务，未暴露 NodePort/LoadBalancer；当前通过集群内 `pull-fixture` Pod 或 `kubectl -n tcgp-staging exec` 发送。
-6. 可重复 staging smoke 见 §3.4；`deploy-staging.sh` 只在自身执行期间临时建立 18080/18081/18082 端口转发并在退出时清理，人工访问需自行保持上述 port-forward。
-
-**本地基础设施边界**：当前 K3s staging 的 PostgreSQL/Kafka StatefulSet、`postgres-credentials` Secret、预创建 `detected.results` topic、`pull-fixture`、本地 registry mirror 与 staging-only NetworkPolicy 来自本地 `.artifacts/staging/k8s/` 编排产物（仓库忽略、不在 Chart 与仓库中）；仅按本 Runbook 的 Helm 步骤无法重建出相同的本地集群，正式 staging/生产需使用目标环境中间件与镜像仓库。本地 staging 的 `tcgp-data-plane-secrets` 需额外注入 `INGEST_PULL_URL=http://pull-fixture:9000/records`、`INGEST_PULL_SOURCE_ID=http-pull-staging`、`INGEST_PULL_INTERVAL=200ms` 以启用 HTTP Pull fixture；本地 staging 前端镜像为浏览器 smoke 以 `--build-arg VITE_AUTH_MODE=dev-headers` 显式构建，禁止用于生产/发布镜像。完整清单与验证记录见 [staging-k3s.md](staging-k3s.md)（M5-02/#318 复验见 §12）。
-
-**本地 Compose E2E 残留清理**：`make smoke` 使用的 `tcgp-mainline-e2e` Compose 栈不会自动销毁，验证完成后执行：
-
-```bash
-docker compose -p tcgp-mainline-e2e \
-  -f deploy/compose/docker-compose.dev.yml \
-  -f tests/e2e/docker-compose.mainline.yml down -v --remove-orphans
-```
-
-`recovery-drill.sh` 与 `perf-baseline.sh` 使用独立 Compose 项目并在退出时由脚本清理容器与卷。
-
-### 3.8 形态 D：Compose 单机受限生产部署（ADR-0009）
-
-> 适用边界：仅用于单台 Linux 主机、无 Kubernetes 集群的受限/小规模场景；属于最小规模生产形态 D，不承诺高可用、跨故障域、NetworkPolicy、PDB/HPA、Argo CD 或多区域能力，必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。数据面生产 profile 禁止 `L3_FAKE_KMS_*`；已实现 Vault Transit 适配器（M2-02），目标主机需在 `data-plane.env` 配置 `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_VAULT_ADDR` 与 `vault_token` Secret，未配置或 Vault 不可用时按 fail-closed 退出而不是回落 fake KMS；不得用开发 Compose 或 fake KMS 冒充生产验收。Kafka 仅在 Compose 内部网络运行且不映射宿主机端口，当前数据面 Kafka 客户端尚未支持 SASL/TLS，若要求端到端 Kafka TLS/SASL 应选择 A/B/C 或后续适配。K3s 单节点最小生产形态 E 由 ADR-0010 定义，部署与预检脚本见 §3.9（`preflight-k3s-single.sh`/`install-k3s-single.sh`）。
-
-**前置条件**
-
-- 单台 Linux 主机，Docker Engine + Compose v2；固定 IP/内部 DNS、NTP、宿主机防火墙默认拒绝（仅放行 HTTPS/HTTP 与设备 Syslog TLS 端口）和独立备份存储；建议按目标负载实测确定资源，不以本地 8C/30G 基线作为生产容量承诺。
-- 从 `deploy/compose/prod/compose.env.example` 复制 `compose.env`，从 `control-plane.env.example`、`data-plane.env.example` 复制对应环境文件，权限均 `chmod 600`；替换全部 `REPLACE_*`，镜像使用 `release-digests.txt` 中的不可变 digest。
-
-  - 形态 D 生产/联调必须在 `data-plane.env` 启用门户依赖的数据面功能开关，否则名单、自治对账、数据源与审计归档接口返回 404：`LISTS_ENABLED=true`（`LISTS_REGION_KEY_ID` 指向 Vault KMS key）、`AUTONOMY_ENABLED=true`（`AUTONOMY_CONTROL_PLANE_URL=https://control-plane:8443`、`AUTONOMY_SNAPSHOT_DIR`/`AUTONOMY_ACTUAL_SNAPSHOT_PATH`）、`DATASOURCE_ENABLED=true`、`AUDIT_ARCHIVE_ENABLED=true`（`AUDIT_ARCHIVE_STORE=file`、`AUDIT_ARCHIVE_WORM_DIR`、`AUDIT_ARCHIVE_STATE_DIR`、`AUDIT_ARCHIVE_CONTROL_PLANE_URL=https://control-plane:8443`）。数据面运行在 distroless nonroot（UID 65532），持久化目录需挂载为 UID 65532 可写；受限单机测试可使用 `/tmp/tcgp/...`。启用后重建 data-plane 并验证 `/api/v1/lists`、`/api/v1/regions/{regionId}/autonomy/status`、`/api/v1/datasources`、`/api/v1/audit:archives` 经 BFF 返回 200。
-  - 控制面内部 mTLS（FR-GOV-03/NFR-SEC-01）：`control-plane.env` 设置 `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`、`TCGP_SECURITY_INTERNAL_MTLS_PORT=8443` 及 `/run/secrets/internal_control_plane_cert`、`internal_control_plane_key`、`internal_mtls_ca` 路径；`data-plane.env` 设置 `CONTROL_PLANE_TLS_CA_FILE=/run/secrets/internal_mtls_ca`、`CONTROL_PLANE_TLS_CLIENT_CERT_FILE=/run/secrets/internal_data_plane_cert`、`CONTROL_PLANE_TLS_CLIENT_KEY_FILE=/run/secrets/internal_data_plane_key`、`CONTROL_PLANE_API_KEY_FILE=/run/secrets/control_plane_api_key`，并将自治对账/规则同步/急停同步/审计锚定上报的控制面地址指向 `https://control-plane:8443`。生产 profile 关闭测试身份请求头后，数据面内部调用必须同时具备 `X-Api-Key`（按租户/区域绑定的机器身份）与 mTLS 客户端证书；否则控制面返回 401，自治对账会进入 `OFFLINE`（门户显示“中心不可达：区域处于离线自治状态”），审计锚定重试也会 401。控制面 8443 与主端口 8080 均不映射宿主机端口；API Key 与证书轮换按 §7 与 `secrets.example/README.md` 执行。
-- 按 [deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md) 在 `TCGP_SECRETS_DIR` 准备 `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`（未启用 OIDC 可为空文件）、`tls_cert`/`tls_key`、`syslog_tls_cert`/`syslog_tls_key`、`vault_token`、`internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`；目录权限应为 `0700`，secret 文件设为 `0644`（Docker Compose 文件 secret 按宿主机文件权限挂载，控制面 UID 10001、网关 UID 101、数据面 nonroot 均为非 root 容器，`0600` 会导致读取 `/run/secrets/*` 时 `Permission denied`；`0700` 目录限制本机其他用户遍历），禁止提交仓库。
-- 按 [deploy/compose/prod/rules.example/README.md](../deploy/compose/prod/rules.example/README.md) 在 `TCGP_RULES_DIR` 放置已审批生产规则 `*.json`；禁止使用 staging/演示规则。
-
-**部署与验证**
-
-```bash
-# 1) 先做静态/TLS/Secret 校验（不修改主机，不启动容器）
-bash scripts/release/validate-compose-prod.sh
-
-# 2) 依次启动 PostgreSQL、初始化角色/数据库、执行两侧 Flyway 迁移
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml up -d postgres
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml run --rm db-init
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml run --rm migrate-control
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml run --rm migrate-region
-
-# 3) 启动应用与 TLS 网关
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml up -d control-plane data-plane frontend gateway
-
-# 4) 健康与 TLS 校验（证书域名与 DNS/HOST 对应；内部测试用 --cacert 或受控临时 --insecure 仅本地）
-curl -fsS http://127.0.0.1/healthz
-curl --cacert /etc/tcgp/secrets/tls_cert --resolve tcgp.local:443:127.0.0.1 -fsS https://tcgp.local/api/v1/health
-docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/docker-compose.prod.yml \
-  exec -T frontend wget -qO- http://data-plane:8081/api/v1/health
-```
-
-- 部署与迁移重复执行必须幂等；生产 profile 明确关闭 `demo`/`DEMO_MODE`/测试身份请求头（`TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`），未启用真实 OIDC 时控制面业务接口按 fail-closed 401 返回，不能以测试桩替代。
-- 控制面配置了 `/api/v1/health` 健康检查（`start_period` 30s、间隔 15s）；`frontend` 通过 `depends_on.control-plane.condition=service_healthy` 等待控制面健康后再启动，避免前端 Nginx 在启动阶段解析到错误上游。
-- 数据库/Kafka/应用 8080/8081 与内部 mTLS 8443 端口不映射宿主机；仅网关 80/443 与设备 Syslog TLS 6514 端口暴露。HTTPS 终止在 Nginx 网关，HTTP 仅 301 跳转 HTTPS；禁止明文 Syslog 监听。当前运行时代码未接入 Redis，生产 Compose 默认不启动 Redis；后续启用时按 ADR-0007 增加持久化与备份。
-- 自治对账排查：若门户 `/autonomy` 显示“中心不可达：区域处于离线自治状态”，先查数据面日志 `autonomy escalation ... 最后错误` 与 `audit archive error`；出现 `HTTP 401` 时核对 `control_plane_api_key`（`tcgp_ak_` 前缀、未吊销/未过期且绑定当前租户/区域）、`internal_mtls_ca`/客户端证书与 `https://control-plane:8443` 配置，以及控制面 `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`；修复后重启或在门户点击“立即对账”，确认状态回到 `ONLINE`/`OUT_OF_SYNC` 且连续失败清零。
-- 证书续期、私钥轮换与 Secret 更新按 `secrets.example/README.md` 与变更流程执行；升级时先替换 `compose.env` 中的 digest 并重新校验，再执行迁移与滚动重建；回滚按 §4 与 §5.3 执行。
-- 生产 D 的备份/恢复演练见 §5.3；未完成目标主机启动、TLS、备份恢复与容量证据前，不得宣称形态 D 生产验收通过。
-
-### 3.9 形态 E：K3s 单节点最小生产部署（ADR-0010）
-
-> 适用边界：单台 Linux 主机/VM 上的单节点 K3s（1.26+）最小规模生产形态，不提供高可用、跨故障域、自动故障切换、PDB/HPA 横向扩容；必须按 [ADR-0010](adr/0010-minimal-production-modes.md) 完成逐环境风险接受。当前最小生产 values 与 preflight/install/backup/restore 脚本已实现并做过本地静态/模拟测试，尚未完成目标 K3s 主机验收；Vault Transit KMS 适配器已实现（M2-02），目标主机需配置 `L3_KMS_PROVIDER=vault` 与 Vault 连接/令牌并完成现场验证；Kafka SASL/TLS 适配仍未完成。
-
-**前置条件**
-
-- 单节点 K3s 1.26+，已安装 Ingress 控制器（默认要求 `INGRESS_CLASS=nginx`；K3s 可关闭 traefik 并安装 ingress-nginx，或通过 `INGRESS_CLASS`/`CLUSTER_ISSUER` 指定实际值）与 cert-manager；`kubectl`、`helm` 可用。
-- 已准备目标 namespace（默认 `tcgp`）、不可变镜像 digest、区域/租户 UUID、实际域名与设备网段 CIDR；目标域名不能使用 `example.com` 占位。
-- 外部 PostgreSQL 16、Kafka 3.7、可选 Redis 7 及 Secret 已按 K8s 生产约定创建：
-  - `tcgp-control-plane-secrets`：`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`；
-  - `tcgp-control-plane-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`；
-  - `tcgp-data-plane-secrets`：`POSTGRES_DSN`、`KAFKA_BROKERS`、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`（或 `L3_VAULT_TOKEN_FILE`）；生产 profile 禁止 fake KMS，环境 values 需设置 `L3_KMS_PROVIDER=vault`、`L3_KMS_KEY_ID`、`L3_HMAC_TENANT_KEY_ID`、`L3_VAULT_ADDR` 等 Vault Transit 配置；
-  - `tcgp-region-db-migrations`：`FLYWAY_URL`、`FLYWAY_USER`、`FLYWAY_PASSWORD`；
-  - `tcgp-db-backup`：`BACKUP_PGUSER`、`BACKUP_PGPASSWORD`（备份/恢复管理账号，须为超级用户或 `BYPASSRLS`，用于绕过 `FORCE ROW LEVEL SECURITY` 逻辑备份；仅由 `backup-k3s-single.sh`/`restore-k3s-single.sh` 临时 Pod 挂载，禁止挂载到控制面/数据面应用 Pod）；
-  - `tcgp-region-syslog-tls`：`syslog.crt`、`syslog.key`（Syslog TLS 服务端证书/私钥）；
-  - ConfigMap `tcgp-region-rules`：至少包含一个已审批的 `*.json` 生产规则；禁止使用 staging/演示规则。
-- 内部 mTLS 与机器身份（E/A/B/C，v0.13.1 #403/#404 + #410）：控制面生产默认 `AUTH_API_KEY_REQUIRE_MTLS=true` 且 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，数据面内部调用（自治对账、规则同步、急停同步、节点注册、审计锚定上报）必须携带 `X-Api-Key` 并提供 mTLS 客户端证书。Chart 已内置 `internalMtls` 装配：控制面 `center-control-plane.yaml` 启用 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 同命名空间与 `additionalFrom` 入站），仅挂载 `tcgp-control-plane-internal-mtls` 的 `internal_mtls_ca`/`internal_control_plane_cert`/`internal_control_plane_key` 到 `/etc/tcgp/internal-mtls`（`0440`）；数据面 `region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls` 的 `internal_mtls_ca`/`internal_data_plane_cert`/`internal_data_plane_key`/`control_plane_api_key` 到同路径，并渲染 `CONTROL_PLANE_TLS_*`、`CONTROL_PLANE_API_KEY_FILE` 与 `AUTONOMY/RULE_SYNC/EMERGENCY_STOP/NODE_REGISTRY/AUDIT_ARCHIVE_CONTROL_PLANE_URL`。
-  - 形态 E：`k3s-single-node-data-plane.yaml` 已将 `internalMtls.controlPlaneURL` 覆盖为 `https://tcgp-control-plane:8443`（同命名空间 Service），预检脚本会校验两套 Secret 键名与渲染装配。
-  - 形态 A/B/C：中心与区域集群分别创建本集群所需 Secret；区域必须在部署参数中显式设置 `internalMtls.controlPlaneURL` 为可达的中心内部 mTLS 入口（Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__`、`rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`），并经 TLS 透传/私网 LB/集群互联访问中心 `internal-mtls` Service 8443；中心集群需在 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`，审计锚定重试 401），排查方法见 §3.8。
-  - 生产 profile 校验：control-plane/data-plane 必须启用 `internalMtls`，数据面 `controlPlaneURL` 必须为 `https://`，禁止 `AUTH_API_KEY_REQUIRE_MTLS=false`；staging 与 `m3-local-*` 叠加层显式关闭 `internalMtls` 以保持本地测试身份模式。Secret 轮换按 §7.1 执行并滚动重启。
-- 镜像 digest 来自 `release-digests.txt`（#186）；环境变量/Secret 中不输出明文口令、不提交仓库。
-
-**预检与安装**
-
-```bash
-# 0) 按实际环境导出变量（digest 来自 release-digests.txt；域名替换为真实内网 DNS）
-export CONTROL_DIGEST=sha256:<64位小写十六进制>
-export DATA_DIGEST=sha256:<64位小写十六进制>
-export FRONTEND_DIGEST=sha256:<64位小写十六进制>
-export FLYWAY_DIGEST=sha256:<64位小写十六进制>
-export DEVICE_CIDR=192.0.2.0/24
-export TCGP_DOMAIN=tcgp.internal
-export REGION_DATA_HOST=region-data.internal
-export DATA_PLANE_URL=https://region-data.internal
-export REGION_ID=22222222-2222-4222-8222-222222222222
-export TENANT_ID=11111111-1111-4111-8111-111111111111
-
-# 1) 静态预检（不访问集群）：渲染 k3s-single-node 最小生产 values 并检查单副本/TLS/禁桩/NetworkPolicy
-CHECK_CLUSTER=0 bash scripts/release/preflight-k3s-single.sh
-
-# 2) 目标单节点只读预检（节点数=1、K3s 版本、Secret 键、规则 ConfigMap、IngressClass/ClusterIssuer）
-CHECK_CLUSTER=1 KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
-  INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
-  bash scripts/release/preflight-k3s-single.sh
-
-# 3) 安装（脚本内部先执行 CHECK_CLUSTER=1 预检，再 Helm 渲染/部署三角色并等待 rollout）
-KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
-  INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
-  bash scripts/release/install-k3s-single.sh
-```
-
-- 使用的最小 values 覆盖层：`deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml`；覆盖单副本、关闭 HPA/PDB/拓扑打散、仅启用 Syslog TLS 6514、数据面挂载生产规则 ConfigMap 与 TLS Secret。
-- 安装脚本默认执行健康冒烟（port-forward 控制面/数据面/前端）；可设置 `SKIP_SMOKE=1` 跳过。生产 profile 未启用真实 OIDC 时控制面业务接口 fail-closed 401；数据面已支持 Vault Transit 适配器（M2-02），目标环境需配置 Vault 连接与令牌后启动，未配置时 fail-closed，不得用 fake KMS 替代。
-- 目标验收仍需：TLS 实际签发/续期、主链/权限/RLS/审计/L3 反例、重复迁移幂等、重启恢复、备份恢复演练、目标硬件容量与 ADR-0010 风险接受；未完成前不得宣称形态 E 已验收。
-
-
-## 4. 回滚
 
 ```bash
 helm history tcgp-control-plane -n tcgp-staging
@@ -698,7 +1673,7 @@ helm history tcgp-frontend -n tcgp-staging
 helm rollback tcgp-frontend <REVISION> -n tcgp-staging --wait
 ```
 Argo CD 管理的生产环境通过回退 Git 中的镜像 digest/values 触发同步，禁止在集群内手工修改资源。
-形态 D（Compose 单机受限部署）回滚：将 `deploy/compose/prod/compose.env` 中四个应用/迁移镜像 digest 回退到上一已验证版本，重新执行 `bash scripts/release/validate-compose-prod.sh` 后 `docker compose --env-file ... -f deploy/compose/docker-compose.prod.yml up -d --remove-orphans`；数据库迁移只允许向前兼容，必要时按 §5.3 用备份恢复，禁止使用破坏性 down。
+形态 D（Compose 单机受限部署）回滚：将 `deploy/compose/prod/compose.env` 中四个应用/迁移镜像 digest 回退到上一已验证版本，重新执行 `bash scripts/release/validate-compose-prod.sh` 后 `docker compose --env-file ... -f deploy/compose/docker-compose.prod.yml up -d --remove-orphans`；数据库迁移只允许向前兼容，必要时按 §6.6.2 用备份恢复，禁止使用破坏性 down。
 
 - 发布前可运行 `scripts/release/test-migrations.sh` 与 `scripts/release/test_helm.py` 校验角色迁移与 Helm 渲染。
 - 覆盖率门禁：控制面 `mvn verify` 的 JaCoCo check 强制指令覆盖率 ≥70%；算法 `pytest --cov-fail-under=70`；数据面运行 `bash scripts/release/coverage-dataplane.sh`（真实 PostgreSQL 迁移与 `tcgp_migrate`/`tcgp_app` 角色，按核心包真实加权语句覆盖率强制各包及合计 ≥70%，不跨分组拼接口径）。
@@ -707,7 +1682,8 @@ Argo CD 管理的生产环境通过回退 Git 中的镜像 digest/values 触发�
 - 数据库迁移只允许向前兼容；禁止在回滚中使用破坏性 down 脚本。
 - 处置类变更回滚前先确认无进行中的阻断指令，避免状态悬挂。
 
-### 4.1 规则发布与回滚
+#### 7.4.2 规则发布与回滚
+
 
 所有请求须携带 `X-Tenant-Id`、`X-Region-Id`、`X-Roles` 与 `X-Request-Id`。
 
@@ -739,9 +1715,11 @@ curl -sS -X POST "$CONTROL_URL/api/v1/rules:rollback" -H 'Content-Type: applicat
 - 回滚后确认 `GET /api/v1/rules:desired-state` 已返回上一版本，并等待区域 ACK。
 - M3-03 灰度/定时下发：`PublishRequest` 支持 `rolloutMode`（`FULL/INCREMENTAL/CANARY/SCHEDULED`）、`canaryPercent`（1–100，仅 `CANARY/INCREMENTAL`）与 `effectiveFrom/effectiveUntil`（`SCHEDULED` 必填 `effectiveFrom`，窗口开始须早于结束）。灰度/增量收到 `outcome=FAILED` 的 ACK 自动进入 `PAUSED` 并写 `rule.release.paused` 审计；暂停后晚到成功 ACK 不自动恢复，但可回滚；审批、幂等与回滚约束不因灰度绕过。验证：`cd control-plane && mvn -B -Dtest='RuleReleaseRolloutTest,RuleReleaseControllerIntegrationTest,PostgresRuleReleasePersistenceIntegrationTest' test`。
 - M3-03/M3-02 数据面规则同步与热生效（`internal/rulesync`）：数据面设置 `RULE_SYNC_ENABLED=true`、`RULE_SYNC_CONTROL_PLANE_URL`（默认复用 `AUTONOMY_CONTROL_PLANE_URL`）、`RULE_SYNC_INTERVAL`（默认 30s，本地 Compose 为 5s）、`RULE_SYNC_STATE_PATH`（默认 `${AUTONOMY_SNAPSHOT_DIR}/rule-sync-state.json`）、`RULE_SYNC_ACTUAL_SNAPSHOT_PATH`（默认与自治对账共享 `${AUTONOMY_SNAPSHOT_DIR}/actual.json`）。同步周期拉取 `GET /api/v1/rules:desired-state`：仅对 `DISTRIBUTING/ACKED/ACTIVE` 且在生效窗口内、DSL 合法且 canonical checksum 与发布一致（SHA-256，键排序紧凑 JSON）的规则编译并热替换检测引擎；`CANARY/INCREMENTAL` 按 `sha256(ruleId|deviceIdHash) % 100 < canaryPercent` 稳定分桶生效，`FULL/SCHEDULED` 全量；`PAUSED/FAILED` 及编译/校验失败不降级已生效版本；`EffectiveUntil` 到期回退上一版本并 ACK `outcome=EXPIRED`；失败按 `outcome=FAILED` 上报并带 `Idempotency-Key` 重试；已同步版本与 ACK 状态持久化，重启后从 `rule-sync-state.json` 离线恢复，同时原子写 `actual.json` 供 `rules:diff` 与自治对账核对。本地 Compose 已启用并完成 `R-DEMO-001` 发布→数据面 ACK→`releases=ACTIVE`→`rules:diff inSync=true`→`actual.json` 写入冒烟。验证：`cd data-plane && go test -race -count=1 ./internal/detection/... ./internal/rulesync/...`。
-- 准入联动、审计归档/锚定/导出、报表与订阅等功能的开发态实现与验证细节见 [dev-verification-records.md](dev-verification-records.md) §4.7–§4.9；生产操作以 §4.1、§4.2、§5 与门户页面为准。
+- 准入联动、审计归档/锚定/导出、报表与订阅等功能的开发态实现与验证细节见 [dev-verification-records.md](dev-verification-records.md) §4.7–§4.9；生产操作以 §7.4.2、§7.4.3、§6.6 与门户页面为准。
 
-### 4.2 审计链查询与校验
+
+#### 7.4.3 审计链查询与校验
+
 
 所有请求须携带租户与区域上下文；审计查询行为本身也会写入审计。
 
@@ -761,7 +1739,9 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 - 审计写入失败不阻断业务，事件进入有界重试队列并触发 `AUDIT_WRITE_FAILED` / `AUDIT_RETRY_FAILED` 告警；定时任务每小时校验各链，篡改触发 `AUDIT_CHAIN_TAMPERED`。
 
 
-### 4.3 区域自治与对账
+
+#### 7.4.4 区域自治与对账
+
 
 区域自治保证中心不可达时区域继续本地闭环，恢复后完成版本/策略/名单差异对账与冲突确认。
 
@@ -776,11 +1756,54 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
   1. 现象确认：查看 `/autonomy` 或 `autonomy/status` 的 `state`（`ONLINE`/`OFFLINE`/`OUT_OF_SYNC`）、期望/实际版本、差异与冲突、连续失败次数（阈值 3）、离线时长与缓冲事件数。
   2. 中心不可达：确认控制面健康与网络链路；区域保持最后已知缓存与本地缓冲，不手工修改本地策略；中心恢复后触发对账或等待周期调度。
   3. 冲突处理：差异中 `requiresManualConfirm=true` 的冲突必须经 ADMIN/OPERATOR 人工确认；确认前核对 `ruleId`、期望/实际版本与校验和、影响区域与业务风险，填写原因并确认；可自动追平的缺失/落后差异按期望版本重推。
-  4. 验证：对账状态回到同步、差异清零或冲突已确认；检查审计 `autonomy.reconcile` / `autonomy.conflict.confirm` / `autonomy.diff.export`；如连续失败触发升级告警按 §6 处理。
-- 边界：本地确定性 72 小时断网演练记录见 [dev-verification-records.md](dev-verification-records.md) §4.3；目标环境真实 72 小时断网与 5 分钟对账验收归 M6。
+  4. 验证：对账状态回到同步、差异清零或冲突已确认；检查审计 `autonomy.reconcile` / `autonomy.conflict.confirm` / `autonomy.diff.export`；如连续失败触发升级告警按 §8.1 处理。
+- 边界：本地确定性 72 小时断网演练记录见 [dev-verification-records.md](dev-verification-records.md) §7.4.4；目标环境真实 72 小时断网与 5 分钟对账验收归 M6。
 
 
-### 4.4 急停、只读与单区域摘流
+
+#### 7.4.5 策略、配置与门户配置回滚
+
+
+- **策略**：门户 `/policies` →「查看/编辑」→历史版本/回滚（或按契约调用 `POST /api/v1/policies/{policyId}:rollback` 等受支持端点，字段以 `contracts/openapi/policies.yaml` 为准）；回滚前核对优先级、动作目标、审批要求与绑定设备组/生效窗口；回滚写 `policy.*` 审计并下发至区域，验证区域对账一致（`策略区域对账`）。
+- **配置版本**：门户 `/configs` →「回滚到此版本」；配置按类型与范围版本化，回退必须选择已存在的历史版本并填写原因；配置正文内嵌凭据会被服务端拒绝（属预期安全校验）；回滚/发布写 `config.*` 审计并经 `rules:desired-state` 下发数据面热生效。
+- **门户品牌/主题/文案**：门户 `/settings` →「门户品牌、主题与文案」→保存草稿/预览修改/发布/回滚（配置版本历史）；保存/重置/发布/回滚写 `portal.config.*` 审计；回滚后核对当前租户/区域品牌、默认语言/时区与文案覆盖生效，不写 L3 明文与凭据。
+- 验证：对应页面版本/状态恢复；区域对账/同步状态一致；在 `/audit` 按 `policy.*`/`config.*`/`portal.config.*` 查询审计记录。
+- 边界：发布冻结期间（`GET /api/v1/release-freeze` 或 `409 RELEASE_FROZEN`）非紧急发布被阻断，回滚接口保持可用；紧急变更须 ADMIN + 变更单并按 §8.1.1 RB-OPS-07 留痕。
+
+
+#### 7.4.6 模型发布回滚与漂移处置
+
+
+- 门户 `/models`（仅 ADMIN 可写）：查看模型版本、生产/灰度路由、PSI/KL 漂移；「发布与回滚」区填写回滚目标版本与回滚原因，点击「回滚模型」；写 `model.rollback` 审计。
+- 漂移越界：模型异常默认只告警，不直接阻断终端（`action=ALERT_ONLY`）；漂移记录越界时按路由状态自动回滚灰度/生产版本（如存在上一稳定版本），否则仅告警，需人工按 RB-OPS-12 或 §8.2 处置。
+- 验证：路由解析（`/models` 只读路由解析或 `GET /api/v1/models/{name}:routing?deviceGroup=`）返回目标版本；版本状态（生产/灰度/退役）与审计 `model.rollback`/`model.drift.record` 正确；检查检测/行为告警是否恢复。
+- 发布冻结期间模型发布被阻断（`409 RELEASE_FROZEN`），回滚可用；历史训练/注册细节见 [dev-verification-records.md](dev-verification-records.md) §4.57。
+
+
+#### 7.4.7 应急名单批量撤销
+
+
+- 场景：误拉黑/批量误阻断需快速恢复。门户 `/lists` →选择名单→「批量撤销」（需 `list:write`，填写原因，可指定条目或全部）或按条目解封；应急批量撤销写 `list.*` 审计与区域审计哈希链。
+- 验证：名单版本更新与条目状态（撤销/停用/解封）符合预期；区域检测/处置不再命中该名单；在 `/audit` 按 `list.` 查询审计记录；无法确认范围时先执行急停/只读（§7.5）再处理。
+- 开发态批量撤销实现细节见 [dev-verification-records.md](dev-verification-records.md) §4.42。
+
+
+#### 7.4.8 数据库迁移与发布回滚矩阵
+
+
+| 变更类型 | 允许回滚方式 | 禁止/注意事项 |
+|---|---|---|
+| 应用/镜像/Chart | 回退到上一不可变 digest/Helm revision；Argo CD 回退 Git 清单，禁止集群内手工改资源 | 不使用 `latest`；保留上一稳定版镜像/Chart |
+| 数据库迁移 | 仅向前兼容；需要恢复时按 §6.6.1–§6.6.3 使用变更前备份恢复 | 禁止破坏性 down 脚本；迁移前必须备份并验证可恢复 |
+| 规则/策略/配置 | 回滚到上一不可变版本（§7.4.2、§7.4.5） | 回滚同样写审计并等待区域 ACK/对账 |
+| 名单/加密数据 | 解封/撤销/恢复备份；DEK 轮换保留旧版本读取窗口 | 不手工改数据库行；不关闭密钥校验 |
+| 自动处置 | 急停/只读（§7.5）+ 批量撤销/补偿回滚；禁止重复下发同一 `command_id` | 回滚前确认无进行中的阻断指令，防止状态悬挂 |
+
+
+### 7.5 应急操作
+
+> 覆盖急停、只读模式、单区域摘流与相关验证；break-glass 见 §5.1.1，模型漂移回滚见 §7.4.6。
+
 
 > 用于自动处置失控、批量误阻断风险、数据面异常或应急演练。高风险操作须填写原因、审批编号与第二复核人（不得与操作人相同），全部写审计；操作前确认租户/区域作用域与影响范围。
 
@@ -823,55 +1846,19 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
   2. 启用急停：选择作用域 `REGION`（当前区域）或 `DEVICE_GROUP`/`GLOBAL`（仅 ADMIN），填写原因、审批编号与第二复核人；提交前确认非误操作。
   3. 生效确认：控制面持久化并写 `control.emergency_stop.engage`/`control.read_only.engage`/`control.region_shed.engage` 审计；数据面每 2 秒同步，目标 10 秒内生效；`/api/v1/control/emergency-stop/status` 可见 `stopped`/`readOnly`/`shedding` 标记。
   4. 解除：确认根因已消除、设备/策略/规则已回滚或修正、无进行中的阻断指令后，以相同接口 `enabled=false` 解除并填写原因/审批/复核人；解除写对应 `release` 审计并核对版本递增。
-  5. 恢复验证：检查检测结果与审计仍保留（急停期间不生成/执行自动处置）、告警状态与对账差异；按 §4.1/§4.5/§4.6 回滚相关变更；按 §10 RB-OPS-12 留存证据。
+  5. 恢复验证：检查检测结果与审计仍保留（急停期间不生成/执行自动处置）、告警状态与对账差异；按 §7.4.2/§7.4.5/§7.4.6 回滚相关变更；按 §8.2 RB-OPS-12 留存证据。
 - 数据面行为：急停期间 `FAIL` 结果仍保留检测结果与审计但不生成/执行处置动作；只读模式冻结控制面/数据面写接口（应急控制、认证、节点注册/心跳与健康检查豁免），返回 `503 READ_ONLY_MODE`；单区域摘流在采集入口丢弃新事件并计入 `ingest.shed`，不进入标准化/输出/死信。控制面不可达时数据面保留最后一次已知状态（已急停不自动恢复）。
 
-### 4.5 策略、配置与门户配置回滚
-
-- **策略**：门户 `/policies` →「查看/编辑」→历史版本/回滚（或按契约调用 `POST /api/v1/policies/{policyId}:rollback` 等受支持端点，字段以 `contracts/openapi/policies.yaml` 为准）；回滚前核对优先级、动作目标、审批要求与绑定设备组/生效窗口；回滚写 `policy.*` 审计并下发至区域，验证区域对账一致（`策略区域对账`）。
-- **配置版本**：门户 `/configs` →「回滚到此版本」；配置按类型与范围版本化，回退必须选择已存在的历史版本并填写原因；配置正文内嵌凭据会被服务端拒绝（属预期安全校验）；回滚/发布写 `config.*` 审计并经 `rules:desired-state` 下发数据面热生效。
-- **门户品牌/主题/文案**：门户 `/settings` →「门户品牌、主题与文案」→保存草稿/预览修改/发布/回滚（配置版本历史）；保存/重置/发布/回滚写 `portal.config.*` 审计；回滚后核对当前租户/区域品牌、默认语言/时区与文案覆盖生效，不写 L3 明文与凭据。
-- 验证：对应页面版本/状态恢复；区域对账/同步状态一致；在 `/audit` 按 `policy.*`/`config.*`/`portal.config.*` 查询审计记录。
-- 边界：发布冻结期间（`GET /api/v1/release-freeze` 或 `409 RELEASE_FROZEN`）非紧急发布被阻断，回滚接口保持可用；紧急变更须 ADMIN + 变更单并按 §5.1 RB-OPS-07 留痕。
-
-### 4.6 模型发布回滚与漂移处置
-
-- 门户 `/models`（仅 ADMIN 可写）：查看模型版本、生产/灰度路由、PSI/KL 漂移；「发布与回滚」区填写回滚目标版本与回滚原因，点击「回滚模型」；写 `model.rollback` 审计。
-- 漂移越界：模型异常默认只告警，不直接阻断终端（`action=ALERT_ONLY`）；漂移记录越界时按路由状态自动回滚灰度/生产版本（如存在上一稳定版本），否则仅告警，需人工按 RB-OPS-12 或 §10 处置。
-- 验证：路由解析（`/models` 只读路由解析或 `GET /api/v1/models/{name}:routing?deviceGroup=`）返回目标版本；版本状态（生产/灰度/退役）与审计 `model.rollback`/`model.drift.record` 正确；检查检测/行为告警是否恢复。
-- 发布冻结期间模型发布被阻断（`409 RELEASE_FROZEN`），回滚可用；历史训练/注册细节见 [dev-verification-records.md](dev-verification-records.md) §4.57。
-
-### 4.7 应急名单批量撤销
-
-- 场景：误拉黑/批量误阻断需快速恢复。门户 `/lists` →选择名单→「批量撤销」（需 `list:write`，填写原因，可指定条目或全部）或按条目解封；应急批量撤销写 `list.*` 审计与区域审计哈希链。
-- 验证：名单版本更新与条目状态（撤销/停用/解封）符合预期；区域检测/处置不再命中该名单；在 `/audit` 按 `list.` 查询审计记录；无法确认范围时先执行急停/只读（§4.4）再处理。
-- 开发态批量撤销实现细节见 [dev-verification-records.md](dev-verification-records.md) §4.42。
-
-### 4.8 数据库迁移与发布回滚矩阵
-
-| 变更类型 | 允许回滚方式 | 禁止/注意事项 |
-|---|---|---|
-| 应用/镜像/Chart | 回退到上一不可变 digest/Helm revision；Argo CD 回退 Git 清单，禁止集群内手工改资源 | 不使用 `latest`；保留上一稳定版镜像/Chart |
-| 数据库迁移 | 仅向前兼容；需要恢复时按 §5.2–§5.4 使用变更前备份恢复 | 禁止破坏性 down 脚本；迁移前必须备份并验证可恢复 |
-| 规则/策略/配置 | 回滚到上一不可变版本（§4.1、§4.5） | 回滚同样写审计并等待区域 ACK/对账 |
-| 名单/加密数据 | 解封/撤销/恢复备份；DEK 轮换保留旧版本读取窗口 | 不手工改数据库行；不关闭密钥校验 |
-| 自动处置 | 急停/只读（§4.4）+ 批量撤销/补偿回滚；禁止重复下发同一 `command_id` | 回滚前确认无进行中的阻断指令，防止状态悬挂 |
 
 
-## 5. 告警处置、备份恢复与灾备
+---
 
-> 事件管理、告警 Runbook 索引见 §9.6、§9.7 与附录 A。
+## 8. 告警与故障处置
 
-| 现象 | 首查 | 处置 |
-|---|---|---|
-| 区域离线 | 节点心跳、网络链路、对账状态 | 区域继续按最后已知缓存本地闭环并缓冲事件；恢复后按 §4.3 完成对账与冲突确认；目标环境 72 小时断网与恢复后 5 分钟对账现场演练归 M6 |
-| Kafka 积压 | 消费位点、分区倾斜、下游时延 | 扩容消费者或限流上游，禁止直接重置位点 |
-| 处置不生效 | 回读结果、设备可达性、适配器日志 | 触发补偿回滚并升级告警，禁止重复下发同一 `command_id` |
-| 中心不可达 | 控制面健康、数据库连接、区域自治状态 | 区域按最后已知缓存继续运行并本地缓冲，恢复后按 §4.3 完成版本对账与冲突人工确认；禁止手工修改本地策略；目标环境自动降级/补传与审计链跨域完整性归 M6 |
-| 自动处置异常需紧急停止 | 当前自动处置风险、误阻断范围 | 由 ADMIN（全局）或 OPERATOR（当前区域/设备组）按 §4.4 启用急停（`POST /api/v1/control/emergency-stop`，需审批编号与第二复核人）；数据面 10 秒内停止自动处置，应急结束后解除并核对审计 |
-| 审计链断裂 | 链域与序号连续性 | 立即冻结相关审计写入，按规范重建并记录事件 |
+### 8.1 告警分级、响应时限、升级与交接
 
-### 5.1 SLO 告警处置与静默
+#### 8.1.1 SLO 告警处置与静默
+
 
 告警入口：Prometheus `http://localhost:19090/alerts`、Alertmanager `http://localhost:19093`、Grafana `http://localhost:13000`。规则文件 `deploy/observability/prometheus/alerts.yml`，每条告警均需按下表动作处置。
 
@@ -879,11 +1866,11 @@ curl -sS "$CONTROL_URL/api/v1/audit:verify" \
 |---|---|---|---|
 | `DataPlaneDown` | `up{job="data-plane"} == 0` 持续 2 分钟 | critical | 查看容器状态与日志，恢复后确认 `up=1` 且 `/api/v1/health` 为 UP |
 | `ControlPlaneDown` | 控制面抓取失败持续 2 分钟 | critical | 检查控制面健康、数据库连接与规则下发链路 |
-| `ApiAvailabilityDegraded` / `ApiAvailabilityCritical` | 5 分钟可用性低于 99.9% / 99.5% | warning / critical | 先查 `up` 与错误率，再按 §4 回滚最近变更 |
-| `DetectionLatencyP95Warning` / `Critical` | 检测 P95 > 5s / > 10s | warning / critical | 检查规则复杂度与下游写入，必要时按 §4.1 回滚规则 |
+| `ApiAvailabilityDegraded` / `ApiAvailabilityCritical` | 5 分钟可用性低于 99.9% / 99.5% | warning / critical | 先查 `up` 与错误率，再按 §7.4 回滚最近变更 |
+| `DetectionLatencyP95Warning` / `Critical` | 检测 P95 > 5s / > 10s | warning / critical | 检查规则复杂度与下游写入，必要时按 §7.4.2 回滚规则 |
 | `EnforcementSuccessRateWarning` / `Critical` | 近 5 分钟处置成功率 < 99% / < 95% | warning / critical | 检查回读结果与设备可达性，触发补偿回滚，禁止重复下发同一 `command_id` |
 | `RegionSyncLagWarning` / `Critical` | `tcgp_reconciliation_diff > 0` 持续 5 / 30 分钟 | warning / critical | 检查区域在线状态与 ACK，按期望版本重推，30 分钟未收敛升级 |
-| `Slo*FastBurn` / `Slo*SlowBurn` | 检测时延/处置成功率/接口可用性/区域同步 1h+5m 燃烧率 >14.4，或 6h+30m 燃烧率 >6，或 3d+6h 燃烧率 >1 | critical / warning | 按对应指标定位并优先恢复可靠性；`POST /api/v1/slos:evaluate` 刷新错误预算，必要时按 §4 回滚最近变更；`Slo*BudgetExhausted` 时进入发布冻结 |
+| `Slo*FastBurn` / `Slo*SlowBurn` | 检测时延/处置成功率/接口可用性/区域同步 1h+5m 燃烧率 >14.4，或 6h+30m 燃烧率 >6，或 3d+6h 燃烧率 >1 | critical / warning | 按对应指标定位并优先恢复可靠性；`POST /api/v1/slos:evaluate` 刷新错误预算，必要时按 §7.4 回滚最近变更；`Slo*BudgetExhausted` 时进入发布冻结 |
 | `Slo*BudgetExhausted` | 30d 达标比例低于 SLO 目标，错误预算耗尽 | critical | 控制面自动置发布冻结（`GET /api/v1/release-freeze` 查看）；停止非紧急发布并优先修复可靠性；紧急变更需 ADMIN + 变更单；恢复后按 10% 滞回自动解除或由 ADMIN `POST /api/v1/release-freeze` 手动解除并写审计 |
 
 静默流程：
@@ -911,143 +1898,24 @@ docker compose -f deploy/compose/docker-compose.dev.yml start data-plane
 
 预期 `DataPlaneDown` 进入 firing，恢复数据面后约 2 分钟内转为 resolved。
 
-### 5.1.1 告警分级、处置入口与维护窗口
+
+#### 8.1.2 告警分级、处置入口与维护窗口
+
 
 | 级别 | 含义与示例 | 处置入口与时限 |
 |---|---|---|
-| `critical`（P1） | 区域/控制面不可用、处置成功率 <95%、对账差异持续 30 分钟、回滚失败、证书过期或 ≤7 天、接入背压/丢弃 >100 条/5 分钟 | Prometheus/Alertmanager 或区域告警触发后立即人工建/更新 `p:0` Issue；5 分钟内响应并同步值班主管（§6.1）；数据面告警通过控制面 `POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close` 处理并写审计；涉及数据主权、批量误阻断或审计不可用立即上报三级 |
+| `critical`（P1） | 区域/控制面不可用、处置成功率 <95%、对账差异持续 30 分钟、回滚失败、证书过期或 ≤7 天、接入背压/丢弃 >100 条/5 分钟 | Prometheus/Alertmanager 或区域告警触发后立即人工建/更新 `p:0` Issue；5 分钟内响应并同步值班主管（§8.1.3）；数据面告警通过控制面 `POST /api/v1/alerts/{alertId}:ack|escalate|resolve|close` 处理并写审计；涉及数据主权、批量误阻断或审计不可用立即上报三级 |
 | `warning` | 检测 P95 >5s、处置成功率 <99%、对账差异 5 分钟、Outbox 投递失败、证书 ≤30 天、死信/背压 >0 | 当班处理并在变更窗口内降低风险；30 分钟未恢复升级二级 |
 | `HIGH` / `MEDIUM` / `LOW`（区域生命周期） | 处置/对账/投递/证书/容量告警默认 `HIGH`，回滚失败 `CRITICAL`，演练/平台告警按显式分级 | `HIGH`/`CRITICAL` 按告警升级阈值自动升级（默认 15m/5m），需在 `alert` 记录 `ack → escalate → resolve → close` 并保留 `alert_event`；`CRITICAL` 同步值班升级 |
 | 通知失败降级 | Webhook 3 次重试耗尽、降级到日志渠道 | `NOTIFICATION_FAILED`（`source=DELIVERY`）告警必须人工确认并检查外部通道/Secret/网络；告警本身已保留在区域 `alert` 表 |
 
-**处置入口**：Prometheus/Alertmanager（`http://localhost:19090/alerts`、`http://localhost:19093`）、控制面告警 API（`GET /api/v1/alerts` 与 `ack/escalate/resolve/close`）、区域审计（`GET /api/v1/audit?action=alert.*` 或 runbook §4.2 校验）。**维护窗口**：Prometheus 指标告警使用 Alertmanager Silence（§5.1）；区域生命周期告警通知使用 `ALERT_MAINTENANCE_WINDOWS`/`_FILE`（窗口内保留告警与审计、延迟通知到窗口结束补发，写 `alert.notification.deferred`）。静默/维护窗口只允许覆盖已知变更窗口并填写变更单号与原因，禁止长期静默 P0/P1；恢复后立即删除静默并确认告警 resolved。
+**处置入口**：Prometheus/Alertmanager（`http://localhost:19090/alerts`、`http://localhost:19093`）、控制面告警 API（`GET /api/v1/alerts` 与 `ack/escalate/resolve/close`）、区域审计（`GET /api/v1/audit?action=alert.*` 或 runbook §7.4.3 校验）。**维护窗口**：Prometheus 指标告警使用 Alertmanager Silence（§8.1.1）；区域生命周期告警通知使用 `ALERT_MAINTENANCE_WINDOWS`/`_FILE`（窗口内保留告警与审计、延迟通知到窗口结束补发，写 `alert.notification.deferred`）。静默/维护窗口只允许覆盖已知变更窗口并填写变更单号与原因，禁止长期静默 P0/P1；恢复后立即删除静默并确认告警 resolved。
 
-**回滚与联系路径**：告警触发后先按 §4 停止发布/回滚最近变更（规则发布按 §4.1 回滚，部署按 §4 回滚到上一不可变 digest），再按 §6 值班升级联系一级/二级/三级；变更窗口和回滚决策人必须在变更单记录，禁止用静默或维护窗口替代故障处置。
-
-### 5.2 目标环境备份、恢复、重建与故障切换清单（原 M2-05 #215，目标环境执行归 M6）
-
-> 边界：本节是选定部署形态（A/B/C，见 [deployment-topologies.md](deployment-topologies.md)）的目标生产形态环境操作约定与验证清单，尚未在目标集群/目标中间件上执行；本地 Compose 恢复演练证据（§3.5）与本地单节点 K3s 经验不等同于本节验收。托管或自建中间件的实际命令按最终选型替换，但前置检查、验证点、回滚与证据要求不得删减。所有连接串/密钥仅通过 Secret 或受控执行环境注入，不写入命令记录或仓库。
-
-**前置检查（每次备份/恢复/切换前）**
-- [ ] 确认操作窗口、变更单号、影响租户/区域、通知对象与回滚决策人；冻结规则/配置变更，避免备份与恢复期间期望状态漂移。
-- [ ] 记录当前代码/Chart 版本、四个镜像 digest、迁移版本（控制面 2 / 区域 11）、Kafka topic 与分区、PostgreSQL 实例/角色、备份时间点与 RPO/RTO 目标。
-- [ ] 只读校验：`GET /api/v1/health`、数据面 `/api/v1/health`、`GET /api/v1/audit:verify`（`valid=true`）、`GET /api/v1/rules:desired-state` 与区域 ACK、待处理审批/告警与 Outbox 积压；确认无进行中的阻断/回滚动作。
-- [ ] 确认备份目的地可写且加密、密钥由 KMS/Secret 管理、备份保留策略与恢复权限已授权；禁止把备份与明文密钥放在同一存储。
-- [ ] 确认目标 PostgreSQL 16、Kafka、可选 Redis（仅缓存/会话类用途，不作为唯一持久化）的恢复拓扑与连接 Secret 引用；按变更流程暂停非必要发布。
-
-**备份步骤（按目标中间件选型执行其一并记录产物路径）**
-```bash
-# PostgreSQL 自建/可直连场景：逻辑备份（小-中规模）或物理基础备份 + WAL 归档（满足 RPO）
-pg_dump --format=custom --no-owner --file="tcgp_$(date -u +%Y%m%dT%H%M%SZ).dump" "$PG_DSN"
-# 校验备份可读与对象数量（不输出连接串/口令）：
-pg_restore --list "tcgp_<timestamp>.dump" | wc -l
-
-# 托管 PostgreSQL：按产品执行 PITR/快照/跨可用区备份，记录备份 ID、覆盖时间点与保留期；
-# 控制面库与各区域库必须分别备份，区域备份保留在区域域内，不得跨域汇聚原始明细。
-```
-- [ ] Kafka：记录 topic、分区、消费者组与当前位点；按目标产品执行 topic 配置备份与多副本留存确认（消息保留期内不额外导出原始事件到中心）。
-- [ ] 将备份 ID/路径、时间点、校验结果、执行人、变更单号与原始输出归档至受控归档位置（如 `.artifacts/m2-05/<run-id>/`），不写入仓库。
-
-**恢复与重建步骤**
-```bash
-# 1) 在隔离恢复实例/新命名空间先恢复并验证，再切换流量（禁止直接覆盖生产实例）
-pg_restore --clean --if-exists --no-owner --dbname="$TARGET_PG_DSN" "tcgp_<timestamp>.dump"
-# 2) 确认迁移版本与角色边界：Flyway schema history、tcgp_migrate/tcgp_app 非 owner/非 BYPASSRLS、FORCE RLS 有效
-# 3) 托管实例按产品控制台/API 执行 PITR 到指定时间点，记录 restore ID 与完成时间
-```
-- [ ] 恢复后执行迁移幂等校验与 RLS 反例（跨租户/区域 0 行）；确认 `tcgp_control` 与区域库表隔离、审计链锚点与 `audit_record` 连续。
-- [ ] 重建/重新部署：按 `release-digests.txt` 的不可变 digest 使用同一 Helm/Argo CD 清单重建，迁移 Job 先于业务 Pod 成功；确认无 `latest`、明文密钥或测试桩配置。
-- [ ] Kafka：确认 `detected.results` topic 分区与消费者组位点；消费方按 `result_id` 去重，禁止直接重置位点造成重复执行；检查 Outbox 未发布积压逐步归零。
-- [ ] Redis 故障（如已启用）：确认只影响缓存/限流且可降级回源，不丢失审批、告警、审计或处置持久状态；恢复后清理陈旧缓存键。
-- [ ] 故障切换（数据库主备/托管故障转移、Kafka broker 故障、节点故障）：触发或等待切换，观察连接重建、重试、告警与 `AUDIT_WRITE_FAILED`/`AUDIT_RETRY_FAILED`/`DataPlaneDown` 状态；记录切换耗时与数据损失窗口。
-
-**恢复后验证与验收证据（中心 RPO ≤ 5min / RTO ≤ 30min；区域按 ADR-0007 3 节点或单节点正式风险接受）**
-- [ ] 健康与主链：`/api/v1/health` UP，按 §3.4 执行四类 smoke（主链/授权/Web/恢复）或等价真实命令，留存当前 SHA、环境、命令与原始输出。
-- [ ] 数据一致性：控制面/区域关键表行数与时间点对比、Outbox 无异常积压、设备/动作/告警状态与审计链 `valid=true`；抽查最近规则版本、审批记录与告警事件连续。
-- [ ] 时延测量：记录从故障注入/备份时间点到可用与数据恢复完成的实际 RPO/RTO；未达标项建 Issue 并注明整改或正式豁免。
-- [ ] 回滚方案：若恢复后发现数据或版本不一致，停止流量并回退到已验证的上一恢复点/不可变 digest；数据库迁移只允许向前兼容，不使用破坏性 down；回滚操作同样留原始输出与决策记录。
-- [ ] 归档并更新 [recovery-drill.md](recovery-drill.md) 或新增目标环境演练报告（绑定 SHA、环境、命令、原始输出与边界），完成前方可关闭 M6 目标环境验收项。
-
-### 5.3 形态 D：Compose 单机受限部署备份与恢复（ADR-0009）
-
-> 边界：脚本已在本地容器环境验证数据库初始化/迁移与备份恢复基本链路，尚未在目标主机完成演练；单机 D 不提供高可用。备份只覆盖 PostgreSQL `tcgp_control`/`tcgp_data`，不包含 Secret/TLS 私钥；Kafka/Redis 不作为唯一事实源（如后续启用 Redis，按 ADR-0007 补充备份）。
-
-```bash
-# 备份：默认写入 .artifacts/compose-backups/<UTC 时间戳>/，可通过 BACKUP_DIR 指定外部备份存储
-COMPOSE_ENV_FILE=deploy/compose/prod/compose.env \
-BACKUP_DIR=/var/backups/tcgp/compose \
-  bash scripts/release/backup-compose.sh
-
-# 恢复：必须显式确认；默认只恢复数据库，不自动启动应用
-CONFIRM_RESTORE=1 \
-COMPOSE_ENV_FILE=deploy/compose/prod/compose.env \
-  bash scripts/release/restore-compose.sh /var/backups/tcgp/compose/<UTC 时间戳>
-```
-
-- 备份产物包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256` 与 `manifest.txt`；`manifest.txt` 明确 `secrets_included=false`，不得把 secret 与备份混放。备份目录按 `BACKUP_KEEP`（默认 14）保留最近目录，建议复制到独立加密存储。
-- 恢复前确认已停止写入与变更窗口，`checksums.sha256` 校验通过；恢复使用 `pg_restore --clean --if-exists --exit-on-error`，完成后按 §3.8 启动应用并执行健康、TLS、主链 smoke、RLS/审计链与迁移幂等验证。需要自动启动应用可显式设置 `RESTORE_START_SERVICES=1`。
-- 脚本仅校验备份/恢复与 Compose 配置，M2-05 负责本地脚本与演练，不替代 M6 目标环境 RPO/RTO 与故障切换演练；后续目标主机演练必须留存当前 SHA、命令、原始输出、备份校验与恢复耗时。
-
-### 5.4 形态 E：K3s 单节点备份与恢复（ADR-0010）
-
-> 边界：使用临时 Pod、迁移 Secret 中的 `FLYWAY_URL`（仅取 JDBC 地址）与独立 `tcgp-db-backup` 中的管理账号执行 PostgreSQL 逻辑备份/恢复；备份只覆盖 `tcgp_control`/`tcgp_data`，不包含 Secret/TLS 私钥，不包含 Kafka/Redis 唯一事实源假设。当前已在本地单节点 k3d staging 完成备份-恢复演练（见 [recovery-drill.md](recovery-drill.md) §4 与 [staging-k3s.md](staging-k3s.md) §11）；目标主机仍待 M6 完成演练与 RPO/RTO/风险接受验收。
-
-**前置检查**
-- [ ] 确认变更单/维护窗口、已通知业务方、应用写入可停止（脚本会先缩容三角色为 0），并记录当前代码 SHA、四个镜像 digest、迁移版本（控制面 2 / 区域 11）与备份时间点。
-- [ ] 确认 Secret `tcgp-db-backup` 存在且包含 `BACKUP_PGUSER`/`BACKUP_PGPASSWORD`（超级用户或 `BYPASSRLS`，仅临时 Pod 挂载，不挂载到应用）；迁移 Secret 仅提供 `FLYWAY_URL`，不读取迁移口令。
-- [ ] 确认 `BACKUP_PG_IMAGE` 固定 `@sha256` digest，备份目录 `BACKUP_DIR` 具有 0700 权限且位于独立/受控存储；如外部源为 HTTP Pull fixture 或可重放队列，先冻结/清空源记录，避免恢复后立即重放备份时间点之后的输入。
-- [ ] 只读确认备份前双链校验 `valid=true`、规则发布记录存在、Outbox 未发布积压为 0 并记录关键表计数。
-
-**备份与恢复命令**
-
-```bash
-# 备份：需要固定 digest 的 postgres 客户端镜像与目标上下文
-BACKUP_PG_IMAGE=postgres:16-alpine@sha256:<...> \
-KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
-BACKUP_DIR=/var/backups/tcgp/k3s \
-  bash scripts/release/backup-k3s-single.sh
-
-# 恢复：默认先缩容三角色为 0（RESTORE_STOP_APPS=1），恢复后不自动启动；
-# 确认数据后再设置 RESTORE_START_APPS=1 或手工 scale 回 1
-CONFIRM_RESTORE=1 BACKUP_PG_IMAGE=postgres:16-alpine@sha256:<...> \
-KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
-  bash scripts/release/restore-k3s-single.sh /var/backups/tcgp/k3s/<UTC 时间戳>
-```
-
-**验证点**
-- [ ] 备份产物包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256`、`manifest.txt`（`secrets_included=false`）；`sha256sum -c checksums.sha256` 通过；篡改任一 dump 后恢复脚本必须在校验阶段失败且不触碰集群。
-- [ ] 恢复后三角色 Deployment 达到 Ready/健康检查通过；`tcgp_control`/`tcgp_data` 迁移数保持 2/11；关键表计数与备份时间点一致；备份后新增事件/动作被回退；原审计记录前缀指纹一致且双链校验 `valid=true`；规则发布记录保留。
-- [ ] 恢复后可继续处置与审计：向真实入口发送新合成事件→检测结果→高风险动作审批→EFFECTIVE→终态命令审计与 Outbox 排空，且审计链保持有效。
-- [ ] 记录备份/恢复耗时（本地 k3d 为约 68–69 s，含临时 Pod 调度与清理，不等同生产 RTO）；原始输出归档至 `.artifacts/m2-05-k3s/` 并绑定 SHA 与边界，存档前清理备份目录中的临时 Secret（脚本不写 Secret）。
-
-**回滚**
-- [ ] 恢复后发现数据或版本不一致：停止流量并重新使用上一已验证备份目录/不可变 digest 执行恢复；不要在未确认备份校验的情况下重复覆盖。恢复前保留当前备份目录；数据库迁移仅允许前向兼容，禁止破坏性 down。回滚操作同样留原始输出与决策记录。
-
-**单点风险与补偿（F-06）**
-- 见 §5.5 单点风险清单；本地单节点 K3s/Compose D 的单点不可免除，目标环境按 M6 逐环境风险接受。
-- 临时 Pod 使用 `runAsNonRoot=true/10001`、只读根文件系统与 emptyDir `/tmp`；失败时由 trap 清理；本脚本不替代目标 K3s 单节点的 RPO/RTO 与故障切换演练。
-
-### 5.5 关键区域/中心单点风险清单与补偿措施（内部评审 F-06）
-
-> 目标环境运行前须结合选定形态（D/E 单机或 A/B/C 高可用）按 [ADR-0010](adr/0010-minimal-production-modes.md) 第 4 节逐环境风险接受；本地演练结果不替代目标环境验收。
-
-| 风险点 | 影响 | 本地已实施补偿（M2-05） | 目标环境升级/接受边界（M6） |
-|---|---|---|---|
-| 单节点 PostgreSQL 故障/损坏 | 区域数据/控制面数据不可用或丢失最后备份后写入 | 逻辑全量备份 + 校验清单 + 篡改拒绝 + 恢复演练；恢复后校验哈希链与计数并完成新处置（[recovery-drill.md](recovery-drill.md) §4） | 关键区域按 ADR-0007/0010 升级主备/3 节点与 WAL/PITR；单节点 D/E 明确可接受 RPO/RTO 并逐环境签字 |
-| 单节点 Kafka 故障 | 检测结果投递/消费中断 | Outbox 持久化于 PostgreSQL（事实源）、按 `result_id` 去重、恢复后检查 `detected.results` 分区与消费积压 | 关键区域升级 3 broker/RF=3；A/B/C 使用托管/自建高可用 Kafka |
-| 控制面/数据面单进程 | 管理入口或处置链路中断 | 重启恢复、命令租约恢复、待审批动作中断恢复（#232）与双链校验；本地 k3d staging 重启 smoke | 多副本 + 反亲和/PDB/HPA（A/B/C）；D/E 接受停机窗口并保留回滚 digest 与恢复手册 |
-| 单主机磁盘/宿主机故障 | 应用、数据库与备份同机丢失 | 备份写入独立/受控 `BACKUP_DIR`、不包含 Secret、脚本保留最近 `BACKUP_KEEP` 份并支持外拷；本机恢复演练通过 | 独立异地/加密备份存储、定期恢复抽检与容量告警；D/E 必须接受单主机停机风险 |
-| 密钥/Secret 丢失 | 无法恢复文件或启动组件 | 数据库管理账号使用独立 Secret，不在备份产物中；审计/脱敏密钥职责分离；Secret 另行加密备份 | 由企业 KMS/Vault/Secret 管理流程托管与轮换，M6 现场验证 |
-| 恢复期间外部源重放 | 备份时间点后输入在恢复后再次进入系统 | 演练中在恢复前清空 HTTP Pull 源记录并核对计数；Outbox/Kafka 按幂等与去重规则处理 | 目标环境冻结上游/切流与恢复后对账方案须在变更单明确并现场验证 |
-
-### 5.6 故障切换与目标环境 RPO/RTO
-
-目标环境数据库主备/托管故障切换、Kafka/Redis 降级、节点故障切换与 RPO ≤ 5min / RTO ≤ 30min（或 ADR-0007/ADR-0010 对应目标）由 M6 现场验证并按 §5.2 归档证据；本地演练只覆盖单机备份-恢复与重启恢复，不宣称高可用或目标环境 RTO 达标。
+**回滚与联系路径**：告警触发后先按 §7.4 停止发布/回滚最近变更（规则发布按 §7.4.2 回滚，部署按 §7.4 回滚到上一不可变 digest），再按 §8.1 值班升级联系一级/二级/三级；变更窗口和回滚决策人必须在变更单记录，禁止用静默或维护窗口替代故障处置。
 
 
-## 6. 值班、升级与事件管理
+#### 8.1.3 值班表与响应时限
 
-### 6.1 值班表与响应时限
 
 | 层级 | 角色/渠道（占位需在内部值班系统替换） | 主要职责 | 响应/升级时限 |
 |---|---|---|---|
@@ -1058,222 +1926,18 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 - 值班目标按周轮换，每周一 10:00（Asia/Shanghai）交接，覆盖 7×24；实际人员名单在内部值班系统维护，不入库。外部告警通道/值班系统对接与可达性归 M6（当前仅本地 Alertmanager 路由演示）。
 - 响应时限口径统一以系统设计 §11.4/STD-OPS-001 §10 为准：**P1 5 分钟内响应并升级值班主管，P2 15 分钟，P3 1 小时，P4 次日**；所有告警必须关联附录 A 的 Runbook。
 
-### 6.2 升级、交接与复盘
 
-- **首查与建单**：值班人员按告警对应 Runbook 执行首查；当前无自动创建 Issue 能力，由值班人工创建/更新 `p:0` Issue 并记录变更单/告警 ID/traceId。P1 立即启动应急流程，必要时按 §4.4 急停/只读/摘流或按 §4 回滚。
+#### 8.1.4 升级、交接与复盘
+
+
+- **首查与建单**：值班人员按告警对应 Runbook 执行首查；当前无自动创建 Issue 能力，由值班人工创建/更新 `p:0` Issue 并记录变更单/告警 ID/traceId。P1 立即启动应急流程，必要时按 §7.5 急停/只读/摘流或按 §7.4 回滚。
 - **升级**：30 分钟未恢复升级二级；涉及数据主权、批量误阻断、审计不可用或重大安全事件立即上报三级；跨区域/证书异常通知安全与网络负责人。
 - **交接**：每次值班与版本交接必须交接未关闭 P1/P2 告警、变更窗口、发布冻结状态（`GET /api/v1/release-freeze`）、备份与演练遗留项、证书/密钥到期项；交接记录不得包含密钥、令牌或 L3 明文（模板见附录 B.5）。
 - **复盘**：24 小时内完成初步复盘（时间线、当前影响、临时措施与证据）；5 个工作日内完成无责复盘（根因、影响、处置、改进项、责任人与期限）；改进项进入 backlog 并在下次演练/发布中验证闭环。
 - **事件关闭**：受影响指标/SLO 恢复、告警关闭、证据归档、残余风险与遗留 Issue 明确后方可关闭事件；重大事件对外沟通由指定发言人统一发布。
 
-## 7. 密钥、KMS/Vault 与 break-glass 受控接入
+### 8.2 告警 Runbook 详细操作（RB-OPS-01～RB-OPS-12）
 
-### 7.1 证书、密钥与账号权限管理
-
-| 对象 | 轮换/复核周期 | 操作入口与步骤 | 证据与回滚 |
-|---|---|---|---|
-| Ingress/网关 TLS 证书 | 到期前 30 天预警、到期前完成续期 | §3.1、§3.8、§3.9；cert-manager/网关证书更新后重载并验证证书链 | 证书指纹、配置变更记录、旧证书保留窗口 |
-| 企业 IdP 客户端密钥/OIDC Secret | 按企业策略；泄露立即轮换 | Secret 更新（`oidc_client_secret`/K8s Secret）并重启控制面，验证登录/退出与审计 | 登录验证记录、轮换工单；不记录密钥值 |
-| 机器身份 API Key 与内部 mTLS 证书 | 默认 180 天强制过期；证书到期前 30 天预警；泄露/到期立即吊销或轮换 | 形态 D 见 §3.8；E/A/B/C 已内置 `internalMtls` 装配（#410，见 §3.9）：更新 `tcgp-data-plane-internal-mtls` 的 `control_plane_api_key`/客户端证书/私钥及 `tcgp-control-plane-internal-mtls` 服务端证书/私钥后滚动重启控制面与数据面；开发态 API Key 管理接口见 §4.10 | 吊销/轮换审计 `auth.api_key.*`、mTLS 验证、旧证书保留窗口 |
-| 名单区域 DEK | 按密钥策略；泄露/到期立即轮换 | 门户 `/lists` →「轮换 DEK」或受控接口（§9.4） | 版本递增、旧版本读取窗口、`list.*` 审计 |
-| 设备/字段 HMAC 盐 | KMS 密钥策略轮换；使用双写窗口 | §7.3.2 `rebuild-hmac` 双写与索引重建 | 新旧盐配置、`unmapped=0`、审计与校验 |
-| Vault/KMS 租户主密钥 | 按组织密钥策略 | Vault Transit 轮换/历史读取；§7.3.1 接入清单 | Vault 审计、fail-closed 验证、轮换记录 |
-| Break-glass 校验器 | 事件结束立即更换并禁用开关 | §7.3.3 生成校验器、双人审批、激活、吊销、收尾 | 审批单、P1 告警、操作审计、24h 内复核 |
-| 账号与权限 | 每季度复核；离职/转岗当日回收 | 企业 IdP 组映射调整、重新登录验证；禁止共享账号 | 复核记录、回收工单、访问审计 |
-
-- 任何证书/密钥/令牌/口令不得写入仓库、日志、命令历史、工单或截图；仅使用受控 Secret 挂载/企业 KMS/Vault。
-- 轮换前确认回滚与旧密钥/证书可用窗口；轮换后按对应 Runbook 验证服务健康、审计与业务主链；失败时恢复上一版本配置并排查，不通过关闭校验绕过。
-
-### 7.2 账号与权限运维
-
-- 最小权限：默认只读，按岗位授予 OPERATOR/AUDITOR/ADMIN；管理员/审计员须完成 MFA（`amr` 含 `mfa`/`otp`/`webauthn`/`hwk`）；ADMIN 组必须独占。
-- 用户与组由企业 IdP 管理，平台无用户 CRUD/口令存储（ADR-0011/0014）；`/access` 仅只读展示角色矩阵与 OIDC 组映射。
-- 离职/转岗当日回收 IdP 组与相关 Secret；每季度复核账号、API Key、break-glass 状态与审计异常访问；发现共享账号或异常授权立即吊销并按事件管理处置。
-
-### 7.3 外部依赖接入清单与受控操作
-
-
-- 按选定部署形态（默认 D/E 最小试点，或 A/B/C 高可用/中大规模）的目标生产环境、生产 APM、外部告警通道及目标集群 ServiceMonitor/Prometheus Operator 采集演练仍待目标环境与人工条件就绪；M2-03 已在本地 Compose 验证告警规则、签名 Webhook 失败降级、维护窗口/静默与 trace/日志脱敏，并在本地 k3d 验证 ServiceMonitor 对象模板（§7.2）；按 2026-12-23 M2 重新基线，上述目标环境项已迁至 [M6](milestone-6-issues.md)，并保留在 [M2 清单 §4.2](milestone-2-issues.md#42-m4-08-承接的外部未就绪项不阻塞-m2) 说明，不阻塞 M2 功能与本地代码路径验证；本地单节点 K3s staging 已验证项见 [staging-k3s.md](staging-k3s.md)。
-- 生产 IdP、外部 KMS/Vault、对象存储与多区域环境尚未完成实际接入；M2 使用本地标准组件/兼容实现验证适配代码路径，企业生产服务现场接入与目标环境验证归 M6。
-
-#### 7.3.1 外部 KMS/Vault 适配与 break-glass 接入清单（M2-02：Vault Transit 适配器已实现并经本地契约测试）
-
-- provider 接口（`data-plane/internal/l3.KMS`）：`WrapDEK(ctx, keyID, dek)` 返回版本化 `WrappedDEK{Version, Ciphertext}`、`UnwrapDEK(ctx, keyID, version, ciphertext)` 解封历史版本、`CurrentVersion(ctx, keyID)` 查询当前 KEK 版本、`DeriveHMACSalt(ctx, tenantMasterKeyID, regionID)` 按 `KDF(租户主密钥, region_id)` 派生 32 字节 HMAC 盐；`EnvelopeService` 每次加密生成一次性 32 字节 DEK（AES-256-GCM），密文头自描述 `keyID + KEK version + wrapped DEK`，`DecryptAndRotate` 支持旧格式/旧 KEK 版本读取并返回当前版本密文用于读路径懒重加密；identity pepper 与字段/审计 HMAC 盐独立于 DEK/KEK。
-- **已实现**：`data-plane/internal/l3.VaultKMS` 通过 Vault Transit HTTP API 实现上述接口：
-  - `L3_KMS_PROVIDER=vault` 选择外部 provider；`L3_KMS_KEY_ID` 为区域密钥域，可按 `L3_VAULT_KEY_PREFIX` 拼接 Vault key 名称，`L3_VAULT_TRANSIT_MOUNT` 默认 `transit`，可选 `L3_VAULT_NAMESPACE`。
-  - 认证令牌仅经 `L3_VAULT_TOKEN` 或 `L3_VAULT_TOKEN_FILE`（Secret 文件挂载）注入；`L3_VAULT_ADDR` 强制 HTTPS（仅回环地址本地开发允许 HTTP），支持 `L3_VAULT_TLS_CA_FILE` 与 mTLS 客户端证书/私钥，`L3_VAULT_TIMEOUT` 默认 `5s`。
-  - `WrapDEK` 调用 Transit encrypt 并按 `vault:vN:` 前缀记录版本；`UnwrapDEK` 校验信封版本与密文版本一致后调用 decrypt；`CurrentVersion` 读取 `latest_version`，支持 Vault 侧轮换后的历史读取与 `DecryptAndRotate` 懒重加密。
-  - **HMAC 盐 KDF 改造（M2-02）**：`DeriveHMACSalt` 对本地 fake KMS 使用租户主密钥以 HMAC-SHA256 计算 `KDF(租户主密钥, region_id)`；对 Vault 调用 Transit `hmac` 接口（`sha2-256`）在 Vault 内完成相同 KDF，租户主密钥不离开 Vault。`identity.Deriver` 只在进程内存按 `(tenant, region)` 缓存盐（启动时 `Prepare` 预取并 fail-closed），不新增任何数据库盐字段，不写日志、不随导出；字段/审计索引由盐再派生，跨租户/跨区域不可关联。本地/测试用 `L3_HMAC_TENANT_KEY_ID` + fake KMS 的 `DETECTION_HMAC_KEY` 租户主密钥验证，生产 Vault 使用 `L3_HMAC_TENANT_KEY_ID`（映射 `<L3_VAULT_KEY_PREFIX><L3_HMAC_TENANT_KEY_ID>`）。
-  - **HMAC 盐轮换双写与索引重建（M2-02）**：`DeriveHMACSaltVersion` 支持按 KMS 密钥版本派生旧盐（fake KMS `RotateHMACKey` / Vault Transit `hmac` 的 `key_version`），`KMSHMACSaltSource` 按 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION` 提供上一代盐；启动时同时预取新旧盐并校验不同，失败或相同均 fail-closed。V11 迁移仅新增过渡列（`device.*_hmac_previous`、`device_identity_history.value_hmac_previous`、`event_record/compliance_result/action.device_id_hash_previous`），写入路径双写、查询路径双读，不改变既有列与 `command_id`；`dataplane rebuild-hmac [--batch-size N] [--pause D] [--dry-run]` 分批解密 L3 密文重算新索引，逐行校验旧索引与上一代盐一致后回填，按主键游标可重入；无法映射的行计数 >0 时非零退出，必须保留上一代配置排查，不得关闭窗口。盐仍仅在进程内存使用，过渡列仅存 32 字节 HMAC 值。**contract 清理（G2-15）**：待官方双写窗口结束并确认所有区域 `unmapped=0` 后，按 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 计划由人工受控发布删除过渡列/索引，不属于自动 Flyway 迁移；清理前须评估旧版本应用回滚窗口并更新 schema 断言与契约（见 `data-plane/migrations-contract/README.md`）。
-  - 依赖故障、鉴权失败、5xx、超时与响应异常返回可识别的 `l3.ErrKMSUnavailable` 并 fail-closed，禁止回落 fake KMS；错误与日志不包含令牌、KEK、租户主密钥、盐或明文。
-  - 本地契约测试（`data-plane/internal/l3/vault_test.go`、`salt_test.go` 与 `internal/identity/identity_test.go`）覆盖 HTTPS/CA、token/namespace、轮换/历史读取/懒重加密、版本篡改、未知 key、503/403/取消超时 fail-closed、令牌文件、配置校验，以及 fake/Vault 同租户主密钥盐一致性、租户/区域隔离、盐内存缓存与失败 fail-closed。
-- 采集与规则运行态整改补充：Syslog/HTTP Pull 及内置协议插件支持连接级并发上限（`maxConnections`，默认 1024，超限立即关闭并计数）；数据面检测引擎运行态注入区域名单快照（`lists-detection-catalog` 每 15s 刷新）与进程内按设备历史事件，`time_window.threshold` 支持 count/sum/distinct/rate；`DETECTION_SHADOW_MODE=true` 仅评估落结果/审计不生成处置；规则样本抽取与控制面 BFF `POST /api/v1/rule-samples:extract`（`rule:read` 且下游要求 ADMIN/OPERATOR/AUDITOR；写 `rule.sample.extract` 控制面审计，写接口需 `Idempotency-Key`，见 `docs/rule-library.md`）；死信查询/重放控制面 BFF `GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`（`task:read`/`task:write`，写操作需 `Idempotency-Key` 并写 `ingest.dead_letter.replay` 控制面审计，数据面同时写区域审计）。
-- **仍待完成（归 M6 现场或后续 M2-02 切片）**：
-  1. **密钥域现场映射**：企业 Vault 命名空间、租户/区域到 keyID 与 `L3_HMAC_TENANT_KEY_ID` 的映射、权限策略与租户主密钥创建/轮换流程现场确认；HMAC 盐轮换双写窗口与 `rebuild-hmac` 索引重建代码路径已实现并经本地契约/集成测试验证（§7.3.2）；过渡列 contract 清理（G2-15）已形成 `data-plane/migrations-contract/V39__hmac_contract_cleanup.sql` 受控计划并归内部持续轨道，企业 Vault 现场轮换演练按 M6 执行。
-  2. **远程认证方式**：当前支持短期令牌文件/环境变量；Vault K8s Auth/AppRole 自动换取短期令牌与轮换由目标环境接入时补充（M6）。
-  3. **现场验收证据**：企业 Vault 测试环境完成连接、密钥创建/轮换、历史读取、懒重加密、依赖故障与回滚演练，并保留原始输出与 Secret 扫描结果；在此之前保持矩阵“本地适配器与 HMAC 盐 KDF 已验证、目标环境现场接入待 M6”口径。
-- break-glass 应急账号（M2-02 本地代码路径已实现）：每个环境最多 1 个本地应急账号、凭证仅存外部 KMS/Vault/Secret 挂载的 PBKDF2 校验器、双人审批后启用（请求人不可自批）、TTL 上限 24 小时、登录与全部操作强制审计并触发 P1（CRITICAL）告警、支持紧急吊销并即时撤销全部应急会话；本地演练与操作步骤见 §7.3.3。企业 IdP 现场联调、多副本共享状态与离线审批流程归 M6；完成前本地测试账号不得进入生产 profile。
-
-#### 7.3.2 HMAC 盐轮换双写窗口与索引重建操作（M2-02）
-
-> 仅适用于需要轮换租户 HMAC 主密钥盐的受控变更窗口；`identity_pepper` 不参与该流程，`device_id` 保持不变。盐始终只在 KMS 派生并驻留进程内存，不写入数据库、日志或导出。
-
-1. **准备与备份**：在 KMS/Vault 侧完成租户主密钥轮换（Vault Transit `rotate` 生成新版本，或新建租户主密钥 keyID），记录旧/新版本号或 keyID；按 §5.2 对区域库执行备份并确认可恢复；先在 staging 演练。
-2. **开启双写窗口**：在所有数据面实例配置 `L3_HMAC_TENANT_KEY_ID`（新 key 或已轮换 key）及 `L3_HMAC_PREVIOUS_TENANT_KEY_ID`/`L3_HMAC_PREVIOUS_KEY_VERSION`（旧 key/版本至少一个），滚动重启全部实例。启动会预取新旧盐并校验非相同与 KMS 可用性，失败必须停止发布且禁止回落 fake KMS。此时新写同时写入当前列与 `*_previous` 过渡列，查询同时匹配新旧索引。
-3. **分批重建索引**：使用同一数据面镜像在区域执行（与常驻进程共享同一套 KMS/PostgreSQL 配置）：
-   ```bash
-   # 先 dry-run 校验旧索引与上一代盐一致性；确认 unmapped=0 后再正式执行
-   /dataplane rebuild-hmac --batch-size 200 --pause 50ms --dry-run
-   /dataplane rebuild-hmac --batch-size 200 --pause 50ms
-   ```
-   命令按 `device` → `device_identity_history` → `event_record`/`compliance_result`/`action`/`action_dead_letter`/`action_alert`/`alert` 顺序分批处理，按主键游标可重入；遇到旧索引与上一代盐不匹配或密文无法解密立即 fail-closed 并回滚当前批次。`unmapped>0` 时命令非零退出，必须保留上一代配置排查无法映射的旧行（例如从未记录可重建密文的历史键），不得关闭窗口。
-4. **验收与关闭窗口**：再次执行 `rebuild-hmac` 确认 `updated=0`、`unmapped=0`；抽查设备/检测结果/处置/告警按新索引查询与 L3 授权明文查看正常，审计链校验 (`GET /api/v1/audit-records:verify`) 保持有效，`action.command_id` 与历史审计关联未被改写。随后从配置中移除 `L3_HMAC_PREVIOUS_*` 并滚动重启所有实例，确认无实例仍引用上一代盐。过渡列保留至后续 contract 发布再清理。
-5. **回滚**：关闭窗口前如发现异常，可恢复上一代配置并重启（新写主列已切到新盐，切勿在未重建完成时直接把旧 salt 当作当前盐；必要时以备份恢复并按变更单记录影响面）。旧盐不匹配错误不得通过跳过校验或手工改行掩盖。
-
-#### 7.3.3 break-glass 应急账号操作（M2-02 本地代码路径）
-
-> 仅用于企业 IdP 不可用或管理员被锁定的受控应急场景。每个环境只允许一个应急账号；凭证明文不落库、不写配置/仓库/日志，服务端只保存外部 Secret/KMS/Vault 挂载的 PBKDF2 校验器。启用时启动断言要求 OIDC 已启用且 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`。
-
-1. **准备凭证校验器**：在受控终端生成 PBKDF2-SHA256 校验器（示例命令写入运行期 Secret 目录，禁止提交仓库）：
-   ```bash
-   python3 - <<'PY'
-   import base64, getpass, hashlib, json, os
-   salt = os.urandom(16)
-   password = getpass.getpass("break-glass password: ").encode()
-   verifier = hashlib.pbkdf2_hmac("sha256", password, salt, 210000, dklen=32)
-   with open("/run/secrets/break_glass_credential", "w", encoding="utf-8") as handle:
-       json.dump({"accountId": "break-glass", "salt": base64.b64encode(salt).decode(),
-                  "verifier": base64.b64encode(verifier).decode(), "iterations": 210000}, handle)
-   PY
-   chmod 600 /run/secrets/break_glass_credential
-   ```
-   Kubernetes 形态通过 Secret 只读挂载到 `/run/secrets/break_glass_credential`；Compose 形态 D 将校验器放入 `TCGP_SECRETS_DIR/break_glass_credential` 时，需与其余 secret 文件一致在 `0700` 目录下设为 `0644`，以便非 root 控制面容器读取。
-2. **配置启用**：设置 `BREAK_GLASS_ENABLED=true`、`BREAK_GLASS_ACCOUNT_ID`、`BREAK_GLASS_TENANT_ID`、`BREAK_GLASS_REGION_IDS`（逗号分隔 UUID）、`BREAK_GLASS_CREDENTIAL_FILE=/run/secrets/break_glass_credential`；`BREAK_GLASS_SESSION_TTL` 默认/最大 `24h`、`BREAK_GLASS_APPROVAL_TTL` 默认 `1h`。同时保持 `AUTH_OIDC_ENABLED=true` 与 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`；任何不满足组合均启动 fail-closed。
-3. **双人审批激活**：由正常 OIDC ADMIN 会话调用（写接口需 `Idempotency-Key` 与 `X-CSRF-Token`）：
-   ```bash
-   POST /api/v1/auth/break-glass/activations
-   Body: {"reason":"IdP outage","changeTicket":"CHG-BG-001"}
-   ```
-   随后由**两名不同的 ADMIN 审批人**（请求人不可自批）分别调用 `POST /api/v1/auth/break-glass/activations/{activationId}:approve`，请求体可选 `{"note":"confirmed"}`；两名审批通过后状态转为 `ACTIVE`，生效窗口为批准时刻起 `BREAK_GLASS_SESSION_TTL`（≤24h）。待审批超过 `BREAK_GLASS_APPROVAL_TTL` 自动 `EXPIRED`；同一环境存在 `PENDING_APPROVAL`/`ACTIVE` 时再次申请返回 409。
-4. **应急登录与使用**：调用 `POST /api/v1/auth/break-glass/login`，请求体 `{"accountId":"break-glass","password":"<临时口令>","regionId":"<可选区域 UUID>"}`；仅在 `ACTIVE` 窗口且口令校验通过时返回 200 并下发 `TCGP_SESSION`（HttpOnly+Secure+SameSite=Lax）与 `TCGP_CSRF` Cookie，响应不包含口令与任何令牌。应急会话活动有效期不超过激活截止时间；登录失败返回通用 `AUTH_401`（审计记录具体原因，不泄露口令）。
-5. **强制审计与 P1 告警**：激活申请/审批/吊销/过期、登录成功与失败写 `auth.break-glass.*`；应急会话的每个请求由过滤器写 `break-glass.access`（含方法、路径、状态码与激活 ID，即便 CSRF/越域拒绝也写 `DENY`），并全部通过 `AuditAlertSink` 发出 `severity=CRITICAL`（P1）告警（`BREAK_GLASS_REQUESTED/APPROVED/ACTIVATED/REVOKED/EXPIRED/LOGIN/LOGIN_DENIED/ACCESS/ACCESS_DENIED/...`）；生产日志告警可接入外部通道（M6）。
-6. **紧急吊销与收尾**：调用 `POST /api/v1/auth/break-glass/activations/{activationId}:revoke`（ADMIN，请求体可选 `{"reason":"compromised"}`），状态变为 `REVOKED` 并立即撤销该激活窗口的全部应急会话；后续用旧 Cookie 或再次登录均返回 401。也可调用 `GET /api/v1/auth/break-glass/status` 查询当前/最近状态。事件结束后应更换外部 Secret 中的校验器并禁用 `BREAK_GLASS_ENABLED` 滚动重启。
-7. **本地演练与边界**：`BreakGlassIntegrationTest` 使用本地标准 OIDC 测试 IdP 验证双人审批、自批拒绝、24h TTL/过期、错误口令拒绝、伪造身份头防护、每次操作审计与 P1 告警、吊销即时失效及响应不含口令/令牌；`BreakGlassServiceTest` 覆盖 TTL 过期与吊销单元逻辑。当前激活/会话状态与 OIDC 会话同为进程内存储，多副本共享状态与离线双人审批流程归 M6，不在 M2 宣称现场生产就绪。
-
-### 7.4 目标环境边界
-
-- 区域断网 72 小时自治与恢复后 5 分钟对账在本地确定性演练通过（[dev-verification-records.md](dev-verification-records.md) §4.3），目标环境 72 小时现场演练、真实中心-区域网络与生产 SLA 验收归 M6。
-- 告警当前由值班人员人工创建/更新 Issue；自动建 Issue 不是当前能力。
-- 真实企业 OIDC 与外部 Vault/KMS 需要目标环境现场配置/联调/演练（M6）；完成前只能使用明确隔离的本地开发桩/fake KMS，不得宣称生产接入完成。
-
-## 8. 日常巡检与预防性维护
-
-### 8.1 巡检总表
-
-| 频率 | 检查项 | 关键命令/入口 | 阈值/期望 | 责任与输出 |
-|---|---|---|---|---|
-| 每日 | 健康检查（控制面/数据面/门户/网关） | §2.2 对应形态命令 | 均 HTTP 200；`status=UP`；`/healthz` 返回 `ok` | 值班/自动巡检报告 |
-| 每日 | 证书到期 | `GET /api/v1/inspections/latest` 的 `certificate` 项；本地可 `openssl x509 -noout -enddate -in <cert>` | 过期或剩余 ≤7 天 FAIL；≤预警窗口 WARN | 巡检报告 + 工单 |
-| 每日 | 磁盘水位 | `df -h`（宿主/持久卷）；巡检 `disk` 项 | 默认 ≥80% WARN、≥90% FAIL（按配置） | 巡检报告 + 扩容/清理 |
-| 每日 | Kafka/Outbox/死信/告警积压 | 巡检 `backlog` 项；`/api/v1/ingest/stats`、`/api/v1/detection/stats`、`/api/v1/enforcement/stats`、SQL 查询 §11.4 | 未发布 outbox/死信/待发告警持续为 0；超阈值告警 | 巡检报告 + 建单 |
-| 每日 | 对账差异与自治状态 | 巡检 `reconcile` 项；`/autonomy` 或 `autonomy/status` | `inSync=true`；OFFLINE/连续失败 ≥3 FAIL；差异 WARN | 巡检报告 + 对账处置 |
-| 每日 | 审计链校验 | `GET /api/v1/audit:verify` | `valid=true`；链域/序号连续；异常立即按 RB-OPS-10 | 审计/值班 |
-| 每日 | 备份结果 | `INSPECTION_BACKUP_DIR` 巡检项；`ls -l` 最近备份目录与 `checksums.sha256` | 最近备份年龄 ≤36h（默认）且校验可读 | 巡检报告 + 备份记录 |
-| 每周 | 告警噪声、容量趋势、慢查询、ES/存储健康、未关闭故障、权限异常 | Prometheus/Grafana、数据库慢查询/统计、`/audit`、告警列表 | 趋势不劣化、无未关闭 P1/P2 超期 | 周报 + 改进项 |
-| 每月 | 补丁与漏洞、密钥轮换、备份恢复抽样、SLO 与错误预算 | 漏洞扫描/Dependabot、§7.1、§5.3/§5.4、`/api/v1/slos` | 高危漏洞 7 天内处置；备份恢复抽样通过；SLO 预算受控 | 月报 + 漏洞 SLA 记录 |
-| 每季度 | 灾备演练、回滚演练、权限复核、容量复核、Runbook 有效性 | §12 演练脚本/变更单；§7.2 | 演练通过率 100%；权限无异常；容量余量满足 | 演练/复核记录（附录 E） |
-| 每半年 | 全链路压测、混沌演练、供应链与镜像签名审计 | `perf-baseline.sh`/`perf-m3-baseline.sh`/`chaos-m3-drill.sh`、`verify-release.sh`、SBOM/签名检查 | 达到既定门槛与边界说明；无未处理高危 | 压测/混沌/供应链证据 |
-
-巡检必须自动生成报告并留痕；异常项必须建单、定责、限期关闭；禁止用手工口头确认替代记录；生产目标环境演练与容量验收归 M6。
-
-### 8.2 证书、密钥与账号权限巡检步骤
-
-```bash
-# 1) 自动巡检报告（按数据面内部端口部署形态访问，带租户/区域上下文）
-curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: ADMIN' \
-  "$DATA_URL/api/v1/inspections/latest" | jq .
-# 立即重新生成当日报告（ADMIN/OPERATOR）
-curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: OPERATOR' \
-  "$DATA_URL/api/v1/inspections:run" | jq .
-```
-
-- 证书：检查巡检报告 `certificate` 状态与到期时间；接近到期按 §7.1 续期/替换并记录指纹与验证结果；本地/受控环境可用 `openssl x509 -noout -subject -enddate -fingerprint -sha256 -in <cert>`（只读取公钥证书，不输出私钥）。
-- 密钥与账号：核对 §7.1 表中到期项、API Key 180 天有效期、DEK/ HMAC 盐轮换记录与 break-glass 状态；检查 `/audit` 中异常登录/失败/越权 DENY；每季度完成权限复核并留痕。
-- 积压/对账：按 §11.4 与 §4.3 检查；备份目录权限 `0700`、备份产物 `secrets_included=false`、不得与 Secret 混放。
-
-### 8.3 巡检报告与异常闭环
-
-- 巡检报告持久化：`INSPECTION_REPORT_DIR/inspection-<YYYY-MM-DD>.json` 与 `latest.json`（原子替换、权限 `0640`），写审计 `inspection.report.generated`；报告/审计失败仅记录错误日志不阻断服务，审计失败时不落盘报告。
-- 异常闭环：报告出现 `FAIL`/`WARN` 时创建或更新 Issue（`p:0`/`p:1`），在巡检记录中写明项、阈值、证据路径、责任人与关闭期限；下一周期复核直至关闭。
-- 巡检记录模板见附录 B.2；巡检制度与职责见 §9.5；目标环境备份/演练巡检归 M6。
-
-## 9. 运维管理流程
-
-### 9.1 角色职责与交接
-
-| 角色 | 主要职责 | 关键约束 |
-|---|---|---|
-| 运维/值班负责人 | 值守、告警响应、巡检、变更窗口与升级沟通 | 执行 §6.1；P1 5 分钟内响应并同步值班主管；不得静默 P0/P1 |
-| 发布负责人 | 版本发布、审批、制品校验与回滚决策 | 走受控发布入口；`prod` 环境必须人工审批；保留 run/审批证据 |
-| 安全与审计 | 权限复核、break-glass 复核、审计链检查、漏洞 SLA | 禁止共享账号；Break-glass 事后 24 小时内复核 |
-| 开发交付负责人 | 提供变更说明、迁移兼容性、回滚方案与 Runbook 更新 | 涉及运维/部署的变更必须同步本手册并评审 |
-| 单人项目兼任 | 一人可兼任多角色，但必须按清单留痕、执行自审+AI 复核 | 高危操作以自动化门禁、变更单、break-glass 记录与事后审计替代双人复核 |
-
-交接要求：每次值班/版本交接必须交接未关闭 P1/P2 告警、变更窗口、冻结状态（`GET /api/v1/release-freeze`）、备份与演练遗留项、证书/密钥到期项；交接记录不得包含密钥、令牌或 L3 明文（模板见附录 B.5）。
-
-### 9.2 变更、发布与 Go/No-Go 管理
-
-- 变更分级：标准变更（预授权模板）、一般变更（主管审批）、紧急变更（事后补审）；变更单至少记录变更内容、影响租户/区域与环境、风险与回滚方案、验证与通知对象、审批人与窗口（模板见附录 B.6）。
-- 发布必须通过受控入口（release-please 自动 tag、tag push 或 `workflow_dispatch -f tag=vX.Y.Z`）并经过 `prod` Environment 审批与 `vulnerability-sla` 作业；禁止跳过门禁、使用 `latest` 或明文密钥。
-- 发布前执行 `make verify-strict`、`make contract-check`（改动契约时）、`helm lint deploy/helm/*`（改动 deploy 时）、`make release-check TAG=vX.Y.Z`（发布前/后核对 4 镜像 digest、4 份 SBOM、前端包、Chart 与 `release-digests.txt`）。
-- 发布变更冻结期间（SLO 错误预算耗尽或手动冻结，`GET /api/v1/release-freeze`）禁止非紧急发布；紧急发布须 ADMIN + 变更单并写 `release.freeze.override` 审计；回滚接口保持可用。
-- 上线 Go/No-Go 必须完成附录 B.1 全部检查项；监控/告警/Runbook/值班表未就绪时判定 No-Go；目标环境 Go/No-Go 按 M6 执行。
-
-### 9.3 备份、恢复与灾备演练制度
-
-- 遵循 STD-OPS-001 §11：PostgreSQL 持续归档与每日全量、Kafka 可回放、对象存储版本化/生命周期、备份加密与异地保存；恢复演练至少每季度一次。
-- 备份与恢复操作按 §5.2–§5.4 执行；演练步骤与证据见 [disaster-recovery.md](disaster-recovery.md)、[recovery-drill.md](recovery-drill.md)；演练必须记录实际 RPO/RTO、失败点与改进项，未达标不得关闭。
-- 目标环境主备切换/72 小时断网等生产演练归 M6-06；开发态/本地演练不得作为生产 SLA 证明。
-
-### 9.4 证书、密钥与账号权限轮换集中清单
-
-- 统一清单与步骤见 §7.1；轮换/复核必须留痕，密钥/证书不得写入仓库、日志、工单或截图；轮换前后核对服务健康、审计与回滚窗口。
-- 账号权限每季度复核、离职/转岗当日回收；break-glass 事后 24 小时内复核并更换校验器。
-
-### 9.5 日常巡检制度
-
-- 按 §8.1 的日/周/月/季/半年巡检表执行；巡检必须自动生成报告并留痕，异常项建单、定责、限期关闭。
-- 巡检报告入口与异常闭环见 §2.4、§8.3；本地/开发演练与目标环境生产巡检区分，不互相替代。
-
-### 9.6 事件与问题管理
-
-- 告警分级响应：P1 5 分钟内响应并升级值班主管；P2 15 分钟；P3 1 小时；P4 次日；P1 立即启动应急流程，每 30 分钟同步进展。
-- 先止损后定位：优先摘流、回滚、降级、关闭自动处置或急停，避免扩大影响；所有操作按 Runbook 逐项留痕。
-- 24 小时内完成初步复盘；5 个工作日内完成无责复盘（时间线、根因、影响、处置、改进项与责任人）；改进项进入 backlog 并在下次演练/发布验证闭环。
-- 证据保留：告警 ID、traceId、日志片段、变更单/审批记录、命令输出与关键截图；截图与日志必须脱敏，禁止写入 L3 明文/密钥。
-
-### 9.7 Runbook 索引与模板说明
-
-- 每条告警必须关联 Runbook；无 Runbook 的告警不得上线（STD-OPS-001 §10）。索引见附录 A，详细步骤见 §10，模板字段对齐 STD-OPS-001 附录 A：`Runbook ID/关联告警/影响/判断/止损/恢复/升级/证据/演练`。
-- 新告警上线前必须同步补充附录 A 对应行与 §10 详细步骤及演练记录；最近演练日期与结果不得为空，目标环境未演练须明确标注“归 M6”。
-
-### 9.8 培训、演练与度量
-
-- STD-DOC-001 §11 要求面向用户与运维的文档配套培训或演练；本手册与 [docs/user-manual.md](user-manual.md) 的评审、培训与演练记录统一登记在附录 E。
-- 运维手册可执行演练通过率目标 100%（STD-DOC-001 §12）；未通过项必须记录原因与整改闭环。
-- 文档版本变更必须同步修订记录、README 文档入口与门户帮助链接；历史章节编号保持兼容（附录 F）。
-
-### 9.9 前端质量与发布门禁（2026-12-27 审查整改）
-
-
-- 技术栈：React 19 + TypeScript 5 + Ant Design 6 + Vite 8（ADR-0017）；依赖精确版本并由 `pnpm-lock.yaml` 锁定。
-- 本地/CI 必跑：`cd frontend && pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm size:check && pnpm audit --prod --audit-level high`。`pnpm size:check` 校验首屏预加载 JS+CSS gzip ≤300KB、单路由 chunk ≤150KB 且相对基线回退不超过 10%。
-- 单测与 E2E 不得出现 `[antd:` 废弃 API 告警与 console error；`pnpm test:e2e:states -- --workers=2` 覆盖全部业务页面五态、WCAG 2.2 AA axe、200% 缩放代理（640×360）无横向滚动、键盘跳转/焦点可见/reduced-motion、权限/安全/运营场景及错误边界故障注入。
-- 视觉回归：`pnpm test:e2e:visual`（基线位于 `tests/web/visual/visual.spec.ts-snapshots/`）；跨浏览器矩阵：`pnpm test:e2e:matrix`（Chromium/Firefox/WebKit）。夜间工作流 `.github/workflows/frontend-nightly.yml` 自动执行视觉回归、浏览器矩阵、依赖审计与包体预算；发布流水线 `publish-frontend` 在打包前强制重跑 lint/typecheck/test/audit/build/size:check。
-- 前端 Nginx 模板统一设置 `Strict-Transport-Security`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Opener-Policy`、`Cross-Origin-Resource-Policy`、`Reporting-Endpoints` 与带 `report-to`/`report-uri` 的 CSP（`/csp-report` 接收 POST 返回 204）；生产构建不发布 source map（`vite.config.ts` 显式 `sourcemap: false`）。
-- 轻量 RUM 与链路追踪：BFF 出站请求注入 `X-Trace-Id` 与 W3C `traceparent`；RUM 仅采集脱敏后的页面路径模板、API 路径模板、状态码、耗时、错误名称/脱敏摘要、租户/区域 ID 与 traceId，不采集 L3 明文/请求体/堆栈；通过 `VITE_RUM_ENDPOINT` 配置上报地址（`navigator.sendBeacon`），未配置时仅保留内存缓冲。
-
-## 10. 告警 Runbook 详细操作（RB-OPS-01～RB-OPS-12）
 
 > 使用说明：每条 Runbook 按 STD-OPS-001 附录 A 字段组织。命令中的 `$CONTROL_URL`/`$DATA_URL`/`$TENANT`/`$REGION` 按 §1.5 定义；生产通过 HTTPS 网关与已认证会话/受控运维通道执行，本地测试使用可信头模式。执行前先记录告警 ID、时间、当前版本/变更单与影响范围；执行后保存脱敏证据并更新 Issue。
 
@@ -1292,9 +1956,9 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   ```
   同时核对最近发布/变更、数据库连接（PostgreSQL 状态/连接池错误）、CPU/内存/磁盘与证书有效期；Prometheus `up{job="control-plane"}==0` 持续 2 分钟或健康端点非 UP 即确认。
 - **止损**：
-  1. 暂停非紧急发布/变更，确认是否与最近发布相关；是则按 §4 回滚到上一不可变 digest/Helm revision。
-  2. 数据库异常时保护现场并检查连接/容量，按 §11.3 处置；不得在未备份时重建数据。
-  3. 若门户仍可部分访问且存在误处置风险，按 §4.4 启用只读/急停；必要时摘流。
+  1. 暂停非紧急发布/变更，确认是否与最近发布相关；是则按 §7.4 回滚到上一不可变 digest/Helm revision。
+  2. 数据库异常时保护现场并检查连接/容量，按 §8.3.3 处置；不得在未备份时重建数据。
+  3. 若门户仍可部分访问且存在误处置风险，按 §7.5 启用只读/急停；必要时摘流。
 - **恢复**：修复依赖/配置/实例后重启或滚动恢复控制面；确认健康端点 `UP`、数据库连接恢复、登录/BFF 与关键接口正常；等待同步/对账收敛。
 - **验证**：
   ```bash
@@ -1303,9 +1967,9 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   curl -fsS "$WEB_URL/healthz"
   ```
   核对门户登录、`/overview`、`/audit` 与最近发布 smoke；确认异常期间审计/告警恢复。
-- **升级**：P1 立即通知值班主管；15 分钟未止血升级二级，30 分钟未恢复上报三级（§6.1）。
+- **升级**：P1 立即通知值班主管；15 分钟未止血升级二级，30 分钟未恢复上报三级（§8.1.3）。
 - **证据**：容器/Pod 状态、健康响应、日志摘要、traceId、最近发布 run/变更单、回滚前后 digest。
-- **相关章节与演练**：§2、§3、§4、§5.1、§11.2；演练记录见附录 E（本地健康检查与生产 M6）。
+- **相关章节与演练**：§6、§3、§7.4、§8.1.1、§8.3.2；演练记录见附录 G（本地健康检查与生产 M6）。
 
 ### RB-OPS-02 数据面不可用（DataPlaneDown）
 
@@ -1321,10 +1985,10 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   ```
   核对最近配置/密钥变更、PostgreSQL/Kafka 可达性、Vault/KMS 可用性（fail-closed 时检查 `L3_VAULT_ADDR`/token 文件）、磁盘/内存与 Syslog 队列压力；`up{job="data-plane"}==0` 持续 2 分钟即确认。
 - **止损**：
-  1. 若存在异常自动处置或批量风险，按 §4.4 急停/只读/摘流；
+  1. 若存在异常自动处置或批量风险，按 §7.5 急停/只读/摘流；
   2. 保留现场日志与指标，禁止重置消费位点或直接改库；
-  3. 检查依赖并恢复 Vault/Kafka/数据库/配置后重启数据面；必要时回退最近变更版本（规则/策略/配置按 §4.1/§4.5）。
-- **恢复**：确认数据面健康、采集/检测/处置计数恢复，Outbox 积压逐步消化，区域对账状态同步（§4.3）。
+  3. 检查依赖并恢复 Vault/Kafka/数据库/配置后重启数据面；必要时回退最近变更版本（规则/策略/配置按 §7.4.2/§7.4.5）。
+- **恢复**：确认数据面健康、采集/检测/处置计数恢复，Outbox 积压逐步消化，区域对账状态同步（§7.4.4）。
 - **验证**：
   ```bash
   curl -fsS "$DATA_URL/api/v1/health" | jq .
@@ -1335,7 +1999,7 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   抽样核对新事件→检测结果→处置/审计链；若为区域离线导致的中心视角不可用，按 RB-OPS-06 处理。
 - **升级**：P1 立即升级；30 分钟未恢复升级二级/三级；若涉及批量误阻断立即上报三级。
 - **证据**：数据面日志摘要、指标、队列/Outbox、traceId、配置/密钥变更记录。
-- **相关章节与演练**：§2、§4、§5.1、§11.2、§12；本地只读健康核对见附录 E，生产归 M6。
+- **相关章节与演练**：§6、§7.4、§8.1.1、§8.3.2、§9.7.1；本地只读健康核对见附录 G，生产归 M6。
 
 ### RB-OPS-03 API 可用性下降（ApiAvailabilityDegraded/Critical）
 
@@ -1347,12 +2011,12 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   # 查看 Prometheus up{job=...}、http_server_requests_seconds 错误率与 P95、网关/代理 5xx/499/504
   ```
   检查 5 分钟可用性（<99.9% warning / <99.5% critical）、错误码分布（401/403 鉴权、429 限流、5xx/504 超时）、最近发布、数据库连接池、线程池与 CPU/内存。
-- **止损**：若与最近发布相关按 §4 回滚；先摘除异常区域/实例或限流保护下游；数据库/连接池异常按 §11.3；若需暂停写入按 §4.4 只读。
+- **止损**：若与最近发布相关按 §7.4 回滚；先摘除异常区域/实例或限流保护下游；数据库/连接池异常按 §8.3.3；若需暂停写入按 §7.5 只读。
 - **恢复**：修复实例/配置/依赖后确认错误率与延迟回落；检查 SLO 刷新与业务主链。
 - **验证**：健康端点 200、核心页面（`/overview`、`/alerts`、`/audit`）可用、错误率恢复、SLO 评估刷新（RB-OPS-07）、审计链校验通过。
 - **升级**：持续 15 分钟未止血按 P1 升级值班主管/二级。
 - **证据**：错误率/延迟监控截图或导出、5xx 日志摘要、traceId、最近发布记录。
-- **相关章节与演练**：§2.3、§4、§5.1、§11.5；演练归 M6 外部监控接入。
+- **相关章节与演练**：§6.2、§7.4、§8.1.1、§8.3.5；演练归 M6 外部监控接入。
 
 ### RB-OPS-04 检测时延超标（DetectionLatencyP95Warning/Critical）
 
@@ -1364,12 +2028,12 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   curl -fsS "$DATA_URL/api/v1/detection/stats" | jq .
   ```
   核对检测 P95（>5s warning / >10s critical）、规则复杂度/最近规则发布、CPU/内存/GC、PostgreSQL/Outbox 写入与 Kafka 投递延迟、突发流量。
-- **止损**：回滚最近规则变更（§4.1/§4.5）；暂停高成本/新增规则或按 §4.4 摘流/只读保护；扩容数据面/数据库资源（按部署形态与变更流程）。
+- **止损**：回滚最近规则变更（§7.4.2/§7.4.5）；暂停高成本/新增规则或按 §7.5 摘流/只读保护；扩容数据面/数据库资源（按部署形态与变更流程）。
 - **恢复**：延迟回落到预算内；Outbox 积压消化；确认检测结果无丢失、处置未因延迟误触发。
 - **验证**：指标 P95 恢复、抽样事件时间→结果时延正常、告警恢复、SLO 评估更新。
 - **升级**：持续 30 分钟或伴随处置失败/积压上升升级二级。
 - **证据**：延迟指标与吞吐、规则版本/回滚审计、数据面日志/资源曲线。
-- **相关章节与演练**：§2.3、§4.1、§5.1、§11.4；生产目标环境性能验收归 M6。
+- **相关章节与演练**：§6.2、§7.4.2、§8.1.1、§8.3.4；生产目标环境性能验收归 M6。
 
 ### RB-OPS-05 处置成功率下降（EnforcementSuccessRateWarning/Critical）
 
@@ -1383,14 +2047,14 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   ```
   核对近 5 分钟成功率（<99% warning / <95% critical）、回读不一致/设备不可达/适配器错误、命令 `command_id` 是否重复、审批/生效窗口是否有效、最近策略/规则变更与批量动作。
 - **止损**：
-  1. 若存在批量误阻断风险，立即按 §4.4 急停/只读，停止自动处置；
-  2. 触发补偿回滚/按 §4.7 应急名单撤销（如适用）；禁止重复下发同一 `command_id`；
+  1. 若存在批量误阻断风险，立即按 §7.5 急停/只读，停止自动处置；
+  2. 触发补偿回滚/按 §7.4.7 应急名单撤销（如适用）；禁止重复下发同一 `command_id`；
   3. 保留失败命令、回读结果与设备/适配器日志。
 - **恢复**：修复设备连通性/适配器/策略后按审批重新执行或补偿；确认回读一致与终态审计。
 - **验证**：成功率恢复 ≥目标、无悬挂命令、告警恢复；抽查动作状态与回读结果、审计链有效。
 - **升级**：批量误阻断/核心区域受影响立即升级三级；持续 15 分钟未恢复按 P1 升级。
 - **证据**：动作列表与命令 ID、回读结果、设备日志、策略/规则版本、审计记录。
-- **相关章节与演练**：§4.4、§4.7、§5.1、§10 RB-OPS-12；M6 目标环境联调。
+- **相关章节与演练**：§7.5、§7.4.7、§8.1.1、§8.2 RB-OPS-12；M6 目标环境联调。
 
 ### RB-OPS-06 区域断网/对账滞后（RegionSyncLag/Offline/Reconcile）
 
@@ -1403,12 +2067,12 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
 - **止损**：
   1. 区域继续本地闭环，不手工修改本地策略/数据；中心侧记录离线区域与影响范围；
   2. 检查链路/网络策略/证书/Ingress，不要重启或清空区域数据；
-  3. 如差异涉及冲突，保留差异 CSV/审计证据，按 §4.3 处理。
+  3. 如差异涉及冲突，保留差异 CSV/审计证据，按 §7.4.4 处理。
 - **恢复**：链路恢复后等待/触发对账（`POST /api/v1/regions/{regionId}/autonomy/reconcile` 或数据面 `POST /api/v1/autonomy/reconcile`，需权限）；自动追平缺失/落后差异；冲突项人工确认；缓冲事件幂等补传。
 - **验证**：区域状态回归非 OFFLINE、`inSync=true`/差异清零、连续失败计数归零；规则/策略/配置 ACK 与审计链有效；补传事件无重复/丢失。
 - **升级**：30 分钟未收敛升级二级；P1 或数据主权/跨域审计受影响立即升级三级。
 - **证据**：自治状态与差异导出、同步版本/ACK、网络/日志、审计链校验结果。
-- **相关章节与演练**：§4.3、§5.1、§12；本地 72h 确定性演练见 dev 记录，生产 72h 现场演练归 M6。
+- **相关章节与演练**：§7.4.4、§8.1.1、§9.7.1；本地 72h 确定性演练见 dev 记录，生产 72h 现场演练归 M6。
 
 ### RB-OPS-07 SLO 燃烧与发布冻结（Slo*FastBurn/SlowBurn/BudgetExhausted）
 
@@ -1420,12 +2084,12 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   curl -fsS "$CONTROL_URL/api/v1/release-freeze" -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWER' | jq .
   ```
   核对燃烧率（1h/5m >14.4、6h/30m >6、3d/6h >1）或 30d 达标比例低于目标；定位影响指标（检测时延、处置成功率、API 可用性、区域同步）。
-- **止损**：暂停非紧急发布/变更；优先恢复可靠性（回滚最近变更/扩缩容/修复依赖/按 §4.4 急停或摘流）；检查是否由错误发布或过载导致。
+- **止损**：暂停非紧急发布/变更；优先恢复可靠性（回滚最近变更/扩缩容/修复依赖/按 §7.5 急停或摘流）；检查是否由错误发布或过载导致。
 - **恢复**：修复根因并观察指标恢复；`POST /api/v1/slos:evaluate`（ADMIN）刷新评估；预算恢复按 10% 滞回自动解除冻结或由 ADMIN 按受控流程手动解除（`POST /api/v1/release-freeze`，填写原因与变更单，写审计）。
 - **验证**：SLO 看板/评估恢复、燃烧率下降、冻结状态符合预期、告警恢复；相关修复变更已留痕。
 - **升级**：预算耗尽/发布冻结影响重大发布时通知发布负责人；持续燃烧升级值班主管/二级。
 - **证据**：SLO 看板/评估输出、错误预算、发布冻结记录与审批、回滚/修复记录。
-- **相关章节与演练**：§5.1、§4、§3；目标环境 APM/SLO 校准归 M6-04。
+- **相关章节与演练**：§8.1.1、§7.4、§3；目标环境 APM/SLO 校准归 M6-04。
 
 ### RB-OPS-08 Kafka/Outbox 积压与死信（Backlog/DLQ）
 
@@ -1440,12 +2104,12 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   # SELECT id, attempts, last_error FROM outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20;
   ```
   检查消费位点/分区倾斜、消费者健康、Kafka broker/网络、磁盘、死信计数、最近批量事件或上游重放。
-- **止损**：扩容消费者或限流上游（按变更流程）；修复 Kafka/数据库/下游；保留死信与位点证据，**禁止直接重置位点**；必要时按 §4.4 摘流减少新增事件。
+- **止损**：扩容消费者或限流上游（按变更流程）；修复 Kafka/数据库/下游；保留死信与位点证据，**禁止直接重置位点**；必要时按 §7.5 摘流减少新增事件。
 - **恢复**：Kafka/下游恢复后 Outbox 积压逐步消化；死信经受控接口/流程重放（`/api/v1/ingest/dead-letters` 内部受控端点，保留 `event_id` 幂等，重放写审计），确认无重复处置/审计。
 - **验证**：未发布 outbox 归零、死信归零/已分类、消费位点推进、检测/处置计数恢复、审计链有效。
 - **升级**：积压持续增长或影响处置/合规时升级二级；15 分钟未止血按 P1。
 - **证据**：位点与积压指标、死信 ID/重放审计、Kafka/数据库日志、traceId。
-- **相关章节与演练**：§2.3、§5.1、§11.4；本地故障注入/混沌演练见 dev 记录，生产归 M6。
+- **相关章节与演练**：§6.2、§8.1.1、§8.3.4；本地故障注入/混沌演练见 dev 记录，生产归 M6。
 
 ### RB-OPS-09 证书到期、备份失败与磁盘/容量
 
@@ -1462,14 +2126,14 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   ```
   核对证书剩余有效期（≤7 天 FAIL、≤预警窗口 WARN）、磁盘水位/容量趋势、备份目录可访问性/最近产物年龄（默认 >36h FAIL）、校验和。
 - **止损**：
-  - 证书：按 §7.1 续期/替换并重载，验证证书链与服务；禁止关闭 TLS 校验。
+  - 证书：按 §6.5.1 续期/替换并重载，验证证书链与服务；禁止关闭 TLS 校验。
   - 磁盘：清理可安全清理的日志/临时产物或扩容；保留现场与审计数据，禁止删除审计/未归档数据。
-  - 备份：排查备份任务/存储权限/空间；按 §5.2–§5.4 重跑备份并校验；不要用未知备份覆盖。
-- **恢复**：巡检项恢复正常；证书有效、容量余量恢复、备份可读/校验通过；必要时按 §5.3/§5.4 恢复演练验证。
+  - 备份：排查备份任务/存储权限/空间；按 §6.6.1–§6.6.3 重跑备份并校验；不要用未知备份覆盖。
+- **恢复**：巡检项恢复正常；证书有效、容量余量恢复、备份可读/校验通过；必要时按 §6.6.2/§6.6.3 恢复演练验证。
 - **验证**：`inspection/latest` 对应项 PASS/WARN 解除；健康/TLS 与主链 smoke；备份 `sha256sum -c`/`manifest.txt`（`secrets_included=false`）确认。
 - **升级**：证书过期/备份不可恢复/磁盘 ≥90% P1 立即升级；持续容量不足升级二级。
 - **证据**：巡检报告、`df`/容量曲线、证书指纹与到期时间、备份日志/校验和、恢复耗时。
-- **相关章节与演练**：§5.2–§5.4、§7.1、§8；目标环境证书/备份验收归 M6。
+- **相关章节与演练**：§6.6.1–§6.6.3、§6.5.1、§6.7；目标环境证书/备份验收归 M6。
 
 ### RB-OPS-10 审计链/根哈希/WORM 异常
 
@@ -1484,13 +2148,13 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   核对链域/序号连续性、`valid=false`/问题列表、锚点连续性、归档对象校验和、删除证明；检查数据面/WORM/对象存储权限与磁盘。
 - **止损**：
   1. 冻结相关审计写入/变更并保留现场，**禁止绕过校验、手工改审计行或删除证据**；
-  2. 若涉及安全/数据主权立即上报三级与安全审计，隔离可疑访问（必要时按 §4.4 只读/急停）；
+  2. 若涉及安全/数据主权立即上报三级与安全审计，隔离可疑访问（必要时按 §7.5 只读/急停）；
   3. 保留校验输出、链域/序号、对象键/校验和、时间线与 traceId。
 - **恢复**：按安全/审计与开发负责人评估后执行修复/重建（依据 [system-design.md](design/system-design.md) 审计链设计、[compliance-baseline.md](compliance-baseline.md) 与事件流程）；WORM/对象存储恢复后重试归档/锚定；完成后重新校验链连续与锚点一致。
 - **验证**：`audit:verify` 与 `audit:archives:verify` 返回有效；新审计记录正常落链；删除证明/保留策略合规；事件记录与改进项归档。
 - **升级**：立即升级值班主管、安全与三级（P1）；必要时启动合规/安全事件流程。
 - **证据**：链校验/归档校验输出、链域与序号、封存证据、恢复操作审计、事件报告。
-- **相关章节与演练**：§4.2、§5.1、§11.8；审计归档开发态见 dev 记录 §4.7；目标环境 WORM 验收归 M6。
+- **相关章节与演练**：§7.4.3、§8.1.1、§8.3.8；审计归档开发态见 dev 记录 §7.4.7；目标环境 WORM 验收归 M6。
 
 ### RB-OPS-11 通知失败与规则/策略/配置同步失败
 
@@ -1501,12 +2165,12 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   - 规则/策略/配置：查看 `/rules`（规则发布/期望状态/差异）、`/policies`（策略区域对账）、`/configs`（配置版本/区域状态）；接口 `GET /api/v1/rules:diff`、`GET /api/v1/rules:desired-state`、`GET /api/v1/rules:releases`；检查校验错误、生效窗口与区域 ACK。
 - **止损**：
   - 通知：检查通道可达性/密钥/签名与时间窗，保留旧配置；必要时切换备用通道（仅受控渠道），不要为绕过故障关闭通知或审计。
-  - 规则/策略/配置：回退最近变更版本（§4.1/§4.5），修复 DSL/校验/绑定/凭据内容问题后重新校验发布；保留旧版本与差异证据。
+  - 规则/策略/配置：回退最近变更版本（§7.4.2/§7.4.5），修复 DSL/校验/绑定/凭据内容问题后重新校验发布；保留旧版本与差异证据。
 - **恢复**：修复外部通道/配置/版本后重新同步并确认区域 ACK/校验通过；对延迟/失败通知按受控方式补发摘要（不含 L3 明文）；确认告警状态与审计。
 - **验证**：`/alerts` 无新失败告警、投递/同步成功；`rules:diff` 一致、策略/配置区域对账一致；审计写入正确；通知测试/演练通过。
 - **升级**：P2 30 分钟未恢复升级二级；若涉及阻断类规则未生效/批量配置错误升级 P1。
 - **证据**：告警事件/投递日志、同步版本/ACK、回滚审计、外部通道配置（不含密钥）。
-- **相关章节与演练**：§4.1、§4.5、§5.1；本地通知降级演练 `scripts/release/observability-drill.sh`；生产外部通道归 M6。
+- **相关章节与演练**：§7.4.2、§7.4.5、§8.1.1；本地通知降级演练 `scripts/release/observability-drill.sh`；生产外部通道归 M6。
 
 ### RB-OPS-12 急停/只读/模型漂移/安全事件/break-glass
 
@@ -1520,22 +2184,24 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
   ```
   核对急停/只读/摘流是否被预期激活、审批/复核/原因、模型路由/漂移阈值与回滚状态、break-glass 激活人/审批人/TTL/访问记录；检查异常时间线与影响范围。
 - **止损**：
-  1. 自动处置失控：按 §4.4 确认/启用急停或只读/摘流，保留检测结果与审计；
-  2. 模型漂移/异常：按 §4.6 回滚模型版本（或确认自动回滚），模型异常默认只告警不自动阻断；
-  3. 安全事件/break-glass：按 §7.3.3 立即吊销异常激活、撤销会话、隔离相关账号/密钥；保留全部操作审计并触发安全事件流程；必要时按 §4.7 撤销误拉黑名单。
-- **恢复**：确认根因消除、误阻断范围恢复、模型/规则/策略版本稳定、应急状态解除并留审批/原因；break-glass 事件结束更换校验器并禁用开关；按 §6.2 完成复盘。
+  1. 自动处置失控：按 §7.5 确认/启用急停或只读/摘流，保留检测结果与审计；
+  2. 模型漂移/异常：按 §7.4.6 回滚模型版本（或确认自动回滚），模型异常默认只告警不自动阻断；
+  3. 安全事件/break-glass：按 §5.1.1 立即吊销异常激活、撤销会话、隔离相关账号/密钥；保留全部操作审计并触发安全事件流程；必要时按 §7.4.7 撤销误拉黑名单。
+- **恢复**：确认根因消除、误阻断范围恢复、模型/规则/策略版本稳定、应急状态解除并留审批/原因；break-glass 事件结束更换校验器并禁用开关；按 §8.1.4 完成复盘。
 - **验证**：`/runtime` 状态恢复、处置/检测/策略正常；模型路由/版本正确；审计链完整且 `break-glass.access`/应急审计可查；无遗留悬挂动作/告警。
 - **升级**：立即升级值班主管、安全与三级；涉及数据泄露/批量误阻断/审计不可用按最高优先级处理。
 - **证据**：审批/复核记录、应急操作审计、模型/规则版本、告警与告警事件、24h 内复核记录。
-- **相关章节与演练**：§4.4、§4.6、§7.3.3、§5.1；break-glass/应急本地演练见 dev 记录；生产现场流程归 M6。
+- **相关章节与演练**：§7.5、§7.4.6、§5.1.1、§8.1.1；break-glass/应急本地演练见 dev 记录；生产现场流程归 M6。
 
-## 11. 常见故障处置
 
-### 11.1 快速诊断矩阵
+### 8.3 常见故障处置
+
+
+#### 8.3.1 快速诊断矩阵
 
 | 现象 | 首查 | 处置 | 关联 Runbook |
 |---|---|---|---|
-| 中心不可达/门户无法登录 | 控制面健康、数据库、OIDC/IdP、网关 | 按 §11.2/§11.5；IdP 故障走 break-glass；必要时只读/急停 | RB-OPS-01、RB-OPS-12 |
+| 中心不可达/门户无法登录 | 控制面健康、数据库、OIDC/IdP、网关 | 按 §8.3.2/§8.3.5；IdP 故障走 break-glass；必要时只读/急停 | RB-OPS-01、RB-OPS-12 |
 | 区域离线/数据不更新 | 数据面健康、网络、自治状态、对账差异 | 区域本地闭环，恢复链路后对账/冲突确认 | RB-OPS-06 |
 | Kafka/Outbox 积压 | 消费位点、分区倾斜、下游时延、死信 | 扩容消费者/限流上游/修复下游；禁止直接重置位点 | RB-OPS-08 |
 | 处置不生效/批量失败 | 回读结果、设备可达性、适配器日志、策略/审批 | 急停/补偿回滚/批量撤销，禁止重复下发同一 `command_id` | RB-OPS-05、RB-OPS-12 |
@@ -1545,21 +2211,21 @@ curl -fsS -X POST -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Role
 | 发布冻结 | `release-freeze`、SLO 评估 | 暂停非紧急发布，修复可靠性，按滞回/管理员解除 | RB-OPS-07 |
 | 通知/同步校验失败 | 告警时间线、投递/同步日志、规则/策略/配置差异 | 修复通道/回滚版本/重新校验发布 | RB-OPS-11 |
 
-### 11.2 控制面/数据面启动失败
+#### 8.3.2 控制面/数据面启动失败
 
 1. 查看容器/Pod 状态与启动日志，确认是配置校验失败、依赖不可达（PostgreSQL/Kafka/Vault/OIDC/证书文件）还是迁移失败；不要反复重启掩盖错误。
 2. 检查必填 Secret/文件挂载存在且权限可读（Compose Secret 文件 `0644`、目录 `0700`；K8s Secret 只读挂载）；检查生产 profile 未误开 demo/测试头/fake KMS。
 3. 数据库迁移：确认迁移 Job 成功、迁移数符合预期；`bash scripts/release/test-migrations.sh` 可在本地验证，不要手工改 schema history 或重复执行破坏性 SQL。
 4. 配置变更回滚：恢复上一版本 env/values/Secret 后重启；记录原因与变更单；确认健康端点 `UP` 后继续验证主链。
 
-### 11.3 数据库连接与迁移失败
+#### 8.3.3 数据库连接与迁移失败
 
 - 症状：健康检查 UP 但业务 5xx、日志 `connection refused`/`too many connections`/迁移锁等待/认证失败。
 - 排查：容器/Pod 状态（`docker compose ps`/`kubectl get pods`）、数据库日志与连接数、磁盘空间、连接池配置、DSN/用户名口令 Secret 是否变化；禁止把明文连接串写入日志或工单。
-- 处置：恢复数据库/网络/资源；释放异常连接（按受控数据库操作）；确认迁移成功与幂等；需要恢复时按 §5.2–§5.4 使用备份，先校验再恢复，禁止直接覆盖生产实例。
+- 处置：恢复数据库/网络/资源；释放异常连接（按受控数据库操作）；确认迁移成功与幂等；需要恢复时按 §6.6.1–§6.6.3 使用备份，先校验再恢复，禁止直接覆盖生产实例。
 - 验证：健康端点、关键 API/BFF、迁移历史与 RLS/审计链校验；记录耗时与证据。
 
-### 11.4 Kafka/Outbox/死信排查
+#### 8.3.4 Kafka/Outbox/死信排查
 
 ```bash
 curl -fsS "$DATA_URL/api/v1/metrics" | jq '.throughput, .detection_latency'
@@ -1573,68 +2239,167 @@ curl -fsS "$DATA_URL/api/v1/ingest/stats" | jq .
 - 死信：先导出/保留死信证据（不回显原始敏感报文），确认原因与影响范围后按控制面 BFF（`GET /api/v1/ingest/dead-letters`、`GET /api/v1/ingest/dead-letters/{eventId}`、`POST /api/v1/ingest/dead-letters/{eventId}:replay`，重放需 `task:write` 与 `Idempotency-Key` 并写控制面审计 `ingest.dead_letter.replay` 与区域审计）或运维流程重放；重放保留 `event_id` 幂等。门户 `/datasources` 的死信队列面板支持按 sourceId/replayState 筛选分页查看并二次确认重放（只读角色禁用重放）；`/rules` 的规则样本抽取卡片调用 `POST /api/v1/rule-samples:extract` 并展示脱敏样本（观察员只读禁用）。
 - 修复 PostgreSQL/Kafka 后无需重放已发布数据；确认积压消化、处置幂等与审计链有效。
 
-### 11.5 门户、认证与 OIDC 异常
+#### 8.3.5 门户、认证与 OIDC 异常
 
-- 门户 502/504：检查网关/Ingress、frontend 容器/Pod、控制面上游健康与代理超时；检查 `frontend` 依赖控制面 healthy 的顺序配置（§3.8）。
-- 401/会话过期：检查浏览器时间/IdP 会话、Cookie Secure/SameSite、可信域；OIDC 未启用或 IdP 故障时按登录页提示，不降级测试身份；若 IdP 长时间不可用，按 §7.3.3 走 break-glass 并通知安全。
+- 门户 502/504：检查网关/Ingress、frontend 容器/Pod、控制面上游健康与代理超时；检查 `frontend` 依赖控制面 healthy 的顺序配置（§4.1）。
+- 401/会话过期：检查浏览器时间/IdP 会话、Cookie Secure/SameSite、可信域；OIDC 未启用或 IdP 故障时按登录页提示，不降级测试身份；若 IdP 长时间不可用，按 §5.1.1 走 break-glass 并通知安全。
 - 403/越域：确认当前角色、租户/区域范围与 IdP 组映射；跨区域 DENY 会写审计，不要尝试绕过；必要时由 IdP 管理员调整组后重新登录。
-- 页面功能 404：检查数据面功能开关（名单/自治/数据源/审计归档等，§3.8）与部署版本；非浏览器/自动化测试覆盖层配置不得用于生产。
-- 断线/实时状态降级：SSE 断线会自动重连并降级轮询；检查网关/代理缓冲与超时；持续异常转运维按 RB-OPS-01/§2。
+- 页面功能 404：检查数据面功能开关（名单/自治/数据源/审计归档等，§4.1）与部署版本；非浏览器/自动化测试覆盖层配置不得用于生产。
+- 断线/实时状态降级：SSE 断线会自动重连并降级轮询；检查网关/代理缓冲与超时；持续异常转运维按 RB-OPS-01/§6。
 - 验证：登录/退出、会话刷新、关键页面与 `/api/v1/auth/session` 正常；异常拒绝与访问写审计；不要泄露 cookie/令牌。
 
-### 11.6 证书、网关与 TLS
+#### 8.3.6 证书、网关与 TLS
 
 - 检查证书链与到期时间（`openssl x509 -noout -subject -enddate -fingerprint -sha256 -in <cert>`），确认域名/SAN 与访问域名一致；本地自签仅测试可使用 `-k`，生产用 `--cacert`/系统信任链。
 - 网关 Nginx/Ingress 配置变更走 PR/变更单并灰度；重启/重载后验证 HTTP→HTTPS 跳转、健康端点与 `/api` 转发；如证书更新失败，恢复上一版证书/Secret 并排查 ACME/ClusterIssuer 或手工证书。
 - 检查安全头/CSP 与前端构建（发布流水线自带）；不要为排查关闭 TLS/mTLS 校验。
 
-### 11.7 备份与恢复失败
+#### 8.3.7 备份与恢复失败
 
 - 校验备份：目录包含 `tcgp_control.dump`、`tcgp_data.dump`、`checksums.sha256`、`manifest.txt`（`secrets_included=false`）；`sha256sum -c checksums.sha256` 通过；篡改/缺失不得恢复。
 - 恢复前：确认变更窗口、停止写入/缩容，记录当前 digest/迁移版本/备份时间点；恢复先到隔离实例验证再切换；禁止直接覆盖生产实例。
-- 恢复后：按 §5.3/§5.4 启动并验证健康、TLS、主链 smoke、RLS/审计链与迁移幂等；记录 RTO/RPO 与失败点；恢复异常保留现场并按 §5.2 回滚/重试。
+- 恢复后：按 §6.6.2/§6.6.3 启动并验证健康、TLS、主链 smoke、RLS/审计链与迁移幂等；记录 RTO/RPO 与失败点；恢复异常保留现场并按 §6.6.1 回滚/重试。
 
-### 11.8 审计/合规异常
+#### 8.3.8 审计/合规异常
 
 - 链校验失败、锚点/归档/删除证明异常、导出失败/签名异常：按 RB-OPS-10 冻结相关写入并保留现场，禁止修改/删除审计数据；检查对象存储/WORM 权限、磁盘与归档任务。
 - 审计查询/导出权限问题：确认 `audit:read`/`audit:export`/`audit:archive` 权限与审批编号/用途；导出写审计并带水印/HMAC 签名，导出文件按敏感级别保管。
 - 合规留存/删除：到期删除必须按审批流程执行并生成不可变删除证明；未完成不得手工清理归档/热数据。
 
-## 12. 演练场景与验收标准
+
+### 8.4 事件与问题管理
+
+
+- 告警分级响应：P1 5 分钟内响应并升级值班主管；P2 15 分钟；P3 1 小时；P4 次日；P1 立即启动应急流程，每 30 分钟同步进展。
+- 先止损后定位：优先摘流、回滚、降级、关闭自动处置或急停，避免扩大影响；所有操作按 Runbook 逐项留痕。
+- 24 小时内完成初步复盘；5 个工作日内完成无责复盘（时间线、根因、影响、处置、改进项与责任人）；改进项进入 backlog 并在下次演练/发布验证闭环。
+- 证据保留：告警 ID、traceId、日志片段、变更单/审批记录、命令输出与关键截图；截图与日志必须脱敏，禁止写入 L3 明文/密钥。
+
+
+
+---
+
+## 9. 运维管理流程与制度
+
+
+
+### 9.1 角色职责与交接
+
+| 角色 | 主要职责 | 关键约束 |
+|---|---|---|
+| 运维/值班负责人 | 值守、告警响应、巡检、变更窗口与升级沟通 | 执行 §8.1.3；P1 5 分钟内响应并同步值班主管；不得静默 P0/P1 |
+| 发布负责人 | 版本发布、审批、制品校验与回滚决策 | 走受控发布入口；`prod` 环境必须人工审批；保留 run/审批证据 |
+| 安全与审计 | 权限复核、break-glass 复核、审计链检查、漏洞 SLA | 禁止共享账号；Break-glass 事后 24 小时内复核 |
+| 开发交付负责人 | 提供变更说明、迁移兼容性、回滚方案与 Runbook 更新 | 涉及运维/部署的变更必须同步本手册并评审 |
+| 单人项目兼任 | 一人可兼任多角色，但必须按清单留痕、执行自审+AI 复核 | 高危操作以自动化门禁、变更单、break-glass 记录与事后审计替代双人复核 |
+
+交接要求：每次值班/版本交接必须交接未关闭 P1/P2 告警、变更窗口、冻结状态（`GET /api/v1/release-freeze`）、备份与演练遗留项、证书/密钥到期项；交接记录不得包含密钥、令牌或 L3 明文（模板见附录 B.5）。
+
+
+
+
+### 9.2 变更、发布与 Go/No-Go 管理
+
+- 变更分级：标准变更（预授权模板）、一般变更（主管审批）、紧急变更（事后补审）；变更单至少记录变更内容、影响租户/区域与环境、风险与回滚方案、验证与通知对象、审批人与窗口（模板见附录 B.6）。
+- 发布必须通过受控入口（release-please 自动 tag、tag push 或 `workflow_dispatch -f tag=vX.Y.Z`）并经过 `prod` Environment 审批与 `vulnerability-sla` 作业；禁止跳过门禁、使用 `latest` 或明文密钥。
+- 发布前执行 `make verify-strict`、`make contract-check`（改动契约时）、`helm lint deploy/helm/*`（改动 deploy 时）、`make release-check TAG=vX.Y.Z`（发布前/后核对 4 镜像 digest、4 份 SBOM、前端包、Chart 与 `release-digests.txt`）。
+- 发布变更冻结期间（SLO 错误预算耗尽或手动冻结，`GET /api/v1/release-freeze`）禁止非紧急发布；紧急发布须 ADMIN + 变更单并写 `release.freeze.override` 审计；回滚接口保持可用。
+- 上线 Go/No-Go 必须完成附录 B.1 全部检查项；监控/告警/Runbook/值班表未就绪时判定 No-Go；目标环境 Go/No-Go 按 M6 执行。
+
+
+
+
+### 9.3 备份、恢复与灾备演练制度
+
+- 遵循 STD-OPS-001 §11：PostgreSQL 持续归档与每日全量、Kafka 可回放、对象存储版本化/生命周期、备份加密与异地保存；恢复演练至少每季度一次。
+- 备份与恢复操作按 §6.6.1–§6.6.3 执行；演练步骤与证据见 [disaster-recovery.md](disaster-recovery.md)、[recovery-drill.md](recovery-drill.md)；演练必须记录实际 RPO/RTO、失败点与改进项，未达标不得关闭。
+- 目标环境主备切换/72 小时断网等生产演练归 M6-06；开发态/本地演练不得作为生产 SLA 证明。
+
+
+### 9.4 证书、密钥与账号权限轮换制度
+
+- 统一清单、轮换步骤与巡检见 §6.5；轮换/复核必须留痕，密钥/证书不得写入仓库、日志、工单或截图；轮换前后核对服务健康、审计与回滚窗口。
+- 账号权限每季度复核、离职/转岗当日回收；break-glass 事后 24 小时内复核并更换校验器（§5.1.1）。
+
+
+
+### 9.5 日常巡检制度
+
+- 按 §6.7.1 的日/周/月/季/半年巡检表执行；巡检必须自动生成报告并留痕，异常项建单、定责、限期关闭。
+- 巡检报告入口与异常闭环见 §6.3、§6.7.2；本地/开发演练与目标环境生产巡检区分，不互相替代。
+
+
+
+### 9.6 事件与问题管理
+
+- 事件分级响应、先止损后定位、24 小时初步复盘与 5 个工作日无责复盘、证据保留与脱敏要求见 §8.4 与 §8.1.3。
+- 事件与问题闭环纳入月度度量与季度演练复核；重大事件对外沟通由指定发言人统一发布。
+
+### 9.7 培训、演练与度量
+
+#### 9.7.1 演练场景与验收标准
+
 
 | 演练 | 频率 | 执行方式 | 验收标准/证据 |
 |---|---|---|---|
-| 本地健康与巡检演练 | 每月/版本变更后 | §2.2 命令 + `GET /api/v1/inspections/latest` | 健康端点 200、容器/Pod 正常、巡检报告生成且项状态符合阈值；记录环境/日期/命令输出（附录 E） |
+| 本地健康与巡检演练 | 每月/版本变更后 | §6.1 命令 + `GET /api/v1/inspections/latest` | 健康端点 200、容器/Pod 正常、巡检报告生成且项状态符合阈值；记录环境/日期/命令输出（附录 G） |
 | 恢复演练（本地真实主链） | 每季度/重大变更 | `bash scripts/release/recovery-drill.sh` | 迁移幂等、主链、重启/命令/DLQ/审计演练全部 PASS；原始日志与数据库快照归档 |
 | 灾备演练（开发态） | 每季度 | `bash scripts/release/disaster-recovery-drill.sh` | 备份-恢复、控制面重启、Kafka/Redis 恢复通过；如实记录 RPO/RTO 与单机边界（归 M6 达标验收） |
 | 可观测/告警演练 | 每季度 | `bash scripts/release/observability-drill.sh` | Prometheus/Alertmanager、签名 Webhook 降级、维护窗口延迟通知、死信告警、trace 脱敏通过 |
 | 混沌演练（开发态） | 每半年 | `bash scripts/release/chaos-m3-drill.sh` | 断网/中心不可达、Kafka、PostgreSQL、对象存储故障场景 PASS；边界按报告 |
 | 性能基线（本地） | 每半年/版本变更 | `perf-baseline.sh`、`perf-m3-baseline.sh` | 按门槛报告 P50/P95/P99、积压与资源；不替代目标环境 24h/50k EPS/容量验收 |
-| 回滚演练 | 每季度 | 选 staging/隔离环境执行 §4 回滚并记录 | 回滚到上一 digest/版本成功，健康与主链恢复，耗时 ≤30 分钟（目标环境）；审计/证据完整 |
-| break-glass/急停演练 | 每半年/人员变更 | 按 §7.3.3、§4.4 在隔离环境走审批/激活/吊销/解除 | 双人审批/自批拒绝/TTL/即时吊销/P1 审计有效；急停 10 秒内生效、审计完整 |
+| 回滚演练 | 每季度 | 选 staging/隔离环境执行 §7.4 回滚并记录 | 回滚到上一 digest/版本成功，健康与主链恢复，耗时 ≤30 分钟（目标环境）；审计/证据完整 |
+| break-glass/急停演练 | 每半年/人员变更 | 按 §5.1.1、§7.5 在隔离环境走审批/激活/吊销/解除 | 双人审批/自批拒绝/TTL/即时吊销/P1 审计有效；急停 10 秒内生效、审计完整 |
 | 区域断网演练 | M6 目标环境现场（≥72h）；本地确定性验证按 dev 记录 | 断开中心-区域链路，区域本地运行；恢复后对账 | 区域 72h 自治、恢复后 ≤5 分钟对账、连续失败升级告警；现场证据归档（M6） |
 
-- 演练记录必须包含日期、环境/形态、参与角色、范围、实际结果、失败点与改进项（附录 E）；未通过项必须建 Issue 并整改复验。
+- 演练记录必须包含日期、环境/形态、参与角色、范围、实际结果、失败点与改进项（附录 G）；未通过项必须建 Issue 并整改复验。
 - 不得将本地/替身/短时演练结果标注为目标生产环境验收通过；目标环境演练按 [milestone-6-issues.md](milestone-6-issues.md) 执行。
 
-## 附录 A 告警 Runbook 索引（STD-OPS-001 附录 A 模板）
 
-> 每条告警对应 Runbook ID；详细操作见 §10 对应小节。最近演练列记录本地只读健康检查/桌面推演；“归 M6”表示尚未在目标生产环境演练。
+#### 9.7.2 培训、演练与度量
+
+
+- STD-DOC-001 §11 要求面向用户与运维的文档配套培训或演练；本手册与 [docs/user-manual.md](user-manual.md) 的评审、培训与演练记录统一登记在附录 G。
+- 运维手册可执行演练通过率目标 100%（STD-DOC-001 §12）；未通过项必须记录原因与整改闭环。
+- 文档版本变更必须同步修订记录、README 文档入口与门户帮助链接；历史章节编号保持兼容（附录 F）。
+
+
+#### 9.7.3 前端质量与发布门禁
+
+
+
+- 技术栈：React 19 + TypeScript 5 + Ant Design 6 + Vite 8（ADR-0017）；依赖精确版本并由 `pnpm-lock.yaml` 锁定。
+- 本地/CI 必跑：`cd frontend && pnpm gen:api && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm size:check && pnpm audit --prod --audit-level high`。`pnpm size:check` 校验首屏预加载 JS+CSS gzip ≤300KB、单路由 chunk ≤150KB 且相对基线回退不超过 10%。
+- 单测与 E2E 不得出现 `[antd:` 废弃 API 告警与 console error；`pnpm test:e2e:states -- --workers=2` 覆盖全部业务页面五态、WCAG 2.2 AA axe、200% 缩放代理（640×360）无横向滚动、键盘跳转/焦点可见/reduced-motion、权限/安全/运营场景及错误边界故障注入。
+- 视觉回归：`pnpm test:e2e:visual`（基线位于 `tests/web/visual/visual.spec.ts-snapshots/`）；跨浏览器矩阵：`pnpm test:e2e:matrix`（Chromium/Firefox/WebKit）。夜间工作流 `.github/workflows/frontend-nightly.yml` 自动执行视觉回归、浏览器矩阵、依赖审计与包体预算；发布流水线 `publish-frontend` 在打包前强制重跑 lint/typecheck/test/audit/build/size:check。
+- 前端 Nginx 模板统一设置 `Strict-Transport-Security`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Opener-Policy`、`Cross-Origin-Resource-Policy`、`Reporting-Endpoints` 与带 `report-to`/`report-uri` 的 CSP（`/csp-report` 接收 POST 返回 204）；生产构建不发布 source map（`vite.config.ts` 显式 `sourcemap: false`）。
+- 轻量 RUM 与链路追踪：BFF 出站请求注入 `X-Trace-Id` 与 W3C `traceparent`；RUM 仅采集脱敏后的页面路径模板、API 路径模板、状态码、耗时、错误名称/脱敏摘要、租户/区域 ID 与 traceId，不采集 L3 明文/请求体/堆栈；通过 `VITE_RUM_ENDPOINT` 配置上报地址（`navigator.sendBeacon`），未配置时仅保留内存缓冲。
+
+### 9.8 Runbook 索引与模板说明
+
+
+- 每条告警必须关联 Runbook；无 Runbook 的告警不得上线（STD-OPS-001 §10）。索引见附录 A，详细步骤见 §8.2，模板字段对齐 STD-OPS-001 附录 A：`Runbook ID/关联告警/影响/判断/止损/恢复/升级/证据/演练`。
+- 新告警上线前必须同步补充附录 A 对应行与 §8.2 详细步骤及演练记录；最近演练日期与结果不得为空，目标环境未演练须明确标注“归 M6”。
+
+
+## 附录 A 告警 Runbook 索引
+
+> 每条告警对应 Runbook ID；详细操作见 §8.2 对应小节。最近演练列记录本地只读健康检查/桌面推演；“归 M6”表示尚未在目标生产环境演练。
 
 | Runbook ID | 关联告警 | 级别 | 影响摘要 | 详细操作 | 最近演练日期与结果 |
 |---|---|---|---|---|---|
-| RB-OPS-01 | `ControlPlaneDown`、控制面健康失败 | P1 | 门户、鉴权、BFF 与配置下发不可用 | [§10 RB-OPS-01](#rb-ops-01-控制面不可用controlplanedown) | 2026-12-27 本地健康检查通过（附录 E）；生产归 M6 |
-| RB-OPS-02 | `DataPlaneDown`、数据面检测/处置异常 | P1 | 区域采集、检测与处置中断 | [§10 RB-OPS-02](#rb-ops-02-数据面不可用dataplanedown) | 2026-12-27 本地容器运行/健康检查通过（附录 E）；生产归 M6 |
-| RB-OPS-03 | `ApiAvailabilityDegraded` / `ApiAvailabilityCritical` | P2/P1 | 控制面 API 可用性下降 | [§10 RB-OPS-03](#rb-ops-03-api-可用性下降apiavailabilitydegradedcritical) | 2026-12-27 本地健康端点 200（附录 E）；生产归 M6 |
-| RB-OPS-04 | `DetectionLatencyP95Warning` / `Critical` | P2/P1 | 检测延迟超标 | [§10 RB-OPS-04](#rb-ops-04-检测时延超标detectionlatencyp95warningcritical) | 2026-12-27 文档桌面推演；生产归 M6 |
-| RB-OPS-05 | `EnforcementSuccessRateWarning` / `Critical` | P2/P1 | 处置成功率下降或批量失败 | [§10 RB-OPS-05](#rb-ops-05-处置成功率下降enforcementsuccessratewarningcritical) | 2026-12-27 文档桌面推演；生产归 M6 |
-| RB-OPS-06 | `RegionSyncLagWarning` / `Critical`、区域断网/对账失败 | P2/P1 | 区域与中心状态漂移或区域离线 | [§10 RB-OPS-06](#rb-ops-06-区域断网对账滞后regionsynclagofflinereconcile) | 2026-12-27 文档桌面推演；生产 72h 归 M6 |
-| RB-OPS-07 | `Slo*FastBurn`、`Slo*SlowBurn`、`Slo*BudgetExhausted` | P1/P2 | 错误预算燃烧/耗尽、发布冻结 | [§10 RB-OPS-07](#rb-ops-07-slo-燃烧与发布冻结slofastburnslo*slowburnslo*budgetexhausted) | 2026-12-27 文档桌面推演；生产归 M6 |
-| RB-OPS-08 | Kafka/Outbox 积压、死信/背压告警 | P2/P1 | 投递延迟或丢失风险 | [§10 RB-OPS-08](#rb-ops-08-kafkaoutbox-积压与死信backlogdlq) | 2026-12-27 文档桌面推演；生产归 M6 |
-| RB-OPS-09 | 证书到期、备份失败/恢复异常、磁盘/容量告警 | P2/P1 | TLS 中断、无法恢复或存储耗尽 | [§10 RB-OPS-09](#rb-ops-09-证书到期备份失败与磁盘容量) | 2026-12-27 文档桌面推演；生产归 M6 |
-| RB-OPS-10 | 审计链断裂、根哈希锚点异常、WORM/归档失败 | P1 | 审计不可信、合规留存受阻 | [§10 RB-OPS-10](#rb-ops-10-审计链根哈希worm-异常) | 2026-12-27 文档桌面推演；生产归 M6 |
-| RB-OPS-11 | `NOTIFICATION_FAILED`、规则/策略/配置同步校验失败 | P2 | 通知未送达或期望状态未生效 | [§10 RB-OPS-11](#rb-ops-11-通知失败与规则策略配置同步失败) | 2026-12-27 文档桌面推演；生产归 M6 |
-| RB-OPS-12 | 急停/只读/模型漂移/安全事件/break-glass 告警 | P1 | 自动处置失控、模型异常或应急访问风险 | [§10 RB-OPS-12](#rb-ops-12-急停只读模型漂移安全事件break-glass) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-01 | `ControlPlaneDown`、控制面健康失败 | P1 | 门户、鉴权、BFF 与配置下发不可用 | [§8.2 RB-OPS-01](#rb-ops-01-控制面不可用controlplanedown) | 2026-12-27 本地健康检查通过（附录 G）；生产归 M6 |
+| RB-OPS-02 | `DataPlaneDown`、数据面检测/处置异常 | P1 | 区域采集、检测与处置中断 | [§8.2 RB-OPS-02](#rb-ops-02-数据面不可用dataplanedown) | 2026-12-27 本地容器运行/健康检查通过（附录 G）；生产归 M6 |
+| RB-OPS-03 | `ApiAvailabilityDegraded` / `ApiAvailabilityCritical` | P2/P1 | 控制面 API 可用性下降 | [§8.2 RB-OPS-03](#rb-ops-03-api-可用性下降apiavailabilitydegradedcritical) | 2026-12-27 本地健康端点 200（附录 G）；生产归 M6 |
+| RB-OPS-04 | `DetectionLatencyP95Warning` / `Critical` | P2/P1 | 检测延迟超标 | [§8.2 RB-OPS-04](#rb-ops-04-检测时延超标detectionlatencyp95warningcritical) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-05 | `EnforcementSuccessRateWarning` / `Critical` | P2/P1 | 处置成功率下降或批量失败 | [§8.2 RB-OPS-05](#rb-ops-05-处置成功率下降enforcementsuccessratewarningcritical) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-06 | `RegionSyncLagWarning` / `Critical`、区域断网/对账失败 | P2/P1 | 区域与中心状态漂移或区域离线 | [§8.2 RB-OPS-06](#rb-ops-06-区域断网对账滞后regionsynclagofflinereconcile) | 2026-12-27 文档桌面推演；生产 72h 归 M6 |
+| RB-OPS-07 | `Slo*FastBurn`、`Slo*SlowBurn`、`Slo*BudgetExhausted` | P1/P2 | 错误预算燃烧/耗尽、发布冻结 | [§8.2 RB-OPS-07](#rb-ops-07-slo-燃烧与发布冻结slofastburnslowburnbudgetexhausted) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-08 | Kafka/Outbox 积压、死信/背压告警 | P2/P1 | 投递延迟或丢失风险 | [§8.2 RB-OPS-08](#rb-ops-08-kafkaoutbox-积压与死信backlogdlq) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-09 | 证书到期、备份失败/恢复异常、磁盘/容量告警 | P2/P1 | TLS 中断、无法恢复或存储耗尽 | [§8.2 RB-OPS-09](#rb-ops-09-证书到期备份失败与磁盘容量) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-10 | 审计链断裂、根哈希锚点异常、WORM/归档失败 | P1 | 审计不可信、合规留存受阻 | [§8.2 RB-OPS-10](#rb-ops-10-审计链根哈希worm-异常) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-11 | `NOTIFICATION_FAILED`、规则/策略/配置同步校验失败 | P2 | 通知未送达或期望状态未生效 | [§8.2 RB-OPS-11](#rb-ops-11-通知失败与规则策略配置同步失败) | 2026-12-27 文档桌面推演；生产归 M6 |
+| RB-OPS-12 | 急停/只读/模型漂移/安全事件/break-glass 告警 | P1 | 自动处置失控、模型异常或应急访问风险 | [§8.2 RB-OPS-12](#rb-ops-12-急停只读模型漂移安全事件break-glass) | 2026-12-27 文档桌面推演；生产归 M6 |
 
 ## 附录 B 运维检查清单与记录模板
 
@@ -1647,7 +2412,7 @@ curl -fsS "$DATA_URL/api/v1/ingest/stats" | jq .
 - [ ] 发布审批（`prod` Environment）、`vulnerability-sla` 作业与变更单记录完整；`prod` 未经人工审批不得发布
 - [ ] 监控/告警/SLO/Runbook/值班表就绪，每条告警已关联附录 A 的 Runbook ID 且演练记录非空
 - [ ] 备份与恢复演练达标，证书/密钥/账号权限完成交接
-- [ ] 系统运维管理手册与系统用户使用手册已评审并完成对应培训/演练记录（附录 E）
+- [ ] 系统运维管理手册与系统用户使用手册已评审并完成对应培训/演练记录（附录 G）
 - [ ] 安全、合规与数据主权项有专项评审记录；任一 P0 项未通过判定 No-Go
 
 ### B.2 日常巡检检查清单
@@ -1655,21 +2420,21 @@ curl -fsS "$DATA_URL/api/v1/ingest/stats" | jq .
 - [ ] 每日：控制面/数据面/门户/网关健康检查全部正常
 - [ ] 每日：证书到期、磁盘水位、Kafka/Outbox/死信/告警积压、对账差异、审计链校验、备份结果均有自动巡检报告
 - [ ] 每日异常项已建单、定责、限期关闭并记录证据路径
-- [ ] 每周/每月/每季度/每半年巡检按 §8.1 完成并归档报告
+- [ ] 每周/每月/每季度/每半年巡检按 §6.7.1 完成并归档报告
 - [ ] 巡检报告生成/审计正常（`inspection.report.generated` 可查），无被忽略的 FAIL/WARN
 
 ### B.3 备份恢复与灾备检查
 
 - [ ] 备份目录权限受控、`checksums.sha256` 校验通过、`manifest.txt` 声明 `secrets_included=false`
 - [ ] 备份与 Secret/TLS 私钥分离存储；备份加密/异地保存策略符合要求
-- [ ] 恢复演练/灾备演练按 §12 完成，实际 RPO/RTO、失败点与改进项已归档
+- [ ] 恢复演练/灾备演练按 §9.7.1 完成，实际 RPO/RTO、失败点与改进项已归档
 - [ ] 恢复前已确认变更窗口、停止写入/缩容与隔离验证，未直接覆盖生产实例
 - [ ] 恢复后健康、TLS、主链 smoke、RLS/审计链与迁移幂等验证通过
 
 ### B.4 证书、密钥与账号权限检查
 
 - [ ] 证书到期前 30 天预警并完成续期；续期后证书链/域名/服务验证通过
-- [ ] OIDC Secret、API Key、名单 DEK、HMAC 盐、Vault/KMS 密钥、break-glass 校验器按 §7.1 周期轮换/复核且有证据
+- [ ] OIDC Secret、API Key、名单 DEK、HMAC 盐、Vault/KMS 密钥、break-glass 校验器按 §6.5.1 周期轮换/复核且有证据
 - [ ] Break-glass 事件结束已吊销/禁用并 24 小时内复核
 - [ ] 账号权限每季度复核，离职/转岗当日回收，无共享账号
 - [ ] 密钥/证书未出现在仓库、日志、工单、截图或命令行历史
@@ -1775,9 +2540,30 @@ curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWE
 
 > 所有生产命令必须使用受控身份与最小权限；示例中的本地可信头（`X-Tenant-Id`/`X-Roles`）仅用于本地/测试模式。命令输出与日志必须脱敏，禁止保存密钥、令牌、L3 明文。
 
-## 附录 D 环境变量参考（数据面配置摘要）
 
-> 以下为原 runbook §1 的数据面/接入/检测/L3/告警/巡检环境变量参考（保留作配置速查）；未列出的控制面/部署变量见 `.env.example`、`deploy/compose/prod/*.env.example` 与 `deploy/helm/tcgp/values/`。表中 `§4.x` 为开发态实现/验证记录（[dev-verification-records.md](dev-verification-records.md) 对应小节）；若与当前代码校验或模板不一致，以代码、`.env.example` 与模板为准。
+## 附录 D 环境变量与配置参考
+
+> 本附录汇总控制面/部署配置与数据面/接入/检测/L3/告警/巡检配置。所有 Secret/口令/令牌仅通过 Secret 文件或受控环境注入；生产配置以 `deploy/` 模板与代码校验为准，禁止把真实值写入仓库或日志。
+
+### D.1 控制面、门户、算法与部署配置摘要
+
+| 类别 | 配置键/变量 | 默认/示例 | 适用形态 | 说明/生产约束 |
+|---|---|---|---|---|
+| 控制面基础 | `SPRING_PROFILES_ACTIVE`、`AUDIT_STORE`、`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_DB_USERNAME`、`CONTROL_PLANE_DB_PASSWORD`、`CONTROL_PLANE_DB_POOL_SIZE` | 空 / `postgres` / `jdbc:postgresql://.../tcgp_control` / `tcgp_app` / Secret / `20` | D/E/A/B/C | 密码仅 Secret；`tcgp_app` 非 owner/非 BYPASSRLS |
+| 控制面安全 | `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED`、`AUTH_OIDC_*`、`AUTH_OIDC_CLIENT_SECRET`、`AUTH_API_KEY_ENABLED`、`AUTH_API_KEY_STORE`、`AUTH_API_KEY_REQUIRE_MTLS` | `false` / 见 §5.1 / Secret / `true` / `postgres` / `true` | D/E/A/B/C | 生产禁止测试头；OIDC 与测试头互斥；API Key 必须 mTLS |
+| 内部 mTLS | `TCGP_SECURITY_INTERNAL_MTLS_ENABLED`、`PORT`、`CERT_FILE`、`KEY_FILE`、`CA_FILE`；Helm `internalMtls.enabled/port/existingSecret/mountPath/controlPlaneURL` | `true` / `8443` / `/run/secrets/...` 或 `/etc/tcgp/internal-mtls` | E/A/B/C/D | 生产必须启用；A/B/C 跨集群必须显式可达 `https://<host>:8443` |
+| break-glass | `BREAK_GLASS_ENABLED`、`ACCOUNT_ID`、`TENANT_ID`、`REGION_IDS`、`CREDENTIAL_FILE`、`SESSION_TTL`、`APPROVAL_TTL` | `false` / `break-glass` / 空 / 空 / `/run/secrets/break_glass_credential` / `24h` / `1h` | D/E/A/B/C | 启用时必须 OIDC=true、测试头=false；校验器仅 PBKDF2 JSON |
+| 控制面跨域/路由 | `DATA_PLANE_URL`、`REGION_DATA_PLANE_ROUTES` | 区域 HTTPS 网关 / 空 | E/A/B/C（多区域可选） | 生产 `DATA_PLANE_URL` 必须 HTTPS 且非 `*.svc` |
+| 门户 | `CONTROL_PLANE_URL`（frontend `config`）、`VITE_RUM_ENDPOINT`、Ingress `hosts/tls/className/annotations` | `http://tcgp-control-plane:8080` / 空 / 按环境 | E/A/B/C/D | 生产 OIDC；`VITE_AUTH_MODE=dev-headers` 仅本地 smoke |
+| 算法 | `PORT`、`BEHAVIOR_REGISTRY_DIR`、`BEHAVIOR_MODEL_NAME`、`BEHAVIOR_TIMEOUT_MS`、`PYTHONDONTWRITEBYTECODE`、`BEHAVIOR_SIGNING_KEY`（Secret）、`registry.existingClaim`、`training.enabled/schedule/existingConfigMap/configKey`、`drift.enabled/schedule/existingConfigMap/configKey` | `8082` / `/var/lib/tcgp/algorithm/registry` / `behavior-baseline` / `100` / `1` / Secret / 生产必填 / `true` `0 2 * * *` / `false` `0 3 * * *` | 算法部署 | 签名密钥仅 Secret；PVC 生产必填；漂移默认关闭 |
+| Helm 通用 | `role`、`deploymentProfile`、`replicaCount`、`image.repository/tag/digest/pullPolicy`、`service`、`resources`、`probes`、`securityContext`、`podSecurityContext`、`topologySpreadConstraints`、`priorityClassName`、`imagePullSecrets` | 见 `values.yaml` | E/A/B/C | `staging/production` 强制 digest；禁止 latest |
+| Helm 扩缩/可用性 | `podDisruptionBudget`、`autoscaling`、`ingress`、`networkPolicy`、`serviceMonitor`、`strategy`、`terminationGracePeriodSeconds` | 生产基线：control-plane 3 副本 HPA 3–10 PDB minAvailable 2；data-plane 2 副本 HPA 2–8 PDB 1；frontend 2 副本 HPA 2–6 PDB 1 | E/A/B/C | 生产 NetworkPolicy 必须显式 egress；frontend 不启用 ServiceMonitor |
+| Helm 迁移/规则 | `migrations.enabled/image.digest/existingSecret`、`detectionRules.enabled/mountPath`、`extraPorts`、`extraVolumes/extraVolumeMounts`、`config`、`env`、`existingSecret`、`extraEnvFrom` | 生产迁移启用；规则/证书经 extraVolumes 挂载 | E/A/B/C | 迁移 Secret 需 `FLYWAY_URL/FLYWAY_USER/FLYWAY_PASSWORD`；非敏感配置才放 config/env |
+| Compose 形态 D | `COMPOSE_PROJECT_NAME`、`*_IMAGE`、`TCGP_SECRETS_DIR`、`TCGP_RULES_DIR`、`CONTROL_PLANE_ENV_FILE`、`DATA_PLANE_ENV_FILE`、`HTTP_PORT`、`HTTPS_PORT`、`SYSLOG_TLS_BIND/PORT` | 见 `deploy/compose/prod/compose.env.example` | 形态 D | 所有镜像固定 digest；仅暴露网关与 6514 |
+
+### D.2 数据面、接入、检测、L3、告警与巡检环境变量
+
+> 以下为数据面/接入/检测/L3/告警/巡检环境变量参考；控制面/部署配置见 D.1 与 §5。表中 `§4.x` 为开发态实现/验证记录（[dev-verification-records.md](dev-verification-records.md) 对应小节）；若与当前代码校验或模板不一致，以代码、`.env.example` 与模板为准。
 
 采集接入默认关闭，按需设置以下环境变量：
 
@@ -1866,7 +2652,7 @@ curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWE
 | `L3_VAULT_TLS_CA_FILE` / `L3_VAULT_CLIENT_CERT_FILE` / `L3_VAULT_CLIENT_KEY_FILE` | 空 | 可选 Vault TLS CA 与 mTLS 客户端证书/私钥路径（证书与私钥需成对配置） |
 | `L3_VAULT_TIMEOUT` | `5s` | Vault HTTP 请求超时；超时、5xx、鉴权失败均 fail-closed 且不回落 fake KMS |
 | `L3_LEGACY_DECRYPTION_KEY` | 空 | 可选旧格式只读密钥，用于历史读取和懒重加密；不得回落到 identity pepper |
-| `L3_MASK_PLACEHOLDER` | `***` | 对外视图脱敏占位符（FR-NRM-02、§5.2）；1–16 字符，禁止空白/控制字符与 `.`/`:`；非法值启动 fail-closed |
+| `L3_MASK_PLACEHOLDER` | `***` | 对外视图脱敏占位符（FR-NRM-02、§6.6.1）；1–16 字符，禁止空白/控制字符与 `.`/`:`；非法值启动 fail-closed |
 | `L3_MASK_HOSTNAME_PREFIX` / `L3_MASK_HOSTNAME_SUFFIX` | `2` / `2` | 主机名脱敏保留首/尾字符数；仅允许 `0–2`（0 为完全脱敏，不得弱于默认上限） |
 | `L3_MASK_IPV4_OCTETS` | `2` | IPv4 脱敏保留前 N 段；仅允许 `0–2` |
 | `L3_MASK_IPV6_SEGMENTS` | `1` | IPv6 脱敏保留首 N 段；仅允许 `0–1` |
@@ -1880,7 +2666,7 @@ curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWE
 | `DETECTION_RESULT_PATH` | 空 | 未配置 PostgreSQL 时的检测结果 NDJSON；为空时仅进程内幂等 |
 | `DETECTION_EVENT_PATH` | 空 | 未配置 Outbox 时的事件 NDJSON；为空时仅计数 |
 | `DETECTION_BUDGET` / `DETECTION_P95_BUDGET` | `2s` / `100ms` | 单事件评估预算与 P95 基线 |
-| `DETECTION_RISK_WINDOW` | `5m` | 风险累计评估窗口（FR-DET-04，§5.4）：窗口内按风险权重（低1/中2/高3/严重5）× 置信度累加，同规则仅取最大贡献，阈值映射 CRITICAL≥10、HIGH≥6、MEDIUM≥3；非正值回落默认 5m |
+| `DETECTION_RISK_WINDOW` | `5m` | 风险累计评估窗口（FR-DET-04，§6.6.3）：窗口内按风险权重（低1/中2/高3/严重5）× 置信度累加，同规则仅取最大贡献，阈值映射 CRITICAL≥10、HIGH≥6、MEDIUM≥3；非正值回落默认 5m |
 | `AUTO_BLOCK_ENABLED` / `AUTO_BLOCK_LIST_ID` | `false` / 空 | FR-POL-05 自动拉黑总开关与目标名单 ID；启用时 `AUTO_BLOCK_LIST_ID` 必填且非空，默认关闭，见 §4.64 |
 | `AUTO_BLOCK_FIELD` / `AUTO_BLOCK_TTL` | `ip` / `24h` | 自动拉黑写入字段（`ip` 或 `mac`）与条目到期时长（`1m`–`30d`），见 §4.64 |
 | `AUTO_BLOCK_COMPLIANCE` / `AUTO_BLOCK_THREAT_RULES` | `true` / 空 | 合规失败触发自动拉黑开关；IDS/威胁检测规则 ID 前缀列表（逗号分隔，仅命中前缀的规则才归类为 `THREAT` 触发，其余为 `COMPLIANCE`） |
@@ -1924,26 +2710,168 @@ curl -fsS -H "X-Tenant-Id: $TENANT" -H "X-Region-Id: $REGION" -H 'X-Roles: VIEWE
 | `INGEST_DEDUP_REDIS_ADDR` / `INGEST_DEDUP_REDIS_DB` / `INGEST_DEDUP_REDIS_PASSWORD[_FILE]` | 空 / `0` / 空（Compose `redis:6379`） | 可选 Redis 事件去重（`SET NX PX`，跨副本共享；Redis 故障回落本机内存去重）；口令仅由 Secret 注入 |
 | `INGEST_PROCESS_PLUGINS_FILE` | 空 | 可选独立进程协议插件定义 JSON 文件（`name`/`command`/`args`/`enabled`/`config`），启动时注册并经 `POST ...:start` 启停，见 §4.40 |
 
-## 附录 E 文档评审、培训与演练记录
 
-| 日期 | 类型 | 参与角色 | 范围与内容 | 结果 | 改进项/备注 |
-|---|---|---|---|---|---|
-| 2026-12-28 | 文档自审 + AI 复核 | 开发者（归口/下游消费者/测试视角） | 本手册 V3.0 重构：开发记录迁出、结构/目录/快速响应卡、§10 告警 Runbook、检查清单、命令/环境变量参考、与用户手册/规范一致性 | 通过（自审 + AI 复核；`python3 scripts/check_docs.py` PASS、`python3 -m unittest scripts/test_check_docs.py` 12 项通过、`make verify-strict` PASS；按 STD-DOC-001 §8 留记录） | 生产环境演练与真实企业 IdP/KMS 现场验收归 M6 |
-| 2026-12-28 | 运维本地只读演练 | 开发者 | 本地形态 D 只读健康检查：`docker compose ps`/`docker ps` 查看 `tcgp-prod-*` 容器，`curl -sk https://127.0.0.1/api/v1/health` 与门户首页返回 200；核对巡检报告入口与本地健康命令 | 通过（gateway/frontend/control-plane/postgres/kafka healthy，data-plane 运行；健康/首页 200） | 不执行写入与生产变更；下次结合 M6 目标环境补充现场演练 |
-| 2026-12-28 | 用户手册与门户走查 | 开发者 | 门户帮助菜单用户手册入口、角色页面走查与脱敏截图采集（本地演示/测试数据） | 通过（前端单测/lint/typecheck 结果见 PR 证据；截图索引见 `assets/screenshots/README.md`） | 与用户手册附录同步记录；生产环境最终用户培训归 M6 |
+## 附录 E 配置文件模板示例
+
+> 以下为最小可复制片段，仅用于说明配置结构与键名；所有 `REPLACE_*`/`<...>` 必须替换为实际值，密钥/证书仅通过 Secret 注入，禁止提交仓库。完整模板见 `deploy/` 对应文件。
+
+### E.1 形态 D 模板索引与最小片段
+
+- `deploy/compose/prod/compose.env.example`：镜像 digest、路径、端口（见 §4.1.1）。
+- `deploy/compose/prod/control-plane.env.example`：DB、内部 mTLS、OIDC、break-glass。
+- `deploy/compose/prod/data-plane.env.example`：区域/租户、Kafka、Vault、Syslog TLS、功能开关、审批、内部 mTLS。
+- `deploy/compose/prod/secrets.example/README.md`：Secret 文件清单、权限与生成示例（数据库口令、OIDC secret、TLS/Syslog/内部 mTLS 证书、Vault token、API Key、break-glass 校验器）。
+- `deploy/compose/prod/rules.example/README.md`：生产规则目录要求。
+
+最小 `data-plane.env` 片段：
+
+```dotenv
+REGION_ID=22222222-2222-4222-8222-222222222222
+DETECTION_TENANT_ID=11111111-1111-4111-8111-111111111111
+DEMO_MODE=false
+POSTGRES_DSN=postgres://tcgp_app:<db_app_password>@postgres:5432/tcgp_data?sslmode=disable
+KAFKA_BROKERS=kafka:9092
+L3_KMS_PROVIDER=vault
+L3_KMS_KEY_ID=region-local-l3
+L3_HMAC_TENANT_KEY_ID=tenant-local-hmac
+L3_VAULT_ADDR=https://vault.internal.example:8200
+L3_VAULT_TOKEN_FILE=/run/secrets/vault_token
+INGEST_SYSLOG_TLS_ADDR=:6514
+INGEST_SYSLOG_TLS_CERT_FILE=/run/secrets/syslog_tls_cert
+INGEST_SYSLOG_TLS_KEY_FILE=/run/secrets/syslog_tls_key
+ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS=2
+ENFORCEMENT_SINGLE_OPERATOR_MODE=false
+LISTS_ENABLED=true
+AUTONOMY_ENABLED=true
+DATASOURCE_ENABLED=true
+AUDIT_ARCHIVE_ENABLED=true
+CONTROL_PLANE_TLS_CA_FILE=/run/secrets/internal_mtls_ca
+CONTROL_PLANE_TLS_CLIENT_CERT_FILE=/run/secrets/internal_data_plane_cert
+CONTROL_PLANE_TLS_CLIENT_KEY_FILE=/run/secrets/internal_data_plane_key
+CONTROL_PLANE_API_KEY_FILE=/run/secrets/control_plane_api_key
+AUTONOMY_CONTROL_PLANE_URL=https://control-plane:8443
+```
+
+### E.2 形态 E values 叠加与 Secret/ConfigMap
+
+- 叠加顺序：`center-control-plane.yaml` + `k3s-single-node-control-plane.yaml`；`region-data-plane.yaml` + `k3s-single-node-data-plane.yaml`；`center-frontend.yaml` + `k3s-single-node-frontend.yaml`；脚本注入 digest、`DATA_PLANE_URL`、Ingress host/TLS、`DEVICE_CIDR` 6514、`internalMtls.controlPlaneURL=https://tcgp-control-plane:8443`。
+- Secret/ConfigMap 键清单见 §3.3 与 §4.2；`tcgp-region-rules` 至少包含一个已审批 `*.json` 规则；`tcgp-db-backup` 仅备份/恢复临时 Pod 挂载。
+
+### E.3 形态 A/B/C values 片段与 Argo CD 占位
+
+- 中心控制面最小覆盖：
+
+```yaml
+role: control-plane
+deploymentProfile: production
+config:
+  DATA_PLANE_URL: https://region-data.internal
+  TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"
+  AUTH_OIDC_ENABLED: "true"
+  AUTH_OIDC_ISSUER: https://idp.example.com/realms/tcgp
+  AUTH_OIDC_CLIENT_ID: tcgp-portal
+  AUTH_OIDC_AUDIENCE: tcgp-portal
+  AUTH_OIDC_REDIRECT_URI: https://tcgp.internal/api/v1/auth/callback
+  AUTH_OIDC_COOKIE_SECURE: "true"
+internalMtls:
+  enabled: true
+  existingSecret: tcgp-control-plane-internal-mtls
+existingSecret: tcgp-control-plane-secrets
+migrations:
+  enabled: true
+  image:
+    digest: sha256:<flyway-digest>
+  existingSecret: tcgp-control-plane-db-migrations
+```
+
+- 区域数据面最小覆盖：
+
+```yaml
+role: data-plane
+deploymentProfile: production
+env:
+  REGION_ID: "22222222-2222-4222-8222-222222222222"
+  DEMO_MODE: "false"
+internalMtls:
+  enabled: true
+  existingSecret: tcgp-data-plane-internal-mtls
+  controlPlaneURL: https://control-plane-mtls.internal:8443
+config:
+  L3_KMS_PROVIDER: vault
+  L3_KMS_KEY_ID: region-22222222-l3
+  L3_HMAC_TENANT_KEY_ID: tenant-11111111-hmac
+  L3_VAULT_ADDR: https://vault.internal:8200
+  INGEST_SYSLOG_TCP_ADDR: ""
+  INGEST_SYSLOG_UDP_ADDR: ""
+  INGEST_SYSLOG_TLS_ADDR: ":6514"
+  INGEST_SYSLOG_TLS_CERT_FILE: /etc/tcgp/tls/syslog.crt
+  INGEST_SYSLOG_TLS_KEY_FILE: /etc/tcgp/tls/syslog.key
+  INGEST_PULL_REQUIRE_TLS: "true"
+  ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS: "2"
+  ENFORCEMENT_SINGLE_OPERATOR_MODE: "false"
+existingSecret: tcgp-data-plane-secrets
+migrations:
+  enabled: true
+  image:
+    digest: sha256:<flyway-digest>
+  existingSecret: tcgp-region-db-migrations
+```
+
+- Argo CD：`application-center.yaml` 直接使用；`application-region-template.yaml` 复制后替换 `__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`、`__FLYWAY_DIGEST__`、`__INTERNAL_CONTROL_PLANE_URL__`；`rollout-canary-template.yaml` 仅演练输入，需替换全部占位与不可变 digest。
+- 所有 Secret 键清单与轮换要求见 §3.3/§6.5；证书/Syslog TLS 挂载通过 `extraVolumes`/`extraVolumeMounts`，禁止写入 values/ConfigMap。
+
+
 
 ## 附录 F 历史章节编号迁移对照
 
-| 原 runbook 章节 | 新位置 | 说明 |
+| 旧章节（V3.7 及以前） | 新位置（V4.0） | 说明 |
 |---|---|---|
-| §1 本地启动 | §1.3–§1.5 | 精简本地启动与配置基线；完整环境变量见附录 D |
-| §2 健康检查 | §2 | 增加按形态检查命令与指标/巡检说明 |
-| §3.1–§3.9 | §3.1–§3.9 | 保留编号；§3.3/§3.5/§3.5.1/§3.6/§3.6.1 精简为可执行验证命令并链接报告 |
-| §4.1–§4.3 | §4.1–§4.3 | 保留回滚/审计链/自治对账操作 |
-| 原 §4.4–§4.66（开发态功能与验证记录） | [dev-verification-records.md](dev-verification-records.md) §4.4–§4.66 | 原编号与内容保留，作为历史开发/测试证据；原 §4.12 急停操作在现行 §4.4 |
-| §5.1–§5.6 | §5.1–§5.6 | 保留编号；修正 P1 响应与急停引用 |
-| §6.1–§6.2 | §6.1–§6.2 | 统一 P1 响应 5 分钟、复盘 24h/5 工作日口径 |
-| §7.3.1–§7.3.3 | §7.3.1–§7.3.3 | 保留 KMS/Vault、HMAC 盐轮换、break-glass 操作 |
-| §8 项目看板 | GitHub Project（见 README/CONTRIBUTING） | 运维手册不再承载项目看板 |
-| §9.1–§9.9 | §9.1–§9.9 | 保留编号并同步口径；9.9 前端质量与发布门禁保留 |
-| 原附录 A/B/C | 附录 A/B/E | 附录 A 索引与 §10 详节对应；附录 B 扩展检查清单与模板；附录 E 评审演练记录 |
+| §1.1–§1.2 组件/部署形态 | §1.4、§2 | 组件端口与五形态总览 |
+| §1.3–§1.4 本地开发/D 只读核对 | §4.4、§4.1 | 本地环境与形态 D |
+| §1.5–§1.6 配置安全基线/权限约定 | §1.5、§1.6、§3 | 安全基线与配置模型 |
+| §2 健康检查与可观测性 | §6.1–§6.4 | 健康/指标/巡检/失败速查 |
+| §3.1 生产域名与证书 | §2.4、§7.1.1 | 通用前置条件与发布约定 |
+| §3.2 选定部署形态（A/B/C） | §4.3 | 含预检/检查清单 |
+| §3.2.1 本地多区域 | §4.4.1 | 开发态 |
+| §3.3 发布前迁移验证 | §7.2.1 | 发布前检查 |
+| §3.4 staging 核心旅程 | §7.2.2 | 发布前检查 |
+| §3.5–§3.6.1 本地演练/性能/混沌 | §4.4.2–§4.4.5 | 开发态演练命令 |
+| §3.7 本地 K3s staging | §4.4.6 | 开发态访问 |
+| §3.8 形态 D | §4.1 | 部署指南 |
+| §3.9 形态 E | §4.2 | 部署指南 |
+| §4 回滚 | §7.4（§4.1–§4.8 → §7.4.2–§7.4.8） | 回滚矩阵与操作 |
+| §4.4 急停/只读/摘流 | §7.5 | 应急操作 |
+| §5.1/§5.1.1 告警处置/分级 | §8.1.1、§8.1.2 | 告警与静默 |
+| §5.2–§5.6 备份恢复/灾备 | §6.6.1–§6.6.5 | 备份、恢复与 RPO/RTO |
+| §6 值班/升级 | §8.1.3、§8.1.4 | 值班与事件响应 |
+| §7.1–§7.2 证书密钥/账号 | §6.5.1、§6.5.2 | 轮换与账号权限 |
+| §7.3.1 KMS/Vault 适配 | §5.5.1 | 功能配置手册 |
+| §7.3.2 HMAC 盐轮换 | §5.5.2 | 功能配置手册 |
+| §7.3.3 break-glass | §5.1.1 | 认证与会话 |
+| §7.4 目标环境边界 | §2.5 | 环境与验收边界 |
+| §8.1 巡检总表 | §6.7.1 | 巡检与预防性维护 |
+| §8.2 证书/密钥/账号巡检步骤 | §6.5.3 | 轮换与巡检 |
+| §8.3 巡检报告与闭环 | §6.7.2 | 巡检与预防性维护 |
+| §9.1–§9.6 运维管理流程 | §9.1–§9.6 | 角色/变更/备份/巡检/事件 |
+| §9.7 Runbook 索引与模板说明 | §9.8 | 索引与模板 |
+| §9.8 培训、演练与度量 | §9.7.2 | 培训与度量 |
+| §9.9 前端质量与发布门禁 | §9.7.3 | 前端门禁 |
+| §10 告警 Runbook 详细操作 | §8.2 | RB-OPS-01～RB-OPS-12 |
+| §11 常见故障处置 | §8.3 | 常见故障 |
+| §12 演练场景与验收标准 | §9.7.1 | 演练与验收 |
+| 附录 A 告警 Runbook 索引 | 附录 A | 链接更新至 §8.2 |
+| 附录 B 运维检查清单与模板 | 附录 B | 保留 |
+| 附录 C 命令与脚本速查 | 附录 C | 保留 |
+| 附录 D 环境变量参考 | 附录 D | 新增 D.1 控制面/部署配置，旧内容为 D.2 |
+| 附录 E 文档评审/培训/演练记录 | 附录 G | 记录保留并追加本次重构 |
+| 附录 F 历史章节编号迁移对照 | 附录 F | 本表更新 |
+
+
+## 附录 G 文档评审、培训与演练记录
+
+| 日期 | 类型 | 参与角色 | 范围与内容 | 结果 | 改进项/备注 |
+|---|---|---|---|---|---|
+| 2026-12-28 | 文档自审 + AI 复核 | 开发者（归口/下游消费者/测试视角） | 本手册 V3.0 重构：开发记录迁出、结构/目录/快速响应卡、§8.2 告警 Runbook、检查清单、命令/环境变量参考、与用户手册/规范一致性 | 通过（自审 + AI 复核；`python3 scripts/check_docs.py` PASS、`python3 -m unittest scripts/test_check_docs.py` 12 项通过、`make verify-strict` PASS；按 STD-DOC-001 §8 留记录） | 生产环境演练与真实企业 IdP/KMS 现场验收归 M6 |
+| 2026-12-28 | 运维本地只读演练 | 开发者 | 本地形态 D 只读健康检查：`docker compose ps`/`docker ps` 查看 `tcgp-prod-*` 容器，`curl -sk https://127.0.0.1/api/v1/health` 与门户首页返回 200；核对巡检报告入口与本地健康命令 | 通过（gateway/frontend/control-plane/postgres/kafka healthy，data-plane 运行；健康/首页 200） | 不执行写入与生产变更；下次结合 M6 目标环境补充现场演练 |
+| 2026-12-29 | 文档重构自审 + AI 复核 | 开发者（维护者/用户/下游消费者视角） | Runbook V4.0 单文件深度重组：系统能力、5 形态部署/模板、功能配置手册、运维/发布/告警/应急与附录；README V1.8、用户手册 V3.0 同步 | 通过（`python3 scripts/check_docs.py` PASS、`python3 -m unittest scripts/test_check_docs.py` 通过、`git diff --check` 通过；按 STD-DOC-001 §8 留记录） | 截图补充与目标环境现场验收归 M6 |
+| 2026-12-28 | 用户手册与门户走查 | 开发者 | 门户帮助菜单用户手册入口、角色页面走查与脱敏截图采集（本地演示/测试数据） | 通过（前端单测/lint/typecheck 结果见 PR 证据；截图索引见 `assets/screenshots/README.md`） | 与用户手册附录同步记录；生产环境最终用户培训归 M6 |
