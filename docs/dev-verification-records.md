@@ -3,9 +3,9 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.10 |
+| 版本 | V1.11 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
 | 评审人 | 自审 + AI 复核（2026-12-29） |
@@ -27,6 +27,7 @@
 | V1.8 | 2026-12-29 | 新增 §4.73 归档 v0.13.1 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS（含 #403/#404 控制面内部 mTLS 修复） | 开发者 | 发布与证据归档 |
 | V1.9 | 2026-12-29 | 新增 §4.74 记录项目文档全量复审与状态同步（P0/P1 漂移修正、ADR-0018、边界与遗留建议） | 开发者 | 文档治理 |
 | V1.10 | 2026-12-29 | 新增 §4.75 记录 Helm 形态 E/A/B/C 内部 mTLS/API Key 证书与 Secret 装配（#410）及 mvnw 入库评估结论 | 开发者 | 部署与安全 |
+| V1.11 | 2026-12-29 | 新增 §4.76 记录 control-plane Maven Wrapper 入库（#413）与 CI wrapper 缓存配置结论 | 开发者 | 构建与 CI |
 
 ## 目的与范围
 
@@ -928,3 +929,12 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **预检与测试**：`preflight-production.sh`/`preflight-k3s-single.sh` 增加静态装配检查与目标集群 Secret 键名检查；`test_helm.py` 增加生产内部 mTLS 正向装配、反向校验（缺 URL/非 HTTPS/缺 Secret/关闭 internalMtls/角色不支持）、staging 关闭与 NetworkPolicy 8443 断言；`test_k3s_single.py` 增加 E 单集群装配与 Secret 键缺失用例；Argo CD 模板与发布脚本测试同步。验证命令：`helm lint deploy/helm/tcgp`、`python3 -m unittest scripts/release/test_helm.py scripts/release/test_k3s_single.py scripts/release/test_argocd.py scripts/release/test_m3_multi_region.py`、`CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh`、`CHECK_CLUSTER=0 bash scripts/release/preflight-k3s-single.sh`、`make verify-strict`。
 - **文档同步**：`docs/runbook.md` V3.7、`docs/deployment-topologies.md` V1.4、`README.md` V1.7、`deploy/helm/tcgp/values/README.md`、`deploy/argocd/README.md`、`docs/roadmap.md` V3.29。
 - **`control-plane/mvnw` 入库评估结论**：建议作为独立低风险工程变更入库（不在本次安全装配 PR 混合）。实测在临时目录使用 `mvn -N org.apache.maven.plugins:maven-wrapper-plugin:3.3.2:wrapper -Dmaven=3.9.11 -Dtype=only-script` 可生成 `mvnw`、`mvnw.cmd`、`.mvn/wrapper/maven-wrapper.properties` 三个文本文件（无 jar，符合 `.gitignore` 忽略 `maven-wrapper.jar` 的现状），`./mvnw -v` 首次下载 Maven 3.9.11 到 `~/.m2/wrapper`（约 11 MiB）后正常运行；收益是与 playbook/CONTRIBUTING/CI 已预留的 `./mvnw` 分支一致并固定 Maven 3.9.11，代价是首次/CI 需下载发行包（离线环境需预置缓存）且系统 Maven 3.8.7 与 wrapper 插件 3.4.0 不兼容，需固定插件 3.3.2 与 `only-script`。当前保持现状（`Makefile`/CI 兼容 `mvn` 与 `./mvnw`），如采纳另立 Issue 实施并同步 CONTRIBUTING/playbook。
+
+### 4.76 control-plane Maven Wrapper 入库与 CI wrapper 缓存（#413）
+
+> 按 §4.75 评估结论将 control-plane Maven Wrapper 作为独立变更入库（Issue #413）；不修改 `pom.xml` 依赖、控制面业务代码与契约。
+
+- **生成文件**：在 `control-plane/` 使用 `mvn -N org.apache.maven.plugins:maven-wrapper-plugin:3.3.2:wrapper -Dmaven=3.9.11 -Dtype=only-script` 生成 `mvnw`、`mvnw.cmd`、`.mvn/wrapper/maven-wrapper.properties`（`wrapperVersion=3.3.2`、`distributionType=only-script`、Maven 3.9.11；不生成 `maven-wrapper.jar`，符合 `.gitignore`）；`./mvnw -v` 首次下载 Maven 3.9.11 到 `~/.m2/wrapper` 后输出 `Apache Maven 3.9.11`。
+- **CI 缓存结论**：`actions/setup-java@v6` 的 `cache: maven` 只缓存 `~/.m2/repository`（Maven 依赖），**不缓存** wrapper 下载到 `~/.m2/wrapper` 的 Maven 发行包。因此 `mvnw` 入库后 CI 不预置缓存也可运行（GitHub-hosted runner 可从 Maven Central 自动下载约 11 MiB），但两个 control Maven job（`verify` 与 `isolation-redaction`）每次运行都会重复下载并引入外部网络依赖；已在 `.github/workflows/ci.yml` 的两个 job 中增加 `actions/cache@v4` 缓存 `~/.m2/wrapper`（key 基于 `control-plane/.mvn/wrapper/maven-wrapper.properties` 的 hash，带 OS restore-keys），并统一改用 `./mvnw`；`setup-java` 的 `cache: maven` 保留用于依赖缓存。离线/自托管 runner 仍需预置 `~/.m2/wrapper` 或内网镜像。
+- **文档同步**：`CONTRIBUTING.md` V1.3、`docs/playbook.md` V2.4（P0.0/P0.6 wrapper 说明与重新生成命令）、`docs/adr/0018-backend-stack-spring-boot-4.md` V1.1、`docs/roadmap.md` V3.30。
+- **验证命令**：`cd control-plane && ./mvnw -v`、`cd control-plane && ./mvnw -B verify`、`make verify-strict`、`python3 scripts/check_docs.py`、`git diff --check` 与 CI 全绿。

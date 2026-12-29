@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-PLAY-001 |
-| 版本 | V2.3 |
+| 版本 | V2.4 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；十一份项目规范（五份基础规范 V1.2、六份专项规范 V1.0） |
 | 归口人 | 开发者 |
@@ -23,6 +23,7 @@
 | V2.1 | 2026-12-27 | 同步运维管理手册 V2.0 与新增系统用户使用手册 TCGP-UM-001（文档清单、D3/D5 规则、§15 自检清单） | 开发者 | 文档规则 |
 | V2.2 | 2026-12-28 | 手册重构同步：运维手册 V3.0、用户手册 V2.0、新增开发态功能与验证记录文档（docs/dev-verification-records.md），更新文档地图 | 开发者 | 文档规则 |
 | V2.3 | 2026-12-29 | 控制面技术栈基线同步为 Java 17 + Spring Boot 4.2.1（ADR-0018） | 架构组 | 工程基线 |
+| V2.4 | 2026-12-29 | 控制面 Maven Wrapper 入库（Maven 3.9.11，only-script），同步 P0.0/P0.6 说明 | 开发者 | 工程基线 |
 
 > 本文件是操作手册，不是理念介绍。每个步骤都有前置条件、可复制命令、验收命令与失败处理。
 > V2.0 已从“Node 单包模板”改为“多语言 monorepo + 中心/区域部署 + L3 安全要求”，与当前项目技术栈和十一份规范对齐。
@@ -95,7 +96,7 @@ gh --version          # >= 2.40
 gh auth status        # 含 repo, workflow, project
 git --version
 node --version && pnpm --version
-java --version && (cd control-plane && ./mvnw --version)   # P0.6 生成 wrapper 后可用
+java --version && (cd control-plane && ./mvnw --version)   # Maven Wrapper 已入库（Maven 3.9.11）
 go version
 python3 --version && uv --version
 docker --version
@@ -622,10 +623,10 @@ smoke:
 	@echo "run center + canary region smoke journey"
 ```
 
-控制面 wrapper 在 `control-plane/` 内生成（需已有最小 `pom.xml`），并提交 `mvnw`、`mvnw.cmd`、`.mvn/wrapper/maven-wrapper.properties`：
+控制面 wrapper 已入库（`control-plane/mvnw`、`mvnw.cmd`、`.mvn/wrapper/maven-wrapper.properties`，Maven 3.9.11，only-script 无 jar）；需要重新生成时使用固定插件版本（系统 Maven 3.8.7 与 wrapper 插件 3.4.0 不兼容）：
 
 ```bash
-cd control-plane && mvn -N wrapper:wrapper -Dmaven=3.9.9 && cd ..
+cd control-plane && mvn -N org.apache.maven.plugins:maven-wrapper-plugin:3.3.2:wrapper -Dmaven=3.9.11 -Dtype=only-script && cd ..
 ```
 
 推送后验证：

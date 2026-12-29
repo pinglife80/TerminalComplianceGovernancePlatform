@@ -3,9 +3,9 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | ADR-0018 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3；[后端代码编写最佳实践规范.md](../../规范/后端代码编写最佳实践规范.md) V1.2 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4；[后端代码编写最佳实践规范.md](../../规范/后端代码编写最佳实践规范.md) V1.2 |
 | 归口人 | 架构组 |
 | 作者 | 架构组 |
 | 评审人 | 自审 + AI 复核（2026-12-29） |
@@ -18,6 +18,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-29 | 首次发布：批准控制面实际技术栈 Java 17 + Spring Boot 4.2.1，并同步系统设计、playbook、后端规范与开发约定 | 架构组 | 后端技术基线 |
+| V1.1 | 2026-12-29 | 同步 Maven Wrapper 入库事实（#413，Maven 3.9.11，only-script），更新构建工具边界与适用基线 playbook V2.4 | 架构组 | 后端技术基线 |
 
 ## 背景
 
@@ -27,7 +28,7 @@
 
 - `control-plane/pom.xml` 以 `spring-boot-starter-parent` 4.2.1 为基线，`java.version=17`，`mvn -B verify` 在 v0.12.0/v0.13.0/v0.13.1 发布门禁与 `make verify-strict` 中持续通过；
 - 数据面 Go 1.26（构建镜像 Go 1.27）、算法 Python 3.11 与文档一致；
-- 仓库当前未提交 Maven Wrapper（`control-plane/mvnw` 不存在），`Makefile` 已兼容 `./mvnw` 与系统 `mvn`，不构成技术栈差异。
+- 审查时仓库尚未提交 Maven Wrapper（`control-plane/mvnw` 不存在），`Makefile` 已兼容 `./mvnw` 与系统 `mvn`，不构成技术栈差异；后续已按 #413 入库（Maven 3.9.11，only-script）。
 
 ## 选项
 
@@ -45,7 +46,7 @@
 1. **批准实际技术栈**：控制面基线固定为 Java 17 + Spring Boot 4.2.1，Maven 构建；依赖版本以 `control-plane/pom.xml` 与构建锁定为准。
 2. **同步事实源文档**：更新 `docs/design/system-design.md` §4.5 技术选型表、`docs/playbook.md` 项目配置/目录地图/工程基线、`CONTRIBUTING.md` 项目配置与 `规范/后端代码编写最佳实践规范.md` §1，全部指向本 ADR。
 3. **安全与兼容边界不变**：认证（OIDC/API Key/内部 mTLS）、租户/区域隔离、L3 脱敏、幂等、审计与迁移门禁不因框架版本变化而调整；发布仍须通过 `make verify-strict`、契约与迁移校验。
-4. **构建工具边界**：Maven Wrapper 是否入库按内部持续轨道评估；当前以 `Makefile` 兼容 `./mvnw` 与 `mvn`，不作为基线阻塞项。
+4. **构建工具边界**：Maven Wrapper 已按 #413 入库（Maven 3.9.11，only-script），`Makefile`、CI 与文档统一使用 `./mvnw`；wrapper 版本升级不改变本 ADR 的技术栈基线。
 
 ## 后果
 
