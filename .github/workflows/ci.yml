@@ -85,6 +85,13 @@ jobs:
           pnpm audit --prod --audit-level high
 
       - if: steps.filter.outputs.control == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('control-plane/.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-wrapper-
+      - if: steps.filter.outputs.control == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -92,8 +99,7 @@ jobs:
           cache: maven
       - if: steps.filter.outputs.control == 'true'
         working-directory: control-plane
-        run: |
-          if [ -x ./mvnw ]; then ./mvnw -B verify; else mvn -B verify; fi
+        run: ./mvnw -B verify
 
       - if: steps.filter.outputs.data == 'true'
         uses: actions/setup-go@v7
@@ -219,6 +225,13 @@ jobs:
             ./internal/enforcement ./internal/observability ./internal/metrics ./internal/query
 
       - if: steps.filter.outputs.control == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('control-plane/.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-wrapper-
+      - if: steps.filter.outputs.control == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -226,8 +239,7 @@ jobs:
           cache: maven
       - if: steps.filter.outputs.control == 'true'
         working-directory: control-plane
-        run: |
-          mvn -B -Dtest=TenantIsolationIntegrationTest,DemoAuditControllerIntegrationTest,RuleReleaseControllerIntegrationTest test
+        run: ./mvnw -B -Dtest=TenantIsolationIntegrationTest,DemoAuditControllerIntegrationTest,RuleReleaseControllerIntegrationTest test
 
   dependency-review:
     if: github.event_name == 'pull_request'
