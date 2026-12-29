@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.7 |
+| 版本 | V1.8 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
 | 归口人 | 开发者 |
@@ -24,6 +24,7 @@
 | V1.5 | 2026-12-28 | 新增 §4.70 记录控制面幂等跨副本并发互斥（#393/V27 `api_idempotency_claim`）及验证证据 | 开发者 | 控制面幂等增强 |
 | V1.6 | 2026-12-28 | 新增 §4.71 归档 v0.12.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS，更新 v0.12.0 门禁状态 | 开发者 | 发布与证据归档 |
 | V1.7 | 2026-12-29 | 新增 §4.72 归档 v0.13.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS | 开发者 | 发布与证据归档 |
+| V1.8 | 2026-12-29 | 新增 §4.73 归档 v0.13.1 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS（含 #403/#404 控制面内部 mTLS 修复） | 开发者 | 发布与证据归档 |
 
 ## 目的与范围
 
@@ -884,3 +885,14 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:1a6d0fbcdfba89f55df5102bfcf08a8dd78ec364b6e7c71449317704db55c7bf`
   - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:27fea1f2d6510f2199c44d10e4afbecf6821e9dd6bc0bca64cd484f8cfa3ee01`
 - **发布后基线**：post-release 代码基线 `main@30787bc`（含 #387/#389/#393/#395/#397）；后续项目内增强/技术债继续按持续轨道进入下一版本。
+
+### 4.73 v0.13.1 发布与制品校验归档
+
+> 记录 2026-12-29 Release v0.13.1 发布审批、verify-release 校验与 digest 归档（包含 #403/#404 控制面内部 mTLS 与数据面 API Key 认证修复）；M6 项目交付验收制品基线 v0.11.1 的历史结论不变。
+
+- **Release v0.13.1**：[发布流水线 run 52441530235](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/actions/runs/52441530235) 全部作业成功（`release-please`、`release-meta`、`vulnerability-sla`、`approval`、`publish-chart`、4 镜像、`publish-frontend`、`finalize-release`）；`prod` Environment 审批人 `pinglife80`（approval 作业完成时间 2026-12-29 03:32:55 UTC / 2026-12-29 11:32:55 CST）；Release [v0.13.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/releases/tag/v0.13.1) 7 个资产齐全（`release-digests.txt`、4 份 SPDX-2.3 SBOM、Chart `tcgp-0.13.1.tgz`、前端包 `tcgp-frontend-v0.13.1.tar.gz`，tag `65543db`）；`make release-check TAG=v0.13.1` PASS（资产齐全、4 份 SBOM SPDX-2.3、Chart version/appVersion 0.13.1、前端包含 index.html、4 个镜像 digest 与 Release Notes 一致；`CHECK_IMAGES=1` 可选）。固定 digest：
+  - `algorithm`: `ghcr.io/pinglife80/tcgp-algorithm@sha256:5d8b40db5f511f1d8859c40028ff3482f4ab294bb036a4ceddc23989ee9fc026`
+  - `control-plane`: `ghcr.io/pinglife80/tcgp-control-plane@sha256:3b98215d0b39d53c40bf96c6d9ede00882f6a991f5190d0a6c429e4e92385083`
+  - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:7f5583a083d4bc33f338036c1b41b52b4e2a8c774bf64ee69e77c0a1a3bde241`
+  - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:4d0521b28b99d6c9ee3b5678994b3071ed0cd6c0c75fc4d8edc4114d03716dc4`
+- **发布后基线**：post-release 代码基线 `main@65543db`（含 #402 移交出处文档、#404 控制面内部 mTLS 与数据面 API Key 认证、release 0.13.1）；后续项目内增强/技术债继续按持续轨道进入下一版本。
