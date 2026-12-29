@@ -151,7 +151,8 @@ jobs:
             --set config.DATA_PLANE_URL=https://region-gateway.example.com > /dev/null
           helm template tcgp-data-plane deploy/helm/tcgp \
             -f deploy/helm/tcgp/values/region-data-plane.yaml \
-            --set image.digest="${digest}" --set migrations.image.digest="${digest}" > /dev/null
+            --set image.digest="${digest}" --set migrations.image.digest="${digest}" \
+            --set internalMtls.controlPlaneURL=https://control-plane-mtls.example.com:8443 > /dev/null
           helm template tcgp-frontend deploy/helm/tcgp \
             -f deploy/helm/tcgp/values/center-frontend.yaml \
             --set image.digest="${digest}" > /dev/null
