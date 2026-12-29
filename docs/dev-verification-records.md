@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.8 |
+| 版本 | V1.9 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-28） |
-| 发布日期 | 2026-12-28 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | docs/runbook.md；docs/design/system-design.md；docs/m5-traceability.md；docs/playbook.md |
 
 ## 修订记录
@@ -25,6 +25,7 @@
 | V1.6 | 2026-12-28 | 新增 §4.71 归档 v0.12.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS，更新 v0.12.0 门禁状态 | 开发者 | 发布与证据归档 |
 | V1.7 | 2026-12-29 | 新增 §4.72 归档 v0.13.0 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS | 开发者 | 发布与证据归档 |
 | V1.8 | 2026-12-29 | 新增 §4.73 归档 v0.13.1 发布 run/审批人/时间/资产/固定 digest 与 verify-release PASS（含 #403/#404 控制面内部 mTLS 修复） | 开发者 | 发布与证据归档 |
+| V1.9 | 2026-12-29 | 新增 §4.74 记录项目文档全量复审与状态同步（P0/P1 漂移修正、ADR-0018、边界与遗留建议） | 开发者 | 文档治理 |
 
 ## 目的与范围
 
@@ -896,3 +897,22 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
   - `data-plane`: `ghcr.io/pinglife80/tcgp-data-plane@sha256:7f5583a083d4bc33f338036c1b41b52b4e2a8c774bf64ee69e77c0a1a3bde241`
   - `frontend`: `ghcr.io/pinglife80/tcgp-frontend@sha256:4d0521b28b99d6c9ee3b5678994b3071ed0cd6c0c75fc4d8edc4114d03716dc4`
 - **发布后基线**：post-release 代码基线 `main@65543db`（含 #402 移交出处文档、#404 控制面内部 mTLS 与数据面 API Key 认证、release 0.13.1）；后续项目内增强/技术债继续按持续轨道进入下一版本。
+
+### 4.74 项目文档全量复审与状态同步（2026-12-29）
+
+> 以 `main@b9132dc`（应用代码 Release v0.13.1 `main@65543db`）为基准对仓库正式文档做语义级复审：修正现行文档与当前状态的漂移、重复记录与元数据，并补充 #403/#404 之后的部署边界；不改变任何历史验收结论、代码、契约、迁移与部署模板。
+
+- **复审基线**：Release v0.13.1（run 52441530235，prod 审批 `pinglife80`，`make release-check TAG=v0.13.1` PASS）；迁移控制面 27 / 数据面 38；契约 26 OpenAPI/3 Proto/2 Event；开放 Issue 0（#269/#270/#271/#307/#319 于 2026-12-29 关闭并记录移交出处）。
+- **P0 修订**：
+  - `README.md` V1.6：当前实现/代码验证基线更新为 `main@b9132dc` / `main@65543db`（v0.13.1），补充 v0.11.2–v0.13.1 发布与 #403/#404 内部 mTLS/API Key、死信队列/样本抽取/规则发布提交人/审批意见/审批记录、双语词典约 2115 条；M5 结论更新为 75 条符合 / 6 条部分符合；移除 #307/#319 缺口跟踪与 #269/#270/#271 归属 M6 的过时表述；补充 D 形态 mTLS/API Key 与 E/A/B/C 边界。
+  - `CONTRIBUTING.md` V1.2、`docs/playbook.md` V2.3、`规范/后端代码编写最佳实践规范.md` V1.2、`docs/design/system-design.md` §4.5：控制面技术栈由 Spring Boot 3.1 同步为实际 4.2.1（新增 `docs/adr/0018-backend-stack-spring-boot-4.md`，参照 ADR-0017 先例）。
+  - `docs/runbook.md` V3.6：适用基线 playbook V2.3；§3.9 补充 E/A/B/C 内部 mTLS/API Key Secret 需经 `existingSecret`/`extraEnvFrom`/`extraVolumes` 注入及未装配时 401 边界；§7.1 API Key 运维口径更新为 D 已落地 mTLS+API Key、E/A/B/C 按 §3.9 注入。
+  - `docs/user-manual.md` V2.4：适用基线同步 Release v0.13.x（v0.13.1）；补充规则发布【提交人】列与发布人≠审批人（422 SELF_APPROVAL_FORBIDDEN）提示，核对审批意见/审批记录/死信队列/样本抽取说明。
+  - `docs/deployment-topologies.md` V1.3：状态口径更新为 M6 项目交付验收通过（2026-12-28）与现场移交边界；补充 D 形态内部 mTLS 8443 与 API Key Secret 清单；补充 E/A/B/C Helm 装配边界。
+  - `docs/adr/README.md` V1.2、`规范/前端设计最佳实践规范.md` V1.3：去重重复修订行/表行并登记 ADR-0018。
+- **P1 修订**：`docs/milestone-4-issues.md` V1.2、`docs/milestone-5-issues.md` V1.6、`docs/milestone-6-issues.md` V0.11 更新当前事实基线（M5 dev-done、M6 done、当前 v0.13.1）；`docs/m5-acceptance.md` V1.1 与 `docs/m5-traceability.md` V1.1 增加 2026-12-29 状态注记并修正"当前 24/38"为当时值/当前 27/38（验收结论不变）；`docs/m3-target-env-execution-pack.md` V1.8、`docs/m2-pilot-ingest-field-dictionary.md` V1.2、`docs/metrics.md` V1.1 同步基线与措辞；`docs/roadmap.md` V3.28 修正历史 HEAD 措辞并记录本复审；`AGENTS.md` V1.1、`docs/dev-verification-records.md` V1.9 同步适用基线。
+- **遗留建议（未在本 PR 改代码/配置）**：
+  1. Helm 形态 E/A/B/C 尚未内置内部 mTLS/API Key 的证书与 Secret 装配（#403 仅覆盖形态 D 生产 Compose），建议另立代码 Issue 补齐 Helm values/Secret 模板与预检断言；
+  2. `control-plane/mvnw` Maven Wrapper 未入库，`Makefile` 已兼容 `mvn`/`./mvnw`，是否入库作为低优先级工程项评估；
+  3. 历史冻结文档 `发布日期` 保留原值，现行文档统一更新为最近修订日期。
+- **验证命令**：`python3 scripts/check_docs.py`、`python3 -m unittest scripts/test_check_docs.py`、`git diff --check`、`make verify-strict` 与过期表述扫描（结果见 PR 证据与 CI）。

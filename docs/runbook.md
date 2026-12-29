@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V3.5 |
+| 版本 | V3.6 |
 | 状态 | 已发布 |
-| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.1 |
+| 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-28） |
-| 发布日期 | 2026-12-28 |
+| 评审人 | 自审 + AI 复核（2026-12-29） |
+| 发布日期 | 2026-12-29 |
 | 关联文档 | docs/user-manual.md；docs/dev-verification-records.md；docs/deployment-topologies.md；docs/disaster-recovery.md；docs/metrics.md；docs/recovery-drill.md；docs/design/system-design.md；规范/项目部署运维最佳实践规范.md |
 
 ## 修订记录
@@ -27,6 +27,7 @@
 | V3.3 | 2026-12-28 | 同步控制面迁移数 26/38 与规则发布独立审批记录（`rule_release_approval`、`GET /api/v1/rules:releases/{releaseId}/approvals`、可选 comment） | 开发者 | 运维手册 |
 | V3.4 | 2026-12-28 | 同步控制面迁移数 27/38 与幂等跨副本并发互斥（V27 `api_idempotency_claim`、5s 轮询重放/409/504 口径） | 开发者 | 运维手册 |
 | V3.5 | 2026-12-29 | 形态 D 生产 Compose 补充控制面内部 mTLS（8443）与数据面 `X-Api-Key` + mTLS 内部调用配置、Secret 清单与自治对账 401/OFFLINE 排查说明（FR-GOV-03/NFR-SEC-01） | 开发者 | 部署运维 |
+| V3.6 | 2026-12-29 | 文档全量复审同步：适用基线 playbook V2.3；补充 E/A/B/C 内部 mTLS/API Key Secret 装配边界（需经 existingSecret/extraVolumes 注入，未装配时内部调用 401）；更新 §7.1 API Key 运维口径 | 开发者 | 部署运维 |
 
 > 本手册是终端合规治理平台（TCGP）的正式运维管理手册与 Runbook 总入口。生产变更必须先评估影响、在 staging 验证、记录变更单并按受控入口发布；最终用户与管理员操作指引见 [docs/user-manual.md](user-manual.md)，开发态功能边界与历史验证证据见 [docs/dev-verification-records.md](dev-verification-records.md)，目标生产环境现场验收边界归 M6（[docs/milestone-6-issues.md](milestone-6-issues.md)）。
 
@@ -640,6 +641,7 @@ docker compose --env-file deploy/compose/prod/compose.env -f deploy/compose/dock
   - `tcgp-db-backup`：`BACKUP_PGUSER`、`BACKUP_PGPASSWORD`（备份/恢复管理账号，须为超级用户或 `BYPASSRLS`，用于绕过 `FORCE ROW LEVEL SECURITY` 逻辑备份；仅由 `backup-k3s-single.sh`/`restore-k3s-single.sh` 临时 Pod 挂载，禁止挂载到控制面/数据面应用 Pod）；
   - `tcgp-region-syslog-tls`：`syslog.crt`、`syslog.key`（Syslog TLS 服务端证书/私钥）；
   - ConfigMap `tcgp-region-rules`：至少包含一个已审批的 `*.json` 生产规则；禁止使用 staging/演示规则。
+- 内部 mTLS 与机器身份边界（E/A/B/C，v0.13.1 #403/#404 之后）：控制面生产默认 `AUTH_API_KEY_REQUIRE_MTLS=true` 且 `TCGP_SECURITY_TRUSTED_HEADERS_ENABLED=false`，数据面内部调用（自治对账、规则同步、急停同步、审计锚定上报）必须携带 `X-Api-Key` 并提供 mTLS 客户端证书。当前 Helm values 尚未内置内部 mTLS/API Key 的证书与 Secret 装配（仅形态 D 生产 Compose 提供完整模板）；E/A/B/C 须通过 `existingSecret`/`extraEnvFrom`/`extraVolumes` 注入控制面 `TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true`、`TCGP_SECURITY_INTERNAL_MTLS_PORT`、`TCGP_SECURITY_INTERNAL_MTLS_CERT_FILE`/`KEY_FILE`/`CA_FILE` 与数据面 `CONTROL_PLANE_TLS_CA_FILE`/`CLIENT_CERT_FILE`/`CLIENT_KEY_FILE`、`CONTROL_PLANE_API_KEY_FILE`，并将内部控制面地址指向 mTLS 入口；未装配时生产 profile 的内部调用将返回 401（自治对账进入 `OFFLINE`），属于当前已知边界，目标环境须按此配置并验证。
 - 镜像 digest 来自 `release-digests.txt`（#186）；环境变量/Secret 中不输出明文口令、不提交仓库。
 
 **预检与安装**
@@ -1063,7 +1065,7 @@ KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
 |---|---|---|---|
 | Ingress/网关 TLS 证书 | 到期前 30 天预警、到期前完成续期 | §3.1、§3.8、§3.9；cert-manager/网关证书更新后重载并验证证书链 | 证书指纹、配置变更记录、旧证书保留窗口 |
 | 企业 IdP 客户端密钥/OIDC Secret | 按企业策略；泄露立即轮换 | Secret 更新（`oidc_client_secret`/K8s Secret）并重启控制面，验证登录/退出与审计 | 登录验证记录、轮换工单；不记录密钥值 |
-| 机器身份 API Key | 默认 180 天强制过期；泄露立即吊销 | §4.10（开发态接口/管理流程）；生产需 mTLS 与风险管理 | 吊销/轮换审计 `auth.api_key.*`、mTLS 验证 |
+| 机器身份 API Key | 默认 180 天强制过期；泄露立即吊销 | 形态 D 已落地内部 mTLS（8443）+ `X-Api-Key`（v0.13.1 #403/#404，见 §3.8）；E/A/B/C 按 §3.9 通过 `existingSecret`/`extraVolumes` 注入证书与 `control_plane_api_key`；开发态接口/管理流程见 §4.10 | 吊销/轮换审计 `auth.api_key.*`、mTLS 验证 |
 | 名单区域 DEK | 按密钥策略；泄露/到期立即轮换 | 门户 `/lists` →「轮换 DEK」或受控接口（§9.4） | 版本递增、旧版本读取窗口、`list.*` 审计 |
 | 设备/字段 HMAC 盐 | KMS 密钥策略轮换；使用双写窗口 | §7.3.2 `rebuild-hmac` 双写与索引重建 | 新旧盐配置、`unmapped=0`、审计与校验 |
 | Vault/KMS 租户主密钥 | 按组织密钥策略 | Vault Transit 轮换/历史读取；§7.3.1 接入清单 | Vault 审计、fail-closed 验证、轮换记录 |
