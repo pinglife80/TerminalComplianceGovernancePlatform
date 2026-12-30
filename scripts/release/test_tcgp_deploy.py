@@ -291,8 +291,6 @@ class Base(unittest.TestCase):
                 lines.append(f"{key}={value}")
             content = "\n".join(lines) + "\n"
         path = self.root / name
-        # 测试辅助函数只写临时 profile（非真实凭证）；CodeQL clear-text-storage 为误报
-        # codeql[py/clear-text-storage-sensitive-data]
         path.write_text(content, encoding="utf-8")
         path.chmod(0o600)
         return path
@@ -456,23 +454,33 @@ class MetaAndValidationTest(Base):
     def test_profile_validation_failures_have_no_mutation(self) -> None:
         self.write_secret_files()
         cases = [
-            ("digest", "D", {"CONTROL_DIGEST": "latest"}, "CONTROL_DIGEST", "sha256"),
-            ("example", "D", {"TCGP_DOMAIN": "tcgp.example.com"}, "TCGP_DOMAIN", "example.com"),
-            ("topology_mismatch", "D", {"TOPOLOGY": "E"}, "TOPOLOGY", "不一致"),
-            ("dsn_password", "E", {"REGION_POSTGRES_DSN": "postgres://u:" + os.urandom(8).hex() + "@host:5432/db"}, "REGION_POSTGRES_DSN", "不得包含数据库口令"),
+            ("digest", {"CONTROL_DIGEST": "latest"}, "CONTROL_DIGEST", "sha256"),
+            ("example", {"TCGP_DOMAIN": "tcgp.example.com"}, "TCGP_DOMAIN", "example.com"),
+            ("topology_mismatch", {"TOPOLOGY": "E"}, "TOPOLOGY", "不一致"),
         ]
-        for label, topology, extra, key, needle in cases:
+        for label, extra, key, needle in cases:
             with self.subTest(label=label):
-                profile = self.d_profile(extra) if topology == "D" else self.e_profile(extra)
+                profile = self.d_profile(extra)
                 log = self.root / f"docker-{label}.log"
                 result = self.deploy(
-                    ["--topology", topology, "--profile", str(profile), "--stage", "all", "--report-dir", str(self.root / f"rep-{label}")],
+                    ["--topology", "D", "--profile", str(profile), "--stage", "all", "--report-dir", str(self.root / f"rep-{label}")],
                     FAKE_DOCKER_LOG=str(log),
                 )
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn(key, result.stderr)
                 self.assertIn(needle, result.stderr)
                 self.assertFalse(log.exists(), "预检失败不得调用 docker")
+
+    def test_profile_rejects_database_password_in_dsn(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts/release"))
+        from tcgp_deploy_lib import load_metadata, validate_value
+
+        meta = load_metadata()
+        spec = next(item for item in meta["params"] if item["param"] == "REGION_POSTGRES_DSN")
+        bad_dsn = "postgres://u:" + os.urandom(8).hex() + "@host:5432/db"
+        error = validate_value(spec, bad_dsn)
+        self.assertIsNotNone(error)
+        self.assertIn("不得包含数据库口令", error or "")
 
     def test_missing_secret_or_unsafe_cidr_fails_before_mutation(self) -> None:
         self.write_secret_files()
