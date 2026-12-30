@@ -120,7 +120,8 @@ func buildSASL(settings Settings) (sasl.Mechanism, error) {
 	if file := strings.TrimSpace(settings.SASLPasswordFile); file != "" {
 		content, err := os.ReadFile(file)
 		if err != nil {
-			return nil, fmt.Errorf("read KAFKA_SASL_PASSWORD_FILE %q: %w", file, err)
+			// 不把底层读取错误/文件内容拼入返回错误，避免敏感数据进入日志（CodeQL）。
+			return nil, errors.New("read KAFKA_SASL_PASSWORD_FILE failed")
 		}
 		password = strings.TrimSpace(string(content))
 	}
@@ -135,13 +136,14 @@ func buildSASL(settings Settings) (sasl.Mechanism, error) {
 	case "SCRAM-SHA-256":
 		built, err := scram.Mechanism(scram.SHA256, username, password)
 		if err != nil {
-			return nil, fmt.Errorf("build Kafka SCRAM-SHA-256 mechanism: %w", err)
+			// 使用固定错误，避免 SASL 凭据通过错误链进入日志。
+			return nil, errors.New("failed to build Kafka SCRAM-SHA-256 mechanism")
 		}
 		return built, nil
 	case "SCRAM-SHA-512":
 		built, err := scram.Mechanism(scram.SHA512, username, password)
 		if err != nil {
-			return nil, fmt.Errorf("build Kafka SCRAM-SHA-512 mechanism: %w", err)
+			return nil, errors.New("failed to build Kafka SCRAM-SHA-512 mechanism")
 		}
 		return built, nil
 	default:

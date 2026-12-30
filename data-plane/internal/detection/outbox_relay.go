@@ -431,19 +431,20 @@ func NewKafkaProducerWithSecurity(brokers []string, topic string, security kafka
 	if topic == "" {
 		topic = defaultOutboxTopic
 	}
-	return &KafkaProducer{
-		writer: &kafka.Writer{
-			Addr:                   kafka.TCP(brokers...),
-			Balancer:               &kafka.Hash{},
-			RequiredAcks:           kafka.RequireAll,
-			AllowAutoTopicCreation: true,
-			Transport:              security.Transport(),
-			// relay 逐条同步投递；默认 1s BatchTimeout 会把单条同步写拖到秒级，
-			// 直接放大检测到处置的积压与延迟。用小批量等待换取可控吞吐。
-			BatchTimeout: 5 * time.Millisecond,
-		},
-		topic: topic,
+	writer := &kafka.Writer{
+		Addr:                   kafka.TCP(brokers...),
+		Balancer:               &kafka.Hash{},
+		RequiredAcks:           kafka.RequireAll,
+		AllowAutoTopicCreation: true,
+		// relay 逐条同步投递；默认 1s BatchTimeout 会把单条同步写拖到秒级，
+		// 直接放大检测到处置的积压与延迟。用小批量等待换取可控吞吐。
+		BatchTimeout: 5 * time.Millisecond,
 	}
+	// 仅安全配置非空时设置 Transport；避免把 typed-nil *kafka.Transport 存入接口导致 Writer 调用空指针。
+	if transport := security.Transport(); transport != nil {
+		writer.Transport = transport
+	}
+	return &KafkaProducer{writer: writer, topic: topic}
 }
 
 // Publish 使用稳定 device_id_hash 作为分区键，并仅透传受控的 trace_id 头部。
