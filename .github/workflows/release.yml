@@ -284,7 +284,8 @@ jobs:
           helm template tcgp-release deploy/helm/tcgp \
             -f deploy/helm/tcgp/values/region-data-plane.yaml \
             --set image.digest="${DIGEST}" \
-            --set migrations.image.digest="${DIGEST}" > /dev/null
+            --set migrations.image.digest="${DIGEST}" \
+            --set internalMtls.controlPlaneURL=https://control-plane-mtls.example.com:8443 > /dev/null
           helm package deploy/helm/tcgp \
             --version "${VERSION}" \
             --app-version "${VERSION}" \
