@@ -291,6 +291,8 @@ class Base(unittest.TestCase):
                 lines.append(f"{key}={value}")
             content = "\n".join(lines) + "\n"
         path = self.root / name
+        # 测试辅助函数只写临时 profile（非真实凭证）；CodeQL clear-text-storage 为误报
+        # codeql[py/clear-text-storage-sensitive-data]
         path.write_text(content, encoding="utf-8")
         path.chmod(0o600)
         return path
