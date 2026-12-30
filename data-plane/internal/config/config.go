@@ -198,15 +198,26 @@ type Node struct {
 }
 
 // Delivery 配置检测结果的区域库与 Outbox 投递；DSN 为空时保留本地 NDJSON 模式。
+// Kafka TLS/SASL 凭据仅经 Secret 环境变量/文件注入；生产跨节点/跨域必须 SASL_SSL。
 type Delivery struct {
-	PostgresDSN     string
-	KafkaBrokers    string
-	Topic           string
-	Interval        time.Duration
-	BatchSize       int
-	PublishAttempts int
-	StoreAttempts   int
-	Backoff         time.Duration
+	PostgresDSN            string
+	KafkaBrokers           string
+	Topic                  string
+	Interval               time.Duration
+	BatchSize              int
+	PublishAttempts        int
+	StoreAttempts          int
+	Backoff                time.Duration
+	KafkaSecurityProtocol  string
+	KafkaSASLMechanism     string
+	KafkaSASLUsername      string
+	KafkaSASLPassword      string
+	KafkaSASLPasswordFile  string
+	KafkaTLSCAFile         string
+	KafkaTLSCAPEM          string
+	KafkaTLSClientCertFile string
+	KafkaTLSClientKeyFile  string
+	KafkaTLSServerName     string
 }
 
 // Enforcement 配置真实结果消费与 M1 模拟厂商适配器。
@@ -621,14 +632,24 @@ func Load() Config {
 			},
 		},
 		Delivery: Delivery{
-			PostgresDSN:     os.Getenv("POSTGRES_DSN"),
-			KafkaBrokers:    os.Getenv("KAFKA_BROKERS"),
-			Topic:           env("DETECTION_OUTBOX_TOPIC", "detected.results"),
-			Interval:        durationEnv("DETECTION_OUTBOX_INTERVAL", time.Second),
-			BatchSize:       intEnv("DETECTION_OUTBOX_BATCH_SIZE", 100),
-			PublishAttempts: intEnv("DETECTION_OUTBOX_PUBLISH_ATTEMPTS", 3),
-			StoreAttempts:   intEnv("DETECTION_STORE_ATTEMPTS", 3),
-			Backoff:         durationEnv("DETECTION_OUTBOX_BACKOFF", 100*time.Millisecond),
+			PostgresDSN:            os.Getenv("POSTGRES_DSN"),
+			KafkaBrokers:           os.Getenv("KAFKA_BROKERS"),
+			Topic:                  env("DETECTION_OUTBOX_TOPIC", "detected.results"),
+			Interval:               durationEnv("DETECTION_OUTBOX_INTERVAL", time.Second),
+			BatchSize:              intEnv("DETECTION_OUTBOX_BATCH_SIZE", 100),
+			PublishAttempts:        intEnv("DETECTION_OUTBOX_PUBLISH_ATTEMPTS", 3),
+			StoreAttempts:          intEnv("DETECTION_STORE_ATTEMPTS", 3),
+			Backoff:                durationEnv("DETECTION_OUTBOX_BACKOFF", 100*time.Millisecond),
+			KafkaSecurityProtocol:  env("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT"),
+			KafkaSASLMechanism:     env("KAFKA_SASL_MECHANISM", "SCRAM-SHA-256"),
+			KafkaSASLUsername:      env("KAFKA_SASL_USERNAME", ""),
+			KafkaSASLPassword:      os.Getenv("KAFKA_SASL_PASSWORD"),
+			KafkaSASLPasswordFile:  env("KAFKA_SASL_PASSWORD_FILE", ""),
+			KafkaTLSCAFile:         env("KAFKA_TLS_CA_FILE", ""),
+			KafkaTLSCAPEM:          os.Getenv("KAFKA_TLS_CA_PEM"),
+			KafkaTLSClientCertFile: env("KAFKA_TLS_CLIENT_CERT_FILE", ""),
+			KafkaTLSClientKeyFile:  env("KAFKA_TLS_CLIENT_KEY_FILE", ""),
+			KafkaTLSServerName:     env("KAFKA_TLS_SERVER_NAME", ""),
 		},
 		Enforcement: Enforcement{
 			Enabled:                 envBool("ENFORCEMENT_ENABLED", true),

@@ -172,7 +172,7 @@ if a[:2] == ["get", "secret"]:
         "tcgp-control-plane-secrets": ["CONTROL_PLANE_DB_URL", "CONTROL_PLANE_DB_USERNAME", "CONTROL_PLANE_DB_PASSWORD", "AUTH_OIDC_CLIENT_SECRET"],
         "tcgp-control-plane-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
         "tcgp-region-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
-        "tcgp-data-plane-secrets": ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER", "L3_VAULT_TOKEN"],
+        "tcgp-data-plane-secrets": ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER", "L3_VAULT_TOKEN", "KAFKA_TLS_CA_PEM", "KAFKA_SASL_PASSWORD"],
         "tcgp-control-plane-internal-mtls": ["internal_mtls_ca", "internal_control_plane_cert", "internal_control_plane_key"],
         "tcgp-data-plane-internal-mtls": ["internal_mtls_ca", "internal_data_plane_cert", "internal_data_plane_key", "control_plane_api_key"],
         "tcgp-db-backup": ["BACKUP_PGUSER", "BACKUP_PGPASSWORD"],
@@ -305,6 +305,7 @@ class Base(unittest.TestCase):
             "vault_token": "hvs." + os.urandom(12).hex(),
             "detection_identity_pepper": os.urandom(20).hex(),
             "control_plane_api_key": "tcgp_ak_" + os.urandom(12).hex(),
+            "kafka_sasl_password": os.urandom(16).hex(),
         }
         self.fake_secret_values = list(values.values())
         for name, value in values.items():
@@ -312,11 +313,14 @@ class Base(unittest.TestCase):
         (self.aux_dir / "break_glass_credential").write_text("", encoding="utf-8")
         dummy_cert = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
         dummy_key = "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n"
-        for name in ("syslog_tls_cert", "internal_mtls_ca", "internal_control_plane_cert", "internal_data_plane_cert"):
+        for name in ("syslog_tls_cert", "internal_mtls_ca", "internal_control_plane_cert", "internal_data_plane_cert", "kafka_tls_ca"):
             (self.aux_dir / name).write_text(dummy_cert, encoding="utf-8")
         for name in ("syslog_tls_key", "internal_control_plane_key", "internal_data_plane_key"):
             (self.aux_dir / name).write_text(dummy_key, encoding="utf-8")
         self._generate_d_tls()
+        ca = self.aux_dir / "internal_mtls_ca"
+        if ca.is_file():
+            (self.aux_dir / "kafka_tls_ca").write_text(ca.read_text(encoding="utf-8"), encoding="utf-8")
 
     def _generate_d_tls(self) -> None:
         if not shutil.which("openssl"):
@@ -383,6 +387,17 @@ class Base(unittest.TestCase):
             replacements.update(extra)
         return self.make_profile("D.env", "D.env.example", replacements)
 
+    def d_role_profile(self, role: str, extra: dict[str, str] | None = None) -> Path:
+        replacements = {
+            "TCGP_SECRETS_DIR": str(self.aux_dir),
+        }
+        if role == "region":
+            replacements["TCGP_RULES_DIR"] = str(self.rules)
+        if extra:
+            replacements.update(extra)
+        base = "D-CENTER.env.example" if role == "center" else "D-REGION.env.example"
+        return self.make_profile(f"D-{role}.env", base, replacements)
+
     def e_profile(self, extra: dict[str, str] | None = None) -> Path:
         replacements = {
             "TCGP_SECRETS_DIR": str(self.aux_dir),
@@ -391,6 +406,17 @@ class Base(unittest.TestCase):
         if extra:
             replacements.update(extra)
         return self.make_profile("E.env", "E.env.example", replacements)
+
+    def e_role_profile(self, role: str, extra: dict[str, str] | None = None) -> Path:
+        replacements = {
+            "TCGP_SECRETS_DIR": str(self.aux_dir),
+        }
+        if role == "region":
+            replacements["TCGP_RULES_DIR"] = str(self.rules)
+        if extra:
+            replacements.update(extra)
+        base = "E-CENTER.env.example" if role == "center" else "E-REGION.env.example"
+        return self.make_profile(f"E-{role}.env", base, replacements)
 
     def c_center_profile(self, extra: dict[str, str] | None = None) -> Path:
         replacements = {"TCGP_SECRETS_DIR": str(self.aux_dir)}
@@ -450,6 +476,26 @@ class MetaAndValidationTest(Base):
         abc_missing_role = self.deploy(["--topology", "C", "--init-profile", str(self.root / "c.env")])
         self.assertEqual(abc_missing_role.returncode, 2)
         self.assertIn("--role center|region", abc_missing_role.stderr)
+        for topology in ("D", "E"):
+            for role in ("center", "region"):
+                with self.subTest(topology=topology, role=role):
+                    explained = self.deploy(["--topology", topology, "--role", role, "--explain"])
+                    self.assertEqual(explained.returncode, 0, explained.stderr)
+                    if role == "region":
+                        self.assertIn("KAFKA_SECURITY_PROTOCOL", explained.stdout)
+                    else:
+                        self.assertIn("CENTER_ALLOWED_REGION_CIDR", explained.stdout)
+                    target = self.root / f"{topology}-{role}-template.env"
+                    generated = self.deploy(["--topology", topology, "--role", role, "--init-profile", str(target)])
+                    self.assertEqual(generated.returncode, 0, generated.stderr)
+                    self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+                    text = target.read_text(encoding="utf-8")
+                    self.assertIn("CONTROL_DIGEST=", text)
+                    if role == "center":
+                        self.assertIn("CENTER_ALLOWED_REGION_CIDR", text)
+                    else:
+                        self.assertIn("INTERNAL_CONTROL_PLANE_URL", text)
+                        self.assertIn("KAFKA_SECURITY_PROTOCOL", text)
 
     def test_profile_validation_failures_have_no_mutation(self) -> None:
         self.write_secret_files()
@@ -558,6 +604,8 @@ class ComposeFlowTest(Base):
         self.assertIn("https://tcgp.internal/", access)
         self.assertIn("Syslog TLS", access)
         self.assertIn("manual.backup_restore", access)
+        checks = {c["id"]: c for c in report["checks"]}
+        self.assertEqual(checks["security.kafka_tls_sasl"]["status"], "PASS")
         # 脱敏：Secret 值不得出现在报告/日志/输出
         combined = result.stdout + result.stderr + (report1 / "deploy.log").read_text(encoding="utf-8") + json.dumps(report, ensure_ascii=False) + access
         for fake_secret in self.fake_secret_values:
@@ -590,6 +638,117 @@ class ComposeFlowTest(Base):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         report = json.loads((self.root / "rep-vf" / "verify-report.json").read_text(encoding="utf-8"))
         self.assertGreater(report["summary"]["fail"], 0)
+
+    def test_d_center_region_split_flow_and_secret_isolation(self) -> None:
+        self.write_secret_files()
+        center_profile = self.d_role_profile("center")
+        region_profile = self.d_role_profile("region")
+        center_render = self.root / "render-center"
+        region_render = self.root / "render-region"
+        report_center = self.root / "report-center"
+        report_region = self.root / "report-region"
+        Path(self.logs["FAKE_DOCKER_LOG"]).write_text("", encoding="utf-8")
+        center = self.deploy(
+            [
+                "--topology", "D", "--role", "center", "--profile", str(center_profile),
+                "--stage", "all", "--report-dir", str(report_center), "--render-dir", str(center_render),
+            ]
+        )
+        self.assertEqual(center.returncode, 0, center.stdout + center.stderr)
+        docker_center = Path(self.logs["FAKE_DOCKER_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("-f", docker_center)
+        self.assertIn("docker-compose.prod-center.yml", docker_center)
+        self.assertIn("run --rm migrate-control", docker_center)
+        self.assertIn("up -d --wait control-plane frontend gateway", docker_center)
+        self.assertNotIn("migrate-region", docker_center)
+        self.assertNotIn("db-init", docker_center)
+        self.assertNotIn("postgres", docker_center)
+        self.assertTrue((center_render / "compose.env").is_file())
+        self.assertTrue((center_render / "control-plane.env").is_file())
+        self.assertFalse((center_render / "data-plane.env").exists())
+        center_report = json.loads((report_center / "verify-report.json").read_text(encoding="utf-8"))
+        self.assertEqual(center_report["role"], "center")
+        self.assertEqual(center_report["summary"]["fail"], 0)
+        checks_center = {c["id"]: c for c in center_report["checks"]}
+        self.assertEqual(checks_center["deploy.compose.services"]["status"], "PASS")
+        self.assertEqual(checks_center["deploy.migrations"]["status"], "SKIP")
+        self.assertEqual(checks_center["network.cross_plane.center_to_region"]["status"], "PASS")
+        self.assertEqual(checks_center["security.kafka_tls_sasl"]["status"], "PASS")
+        self.assertIn("中心内部 mTLS 8443", (report_center / "access.txt").read_text(encoding="utf-8"))
+
+        Path(self.logs["FAKE_DOCKER_LOG"]).write_text("", encoding="utf-8")
+        region = self.deploy(
+            [
+                "--topology", "D", "--role", "region", "--profile", str(region_profile),
+                "--stage", "all", "--report-dir", str(report_region), "--render-dir", str(region_render),
+            ]
+        )
+        self.assertEqual(region.returncode, 0, region.stdout + region.stderr)
+        docker_region = Path(self.logs["FAKE_DOCKER_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("docker-compose.prod-region.yml", docker_region)
+        self.assertIn("run --rm migrate-region", docker_region)
+        self.assertIn("up -d --wait data-plane gateway", docker_region)
+        self.assertNotIn("migrate-control", docker_region)
+        self.assertNotIn("postgres", docker_region)
+        self.assertTrue((region_render / "compose.env").is_file())
+        self.assertTrue((region_render / "data-plane.env").is_file())
+        self.assertFalse((region_render / "control-plane.env").exists())
+        data_env = (region_render / "data-plane.env").read_text(encoding="utf-8")
+        self.assertIn("KAFKA_SECURITY_PROTOCOL=SASL_SSL", data_env)
+        self.assertIn("KAFKA_SASL_USERNAME=tcgp-data-plane", data_env)
+        self.assertIn("AUTONOMY_CONTROL_PLANE_URL=https://control-plane-mtls.internal:8443", data_env)
+        active_data_env = "\n".join(line for line in data_env.splitlines() if not line.strip().startswith("#"))
+        self.assertNotIn("control-plane:8443", active_data_env.replace("https://control-plane-mtls.internal:8443", ""))
+        self.assertIn("sslmode=require", data_env)
+        region_report = json.loads((report_region / "verify-report.json").read_text(encoding="utf-8"))
+        self.assertEqual(region_report["role"], "region")
+        self.assertEqual(region_report["summary"]["fail"], 0)
+        checks_region = {c["id"]: c for c in region_report["checks"]}
+        self.assertEqual(checks_region["tls.region-data-plane"]["status"], "PASS")
+        self.assertEqual(checks_region["network.cross_plane.region_to_center"]["status"], "PASS")
+        self.assertEqual(checks_region["security.kafka_tls_sasl"]["status"], "PASS")
+        self.assertEqual(checks_region["security.internal_mtls"]["status"], "PASS")
+        combined = center.stdout + center.stderr + region.stdout + region.stderr + json.dumps(region_report, ensure_ascii=False)
+        for fake_secret in self.fake_secret_values:
+            self.assertNotIn(fake_secret, combined)
+
+    def test_d_split_profile_rejects_unsafe_values(self) -> None:
+        self.write_secret_files()
+        bad_center = self.d_role_profile("center", {"DATA_PLANE_URL": "http://data-plane:8081", "CENTER_ALLOWED_REGION_CIDR": "0.0.0.0/0"})
+        log = self.root / "docker-bad-center.log"
+        result = self.deploy(
+            ["--topology", "D", "--role", "center", "--profile", str(bad_center), "--stage", "all",
+             "--report-dir", str(self.root / "rep-bad-center"), "--render-dir", str(self.root / "r-bad-center")],
+            FAKE_DOCKER_LOG=str(log),
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("DATA_PLANE_URL", result.stderr)
+        self.assertFalse(log.exists())
+
+        bad_region = self.d_role_profile(
+            "region",
+            {
+                "KAFKA_SECURITY_PROTOCOL": "PLAINTEXT",
+                "KAFKA_BROKERS": "kafka:9092",
+                "REGION_POSTGRES_DSN": "postgres://tcgp_app@postgres:5432/tcgp_data?sslmode=disable",
+            },
+        )
+        result = self.deploy(
+            ["--topology", "D", "--role", "region", "--profile", str(bad_region), "--stage", "all",
+             "--report-dir", str(self.root / "rep-bad-region"), "--render-dir", str(self.root / "r-bad-region")],
+            FAKE_DOCKER_LOG=str(self.root / "docker-bad-region.log"),
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("KAFKA_SECURITY_PROTOCOL", result.stderr)
+        self.assertFalse((self.root / "docker-bad-region.log").exists())
+
+        mixed = self.d_role_profile("region", {"AUTH_OIDC_ENABLED": "true"})
+        result = self.deploy(
+            ["--topology", "D", "--role", "region", "--profile", str(mixed), "--dry-run",
+             "--report-dir", str(self.root / "rep-mixed"), "--render-dir", str(self.root / "r-mixed")],
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("不适用于", result.stderr)
 
     def test_d_verify_only_does_not_deploy(self) -> None:
         self.write_secret_files()
@@ -680,6 +839,69 @@ class K8sFlowTest(Base):
         self.assertIn("upgrade --install tcgp-control-plane", helm_log)
         self.assertIn("upgrade --install tcgp-frontend", helm_log)
         self.assertIn("center-control-plane-values.yaml", helm_log)
+
+    def test_e_center_region_split_flow(self) -> None:
+        self.write_secret_files()
+        center_profile = self.e_role_profile("center")
+        region_profile = self.e_role_profile("region")
+        center_render = self.root / "e-center-render"
+        region_render = self.root / "e-region-render"
+        center_report = self.root / "e-center-report"
+        region_report = self.root / "e-region-report"
+        Path(self.logs["FAKE_HELM_LOG"]).write_text("", encoding="utf-8")
+        Path(self.logs["FAKE_KUBECTL_LOG"]).write_text("", encoding="utf-8")
+        center = self.deploy(
+            [
+                "--topology", "E", "--role", "center", "--profile", str(center_profile),
+                "--stage", "all", "--apply-secrets", "--report-dir", str(center_report), "--render-dir", str(center_render),
+            ]
+        )
+        self.assertEqual(center.returncode, 0, center.stdout + center.stderr)
+        helm_center = Path(self.logs["FAKE_HELM_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("upgrade --install tcgp-control-plane", helm_center)
+        self.assertIn("upgrade --install tcgp-frontend", helm_center)
+        self.assertNotIn("upgrade --install tcgp-data-plane", helm_center)
+        self.assertIn("center-control-plane-values.yaml", helm_center)
+        kubectl_center = Path(self.logs["FAKE_KUBECTL_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("create secret generic tcgp-control-plane-secrets", kubectl_center)
+        self.assertIn("create secret generic tcgp-db-backup", kubectl_center)
+        self.assertNotIn("create secret generic tcgp-data-plane-secrets", kubectl_center)
+        self.assertTrue((center_render / "center-control-plane-values.yaml").is_file())
+        self.assertFalse((center_render / "region-data-plane-values.yaml").exists())
+        center_json = json.loads((center_report / "verify-report.json").read_text(encoding="utf-8"))
+        self.assertEqual(center_json["role"], "center")
+        self.assertEqual(center_json["summary"]["fail"], 0)
+        checks_center = {c["id"]: c for c in center_json["checks"]}
+        self.assertEqual(checks_center["deploy.rollout.center.control-plane"]["status"], "PASS")
+        self.assertNotIn("deploy.rollout.center.data-plane", checks_center)
+        self.assertEqual(checks_center["security.rules.local"]["status"], "PASS")
+
+        Path(self.logs["FAKE_HELM_LOG"]).write_text("", encoding="utf-8")
+        Path(self.logs["FAKE_KUBECTL_LOG"]).write_text("", encoding="utf-8")
+        region = self.deploy(
+            [
+                "--topology", "E", "--role", "region", "--profile", str(region_profile),
+                "--stage", "all", "--apply-secrets", "--report-dir", str(region_report), "--render-dir", str(region_render),
+            ]
+        )
+        self.assertEqual(region.returncode, 0, region.stdout + region.stderr)
+        helm_region = Path(self.logs["FAKE_HELM_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("upgrade --install tcgp-data-plane", helm_region)
+        self.assertNotIn("upgrade --install tcgp-control-plane", helm_region)
+        self.assertIn("region-data-plane-values.yaml", helm_region)
+        kubectl_region = Path(self.logs["FAKE_KUBECTL_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("create secret generic tcgp-data-plane-secrets", kubectl_region)
+        self.assertIn("create configmap tcgp-region-rules", kubectl_region)
+        region_json = json.loads((region_report / "verify-report.json").read_text(encoding="utf-8"))
+        self.assertEqual(region_json["role"], "region")
+        self.assertEqual(region_json["summary"]["fail"], 0)
+        checks_region = {c["id"]: c for c in region_json["checks"]}
+        self.assertEqual(checks_region["deploy.rollout.region.data-plane"]["status"], "PASS")
+        self.assertNotIn("deploy.rollout.region.control-plane", checks_region)
+        self.assertEqual(checks_region["security.kafka_tls_sasl"]["status"], "PASS")
+        self.assertEqual(checks_region["security.rules"]["status"], "PASS")
+        self.assertEqual(checks_region["security.internal_mtls.route"]["status"], "PASS")
+        self.assertIn("区域数据面入口", (region_report / "access.txt").read_text(encoding="utf-8"))
 
     def test_verify_only_skips_k8s_deploy(self) -> None:
         self.write_secret_files()

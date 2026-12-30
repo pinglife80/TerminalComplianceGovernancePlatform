@@ -10,6 +10,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -72,6 +73,8 @@ class ComposeProdTestBase(unittest.TestCase):
         (self.aux / "break_glass_credential").write_text("", encoding="utf-8")
         (self.aux / "vault_token").write_text(self.root_hmac, encoding="utf-8")
         (self.aux / "control_plane_api_key").write_text("tcgp_ak_" + "b" * 40, encoding="utf-8")
+        (self.aux / "detection_identity_pepper").write_text(test_token() * 2, encoding="utf-8")
+        (self.aux / "kafka_sasl_password").write_text(test_token(), encoding="utf-8")
         placeholder_cert = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
         placeholder_key = "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n"
         for name in (
@@ -115,6 +118,10 @@ class ComposeProdTestBase(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
             self.write_internal_mtls_pki()
+        if not (self.aux / "internal_mtls_ca").is_file() or "BEGIN CERTIFICATE" not in (self.aux / "internal_mtls_ca").read_text(encoding="utf-8"):
+            placeholder = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
+            (self.aux / "internal_mtls_ca").write_text(placeholder, encoding="utf-8")
+        (self.aux / "kafka_tls_ca").write_text((self.aux / "internal_mtls_ca").read_text(encoding="utf-8"), encoding="utf-8")
         (self.rules / "R-PROD-001.json").write_text('{"id":"R-PROD-001"}\n', encoding="utf-8")
         self.control_env = self.root / "control-plane.env"
         self.control_env.write_text(
@@ -390,6 +397,89 @@ class ComposeProdScriptTest(ComposeProdTestBase):
         result = self.run_command(["bash", str(RESTORE_SCRIPT), str(run_dir)], restore_env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("校验失败", result.stderr)
+
+    @unittest.skipUnless(shutil.which(DOCKER), "需要 Docker CLI 渲染 Compose 配置")
+    def test_role_split_compose_render_validate_and_backup_restore(self) -> None:
+        (self.aux / "oidc_client_secret").write_text(test_token(), encoding="utf-8")
+        center_profile = self.root / "D-CENTER.env"
+        region_profile = self.root / "D-REGION.env"
+        for src, dst, role in (
+            ("D-CENTER.env.example", center_profile, "center"),
+            ("D-REGION.env.example", region_profile, "region"),
+        ):
+            text = (PROD_DIR.parents[2] / "deploy/profiles" / src).read_text(encoding="utf-8")
+            text = text.replace("TCGP_SECRETS_DIR=/etc/tcgp/secrets", f"TCGP_SECRETS_DIR={self.aux}")
+            if role == "region":
+                text = text.replace("TCGP_RULES_DIR=/etc/tcgp/rules", f"TCGP_RULES_DIR={self.rules}")
+            dst.write_text(text, encoding="utf-8")
+            dst.chmod(0o600)
+        center_render = self.root / "render-center"
+        region_render = self.root / "render-region"
+        merged = os.environ.copy()
+        for key in ("TCGP_SECRETS_DIR", "TCGP_RULES_DIR", "CONTROL_PLANE_ENV_FILE", "DATA_PLANE_ENV_FILE", "COMPOSE_ROLE", "COMPOSE_FILE", "COMPOSE_ENV_FILE"):
+            merged.pop(key, None)
+        center = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/release/tcgp_deploy.py"), "--topology", "D", "--role", "center",
+             "--profile", str(center_profile), "--stage", "configure", "--render-dir", str(center_render),
+             "--report-dir", str(self.root / "rep-center")],
+            cwd=ROOT, env=merged, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        self.assertEqual(center.returncode, 0, center.stdout + center.stderr)
+        region = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/release/tcgp_deploy.py"), "--topology", "D", "--role", "region",
+             "--profile", str(region_profile), "--stage", "configure", "--render-dir", str(region_render),
+             "--report-dir", str(self.root / "rep-region")],
+            cwd=ROOT, env=merged, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        self.assertEqual(region.returncode, 0, region.stdout + region.stderr)
+        center_cfg = subprocess.run(
+            [DOCKER, "compose", "--env-file", str(center_render / "compose.env"), "-f",
+             str(ROOT / "deploy/compose/docker-compose.prod-center.yml"), "config", "--format", "json"],
+            cwd=ROOT, env=merged, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        self.assertEqual(center_cfg.returncode, 0, center_cfg.stderr)
+        center_services = set(json.loads(center_cfg.stdout)["services"])
+        self.assertEqual(center_services, {"migrate-control", "control-plane", "frontend", "gateway"})
+        region_cfg = subprocess.run(
+            [DOCKER, "compose", "--env-file", str(region_render / "compose.env"), "-f",
+             str(ROOT / "deploy/compose/docker-compose.prod-region.yml"), "config", "--format", "json"],
+            cwd=ROOT, env=merged, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        self.assertEqual(region_cfg.returncode, 0, region_cfg.stderr)
+        region_services = set(json.loads(region_cfg.stdout)["services"])
+        self.assertEqual(region_services, {"migrate-region", "data-plane", "gateway"})
+
+        fake, log = self.write_fake_docker()
+        for role, render_dir, compose_name, expected_db, expected_stop in (
+            ("center", center_render, "docker-compose.prod-center.yml", "tcgp_control", "control-plane frontend gateway"),
+            ("region", region_render, "docker-compose.prod-region.yml", "tcgp_data", "data-plane gateway"),
+        ):
+            with self.subTest(role=role):
+                backup_dir = self.root / f"backups-{role}"
+                env = dict(merged)
+                env.update({
+                    "DOCKER_BIN": str(fake),
+                    "FAKE_DOCKER_LOG": str(log),
+                    "BACKUP_DIR": str(backup_dir),
+                    "COMPOSE_ENV_FILE": str(render_dir / "compose.env"),
+                    "COMPOSE_FILE": str(ROOT / "deploy/compose" / compose_name),
+                    "COMPOSE_ROLE": role,
+                })
+                result = self.run_command(["bash", str(BACKUP_SCRIPT)], env)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                run_dir = sorted(p for p in backup_dir.iterdir() if p.is_dir())[0]
+                self.assertEqual(
+                    sorted(p.name for p in run_dir.glob("*.dump")), [f"{expected_db}.dump"]
+                )
+                self.assertIn(f"compose_role={role}", (run_dir / "manifest.txt").read_text(encoding="utf-8"))
+                log.write_text("", encoding="utf-8")
+                restore_env = dict(env)
+                restore_env.update({"CONFIRM_RESTORE": "1", "RESTORE_START_SERVICES": "1"})
+                restored = self.run_command(["bash", str(RESTORE_SCRIPT), str(run_dir)], restore_env)
+                self.assertEqual(restored.returncode, 0, restored.stderr + restored.stdout)
+                logged = log.read_text(encoding="utf-8")
+                self.assertIn(f"stop {expected_stop}", logged)
+                self.assertEqual(logged.count("pg_restore"), 1)
 
     def test_shell_syntax(self) -> None:
         for script in (VALIDATE_SCRIPT, BACKUP_SCRIPT, RESTORE_SCRIPT):

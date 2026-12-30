@@ -1,0 +1,124 @@
+# 形态 D：Compose 区域数据面跨主机分布式部署（ADR-0019，--role region）。
+# 区域主机运行数据面/区域迁移与区域 HTTPS 入口网关，连接独立区域 PostgreSQL 与独立/跨域 Kafka；
+# 通过 INTERNAL_CONTROL_PLANE_URL（HTTPS 8443 mTLS）调用中心内部接口；暴露设备 Syslog TLS 6514。
+# 主机防火墙按 DEVICE_CIDR 限制接入；所有镜像必须固定 sha256 digest，禁止 latest。
+name: ${COMPOSE_PROJECT_NAME:-tcgp-region}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  migrate-region:
+    image: ${FLYWAY_IMAGE:?FLYWAY_IMAGE 必须为带 sha256 digest 的镜像引用}
+    restart: "no"
+    environment:
+      FLYWAY_URL: ${REGION_FLYWAY_URL:?REGION_FLYWAY_URL 必须为独立区域数据库 JDBC URL}
+      FLYWAY_USER: ${REGION_FLYWAY_USER:-tcgp_migrate}
+      FLYWAY_PASSWORD_FILE: /run/secrets/db_migrate_password
+    secrets:
+      - db_migrate_password
+    volumes:
+      - ../../data-plane/migrations:/flyway/sql:ro
+      - ./prod/flyway-entrypoint.sh:/scripts/flyway-entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/flyway-entrypoint.sh"]
+    command: ["-locations=filesystem:/flyway/sql", "-connectRetries=20", "migrate"]
+    logging: *default-logging
+    networks:
+      - tcgp
+
+  data-plane:
+    image: ${DATA_PLANE_IMAGE:?DATA_PLANE_IMAGE 必须为带 sha256 digest 的镜像引用}
+    restart: unless-stopped
+    depends_on:
+      migrate-region:
+        condition: service_completed_successfully
+    env_file:
+      - ${DATA_PLANE_ENV_FILE:-./prod/data-plane.env}
+    environment:
+      DATA_PLANE_ADDR: ":8081"
+      DEMO_MODE: "false"
+      DETECTION_RULES_PATH: /etc/tcgp/rules
+      INGEST_SYSLOG_TLS_CERT_FILE: /run/secrets/syslog_tls_cert
+      INGEST_SYSLOG_TLS_KEY_FILE: /run/secrets/syslog_tls_key
+    secrets:
+      - syslog_tls_cert
+      - syslog_tls_key
+      - vault_token
+      - internal_mtls_ca
+      - internal_data_plane_cert
+      - internal_data_plane_key
+      - control_plane_api_key
+      - kafka_tls_ca
+      - kafka_sasl_password
+    volumes:
+      - ${TCGP_RULES_DIR:?TCGP_RULES_DIR 必须指向已批准的规则目录}:/etc/tcgp/rules:ro
+    ports:
+      - "${SYSLOG_TLS_BIND:-0.0.0.0}:${SYSLOG_TLS_PORT:-6514}:6514/tcp"
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    logging: *default-logging
+    networks:
+      - tcgp
+
+  gateway:
+    image: ${GATEWAY_IMAGE:?GATEWAY_IMAGE 必须为带 sha256 digest 的镜像引用}
+    restart: unless-stopped
+    depends_on:
+      data-plane:
+        condition: service_started
+    ports:
+      - "${HTTPS_PORT:-443}:8443"
+    secrets:
+      - tls_cert
+      - tls_key
+    volumes:
+      - ./prod/region-data-gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *default-logging
+    networks:
+      - tcgp
+
+networks:
+  tcgp:
+    driver: bridge
+
+secrets:
+  db_migrate_password:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/db_migrate_password"
+  syslog_tls_cert:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/syslog_tls_cert"
+  syslog_tls_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/syslog_tls_key"
+  vault_token:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/vault_token"
+  tls_cert:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/tls_cert"
+  tls_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/tls_key"
+  internal_mtls_ca:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_mtls_ca"
+  internal_data_plane_cert:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_data_plane_cert"
+  internal_data_plane_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_data_plane_key"
+  control_plane_api_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/control_plane_api_key"
+  kafka_tls_ca:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/kafka_tls_ca"
+  kafka_sasl_password:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/kafka_sasl_password"

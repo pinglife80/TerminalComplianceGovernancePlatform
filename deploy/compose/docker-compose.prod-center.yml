@@ -1,0 +1,146 @@
+# 形态 D：Compose 中心控制面跨主机分布式部署（ADR-0019，--role center）。
+# 中心主机运行控制面/门户/中心迁移与门户 TLS 网关，连接独立中心 PostgreSQL；
+# 通过 INTERNAL_MTLS_PORT（默认 8443，端到端 TLS 透传，不经终止 TLS Ingress）向区域数据面提供内部 mTLS 入口，
+# 主机防火墙必须仅放行 CENTER_ALLOWED_REGION_CIDR。所有镜像必须固定 sha256 digest，禁止 latest。
+name: ${COMPOSE_PROJECT_NAME:-tcgp-center}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  migrate-control:
+    image: ${FLYWAY_IMAGE:?FLYWAY_IMAGE 必须为带 sha256 digest 的镜像引用}
+    restart: "no"
+    environment:
+      FLYWAY_URL: ${CONTROL_PLANE_FLYWAY_URL:?CONTROL_PLANE_FLYWAY_URL 必须为独立中心数据库 JDBC URL}
+      FLYWAY_USER: ${CONTROL_PLANE_FLYWAY_USER:-tcgp_migrate}
+      FLYWAY_PASSWORD_FILE: /run/secrets/db_migrate_password
+    secrets:
+      - db_migrate_password
+    volumes:
+      - ../../control-plane/src/main/resources/db/migration:/flyway/sql:ro
+      - ./prod/flyway-entrypoint.sh:/scripts/flyway-entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/flyway-entrypoint.sh"]
+    command: ["-locations=filesystem:/flyway/sql", "-connectRetries=20", "migrate"]
+    logging: *default-logging
+    networks:
+      - tcgp
+
+  control-plane:
+    image: ${CONTROL_PLANE_IMAGE:?CONTROL_PLANE_IMAGE 必须为带 sha256 digest 的镜像引用}
+    restart: unless-stopped
+    depends_on:
+      migrate-control:
+        condition: service_completed_successfully
+    env_file:
+      - ${CONTROL_PLANE_ENV_FILE:-./prod/control-plane.env}
+    environment:
+      SPRING_PROFILES_ACTIVE: ""
+      TCGP_SECURITY_TRUSTED_HEADERS_ENABLED: "false"
+      AUDIT_STORE: postgres
+    secrets:
+      - db_app_password
+      - oidc_client_secret
+      - break_glass_credential
+      - internal_mtls_ca
+      - internal_control_plane_cert
+      - internal_control_plane_key
+    volumes:
+      - ./prod/control-plane-entrypoint.sh:/scripts/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/entrypoint.sh"]
+    command: ["java", "-jar", "/app/app.jar"]
+    ports:
+      # 内部 mTLS 8443 端到端透传到控制面容器；不经 TLS 终止 Ingress，主机防火墙按 CENTER_ALLOWED_REGION_CIDR 收敛
+      - "${INTERNAL_MTLS_BIND:-0.0.0.0}:${INTERNAL_MTLS_PORT:-8443}:8443/tcp"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && grep -q \"\\\"status\\\":\\\"UP\\\"\" <&3'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    logging: *default-logging
+    networks:
+      - tcgp
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE 必须为带 sha256 digest 的镜像引用}
+    restart: unless-stopped
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    environment:
+      CONTROL_PLANE_URL: http://control-plane:8080
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    logging: *default-logging
+    networks:
+      - tcgp
+
+  gateway:
+    image: ${GATEWAY_IMAGE:?GATEWAY_IMAGE 必须为带 sha256 digest 的镜像引用}
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_started
+    ports:
+      - "${HTTP_PORT:-80}:8080"
+      - "${HTTPS_PORT:-443}:8443"
+    secrets:
+      - tls_cert
+      - tls_key
+    volumes:
+      - ./prod/gateway-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *default-logging
+    networks:
+      - tcgp
+
+networks:
+  tcgp:
+    driver: bridge
+
+secrets:
+  db_migrate_password:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/db_migrate_password"
+  db_app_password:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/db_app_password"
+  oidc_client_secret:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/oidc_client_secret"
+  break_glass_credential:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/break_glass_credential"
+  tls_cert:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/tls_cert"
+  tls_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/tls_key"
+  internal_mtls_ca:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_mtls_ca"
+  internal_control_plane_cert:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_control_plane_cert"
+  internal_control_plane_key:
+    file: "${TCGP_SECRETS_DIR:-./prod/secrets}/internal_control_plane_key"

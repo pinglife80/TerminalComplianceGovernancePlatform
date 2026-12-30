@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/segmentio/kafka-go"
+	"github.com/tcgp/data-plane/internal/kafkaauth"
 	"github.com/tcgp/data-plane/internal/observability"
 )
 
@@ -420,7 +421,13 @@ type KafkaProducer struct {
 }
 
 // NewKafkaProducer 创建生产者；空主题使用 detected.results。
+// 默认使用 PLAINTEXT 以兼容本地/同机开发；生产跨节点须使用 NewKafkaProducerWithSecurity（SASL_SSL/TLS）。
 func NewKafkaProducer(brokers []string, topic string) *KafkaProducer {
+	return NewKafkaProducerWithSecurity(brokers, topic, kafkaauth.Security{})
+}
+
+// NewKafkaProducerWithSecurity 创建带 TLS/SASL 配置的生产者。
+func NewKafkaProducerWithSecurity(brokers []string, topic string, security kafkaauth.Security) *KafkaProducer {
 	if topic == "" {
 		topic = defaultOutboxTopic
 	}
@@ -430,6 +437,7 @@ func NewKafkaProducer(brokers []string, topic string) *KafkaProducer {
 			Balancer:               &kafka.Hash{},
 			RequiredAcks:           kafka.RequireAll,
 			AllowAutoTopicCreation: true,
+			Transport:              security.Transport(),
 			// relay 逐条同步投递；默认 1s BatchTimeout 会把单条同步写拖到秒级，
 			// 直接放大检测到处置的积压与延迟。用小批量等待换取可控吞吐。
 			BatchTimeout: 5 * time.Millisecond,

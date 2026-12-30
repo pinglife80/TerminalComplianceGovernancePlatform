@@ -38,6 +38,9 @@ extraPorts: []
 internalMtls:
   enabled: false
   port: 8443
+  # 可选：控制面在单节点 K3s 跨节点拆分（形态 E role=center）直接以 hostPort 暴露 8443 端到端 TLS 透传入口；
+  # 0 表示不设置 hostPort。禁止改用终止 TLS 的普通 Ingress（客户端证书无法到达控制面）。
+  hostPort: 0
   # 控制面 Secret 键：internal_mtls_ca、internal_control_plane_cert、internal_control_plane_key；
   # 数据面 Secret 键：internal_mtls_ca、internal_data_plane_cert、internal_data_plane_key、control_plane_api_key。
   existingSecret: ""

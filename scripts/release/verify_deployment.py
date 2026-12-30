@@ -31,9 +31,11 @@ if str(LIB_DIR) not in sys.path:
 from tcgp_deploy_lib import (  # noqa: E402
     DeployError,
     ROOT,
+    compose_file_for_role,
     create_report_dir,
     default_mode,
     default_role,
+    kafka_security_required,
     load_metadata,
     normalize_mode,
     normalize_role,
@@ -182,7 +184,7 @@ class Verifier:
             "--env-file",
             str(compose_env),
             "-f",
-            os.environ.get("COMPOSE_FILE", str(ROOT / "deploy/compose/docker-compose.prod.yml")),
+            os.environ.get("COMPOSE_FILE", str(compose_file_for_role(self.topology == "D" and self.role or "all"))),
         ]
 
     # ---------- HTTP 检查 ----------
@@ -192,6 +194,8 @@ class Verifier:
         *,
         resolve: str | None = None,
         cacert: str | None = None,
+        client_cert: str | None = None,
+        client_key: str | None = None,
         use_auth: bool = False,
         max_time: int = 8,
     ) -> tuple[int, int, str, str]:
@@ -203,6 +207,8 @@ class Verifier:
             cmd.extend(["--resolve", resolve])
         if cacert and Path(cacert).is_file():
             cmd.extend(["--cacert", cacert])
+        if client_cert and Path(client_cert).is_file() and client_key and Path(client_key).is_file():
+            cmd.extend(["--cert", client_cert, "--key", client_key])
         if use_auth:
             headers: list[str] = []
             if self.bearer_file and self.bearer_file.is_file():
@@ -258,7 +264,11 @@ class Verifier:
                 spec_ref="STD-OPS-001 §7",
             )
             return
-        expected = ["postgres", "kafka", "control-plane", "data-plane", "frontend", "gateway"]
+        expected = {
+            "all": ["postgres", "kafka", "control-plane", "data-plane", "frontend", "gateway"],
+            "center": ["control-plane", "frontend", "gateway"],
+            "region": ["data-plane", "gateway"],
+        }[self.role]
         try:
             result = self.run(self.compose_base() + ["ps", "--status", "running", "--services"], timeout=30)
         except Exception as exc:
@@ -291,7 +301,7 @@ class Verifier:
                 "deploy.compose.services",
                 "Compose 服务状态",
                 "PASS",
-                "postgres/kafka/control-plane/data-plane/frontend/gateway 均处于 running",
+                f"角色 {self.role} 期望服务均处于 running：{', '.join(expected)}",
                 evidence=f"running={sorted(running)}",
                 spec_ref="STD-OPS-001 §7",
             )
@@ -299,6 +309,25 @@ class Verifier:
     def check_d_migrations(self) -> None:
         if not (self.render_dir / "compose.env").is_file():
             self.add("deploy.migrations", "数据库迁移状态", "SKIP", "缺少渲染后的 compose.env，无法检查迁移记录", spec_ref="STD-DB-001")
+            return
+        if self.role in ("center", "region"):
+            database = "tcgp_control" if self.role == "center" else "tcgp_data"
+            self.add(
+                "deploy.migrations",
+                "数据库迁移状态",
+                "SKIP",
+                f"D 跨主机拆分（role={self.role}）使用外部独立 PostgreSQL；deploy 阶段已执行 migrate-{'control' if self.role == 'center' else 'region'}，请核对 {database}.flyway_schema_history",
+                remediation=f"在可达 {database} 的受控主机执行 Flyway 历史查询或重跑迁移前确认版本",
+                spec_ref="STD-DB-001",
+            )
+            self.manual_gates.append(
+                {
+                    "id": f"manual.migrations.{self.role}",
+                    "title": f"确认外部 PostgreSQL {database} Flyway 迁移历史",
+                    "command": f"查询 {database}.flyway_schema_history 并保存输出（Runbook §4.1/§6.6）",
+                    "owner": "运维/数据库管理员",
+                }
+            )
             return
         results: list[str] = []
         errors: list[str] = []
@@ -349,33 +378,41 @@ class Verifier:
 
     def check_d_health(self) -> None:
         http_port = self.values.get("HTTP_PORT", "80")
-        https_port = self.values.get("HTTPS_PORT", "443")
         domain = self.values.get("TCGP_DOMAIN", "")
-        # 网关 HTTP 健康
-        code, status, _, err = self.curl_request(f"http://127.0.0.1:{http_port}/healthz")
-        if code == 0 and status == 200:
-            self.add("health.gateway", "网关健康检查", "PASS", "GET /healthz 返回 200", evidence=f"http://127.0.0.1:{http_port}/healthz")
-        else:
-            self.add(
-                "health.gateway",
-                "网关健康检查",
-                "FAIL",
-                f"GET /healthz 失败（curl={code}, status={status}, err={err[:120]}）",
-                remediation="检查 gateway 容器状态与 80/443 端口占用",
-                spec_ref="STD-OPS-001 §7/§14",
+        if self.role in ("all", "center"):
+            # 网关 HTTP 健康
+            code, status, _, err = self.curl_request(f"http://127.0.0.1:{http_port}/healthz")
+            if code == 0 and status == 200:
+                self.add("health.gateway", "网关健康检查", "PASS", "GET /healthz 返回 200", evidence=f"http://127.0.0.1:{http_port}/healthz")
+            else:
+                self.add(
+                    "health.gateway",
+                    "网关健康检查",
+                    "FAIL",
+                    f"GET /healthz 失败（curl={code}, status={status}, err={err[:120]}）",
+                    remediation="检查 gateway 容器状态与 80/443 端口占用",
+                    spec_ref="STD-OPS-001 §7/§14",
+                )
+        probes: list[tuple[str, str, str, str]] = []
+        if self.role in ("all", "center"):
+            probes.extend(
+                [
+                    ("health.control-plane", "控制面健康检查", "frontend", "http://control-plane:8080/api/v1/health"),
+                    ("health.frontend", "门户健康检查", "frontend", "http://127.0.0.1:8080/healthz"),
+                ]
             )
-        # 容器内检查控制面/数据面/前端
-        probes = [
-            ("health.control-plane", "控制面健康检查", "http://control-plane:8080/api/v1/health"),
-            ("health.data-plane", "数据面健康检查", "http://data-plane:8081/api/v1/health"),
-            ("health.data-plane.metrics", "数据面指标端点", "http://data-plane:8081/api/v1/metrics"),
-            ("health.frontend", "门户健康检查", "http://127.0.0.1:8080/healthz"),
-        ]
-        for check_id, title, url in probes:
+        if self.role in ("all", "region"):
+            probes.extend(
+                [
+                    ("health.data-plane", "数据面健康检查", "gateway" if self.role == "region" else "frontend", "http://data-plane:8081/api/v1/health"),
+                    ("health.data-plane.metrics", "数据面指标端点", "gateway" if self.role == "region" else "frontend", "http://data-plane:8081/api/v1/metrics"),
+                ]
+            )
+        for check_id, title, container, url in probes:
             if not (self.render_dir / "compose.env").is_file():
                 self.add(check_id, title, "SKIP", "缺少 compose.env，无法执行容器内健康检查")
                 continue
-            cmd = self.compose_base() + ["exec", "-T", "frontend", "wget", "-qO-", url]
+            cmd = self.compose_base() + ["exec", "-T", container, "wget", "-qO-", url]
             try:
                 result = self.run(cmd, timeout=30)
             except Exception as exc:
@@ -398,66 +435,152 @@ class Verifier:
         https_port = self.values.get("HTTPS_PORT", "443")
         http_port = self.values.get("HTTP_PORT", "80")
         cert = self.values.get("TLS_CA_FILE") or str(Path(self.values.get("TCGP_SECRETS_DIR", "/etc/tcgp/secrets")) / "tls_cert")
-        code, status, _, err = self.curl_request(
-            f"https://{domain}/api/v1/health",
-            resolve=f"{domain}:{https_port}:127.0.0.1",
-            cacert=cert,
-        )
-        if code == 0 and status == 200:
-            self.add("tls.https", "HTTPS 入口与证书", "PASS", "HTTPS /api/v1/health 返回 200 且证书链校验通过")
-        else:
-            self.add(
-                "tls.https",
-                "HTTPS 入口与证书",
-                "FAIL",
-                f"HTTPS 健康检查失败（curl={code}, status={status}, err={err[:120]}）",
-                remediation="检查 tls_cert/tls_key 域名、有效期与 gateway 容器日志",
-                spec_ref="STD-OPS-001 §8",
+        if self.role in ("all", "center"):
+            code, status, _, err = self.curl_request(
+                f"https://{domain}/api/v1/health",
+                resolve=f"{domain}:{https_port}:127.0.0.1",
+                cacert=cert,
             )
-        code, status, _, err = self.curl_request(f"http://127.0.0.1:{http_port}/")
-        if code == 0 and status in (301, 308):
-            self.add("tls.http_redirect", "HTTP 跳转 HTTPS", "PASS", "HTTP 根路径返回 301/308")
+            if code == 0 and status == 200:
+                self.add("tls.https", "HTTPS 入口与证书", "PASS", "HTTPS /api/v1/health 返回 200 且证书链校验通过")
+            else:
+                self.add(
+                    "tls.https",
+                    "HTTPS 入口与证书",
+                    "FAIL",
+                    f"HTTPS 健康检查失败（curl={code}, status={status}, err={err[:120]}）",
+                    remediation="检查 tls_cert/tls_key 域名、有效期与 gateway 容器日志",
+                    spec_ref="STD-OPS-001 §8",
+                )
+            code, status, _, err = self.curl_request(f"http://127.0.0.1:{http_port}/")
+            if code == 0 and status in (301, 308):
+                self.add("tls.http_redirect", "HTTP 跳转 HTTPS", "PASS", "HTTP 根路径返回 301/308")
+            else:
+                self.add(
+                    "tls.http_redirect",
+                    "HTTP 跳转 HTTPS",
+                    "FAIL",
+                    f"HTTP 根路径未跳转 HTTPS（curl={code}, status={status}, err={err[:120]}）",
+                    remediation="检查 gateway-nginx.conf 与 HTTP 端口",
+                    spec_ref="STD-OPS-001 §8",
+                )
+        if self.role == "region":
+            region_host = self.values.get("REGION_DATA_HOST", "")
+            code, status, _, err = self.curl_request(
+                f"https://{region_host}/api/v1/health",
+                resolve=f"{region_host}:{https_port}:127.0.0.1",
+                cacert=cert,
+            )
+            if code == 0 and status == 200:
+                self.add("tls.region-data-plane", "区域数据面 HTTPS 入口", "PASS", "区域数据面 /api/v1/health 返回 200 且证书链校验通过")
+            else:
+                self.add(
+                    "tls.region-data-plane",
+                    "区域数据面 HTTPS 入口",
+                    "FAIL",
+                    f"区域数据面 HTTPS 健康检查失败（curl={code}, status={status}, err={err[:120]}）",
+                    remediation="检查区域 tls_cert/tls_key（REGION_DATA_HOST）、region-data-gateway.conf 与 gateway 日志",
+                    spec_ref="STD-OPS-001 §8",
+                )
+
+    def check_d_cross_plane(self) -> None:
+        if self.role not in ("center", "region"):
+            return
+        secrets_dir = Path(self.values.get("TCGP_SECRETS_DIR", "/etc/tcgp/secrets"))
+        ca = self.values.get("TLS_CA_FILE") or str(secrets_dir / "tls_cert")
+        if self.role == "center":
+            url = (self.values.get("DATA_PLANE_URL", "").rstrip("/") or "") + "/api/v1/health"
+            code, status, _, err = self.curl_request(url, cacert=ca)
+            check_id = "network.cross_plane.center_to_region"
+            title = "中心→区域 DATA_PLANE_URL 可达性"
+            remediation = "检查 DATA_PLANE_URL HTTPS、区域入口/DNS/TLS、中心出口防火墙与区域数据面状态"
+        else:
+            url = (self.values.get("INTERNAL_CONTROL_PLANE_URL", "").rstrip("/") or "") + "/api/v1/health"
+            code, status, _, err = self.curl_request(
+                url,
+                cacert=str(secrets_dir / "internal_mtls_ca"),
+                client_cert=str(secrets_dir / "internal_data_plane_cert"),
+                client_key=str(secrets_dir / "internal_data_plane_key"),
+            )
+            check_id = "network.cross_plane.region_to_center"
+            title = "区域→中心内部 mTLS 8443 可达性"
+            remediation = "检查 INTERNAL_CONTROL_PLANE_URL、TLS 透传/私网 LB/L4、中心 CERT/SAN/EKU 与 CENTER_ALLOWED_REGION_CIDR/防火墙"
+        if code in (6, 7, 28):
+            self.add(
+                check_id,
+                title,
+                "SKIP",
+                f"执行主机无法访问跨平面入口（curl={code}）",
+                evidence=err[:160],
+                remediation=f"在对应主机/可访问网络执行：{url}",
+                spec_ref="STD-OPS-001 §8/§14",
+            )
+            self.manual_gates.append(
+                {
+                    "id": f"manual.{check_id.replace('.', '_')}",
+                    "title": title,
+                    "command": f"在可达网络执行跨平面检查并保存输出（Runbook §4.6）",
+                    "owner": "运维/交付",
+                }
+            )
+        elif code == 0 and status in (200, 401, 403, 404):
+            self.add(check_id, title, "PASS", f"跨平面 TLS 连接可达（HTTP {status}；认证/业务状态由门户与数据面日志确认）")
         else:
             self.add(
-                "tls.http_redirect",
-                "HTTP 跳转 HTTPS",
+                check_id,
+                title,
                 "FAIL",
-                f"HTTP 根路径未跳转 HTTPS（curl={code}, status={status}, err={err[:120]}）",
-                remediation="检查 gateway-nginx.conf 与 HTTP 端口",
-                spec_ref="STD-OPS-001 §8",
+                f"跨平面检查失败（curl={code}, status={status}, err={err[:120]}）",
+                remediation=remediation,
+                spec_ref="STD-OPS-001 §8/§14",
             )
 
     def check_d_internal_mtls(self) -> None:
         secrets_dir = Path(self.values.get("TCGP_SECRETS_DIR", "/etc/tcgp/secrets"))
         errors: list[str] = []
-        try:
-            api_key = (secrets_dir / "control_plane_api_key").read_text(encoding="utf-8").strip()
-            if not re.fullmatch(r"tcgp_ak_[A-Za-z0-9_-]+", api_key):
-                errors.append("control_plane_api_key 格式非法（应为 tcgp_ak_ 前缀）")
-        except OSError:
-            errors.append(f"缺少 {secrets_dir / 'control_plane_api_key'}")
         control_env = self.render_dir / "control-plane.env"
         data_env = self.render_dir / "data-plane.env"
-        if control_env.is_file():
-            content = control_env.read_text(encoding="utf-8")
-            if "TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true" not in content:
-                errors.append("control-plane.env 未启用 TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true")
-        else:
-            errors.append(f"缺少 {control_env}")
-        if data_env.is_file():
-            content = data_env.read_text(encoding="utf-8")
-            for required in (
-                "CONTROL_PLANE_TLS_CA_FILE=",
-                "CONTROL_PLANE_TLS_CLIENT_CERT_FILE=",
-                "CONTROL_PLANE_TLS_CLIENT_KEY_FILE=",
-                "CONTROL_PLANE_API_KEY_FILE=",
-            ):
-                if required not in content:
-                    errors.append(f"data-plane.env 缺少 {required}")
-            if re.search(r"^(AUTONOMY_CONTROL_PLANE_URL|AUDIT_ARCHIVE_CONTROL_PLANE_URL|RULE_SYNC_CONTROL_PLANE_URL|EMERGENCY_STOP_CONTROL_PLANE_URL)=http://", content, re.M):
-                errors.append("data-plane.env 内部控制面调用存在明文 http://")
-        else:
-            errors.append(f"缺少 {data_env}")
+        if self.role in ("all", "center"):
+            if control_env.is_file():
+                content = control_env.read_text(encoding="utf-8")
+                if "TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true" not in content:
+                    errors.append("control-plane.env 未启用 TCGP_SECURITY_INTERNAL_MTLS_ENABLED=true")
+            else:
+                errors.append(f"缺少 {control_env}")
+        if self.role in ("all", "region"):
+            try:
+                api_key = (secrets_dir / "control_plane_api_key").read_text(encoding="utf-8").strip()
+                if not re.fullmatch(r"tcgp_ak_[A-Za-z0-9_-]+", api_key):
+                    errors.append("control_plane_api_key 格式非法（应为 tcgp_ak_ 前缀）")
+            except OSError:
+                errors.append(f"缺少 {secrets_dir / 'control_plane_api_key'}")
+            if data_env.is_file():
+                content = data_env.read_text(encoding="utf-8")
+                for required in (
+                    "CONTROL_PLANE_TLS_CA_FILE=",
+                    "CONTROL_PLANE_TLS_CLIENT_CERT_FILE=",
+                    "CONTROL_PLANE_TLS_CLIENT_KEY_FILE=",
+                    "CONTROL_PLANE_API_KEY_FILE=",
+                ):
+                    if required not in content:
+                        errors.append(f"data-plane.env 缺少 {required}")
+                if re.search(r"^(AUTONOMY_CONTROL_PLANE_URL|AUDIT_ARCHIVE_CONTROL_PLANE_URL|RULE_SYNC_CONTROL_PLANE_URL|EMERGENCY_STOP_CONTROL_PLANE_URL)=http://", content, re.M):
+                    errors.append("data-plane.env 内部控制面调用存在明文 http://")
+                if self.role == "region":
+                    for required in (
+                        "KAFKA_SECURITY_PROTOCOL=SASL_SSL",
+                        "KAFKA_SASL_MECHANISM=",
+                        "KAFKA_SASL_USERNAME=",
+                        "KAFKA_TLS_CA_FILE=",
+                        "KAFKA_SASL_PASSWORD_FILE=",
+                    ):
+                        if required not in content:
+                            errors.append(f"data-plane.env 缺少 {required}")
+                    for required_url in ("AUTONOMY_CONTROL_PLANE_URL", "AUDIT_ARCHIVE_CONTROL_PLANE_URL", "RULE_SYNC_CONTROL_PLANE_URL", "EMERGENCY_STOP_CONTROL_PLANE_URL"):
+                        if re.search(rf"^{required_url}=https://(?:control-plane|data-plane)(?::[0-9]+)?(?:/|$)", content, re.M):
+                            errors.append(f"data-plane.env {required_url} 不得使用单机内部主机名")
+            else:
+                errors.append(f"缺少 {data_env}")
         if errors:
             self.add(
                 "security.internal_mtls",
@@ -472,7 +595,76 @@ class Verifier:
                 "security.internal_mtls",
                 "内部 mTLS/API Key 装配",
                 "PASS",
-                "内部 mTLS 8443 与数据面 API Key 文件/HTTPS 内部调用配置齐全（未输出密钥值）",
+                f"角色 {self.role} 内部 mTLS 8443/API Key 与 HTTPS 内部调用配置齐全（未输出密钥值）",
+                spec_ref="FR-GOV-03/NFR-SEC-01",
+            )
+
+    def check_kafka_security(self) -> None:
+        if not kafka_security_required(self.topology, self.role):
+            self.add(
+                "security.kafka_tls_sasl",
+                "Kafka TLS/SASL 安全基线",
+                "PASS",
+                "当前角色不要求跨节点 Kafka TLS/SASL（同机 D all 内置 Kafka 例外 / 中心角色不直接使用 Kafka）",
+                spec_ref="FR-GOV-03/NFR-SEC-01",
+            )
+            return
+        errors: list[str] = []
+        protocol = self.values.get("KAFKA_SECURITY_PROTOCOL", "")
+        mechanism = self.values.get("KAFKA_SASL_MECHANISM", "")
+        username = self.values.get("KAFKA_SASL_USERNAME", "")
+        if protocol != "SASL_SSL":
+            errors.append(f"KAFKA_SECURITY_PROTOCOL={protocol or '空'}（必须 SASL_SSL）")
+        if mechanism not in ("SCRAM-SHA-256", "SCRAM-SHA-512"):
+            errors.append(f"KAFKA_SASL_MECHANISM={mechanism or '空'}（必须 SCRAM-SHA-256/512）")
+        if not username:
+            errors.append("KAFKA_SASL_USERNAME 为空")
+        secrets_dir = Path(self.values.get("TCGP_SECRETS_DIR", "/etc/tcgp/secrets"))
+        if self.topology in ("A", "B", "C", "E"):
+            for name in ("kafka_tls_ca", "kafka_sasl_password"):
+                path = secrets_dir / name
+                if not path.is_file() or path.stat().st_size == 0:
+                    errors.append(f"缺少或空的 Secret 文件：{path}")
+            if self.render_dir.is_dir():
+                rendered = sorted(self.render_dir.glob("*-data-plane-values.yaml")) + sorted(self.render_dir.glob("data-plane*.yaml"))
+                if rendered:
+                    contents = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in rendered)
+                    if 'KAFKA_SECURITY_PROTOCOL: "SASL_SSL"' not in contents:
+                        errors.append("渲染的 data-plane values 未包含 KAFKA_SECURITY_PROTOCOL: SASL_SSL")
+        elif self.topology == "D":
+            data_env = self.render_dir / "data-plane.env"
+            if data_env.is_file():
+                content = data_env.read_text(encoding="utf-8")
+                for required in (
+                    "KAFKA_SECURITY_PROTOCOL=SASL_SSL",
+                    "KAFKA_SASL_MECHANISM=",
+                    "KAFKA_SASL_USERNAME=",
+                    "KAFKA_TLS_CA_FILE=",
+                    "KAFKA_SASL_PASSWORD_FILE=",
+                ):
+                    if required not in content:
+                        errors.append(f"data-plane.env 缺少 {required}")
+            else:
+                errors.append(f"缺少 {data_env}")
+            for name in ("kafka_tls_ca", "kafka_sasl_password"):
+                path = secrets_dir / name
+                if not path.is_file() or path.stat().st_size == 0:
+                    errors.append(f"缺少或空的 Secret 文件：{path}")
+        if errors:
+            self.add(
+                "security.kafka_tls_sasl",
+                "Kafka TLS/SASL 安全基线",
+                "FAIL",
+                "；".join(errors[:6]),
+                remediation="配置 KAFKA_SECURITY_PROTOCOL=SASL_SSL、SCRAM 机制/用户名与 kafka_tls_ca/kafka_sasl_password Secret（见 Runbook §3.3/§4.6）",
+                spec_ref="FR-GOV-03/NFR-SEC-01",
+            )
+        else:
+            self.add(
+                "security.kafka_tls_sasl",
+                "Kafka TLS/SASL 安全基线",
+                "PASS",
+                "Kafka TLS/SASL（SASL_SSL + SCRAM + CA/口令 Secret）配置齐全（未输出密钥值）",
                 spec_ref="FR-GOV-03/NFR-SEC-01",
             )
 
@@ -480,7 +672,9 @@ class Verifier:
     def role_targets(self) -> list[tuple[str, str]]:
         """返回 (role, context) 列表。"""
         if self.topology == "E":
-            return [("all", self.context_for("all"))]
+            if self.role == "all":
+                return [("all", self.context_for("all"))]
+            return [(self.role, self.context_for(self.role))]
         if self.role == "all":
             return [("center", self.context_for("center")), ("region", self.context_for("region"))]
         return [(self.role, self.context_for(self.role))]
@@ -630,51 +824,52 @@ class Verifier:
     def check_k8s_tls(self) -> None:
         domain = self.values.get("TCGP_DOMAIN", "")
         cacert = self.values.get("TLS_CA_FILE") or None
-        code, status, _, err = self.curl_request(f"https://{domain}/healthz", cacert=cacert)
-        if code == 0 and status == 200:
-            self.add("tls.https", "HTTPS 入口与证书", "PASS", "门户 HTTPS /healthz 返回 200")
-        elif code in (6, 7, 28):
-            self.add(
-                "tls.https",
-                "HTTPS 入口与证书",
-                "SKIP",
-                f"执行主机无法解析/访问 {domain}（curl={code}），无法自动验证入口 TLS",
-                evidence=err[:160],
-                remediation=f"在可访问目标网络的主机执行：curl -fsS https://{domain}/healthz",
-                spec_ref="STD-OPS-001 §8",
-            )
-            self.manual_gates.append(
-                {
-                    "id": "manual.tls.https",
-                    "title": "目标网络入口 TLS/证书签发验收",
-                    "command": f"curl -fsS https://{domain}/healthz",
-                    "owner": "运维/交付",
-                }
-            )
-        else:
-            self.add(
-                "tls.https",
-                "HTTPS 入口与证书",
-                "FAIL",
-                f"HTTPS 入口验证失败（curl={code}, status={status}, err={err[:160]}）",
-                remediation="检查 DNS、Ingress、cert-manager 证书签发与 ClusterIssuer",
-                spec_ref="STD-OPS-001 §8",
-            )
-        code, status, _, err = self.curl_request(f"http://{domain}/")
-        if code == 0 and status in (301, 308):
-            self.add("tls.http_redirect", "HTTP 跳转 HTTPS", "PASS", "HTTP 根路径返回 301/308")
-        elif code in (6, 7, 28):
-            self.add("tls.http_redirect", "HTTP 跳转 HTTPS", "SKIP", f"执行主机无法解析/访问 {domain}（curl={code}）")
-        else:
-            self.add(
-                "tls.http_redirect",
-                "HTTP 跳转 HTTPS",
-                "FAIL",
-                f"HTTP 根路径未跳转 HTTPS（curl={code}, status={status}, err={err[:120]}）",
-                remediation="检查 Ingress ssl-redirect 注解",
-                spec_ref="STD-OPS-001 §8",
-            )
-        if self.topology == "E":
+        if self.role in ("all", "center"):
+            code, status, _, err = self.curl_request(f"https://{domain}/healthz", cacert=cacert)
+            if code == 0 and status == 200:
+                self.add("tls.https", "HTTPS 入口与证书", "PASS", "门户 HTTPS /healthz 返回 200")
+            elif code in (6, 7, 28):
+                self.add(
+                    "tls.https",
+                    "HTTPS 入口与证书",
+                    "SKIP",
+                    f"执行主机无法解析/访问 {domain}（curl={code}），无法自动验证入口 TLS",
+                    evidence=err[:160],
+                    remediation=f"在可访问目标网络的主机执行：curl -fsS https://{domain}/healthz",
+                    spec_ref="STD-OPS-001 §8",
+                )
+                self.manual_gates.append(
+                    {
+                        "id": "manual.tls.https",
+                        "title": "目标网络入口 TLS/证书签发验收",
+                        "command": f"curl -fsS https://{domain}/healthz",
+                        "owner": "运维/交付",
+                    }
+                )
+            else:
+                self.add(
+                    "tls.https",
+                    "HTTPS 入口与证书",
+                    "FAIL",
+                    f"HTTPS 入口验证失败（curl={code}, status={status}, err={err[:160]}）",
+                    remediation="检查 DNS、Ingress、cert-manager 证书签发与 ClusterIssuer",
+                    spec_ref="STD-OPS-001 §8",
+                )
+            code, status, _, err = self.curl_request(f"http://{domain}/")
+            if code == 0 and status in (301, 308):
+                self.add("tls.http_redirect", "HTTP 跳转 HTTPS", "PASS", "HTTP 根路径返回 301/308")
+            elif code in (6, 7, 28):
+                self.add("tls.http_redirect", "HTTP 跳转 HTTPS", "SKIP", f"执行主机无法解析/访问 {domain}（curl={code}）")
+            else:
+                self.add(
+                    "tls.http_redirect",
+                    "HTTP 跳转 HTTPS",
+                    "FAIL",
+                    f"HTTP 根路径未跳转 HTTPS（curl={code}, status={status}, err={err[:120]}）",
+                    remediation="检查 Ingress ssl-redirect 注解",
+                    spec_ref="STD-OPS-001 §8",
+                )
+        if self.topology == "E" and self.role in ("all", "region"):
             region_host = self.values.get("REGION_DATA_HOST", "")
             code, status, _, err = self.curl_request(f"https://{region_host}/api/v1/health", cacert=cacert)
             if code == 0 and status == 200:
@@ -776,7 +971,7 @@ class Verifier:
                     "数据面 Secret 键",
                     context,
                     "tcgp-data-plane-secrets",
-                    ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER", "L3_VAULT_TOKEN"],
+                    ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER", "L3_VAULT_TOKEN", "KAFKA_TLS_CA_PEM", "KAFKA_SASL_PASSWORD"],
                 )
                 self.check_secret_key_set(
                     f"security.secrets.{role}.region-migrations",
@@ -872,7 +1067,7 @@ class Verifier:
                         remediation="检查 tcgp-data-plane-internal-mtls Secret 键",
                         spec_ref="FR-GOV-03/NFR-SEC-01",
                     )
-                if self.topology in ("A", "B", "C"):
+                if self.topology in ("A", "B", "C") or (self.topology == "E" and self.role == "region"):
                     expected_url = self.values.get("INTERNAL_CONTROL_PLANE_URL", "")
                     rendered_file = self.render_dir / "region-data-plane-values.yaml"
                     if not expected_url.startswith("https://"):
@@ -911,7 +1106,7 @@ class Verifier:
                             "profile 中 INTERNAL_CONTROL_PLANE_URL 为 HTTPS（未找到渲染文件，按配置校验；跨集群可达性需现场复核）",
                             spec_ref="FR-GOV-03/NFR-SEC-01",
                         )
-            if self.topology == "E" and role == "all":
+            if self.topology == "E" and role in ("all", "region"):
                 cmd = self.kubectl_base(context) + [
                     "-n",
                     self.namespace(),
@@ -980,9 +1175,12 @@ class Verifier:
             if "l3_fake_kms" in lower or "demo_mode=true" in lower:
                 forbidden.append(f"{key} 包含禁止的生产测试配置")
         if self.topology == "D":
-            control_env = self.render_dir / "control-plane.env"
-            data_env = self.render_dir / "data-plane.env"
-            for path in (control_env, data_env):
+            d_paths: list[Path] = []
+            if self.role in ("all", "center"):
+                d_paths.append(self.render_dir / "control-plane.env")
+            if self.role in ("all", "region"):
+                d_paths.append(self.render_dir / "data-plane.env")
+            for path in d_paths:
                 if not path.is_file():
                     forbidden.append(f"缺少配置文件 {path}")
                     continue
@@ -1056,24 +1254,30 @@ class Verifier:
 
     def check_rules_and_backup(self) -> None:
         if self.topology == "D":
-            errors = validate_rules_dir(self.values, self.topology)
-            if errors:
-                self.add("security.rules", "生产规则目录", "FAIL", "；".join(errors), spec_ref="STD-RULE-001/STD-OPS-001")
+            if self.role == "center":
+                self.add("security.rules", "生产规则目录", "PASS", "中心角色不需要本机生产规则目录（规则由控制面发布流程下发区域数据面）")
             else:
-                self.add("security.rules", "生产规则目录", "PASS", "规则目录存在且包含已审批 *.json（非 staging/演示规则由发布流程保证）")
+                errors = validate_rules_dir(self.values, self.topology, self.role)
+                if errors:
+                    self.add("security.rules", "生产规则目录", "FAIL", "；".join(errors), spec_ref="STD-RULE-001/STD-OPS-001")
+                else:
+                    self.add("security.rules", "生产规则目录", "PASS", "规则目录存在且包含已审批 *.json（非 staging/演示规则由发布流程保证）")
         elif self.topology == "E":
-            errors = validate_rules_dir(self.values, self.topology)
-            if errors:
-                self.add(
-                    "security.rules.local",
-                    "本地规则目录可见性",
-                    "SKIP",
-                    "执行主机不可见规则目录（集群侧已由 security.rules 检查 tcgp-region-rules ConfigMap）：" + "；".join(errors),
-                    remediation="在目标执行主机核对 TCGP_RULES_DIR 已审批 *.json；或通过 --apply-secrets 注入规则 ConfigMap",
-                    spec_ref="STD-RULE-001/STD-OPS-001",
-                )
+            if self.role == "center":
+                self.add("security.rules.local", "本地规则目录可见性", "PASS", "中心角色不部署生产规则 ConfigMap（规则由控制面发布流程下发区域数据面）")
             else:
-                self.add("security.rules.local", "本地规则目录可见性", "PASS", "规则目录存在且包含已审批 *.json（非 staging/演示规则由发布流程保证）")
+                errors = validate_rules_dir(self.values, self.topology, self.role)
+                if errors:
+                    self.add(
+                        "security.rules.local",
+                        "本地规则目录可见性",
+                        "SKIP",
+                        "执行主机不可见规则目录（集群侧已由 security.rules 检查 tcgp-region-rules ConfigMap）：" + "；".join(errors),
+                        remediation="在目标执行主机核对 TCGP_RULES_DIR 已审批 *.json；或通过 --apply-secrets 注入规则 ConfigMap",
+                        spec_ref="STD-RULE-001/STD-OPS-001",
+                    )
+                else:
+                    self.add("security.rules.local", "本地规则目录可见性", "PASS", "规则目录存在且包含已审批 *.json（非 staging/演示规则由发布流程保证）")
         backup_dir = self.values.get("BACKUP_DIR")
         if backup_dir:
             path = Path(backup_dir)
@@ -1107,6 +1311,25 @@ class Verifier:
             ("verify.audit", "审计链只读校验", "/api/v1/audit:verify"),
             ("verify.rules_diff", "规则差异只读校验", "/api/v1/rules:diff"),
         ]
+        if self.topology == "D" and self.role == "region":
+            for check_id, title, path in endpoints:
+                self.add(
+                    check_id,
+                    title,
+                    "MANUAL",
+                    "D 拆分区域角色仅部署数据面；审计链/规则差异需经中心门户入口以只读账号执行",
+                    remediation=f"在可访问中心门户的主机执行只读校验（Runbook §4.6）：{base_url}{path}",
+                    spec_ref="STD-OPS-001 §14",
+                )
+                self.manual_gates.append(
+                    {
+                        "id": f"manual.{check_id}",
+                        "title": title,
+                        "command": f"curl -fsS {base_url}{path}",
+                        "owner": "运维/审计",
+                    }
+                )
+            return
         if not self.has_auth_credentials():
             missing_paths = []
             if self.bearer_file and not self.bearer_file.is_file():
@@ -1227,16 +1450,35 @@ class Verifier:
         if self.topology == "D":
             http_port = self.values.get("HTTP_PORT", "80")
             https_port = self.values.get("HTTPS_PORT", "443")
+            compose_file = f"deploy/compose/docker-compose.prod{'-' + self.role if self.role != 'all' else ''}.yml"
+            if self.role in ("all", "center"):
+                lines.extend(
+                    [
+                        f"门户: https://{domain}/（OIDC 登录；首次使用需管理员完成租户/区域与角色配置）",
+                        f"网关健康检查: http://127.0.0.1:{http_port}/healthz",
+                        f"HTTPS 健康检查: https://{domain}/api/v1/health",
+                    ]
+                )
+            if self.role == "center":
+                lines.extend(
+                    [
+                        f"中心内部 mTLS 8443: https://<中心可达地址>:{self.values.get('INTERNAL_MTLS_PORT', '8443')}（TLS 透传；仅放行 {self.values.get('CENTER_ALLOWED_REGION_CIDR', '')}）",
+                        f"中心→区域: {self.values.get('DATA_PLANE_URL', '')}",
+                    ]
+                )
+            if self.role in ("all", "region"):
+                region_host = self.values.get("REGION_DATA_HOST", domain if self.role == "all" else "")
+                if self.role == "region":
+                    lines.append(f"区域数据面入口: https://{region_host}/api/v1/health")
+                    lines.append(f"区域→中心内部 mTLS: {self.values.get('INTERNAL_CONTROL_PLANE_URL', '')}（仅数据面内部调用）")
+                lines.append(f"Syslog TLS 接入: {region_host}:{syslog_port}（仅 TLS）")
             lines.extend(
                 [
-                    f"门户: https://{domain}/（OIDC 登录；首次使用需管理员完成租户/区域与角色配置）",
-                    f"网关健康检查: http://127.0.0.1:{http_port}/healthz",
-                    f"HTTPS 健康检查: https://{domain}/api/v1/health",
                     "控制面/数据面: 仅 Compose 内部网络；诊断可执行：",
-                    f"  docker compose --env-file {self.render_dir / 'compose.env'} -f deploy/compose/docker-compose.prod.yml exec -T frontend wget -qO- http://control-plane:8080/api/v1/health",
-                    f"  docker compose --env-file {self.render_dir / 'compose.env'} -f deploy/compose/docker-compose.prod.yml exec -T frontend wget -qO- http://data-plane:8081/api/v1/health",
-                    f"Syslog TLS 接入: {domain}:{syslog_port}（仅 TLS）",
-                    "内部 mTLS: https://control-plane:8443（仅数据面内部调用，不映射宿主机）",
+                    f"  docker compose --env-file {self.render_dir / 'compose.env'} -f {compose_file} exec -T frontend wget -qO- http://control-plane:8080/api/v1/health"
+                    if self.role in ("all", "center")
+                    else f"  docker compose --env-file {self.render_dir / 'compose.env'} -f {compose_file} exec -T gateway wget -qO- http://data-plane:8081/api/v1/health",
+                    f"  docker compose --env-file {self.render_dir / 'compose.env'} -f {compose_file} ps",
                 ]
             )
         else:
@@ -1248,14 +1490,20 @@ class Verifier:
                     lines.append(f"  门户: https://{domain}/（OIDC 登录）")
                     lines.append(f"  控制面诊断: kubectl --context {context} -n {ns} port-forward svc/tcgp-control-plane 18080:8080")
                     lines.append("  然后访问 http://127.0.0.1:18080/api/v1/health")
+                    if role == "center" and self.topology == "E":
+                        lines.append(f"  中心内部 mTLS 8443: https://<中心节点地址>:8443（hostPort；仅放行 {self.values.get('CENTER_ALLOWED_REGION_CIDR', '')}）")
                 if role in ("all", "region"):
                     lines.append(f"  数据面诊断: kubectl --context {context} -n {ns} port-forward svc/tcgp-data-plane 18081:8081")
                     lines.append("  然后访问 http://127.0.0.1:18081/api/v1/health 与 /api/v1/metrics")
+                    region_host = self.values.get("REGION_DATA_HOST", "") if self.topology == "E" else domain
                     if self.topology == "E":
                         lines.append(f"  区域数据面入口: https://{self.values.get('REGION_DATA_HOST', '')}/api/v1/health")
-                    lines.append(f"  Syslog TLS 接入: {domain}:{syslog_port}（仅 TLS；NetworkPolicy/防火墙按 DEVICE_CIDR 放行）")
+                    lines.append(f"  Syslog TLS 接入: {region_host}:{syslog_port}（仅 TLS；NetworkPolicy/防火墙按 DEVICE_CIDR 放行）")
                     if self.topology == "E":
-                        lines.append("  内部 mTLS: https://tcgp-control-plane:8443（同命名空间 Service）")
+                        if self.role == "region":
+                            lines.append(f"  内部 mTLS: {self.values.get('INTERNAL_CONTROL_PLANE_URL', '')}（仅区域数据面内部调用）")
+                        else:
+                            lines.append("  内部 mTLS: https://tcgp-control-plane:8443（同命名空间 Service）")
                     else:
                         lines.append(f"  内部 mTLS: {self.values.get('INTERNAL_CONTROL_PLANE_URL', '')}（仅区域数据面内部调用）")
             if self.topology in ("A", "B", "C") and self.mode == "gitops":
@@ -1275,17 +1523,19 @@ class Verifier:
             self.check_d_health()
             self.check_d_tls()
             self.check_d_internal_mtls()
+            self.check_d_cross_plane()
             secret_errors = validate_secret_files(self.meta, self.values, self.topology, self.role, require_files=True)
             if secret_errors:
                 self.add("security.secret_files", "Secret 与证书文件", "FAIL", "；".join(secret_errors), spec_ref="STD-OPS-001 §8")
             else:
-                self.add("security.secret_files", "Secret 与证书文件", "PASS", "形态 D Secret/证书文件齐全（未输出内容）", spec_ref="STD-OPS-001 §8")
+                self.add("security.secret_files", "Secret 与证书文件", "PASS", f"形态 D role={self.role} Secret/证书文件齐全（未输出内容）", spec_ref="STD-OPS-001 §8")
         else:
             self.check_k8s_workloads()
             self.check_k8s_health()
             self.check_k8s_tls()
             self.check_k8s_secrets_and_rules()
             self.check_argocd()
+        self.check_kafka_security()
         self.check_feature_switches()
         self.check_rules_and_backup()
         self.check_auth_dependent()
@@ -1349,7 +1599,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="TCGP 部署后统一验证：输出 PASS/FAIL/SKIP/MANUAL、JSON 报告与访问摘要",
     )
     parser.add_argument("--topology", required=True, choices=["A", "B", "C", "D", "E"], help="部署拓扑形态")
-    parser.add_argument("--role", default="", help="角色：center|region|all（A/B/C 默认 center；D/E 固定 all）")
+    parser.add_argument("--role", default="", help="角色：center|region|all（A/B/C 默认 center；D/E 默认 all，center|region 为跨节点拆分）")
     parser.add_argument("--mode", default="", help="部署模式：gitops|helm|compose（默认取拓扑默认值）")
     parser.add_argument("--profile", required=True, help="无密钥 profile 文件路径")
     parser.add_argument("--report-dir", default="", help="报告目录（默认 .artifacts/deploy/<topology>-<role>-<timestamp>）")

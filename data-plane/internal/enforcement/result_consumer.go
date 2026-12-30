@@ -12,6 +12,7 @@ import (
 
 	"github.com/segmentio/kafka-go"
 	"github.com/tcgp/data-plane/internal/detection"
+	"github.com/tcgp/data-plane/internal/kafkaauth"
 )
 
 // ResultProcessor 将检测结果转换为唯一持久命令，并在终态写入审计。
@@ -221,15 +222,26 @@ type KafkaResultConsumer struct {
 }
 
 func NewKafkaResultConsumer(brokers []string, topic, group string, processor *ResultProcessor) *KafkaResultConsumer {
+	return NewKafkaResultConsumerWithSecurity(brokers, topic, group, processor, kafkaauth.Security{})
+}
+
+// NewKafkaResultConsumerWithSecurity 创建带 TLS/SASL 配置的消费组消费者。
+func NewKafkaResultConsumerWithSecurity(
+	brokers []string, topic, group string, processor *ResultProcessor, security kafkaauth.Security,
+) *KafkaResultConsumer {
 	if group == "" {
 		group = "data-plane-enforcement"
 	}
+	config := kafka.ReaderConfig{
+		Brokers: brokers, Topic: topic, GroupID: group,
+		MinBytes: 1, MaxBytes: 10 << 20, CommitInterval: 0,
+		StartOffset: kafka.FirstOffset,
+	}
+	if dialer := security.Dialer(); dialer != nil {
+		config.Dialer = dialer
+	}
 	return &KafkaResultConsumer{
-		reader: kafka.NewReader(kafka.ReaderConfig{
-			Brokers: brokers, Topic: topic, GroupID: group,
-			MinBytes: 1, MaxBytes: 10 << 20, CommitInterval: 0,
-			StartOffset: kafka.FirstOffset,
-		}),
+		reader:    kafka.NewReader(config),
 		processor: processor, retryWait: time.Second,
 		commitBatchSize: 100, commitIdle: 200 * time.Millisecond,
 		logger: log.Default(),

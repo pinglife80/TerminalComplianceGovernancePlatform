@@ -1,6 +1,6 @@
 # Helm values 分层说明
 
-> 部署形态：同一 Chart 支持 A/B/C 三种真实部署形态（A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s，默认推荐 C），差异只在基础设施、values、Secret 与 GitOps 目标；各形态架构、要求、优劣、最小约束与开发/测试资源推荐见 [docs/deployment-topologies.md](../../../../docs/deployment-topologies.md) 与 [ADR-0008](../../../../docs/adr/0008-deployment-topologies.md)。本地开发/测试默认本地自建，不替代目标生产环境验收。
+> 部署形态：同一 Chart 支持 A/B/C 三种真实部署形态（A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s，默认推荐 C），并支持 D/E 的 `center|region` 跨节点拆分复用同一套角色 values（ADR-0019）；差异只在基础设施、values、Secret 与 GitOps 目标；各形态架构、要求、优劣、最小约束与开发/测试资源推荐见 [docs/deployment-topologies.md](../../../../docs/deployment-topologies.md) 与 [ADR-0008](../../../../docs/adr/0008-deployment-topologies.md)。本地开发/测试默认本地自建，不替代目标生产环境验收。
 
 ## 角色与环境
 
@@ -17,13 +17,14 @@
 
 控制面内部 mTLS 连接器（8443）与数据面 `X-Api-Key` + mTLS 客户端认证（FR-GOV-03 / NFR-SEC-01）由 Chart 的 `internalMtls` 配置统一装配；证书与 API Key 只经 Secret 文件挂载注入，禁止写入 values、Git 或日志。
 
-- values：`internalMtls.enabled`（生产基线 `center-control-plane.yaml` 与 `region-data-plane.yaml` 默认 `true`；staging 与 `m3-local-*` 叠加层显式关闭）、`port`（默认 `8443`）、`existingSecret`、`mountPath`（默认 `/etc/tcgp/internal-mtls`）、`controlPlaneURL`（仅数据面，内部调用控制面的 HTTPS 基地址）。
+- values：`internalMtls.enabled`（生产基线 `center-control-plane.yaml` 与 `region-data-plane.yaml` 默认 `true`；staging 与 `m3-local-*` 叠加层显式关闭）、`port`（默认 `8443`）、`hostPort`（默认 `0`；形态 E `center` 拆分设为 `8443` 以端到端 TLS 透传暴露内部 mTLS，不经终止 TLS Ingress）、`existingSecret`、`mountPath`（默认 `/etc/tcgp/internal-mtls`）、`controlPlaneURL`（仅数据面，内部调用控制面的 HTTPS 基地址）。
 - Secret 与键名（仅检查键名，不输出值）：
   - 控制面 `tcgp-control-plane-internal-mtls`：`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`；
   - 数据面 `tcgp-data-plane-internal-mtls`：`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`。
   - Chart 以 `defaultMode: 0440` 只读挂载并仅投影本角色所需键；控制面自动渲染 8443 容器/Service 端口、`TCGP_SECURITY_INTERNAL_MTLS_*` 与 NetworkPolicy 同命名空间/`additionalFrom` 入站；数据面自动渲染 `CONTROL_PLANE_TLS_*`、`CONTROL_PLANE_API_KEY_FILE` 与 `AUTONOMY/RULE_SYNC/EMERGENCY_STOP/NODE_REGISTRY/AUDIT_ARCHIVE_CONTROL_PLANE_URL`（若 `config` 已显式设置同名键则不覆盖）。
-- 形态 E（单集群）：`k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 设为 `https://tcgp-control-plane:8443`；同一命名空间内由控制面 `internal-mtls` Service 端口访问，NetworkPolicy 已放行 8443/TCP。
-- 形态 A/B/C（跨集群）：中心与区域集群分别创建本集群所需 Secret；区域必须在部署参数中显式提供可达的中心内部 mTLS 入口 `internalMtls.controlPlaneURL`（`https://<host>:8443`，Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__`，`rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`），并通过 TLS 透传/私网 LB 或集群互联直达中心控制面 `internal-mtls` Service 8443（不得经终止 TLS 的普通 Ingress，否则客户端证书无法到达控制面）；中心集群还需在 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。
+- 形态 E（单集群 all）：`k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 设为 `https://tcgp-control-plane:8443`；同一命名空间内由控制面 `internal-mtls` Service 端口访问，NetworkPolicy 已放行 8443/TCP。
+- 形态 E（跨节点 center/region，ADR-0019）：中心部署 control-plane/frontend 并以 `internalMtls.hostPort: 8443` 暴露 TLS 透传入口，NetworkPolicy 按 `CENTER_ALLOWED_REGION_CIDR` 放行；区域通过 `INTERNAL_CONTROL_PLANE_URL=https://<中心节点>:8443` 配置 `internalMtls.controlPlaneURL`，并配置区域 Ingress HTTPS（`REGION_DATA_HOST`）、设备 Syslog TLS 6514 与 `DEVICE_CIDR`。
+- 形态 A/B/C（跨集群）与形态 D/E 跨节点拆分：中心与区域集群/主机分别创建所需 Secret；区域必须在部署参数中显式提供可达的中心内部 mTLS 入口 `internalMtls.controlPlaneURL`（`https://<host>:8443`，Argo CD 区域模板占位 `__INTERNAL_CONTROL_PLANE_URL__`，`rollout-region.sh` 环境变量 `INTERNAL_CONTROL_PLANE_URL`），并通过 TLS 透传/私网 LB 或集群互联直达中心控制面 `internal-mtls` Service 8443（不得经终止 TLS 的普通 Ingress，否则客户端证书无法到达控制面）；中心集群还需在 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。
 - 校验：生产 profile 的 control-plane/data-plane 必须启用 `internalMtls`，数据面 `controlPlaneURL` 必须为 `https://`；生产拒绝 `AUTH_API_KEY_REQUIRE_MTLS=false`。`preflight-production.sh` 与 `preflight-k3s-single.sh` 在静态渲染中检查装配，并在目标集群只读检查上述 Secret 键名。
 - 轮换与故障排查：按 [docs/runbook.md](../../../../docs/runbook.md) §6.5.1 轮换 Secret 并滚动重启；数据面内部调用 401/自治对账 `OFFLINE` 的排查见 runbook §4.1/§4.2。
 
@@ -50,7 +51,7 @@
 - 生产 NetworkPolicy 同时声明 Ingress/Egress，空 egress 会渲染失败。生产基线的 `0.0.0.0/0` 仅配合端口限制，实际部署必须按区域网关、数据库、Kafka 与设备 CIDR 进一步收敛。
 - control-plane HPA 的 `tcgp_reconciliation_diff` 依赖 Prometheus Adapter；data-plane 的 `kafka_consumergroup_lag{topic="detected.results"}` 依赖 Kafka Exporter/Prometheus Adapter。生产后端启用 HPA 必须有业务指标和 PDB，多副本必须配置 topology spread；这些外部组件与网络连通性仍需集群验证。
 
-所有密钥（数据库连接串、Kafka 地址、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`、算法模型签名密钥 `BEHAVIOR_SIGNING_KEY`、本地/测试 `L3_FAKE_KMS_KEK` 与迁移凭据）只能通过 `existingSecret` 引用 External Secrets / Sealed Secrets 生成的 Secret，不进入 Git；`DETECTION_HMAC_KEY` 仅用于本地/测试 fake KMS 作为租户主密钥材料，生产 Vault 模式不使用。非敏感配置才放入 `config`/`env` ConfigMap。生产 L3 密钥使用 Vault Transit 适配器（M2-02）：`config.L3_KMS_PROVIDER=vault`、`config.L3_KMS_KEY_ID`、`config.L3_HMAC_TENANT_KEY_ID`、`config.L3_VAULT_ADDR`、可选 `L3_VAULT_NAMESPACE`/`L3_VAULT_KEY_PREFIX`/`L3_VAULT_TLS_CA_FILE`/`L3_VAULT_CLIENT_CERT_FILE`/`L3_VAULT_CLIENT_KEY_FILE`，令牌只经 `existingSecret` 注入 `L3_VAULT_TOKEN`；字段/审计 HMAC 盐由 KMS 按 KDF(租户主密钥, region_id) 派生且只在进程内存缓存（不落库/不导出）。未配置或 Vault 不可用时启动/读写 fail-closed，禁止回落 fake KMS。HMAC 盐轮换双写窗口通过 `config.L3_HMAC_PREVIOUS_TENANT_KEY_ID` 与/或 `config.L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启，只应在轮换期间配置；窗口内新写双写新旧索引、查询双读，并用同一数据面镜像执行 `dataplane rebuild-hmac` 分批校验/重建索引，未映射行 > 0 时必须保持旧代配置并排查，不得关闭窗口。过渡列由 V11 迁移新增 `*_hmac_previous`/`device_id_hash_previous`，后续 contract 发布再清理。
+所有密钥（数据库连接串、Kafka 地址与凭据、`DETECTION_IDENTITY_PEPPER`、`L3_VAULT_TOKEN`、算法模型签名密钥 `BEHAVIOR_SIGNING_KEY`、本地/测试 `L3_FAKE_KMS_KEK` 与迁移凭据）只能通过 `existingSecret` 引用 External Secrets / Sealed Secrets 生成的 Secret，不进入 Git；`DETECTION_HMAC_KEY` 仅用于本地/测试 fake KMS 作为租户主密钥材料，生产 Vault 模式不使用。数据面 Kafka 客户端已支持 TLS/SASL（SCRAM-SHA-256/512）：生产 A/B/C 与 D/E 跨节点角色强制 `config.KAFKA_SECURITY_PROTOCOL=SASL_SSL`、`config.KAFKA_SASL_MECHANISM`、`config.KAFKA_SASL_USERNAME`，并通过 `tcgp-data-plane-secrets` 注入 `KAFKA_TLS_CA_PEM`（来自 `kafka_tls_ca`）与 `KAFKA_SASL_PASSWORD`（来自 `kafka_sasl_password`）；`KAFKA_TLS_SERVER_NAME`/客户端证书路径可选配置，缺 CA/凭据时启动 fail-closed；同机 D `all` 内置 Kafka 保留明文例外并需风险接受。非敏感配置才放入 `config`/`env` ConfigMap。生产 L3 密钥使用 Vault Transit 适配器（M2-02）：`config.L3_KMS_PROVIDER=vault`、`config.L3_KMS_KEY_ID`、`config.L3_HMAC_TENANT_KEY_ID`、`config.L3_VAULT_ADDR`、可选 `L3_VAULT_NAMESPACE`/`L3_VAULT_KEY_PREFIX`/`L3_VAULT_TLS_CA_FILE`/`L3_VAULT_CLIENT_CERT_FILE`/`L3_VAULT_CLIENT_KEY_FILE`，令牌只经 `existingSecret` 注入 `L3_VAULT_TOKEN`；字段/审计 HMAC 盐由 KMS 按 KDF(租户主密钥, region_id) 派生且只在进程内存缓存（不落库/不导出）。未配置或 Vault 不可用时启动/读写 fail-closed，禁止回落 fake KMS。HMAC 盐轮换双写窗口通过 `config.L3_HMAC_PREVIOUS_TENANT_KEY_ID` 与/或 `config.L3_HMAC_PREVIOUS_KEY_VERSION` 显式开启，只应在轮换期间配置；窗口内新写双写新旧索引、查询双读，并用同一数据面镜像执行 `dataplane rebuild-hmac` 分批校验/重建索引，未映射行 > 0 时必须保持旧代配置并排查，不得关闭窗口。过渡列由 V11 迁移新增 `*_hmac_previous`/`device_id_hash_previous`，后续 contract 发布再清理。
 
 采集 TLS 证书/私钥与 CA 同样只能由 Secret 以文件挂载注入：通过 `extraVolumes` 引用 Secret、`extraVolumeMounts` 挂载到容器只读路径，并在 `config` 中仅填写 `INGEST_SYSLOG_TLS_CERT_FILE`、`INGEST_SYSLOG_TLS_KEY_FILE`、`INGEST_SYSLOG_TLS_CLIENT_CA_FILE`、`INGEST_PULL_CA_FILE`、`INGEST_PULL_CLIENT_CERT_FILE`、`INGEST_PULL_CLIENT_KEY_FILE` 等路径；`extraPorts` 与 `networkPolicy.additionalFrom` 只开放所需 TLS 端口和来源网段。生产设置 `INGEST_PULL_REQUIRE_TLS=true` 并关闭明文 Syslog 监听。
 
@@ -85,7 +86,7 @@ bash scripts/release/deploy-staging.sh
 
 ### K3s 单节点最小生产（形态 E，ADR-0010）
 
-`k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml` 是在对应生产角色基线上的叠加层：单副本、关闭 HPA/PDB/拓扑打散；数据面仅启用 Syslog TLS 6514，挂载 `tcgp-region-syslog-tls` Secret 与 `tcgp-region-rules` ConfigMap；不能替代目标环境验收。请使用 `scripts/release/preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh` 与 runbook §4.2/§6.6.3，外部 KMS #182 与 Kafka SASL/TLS 仍待完成。
+`k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml` 是在对应生产角色基线上的叠加层：单副本、关闭 HPA/PDB/拓扑打散；数据面启用 Syslog TLS 6514，挂载 `tcgp-region-syslog-tls` Secret 与 `tcgp-region-rules` ConfigMap。`preflight-k3s-single.sh`/`install-k3s-single.sh` 支持 `ROLE=all|center|region`（ADR-0019：center 仅部署 control-plane/frontend 并启用 `internalMtls.hostPort`，region 仅部署 data-plane 并配置 `INTERNAL_CONTROL_PLANE_URL`/Kafka TLS/SASL）；不能替代目标环境验收。请结合 `backup-k3s-single.sh`/`restore-k3s-single.sh` 与 runbook §4.2/§4.6/§6.6.3。
 
 ## 可重复静态与空库校验
 

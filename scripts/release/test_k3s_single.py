@@ -39,6 +39,9 @@ BASE_ENV = {
     "REGION_ID": "22222222-2222-4222-8222-222222222222",
     "TENANT_ID": "11111111-1111-4111-8111-111111111111",
     "DEVICE_CIDR": "192.0.2.0/24",
+    "KAFKA_SECURITY_PROTOCOL": "SASL_SSL",
+    "KAFKA_SASL_MECHANISM": "SCRAM-SHA-256",
+    "KAFKA_SASL_USERNAME": "tcgp-data-plane",
 }
 FAKE_KUBECTL = """\
 #!/usr/bin/env python3
@@ -70,7 +73,7 @@ if args[:2] == ["get", "secret"]:
     keys = {
         "tcgp-control-plane-secrets": ["CONTROL_PLANE_DB_URL", "CONTROL_PLANE_DB_USERNAME", "CONTROL_PLANE_DB_PASSWORD"],
         "tcgp-control-plane-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
-        "tcgp-data-plane-secrets": ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER"],
+        "tcgp-data-plane-secrets": ["POSTGRES_DSN", "KAFKA_BROKERS", "DETECTION_IDENTITY_PEPPER", "KAFKA_TLS_CA_PEM", "KAFKA_SASL_PASSWORD"],
         "tcgp-region-db-migrations": ["FLYWAY_URL", "FLYWAY_USER", "FLYWAY_PASSWORD"],
         "tcgp-db-backup": ["BACKUP_PGUSER", "BACKUP_PGPASSWORD"],
         "tcgp-region-syslog-tls": ["syslog.crt", "syslog.key"],
@@ -234,6 +237,75 @@ class K3sSingleHelmTest(K3sSingleTestBase):
         self.assertNotIn("kind: HorizontalPodAutoscaler", data.stdout)
         self.assertNotIn("kind: PodDisruptionBudget", data.stdout)
 
+    def test_center_and_region_split_preflight_and_install(self) -> None:
+        center_preflight = self.run_script(
+            ["bash", str(PREFLIGHT)],
+            CHECK_CLUSTER="0",
+            ROLE="center",
+            CENTER_ALLOWED_REGION_CIDR="10.20.0.0/24",
+        )
+        self.assertEqual(center_preflight.returncode, 0, center_preflight.stderr + center_preflight.stdout)
+        self.assertIn("E 拆分中心内部 mTLS 以 hostPort 8443 透传暴露", center_preflight.stdout)
+        self.assertIn("中心 NetworkPolicy 放行区域来源网段", center_preflight.stdout)
+        self.assertNotIn("数据面 Kafka TLS/SASL 配置", center_preflight.stdout)
+
+        region_preflight = self.run_script(
+            ["bash", str(PREFLIGHT)],
+            CHECK_CLUSTER="0",
+            ROLE="region",
+            INTERNAL_CONTROL_PLANE_URL="https://control-plane-mtls.internal:8443",
+        )
+        self.assertEqual(region_preflight.returncode, 0, region_preflight.stderr + region_preflight.stdout)
+        self.assertIn("数据面 Kafka TLS/SASL 配置", region_preflight.stdout)
+        self.assertNotIn("控制面测试身份头关闭", region_preflight.stdout)
+
+        missing_cidr = self.run_script(["bash", str(PREFLIGHT)], CHECK_CLUSTER="0", ROLE="center")
+        self.assertNotEqual(missing_cidr.returncode, 0)
+        self.assertIn("CENTER_ALLOWED_REGION_CIDR", missing_cidr.stderr)
+        missing_internal = self.run_script(["bash", str(PREFLIGHT)], CHECK_CLUSTER="0", ROLE="region")
+        self.assertNotEqual(missing_internal.returncode, 0)
+        self.assertIn("INTERNAL_CONTROL_PLANE_URL", missing_internal.stderr)
+
+        log = self.root / "helm-split.log"
+        preflight = self.root / "preflight-ok.sh"
+        preflight.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        preflight.chmod(preflight.stat().st_mode | stat.S_IXUSR)
+        center_install = self.run_script(
+            ["bash", str(INSTALL)],
+            ROLE="center",
+            CENTER_ALLOWED_REGION_CIDR="10.20.0.0/24",
+            HELM_BIN=str(self.fake_helm),
+            KUBECTL_BIN=str(self.fake_kubectl),
+            PREFLIGHT_SCRIPT=str(preflight),
+            FAKE_HELM_LOG=str(log),
+            SKIP_SMOKE="1",
+        )
+        self.assertEqual(center_install.returncode, 0, center_install.stderr + center_install.stdout)
+        center_log = log.read_text(encoding="utf-8")
+        self.assertIn("upgrade --install tcgp-control-plane", center_log)
+        self.assertIn("upgrade --install tcgp-frontend", center_log)
+        self.assertNotIn("upgrade --install tcgp-data-plane", center_log)
+        self.assertIn("internalMtls.hostPort=8443", center_log)
+        self.assertIn("networkPolicy.additionalFrom[0].ipBlock.cidr=10.20.0.0/24", center_log)
+
+        log.write_text("", encoding="utf-8")
+        region_install = self.run_script(
+            ["bash", str(INSTALL)],
+            ROLE="region",
+            INTERNAL_CONTROL_PLANE_URL="https://control-plane-mtls.internal:8443",
+            HELM_BIN=str(self.fake_helm),
+            KUBECTL_BIN=str(self.fake_kubectl),
+            PREFLIGHT_SCRIPT=str(preflight),
+            FAKE_HELM_LOG=str(log),
+            SKIP_SMOKE="1",
+        )
+        self.assertEqual(region_install.returncode, 0, region_install.stderr + region_install.stdout)
+        region_log = log.read_text(encoding="utf-8")
+        self.assertIn("upgrade --install tcgp-data-plane", region_log)
+        self.assertNotIn("upgrade --install tcgp-control-plane", region_log)
+        self.assertIn("internalMtls.controlPlaneURL=https://control-plane-mtls.internal:8443", region_log)
+        self.assertIn("config.KAFKA_SECURITY_PROTOCOL=SASL_SSL", region_log)
+
     def test_preflight_rejects_unsafe_parameters(self) -> None:
         result = self.run_script(
             ["bash", str(PREFLIGHT)],
@@ -266,6 +338,30 @@ class K3sSingleClusterPreflightTest(K3sSingleTestBase):
         self.assertIn("PASS: Secret tcgp-control-plane-internal-mtls 键齐全", result.stdout)
         self.assertIn("PASS: Secret tcgp-data-plane-internal-mtls 键齐全", result.stdout)
         self.assertIn("PASS: 生产规则 ConfigMap tcgp-region-rules 包含 *.json", result.stdout)
+
+        center = self.run_script(
+            ["bash", str(PREFLIGHT)],
+            CHECK_CLUSTER="1",
+            ROLE="center",
+            CENTER_ALLOWED_REGION_CIDR="10.20.0.0/24",
+            KUBECTL_BIN=str(self.fake_kubectl),
+        )
+        self.assertEqual(center.returncode, 0, center.stderr + center.stdout)
+        self.assertIn("PASS: Secret tcgp-control-plane-secrets 键齐全", center.stdout)
+        self.assertIn("PASS: Secret tcgp-db-backup 键齐全", center.stdout)
+        self.assertNotIn("PASS: Secret tcgp-data-plane-secrets 键齐全", center.stdout)
+
+        region = self.run_script(
+            ["bash", str(PREFLIGHT)],
+            CHECK_CLUSTER="1",
+            ROLE="region",
+            INTERNAL_CONTROL_PLANE_URL="https://control-plane-mtls.internal:8443",
+            KUBECTL_BIN=str(self.fake_kubectl),
+        )
+        self.assertEqual(region.returncode, 0, region.stderr + region.stdout)
+        self.assertIn("PASS: Secret tcgp-data-plane-secrets 键齐全", region.stdout)
+        self.assertIn("PASS: 生产规则 ConfigMap tcgp-region-rules 包含 *.json", region.stdout)
+        self.assertNotIn("PASS: Secret tcgp-control-plane-secrets 键齐全", region.stdout)
 
     def test_cluster_preflight_rejects_missing_secret_key_and_fake_kms_when_strict(self) -> None:
         result = self.run_script(

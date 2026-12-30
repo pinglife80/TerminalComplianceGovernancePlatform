@@ -5,42 +5,75 @@
     "A": {
       "name": "全托管",
       "description": "中心与区域均部署在公有云托管 K8s，使用托管 PostgreSQL/Kafka/Redis、云入口证书与 Argo CD。",
-      "roles": ["center", "region", "all"],
+      "roles": [
+        "center",
+        "region",
+        "all"
+      ],
       "defaultMode": "gitops",
-      "modes": ["gitops", "helm"],
+      "modes": [
+        "gitops",
+        "helm"
+      ],
       "profileExample": "deploy/profiles/K8S-CENTER.env.example / deploy/profiles/K8S-REGION.env.example"
     },
     "B": {
       "name": "全自建/私有云",
       "description": "中心与区域均部署在自建 K8s/K3s，中间件、入口证书、镜像仓库与 Argo CD 自建。",
-      "roles": ["center", "region", "all"],
+      "roles": [
+        "center",
+        "region",
+        "all"
+      ],
       "defaultMode": "gitops",
-      "modes": ["gitops", "helm"],
+      "modes": [
+        "gitops",
+        "helm"
+      ],
       "profileExample": "deploy/profiles/K8S-CENTER.env.example / deploy/profiles/K8S-REGION.env.example"
     },
     "C": {
       "name": "中心托管 + 区域 K3s",
       "description": "中心部署在托管 K8s，区域部署在客户机房/边缘 K3s；跨域仅经内部 mTLS 8443 与受控链路。",
-      "roles": ["center", "region", "all"],
+      "roles": [
+        "center",
+        "region",
+        "all"
+      ],
       "defaultMode": "gitops",
-      "modes": ["gitops", "helm"],
+      "modes": [
+        "gitops",
+        "helm"
+      ],
       "profileExample": "deploy/profiles/K8S-CENTER.env.example / deploy/profiles/K8S-REGION.env.example"
     },
     "D": {
-      "name": "Compose 单机最小生产",
-      "description": "单台 Linux + Docker Compose，受限单机最小生产（ADR-0009/0010），单区域、无应用层高可用。",
-      "roles": ["all"],
+      "name": "Compose 最小生产（单机/跨主机）",
+      "description": "Docker Compose 最小生产形态：all 为单机共置最小模式（ADR-0009/0010 兼容）；center/region 为中心控制面与区域数据面跨主机分离模式（ADR-0019），单区域、无应用层高可用。",
+      "roles": [
+        "center",
+        "region",
+        "all"
+      ],
       "defaultMode": "compose",
-      "modes": ["compose"],
-      "profileExample": "deploy/profiles/D.env.example"
+      "modes": [
+        "compose"
+      ],
+      "profileExample": "deploy/profiles/D.env.example（all）/ D-CENTER.env.example / D-REGION.env.example"
     },
     "E": {
-      "name": "K3s 单节点最小生产",
-      "description": "单节点 K3s + 外部 PostgreSQL/Kafka，受限单节点最小生产（ADR-0010），单区域、无应用层高可用。",
-      "roles": ["all"],
+      "name": "K3s 单节点最小生产（同节点/跨节点）",
+      "description": "K3s 单节点 + 外部 PostgreSQL/Kafka 最小生产形态：all 为同节点单集群最小模式（ADR-0010 兼容）；center/region 为中心/区域各自单节点 K3s 跨节点分离模式（ADR-0019），单区域、无应用层高可用。",
+      "roles": [
+        "center",
+        "region",
+        "all"
+      ],
       "defaultMode": "helm",
-      "modes": ["helm"],
-      "profileExample": "deploy/profiles/E.env.example"
+      "modes": [
+        "helm"
+      ],
+      "profileExample": "deploy/profiles/E.env.example（all）/ E-CENTER.env.example / E-REGION.env.example"
     }
   },
   "secretFiles": {
@@ -62,6 +95,32 @@
         "internal_data_plane_cert",
         "internal_data_plane_key",
         "control_plane_api_key"
+      ],
+      "center": [
+        "db_app_password",
+        "db_migrate_password",
+        "oidc_client_secret",
+        "tls_cert",
+        "tls_key",
+        "internal_mtls_ca",
+        "internal_control_plane_cert",
+        "internal_control_plane_key"
+      ],
+      "region": [
+        "db_app_password",
+        "db_migrate_password",
+        "tls_cert",
+        "tls_key",
+        "syslog_tls_cert",
+        "syslog_tls_key",
+        "vault_token",
+        "detection_identity_pepper",
+        "internal_mtls_ca",
+        "internal_data_plane_cert",
+        "internal_data_plane_key",
+        "control_plane_api_key",
+        "kafka_tls_ca",
+        "kafka_sasl_password"
       ]
     },
     "E": {
@@ -79,28 +138,121 @@
         "internal_control_plane_key",
         "internal_data_plane_cert",
         "internal_data_plane_key",
-        "control_plane_api_key"
+        "control_plane_api_key",
+        "kafka_tls_ca",
+        "kafka_sasl_password"
+      ],
+      "center": [
+        "postgres_admin_password",
+        "db_app_password",
+        "db_migrate_password",
+        "oidc_client_secret",
+        "internal_mtls_ca",
+        "internal_control_plane_cert",
+        "internal_control_plane_key"
+      ],
+      "region": [
+        "postgres_admin_password",
+        "db_app_password",
+        "db_migrate_password",
+        "syslog_tls_cert",
+        "syslog_tls_key",
+        "vault_token",
+        "detection_identity_pepper",
+        "internal_mtls_ca",
+        "internal_data_plane_cert",
+        "internal_data_plane_key",
+        "control_plane_api_key",
+        "kafka_tls_ca",
+        "kafka_sasl_password"
       ]
     },
     "A": {
-      "center": ["db_app_password", "db_migrate_password", "oidc_client_secret", "internal_mtls_ca", "internal_control_plane_cert", "internal_control_plane_key"],
-      "region": ["db_migrate_password", "syslog_tls_cert", "syslog_tls_key", "vault_token", "detection_identity_pepper", "internal_mtls_ca", "internal_data_plane_cert", "internal_data_plane_key", "control_plane_api_key"]
+      "center": [
+        "db_app_password",
+        "db_migrate_password",
+        "oidc_client_secret",
+        "internal_mtls_ca",
+        "internal_control_plane_cert",
+        "internal_control_plane_key"
+      ],
+      "region": [
+        "db_migrate_password",
+        "syslog_tls_cert",
+        "syslog_tls_key",
+        "vault_token",
+        "detection_identity_pepper",
+        "internal_mtls_ca",
+        "internal_data_plane_cert",
+        "internal_data_plane_key",
+        "control_plane_api_key",
+        "kafka_tls_ca",
+        "kafka_sasl_password"
+      ]
     },
     "B": {
-      "center": ["db_app_password", "db_migrate_password", "oidc_client_secret", "internal_mtls_ca", "internal_control_plane_cert", "internal_control_plane_key"],
-      "region": ["db_migrate_password", "syslog_tls_cert", "syslog_tls_key", "vault_token", "detection_identity_pepper", "internal_mtls_ca", "internal_data_plane_cert", "internal_data_plane_key", "control_plane_api_key"]
+      "center": [
+        "db_app_password",
+        "db_migrate_password",
+        "oidc_client_secret",
+        "internal_mtls_ca",
+        "internal_control_plane_cert",
+        "internal_control_plane_key"
+      ],
+      "region": [
+        "db_migrate_password",
+        "syslog_tls_cert",
+        "syslog_tls_key",
+        "vault_token",
+        "detection_identity_pepper",
+        "internal_mtls_ca",
+        "internal_data_plane_cert",
+        "internal_data_plane_key",
+        "control_plane_api_key",
+        "kafka_tls_ca",
+        "kafka_sasl_password"
+      ]
     },
     "C": {
-      "center": ["db_app_password", "db_migrate_password", "oidc_client_secret", "internal_mtls_ca", "internal_control_plane_cert", "internal_control_plane_key"],
-      "region": ["db_migrate_password", "syslog_tls_cert", "syslog_tls_key", "vault_token", "detection_identity_pepper", "internal_mtls_ca", "internal_data_plane_cert", "internal_data_plane_key", "control_plane_api_key"]
+      "center": [
+        "db_app_password",
+        "db_migrate_password",
+        "oidc_client_secret",
+        "internal_mtls_ca",
+        "internal_control_plane_cert",
+        "internal_control_plane_key"
+      ],
+      "region": [
+        "db_migrate_password",
+        "syslog_tls_cert",
+        "syslog_tls_key",
+        "vault_token",
+        "detection_identity_pepper",
+        "internal_mtls_ca",
+        "internal_data_plane_cert",
+        "internal_data_plane_key",
+        "control_plane_api_key",
+        "kafka_tls_ca",
+        "kafka_sasl_password"
+      ]
     }
   },
   "params": [
     {
       "param": "TOPOLOGY",
       "stage": "preflight",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "",
       "example": "D",
@@ -113,8 +265,18 @@
     {
       "param": "IMAGE_REGISTRY",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "ghcr.io/pinglife80",
       "example": "ghcr.io/pinglife80",
@@ -127,8 +289,18 @@
     {
       "param": "CONTROL_DIGEST",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
@@ -141,8 +313,18 @@
     {
       "param": "DATA_DIGEST",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
@@ -155,8 +337,18 @@
     {
       "param": "FRONTEND_DIGEST",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
@@ -169,8 +361,18 @@
     {
       "param": "FLYWAY_DIGEST",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
@@ -183,9 +385,19 @@
     {
       "param": "RELEASE_COMMIT_SHA",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "center", "region"],
-      "modes": ["gitops"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
+      "modes": [
+        "gitops"
+      ],
       "required": true,
       "default": "",
       "example": "0123456789abcdef0123456789abcdef01234567",
@@ -198,9 +410,19 @@
     {
       "param": "REPO_URL",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "center", "region"],
-      "modes": ["gitops"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
+      "modes": [
+        "gitops"
+      ],
       "required": false,
       "default": "https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git",
       "example": "https://github.com/pinglife80/TerminalComplianceGovernancePlatform.git",
@@ -213,8 +435,17 @@
     {
       "param": "NAMESPACE",
       "stage": "deploy",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "tcgp",
       "example": "tcgp",
@@ -227,9 +458,19 @@
     {
       "param": "ARGOCD_NAMESPACE",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "center", "region"],
-      "modes": ["gitops"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
+      "modes": [
+        "gitops"
+      ],
       "required": false,
       "default": "argocd",
       "example": "argocd",
@@ -242,8 +483,14 @@
     {
       "param": "COMPOSE_PROJECT_NAME",
       "stage": "deploy",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "tcgp-prod",
       "example": "tcgp-prod",
@@ -256,22 +503,32 @@
     {
       "param": "POSTGRES_IMAGE",
       "stage": "prepare",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "postgres:16-alpine@sha256:5555555555555555555555555555555555555555555555555555555555555555",
       "format": "image-ref",
       "target": "compose.env POSTGRES_IMAGE",
       "secret": false,
-      "description": "形态 D 单机 Compose 内置 PostgreSQL 16 镜像（必须固定 digest）。",
+      "description": "PostgreSQL 16 镜像不可变 digest；同机 D all 用于内置 PostgreSQL，D 跨节点拆分用于备份/恢复工具容器（不改变外部独立 PostgreSQL 要求）。",
       "impact": "缺失/未固定 digest 时 Compose 静态校验失败。"
     },
     {
       "param": "KAFKA_IMAGE",
       "stage": "prepare",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all"
+      ],
       "required": true,
       "default": "",
       "example": "apache/kafka:3.7.0@sha256:6666666666666666666666666666666666666666666666666666666666666666",
@@ -284,8 +541,14 @@
     {
       "param": "GATEWAY_IMAGE",
       "stage": "prepare",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "nginxinc/nginx-unprivileged:1.27-alpine@sha256:7777777777777777777777777777777777777777777777777777777777777777",
@@ -298,8 +561,13 @@
     {
       "param": "HTTP_PORT",
       "stage": "deploy",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "80",
       "example": "80",
@@ -312,8 +580,14 @@
     {
       "param": "HTTPS_PORT",
       "stage": "deploy",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "443",
       "example": "443",
@@ -326,8 +600,13 @@
     {
       "param": "SYSLOG_TLS_BIND",
       "stage": "deploy",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "0.0.0.0",
       "example": "0.0.0.0",
@@ -338,10 +617,58 @@
       "impact": "监听地址错误会导致设备无法接入或暴露面过大。"
     },
     {
+      "param": "INTERNAL_MTLS_BIND",
+      "stage": "deploy",
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
+      "required": false,
+      "default": "0.0.0.0",
+      "example": "0.0.0.0",
+      "format": "ipv4",
+      "target": "中心 Compose 内部 mTLS 8443 宿主机绑定地址",
+      "secret": false,
+      "description": "形态 D 拆分中心内部 mTLS 8443 端口绑定地址（由主机防火墙按 CENTER_ALLOWED_REGION_CIDR 收敛，TLS 端到端透传）。",
+      "impact": "绑定错误/过宽会导致区域无法访问或过度暴露。"
+    },
+    {
+      "param": "INTERNAL_MTLS_PORT",
+      "stage": "deploy",
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
+      "required": false,
+      "default": "8443",
+      "example": "8443",
+      "format": "port",
+      "target": "中心 Compose 内部 mTLS 8443 宿主机端口",
+      "secret": false,
+      "description": "形态 D 拆分中心内部 mTLS 宿主机端口（默认 8443，须与 INTERNAL_CONTROL_PLANE_URL 端口一致）。",
+      "impact": "端口不一致会导致区域内部调用失败。"
+    },
+    {
       "param": "SYSLOG_TLS_PORT",
       "stage": "deploy",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "6514",
       "example": "6514",
@@ -354,8 +681,18 @@
     {
       "param": "TCGP_SECRETS_DIR",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "/etc/tcgp/secrets",
       "example": "/etc/tcgp/secrets",
@@ -368,8 +705,14 @@
     {
       "param": "TCGP_RULES_DIR",
       "stage": "prepare",
-      "topologies": ["D", "E"],
-      "roles": ["all"],
+      "topologies": [
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "/etc/tcgp/rules",
       "example": "/etc/tcgp/rules",
@@ -382,8 +725,17 @@
     {
       "param": "REGION_ID",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "22222222-2222-4222-8222-222222222222",
@@ -396,8 +748,17 @@
     {
       "param": "TENANT_ID",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "11111111-1111-4111-8111-111111111111",
@@ -410,9 +771,18 @@
     {
       "param": "REGION_CODE",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "region"],
-      "modes": ["gitops"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "modes": [
+        "gitops"
+      ],
       "required": true,
       "default": "",
       "example": "cn-east-1",
@@ -425,8 +795,18 @@
     {
       "param": "TCGP_DOMAIN",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "tcgp.internal",
@@ -439,64 +819,127 @@
     {
       "param": "REGION_DATA_HOST",
       "stage": "prepare",
-      "topologies": ["E"],
-      "roles": ["all"],
+      "topologies": [
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "region-data.internal",
       "format": "domain",
       "target": "数据面 Ingress host（区域 HTTPS 入口）",
       "secret": false,
-      "description": "形态 E 区域数据面 HTTPS 入口域名，供中心 DATA_PLANE_URL 与设备/调用方访问。",
-      "impact": "缺失/占位域名时预检失败。"
+      "description": "区域数据面 HTTPS 入口域名（跨节点拆分/区域 Ingress 使用；禁止 ClusterIP）。",
+      "impact": "缺失/占位域名时预检失败。",
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "all",
+          "region"
+        ]
+      }
     },
     {
       "param": "DATA_PLANE_URL",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": true,
       "default": "",
       "example": "https://region-data.internal",
       "format": "https-url",
       "target": "control-plane config.DATA_PLANE_URL",
       "secret": false,
-      "description": "中心控制面访问区域数据面的 HTTPS 地址（不得为集群内 ClusterIP 名称）。",
-      "impact": "空值/非 HTTPS 时控制面渲染失败或中心无法访问区域。"
+      "description": "中心控制面访问区域数据面的 HTTPS 入口（D/E 跨节点拆分中心、A/B/C/E 单节点）。",
+      "impact": "空值/非 HTTPS 时控制面渲染失败或中心无法访问区域。",
+      "requiredBy": {
+        "D": [
+          "center"
+        ],
+        "E": [
+          "all",
+          "center"
+        ]
+      }
     },
     {
       "param": "INTERNAL_CONTROL_PLANE_URL",
       "stage": "prepare",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "https://control-plane-mtls.internal:8443",
       "format": "https-url",
       "target": "data-plane internalMtls.controlPlaneURL",
       "secret": false,
-      "description": "区域数据面访问中心控制面的内部 mTLS 入口（TLS 透传/私网 LB，不得经终止 TLS 的普通 Ingress）。",
-      "impact": "错误/不可达时内部调用 401、自治对账 OFFLINE。"
+      "description": "区域数据面访问中心控制面内部 mTLS 8443 的 HTTPS 入口（TLS 透传/私网 LB/L4，禁止终止 TLS 普通 Ingress）。",
+      "impact": "错误/不可达时内部调用 401、自治对账 OFFLINE。",
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "region"
+        ]
+      }
     },
     {
       "param": "KUBE_CONTEXT",
       "stage": "prepare",
-      "topologies": ["E"],
-      "roles": ["all"],
+      "topologies": [
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "k3s-prod",
       "format": "k8s-context",
       "target": "kubectl/helm --kube-context",
       "secret": false,
-      "description": "形态 E 单节点 K3s 的 kubeconfig 上下文名称。",
+      "description": "形态 E 目标单节点 K3s 的 kubeconfig 上下文（center/region 拆分时各 profile 填各自上下文）。",
       "impact": "上下文不存在时预检失败。"
     },
     {
       "param": "CENTER_KUBE_CONTEXT",
       "stage": "prepare",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": true,
       "default": "",
       "example": "center-prod",
@@ -509,8 +952,15 @@
     {
       "param": "REGION_KUBE_CONTEXT",
       "stage": "prepare",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "region-prod",
@@ -523,9 +973,19 @@
     {
       "param": "ARGO_KUBE_CONTEXT",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "center", "region"],
-      "modes": ["gitops"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
+      "modes": [
+        "gitops"
+      ],
       "required": false,
       "default": "",
       "example": "center-prod",
@@ -538,9 +998,18 @@
     {
       "param": "CENTER_CLUSTER_API_SERVER",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "center"],
-      "modes": ["gitops"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
+      "modes": [
+        "gitops"
+      ],
       "required": false,
       "default": "https://kubernetes.default.svc",
       "example": "https://kubernetes.default.svc",
@@ -553,9 +1022,18 @@
     {
       "param": "REGION_CLUSTER_API_SERVER",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "region"],
-      "modes": ["gitops"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "modes": [
+        "gitops"
+      ],
       "required": true,
       "default": "",
       "example": "https://region-api.internal:6443",
@@ -568,22 +1046,40 @@
     {
       "param": "CENTER_ALLOWED_REGION_CIDR",
       "stage": "prepare",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "",
       "example": "10.20.0.0/24",
       "format": "ipv4-cidr",
       "target": "helm networkPolicy.additionalFrom（中心 8443/TCP 放行）",
       "secret": false,
-      "description": "可选：中心 NetworkPolicy 放行区域来源网段访问内部 mTLS 8443；生产应按实际网段收敛。",
+      "description": "中心放行区域来源网段（8443/TCP；D/E 拆分中心预检必填，用于主机防火墙/NetworkPolicy 收敛）。",
       "impact": "未放行时区域调用中心内部接口超时。"
     },
     {
       "param": "INGRESS_CLASS",
       "stage": "deploy",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "nginx",
       "example": "nginx",
@@ -596,8 +1092,17 @@
     {
       "param": "CLUSTER_ISSUER",
       "stage": "deploy",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "letsencrypt-prod",
       "example": "letsencrypt-prod",
@@ -610,8 +1115,17 @@
     {
       "param": "DEVICE_CIDR",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "192.0.2.0/24",
@@ -619,13 +1133,31 @@
       "target": "helm networkPolicy.additionalFrom（Syslog TLS 6514）",
       "secret": false,
       "description": "允许访问区域 Syslog TLS 6514 的设备网段 CIDR（禁止 0.0.0.0/0）。",
-      "impact": "缺失/过宽时预检失败或暴露面不合规。"
+      "impact": "缺失/过宽时预检失败或暴露面不合规。",
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "all",
+          "region"
+        ]
+      }
     },
     {
       "param": "REQUIRE_SERVICEMONITOR",
       "stage": "deploy",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "false",
       "example": "false",
@@ -638,8 +1170,17 @@
     {
       "param": "AUTH_OIDC_ENABLED",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "true",
       "example": "true",
@@ -652,8 +1193,17 @@
     {
       "param": "AUTH_OIDC_ISSUER",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": true,
       "default": "",
       "example": "https://idp.internal/realms/tcgp",
@@ -666,8 +1216,17 @@
     {
       "param": "AUTH_OIDC_CLIENT_ID",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": true,
       "default": "",
       "example": "tcgp-portal",
@@ -680,8 +1239,17 @@
     {
       "param": "AUTH_OIDC_AUDIENCE",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": true,
       "default": "",
       "example": "tcgp-portal",
@@ -694,8 +1262,17 @@
     {
       "param": "AUTH_OIDC_REDIRECT_URI",
       "stage": "prepare",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": true,
       "default": "",
       "example": "https://tcgp.internal/api/v1/auth/callback",
@@ -708,8 +1285,17 @@
     {
       "param": "AUTH_OIDC_COOKIE_SECURE",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "true",
       "example": "true",
@@ -722,8 +1308,13 @@
     {
       "param": "BREAK_GLASS_ENABLED",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "false",
       "example": "false",
@@ -736,8 +1327,13 @@
     {
       "param": "BREAK_GLASS_ACCOUNT_ID",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "break-glass",
       "example": "break-glass",
@@ -750,8 +1346,13 @@
     {
       "param": "BREAK_GLASS_TENANT_ID",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "",
       "example": "11111111-1111-4111-8111-111111111111",
@@ -764,8 +1365,13 @@
     {
       "param": "BREAK_GLASS_REGION_IDS",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "",
       "example": "22222222-2222-4222-8222-222222222222",
@@ -778,8 +1384,17 @@
     {
       "param": "CONTROL_PLANE_DB_URL",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": true,
       "default": "",
       "example": "jdbc:postgresql://pg.internal:5432/tcgp_control?sslmode=require",
@@ -787,13 +1402,31 @@
       "target": "Secret tcgp-control-plane-secrets CONTROL_PLANE_DB_URL",
       "secret": false,
       "description": "中心控制面 PostgreSQL 16 JDBC 连接串（生产启用 TLS）。",
-      "impact": "缺失/错误时控制面无法启动或迁移失败。"
+      "impact": "缺失/错误时控制面无法启动或迁移失败。",
+      "requiredBy": {
+        "D": [
+          "center"
+        ],
+        "E": [
+          "all",
+          "center"
+        ]
+      }
     },
     {
       "param": "CONTROL_PLANE_DB_USERNAME",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "tcgp_app",
       "example": "tcgp_app",
@@ -806,8 +1439,17 @@
     {
       "param": "CONTROL_PLANE_FLYWAY_URL",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "（留空时复用 CONTROL_PLANE_DB_URL）",
       "example": "jdbc:postgresql://pg.internal:5432/tcgp_control?sslmode=require",
@@ -820,8 +1462,17 @@
     {
       "param": "CONTROL_PLANE_FLYWAY_USER",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "center"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center"
+      ],
       "required": false,
       "default": "tcgp_migrate",
       "example": "tcgp_migrate",
@@ -834,8 +1485,17 @@
     {
       "param": "REGION_POSTGRES_DSN",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "postgres://tcgp_app@pg-region.internal:5432/tcgp_data?sslmode=require",
@@ -843,13 +1503,31 @@
       "target": "Secret tcgp-data-plane-secrets POSTGRES_DSN",
       "secret": false,
       "description": "区域数据面 PostgreSQL DSN（密码由 Secret 文件注入，profile 不写口令）。",
-      "impact": "缺失/错误时数据面启动失败。"
+      "impact": "缺失/错误时数据面启动失败。",
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "all",
+          "region"
+        ]
+      }
     },
     {
       "param": "REGION_FLYWAY_URL",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "jdbc:postgresql://pg-region.internal:5432/tcgp_data?sslmode=require",
@@ -857,13 +1535,31 @@
       "target": "Secret tcgp-region-db-migrations FLYWAY_URL",
       "secret": false,
       "description": "区域 Flyway 迁移连接串（区域库与中心库分离）。",
-      "impact": "缺失/错误时区域迁移 Job 失败。"
+      "impact": "缺失/错误时区域迁移 Job 失败。",
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "all",
+          "region"
+        ]
+      }
     },
     {
       "param": "REGION_FLYWAY_USER",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "tcgp_migrate",
       "example": "tcgp_migrate",
@@ -876,22 +1572,275 @@
     {
       "param": "KAFKA_BROKERS",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "kafka-1.internal:9092,kafka-2.internal:9092",
       "format": "string",
       "target": "Secret tcgp-data-plane-secrets KAFKA_BROKERS",
       "secret": false,
-      "description": "区域数据面 Kafka broker 地址（生产按目标环境 TLS/隔离网络配置）。",
-      "impact": "不可达时检测事件无法投递。"
+      "description": "区域数据面 Kafka broker 地址（跨节点/生产要求 SASL_SSL/TLS；禁止跨域明文 9092）。",
+      "impact": "不可达时检测事件无法投递。",
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "all",
+          "region"
+        ]
+      }
+    },
+    {
+      "param": "KAFKA_SECURITY_PROTOCOL",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": true,
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "all",
+          "region"
+        ],
+        "A": [
+          "all",
+          "region"
+        ],
+        "B": [
+          "all",
+          "region"
+        ],
+        "C": [
+          "all",
+          "region"
+        ]
+      },
+      "default": "PLAINTEXT",
+      "example": "SASL_SSL",
+      "format": "enum:PLAINTEXT|SSL|SASL_SSL|SASL_PLAINTEXT",
+      "target": "data-plane config.KAFKA_SECURITY_PROTOCOL",
+      "secret": false,
+      "description": "Kafka 安全协议；生产 A/B/C 与 D/E 拆分等跨节点角色必须为 SASL_SSL（同机 D all 内置 Kafka 例外为 PLAINTEXT）。",
+      "impact": "缺失/非 SASL_SSL 时生产跨节点预检失败，禁止明文跨域 Kafka。"
+    },
+    {
+      "param": "KAFKA_SASL_MECHANISM",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": false,
+      "default": "SCRAM-SHA-256",
+      "example": "SCRAM-SHA-256",
+      "format": "enum:SCRAM-SHA-256|SCRAM-SHA-512",
+      "target": "data-plane config.KAFKA_SASL_MECHANISM",
+      "secret": false,
+      "description": "Kafka SASL 认证机制（SCRAM-SHA-256/512）。",
+      "impact": "非法机制启动/预检失败。"
+    },
+    {
+      "param": "KAFKA_SASL_USERNAME",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": true,
+      "requiredBy": {
+        "D": [
+          "region"
+        ],
+        "E": [
+          "all",
+          "region"
+        ],
+        "A": [
+          "all",
+          "region"
+        ],
+        "B": [
+          "all",
+          "region"
+        ],
+        "C": [
+          "all",
+          "region"
+        ]
+      },
+      "default": "",
+      "example": "tcgp-data-plane",
+      "format": "string",
+      "target": "data-plane config.KAFKA_SASL_USERNAME",
+      "secret": false,
+      "description": "Kafka SASL 用户名；口令仅通过 Secret 文件/环境变量提供，禁止写入 profile。",
+      "impact": "缺失时生产跨节点预检失败。"
+    },
+    {
+      "param": "KAFKA_TLS_SERVER_NAME",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": false,
+      "default": "",
+      "example": "kafka.internal",
+      "format": "string",
+      "target": "data-plane config.KAFKA_TLS_SERVER_NAME",
+      "secret": false,
+      "description": "Kafka TLS 证书校验使用的服务器名（可选；默认使用 broker 主机名）。",
+      "impact": "配置错误会导致 TLS 主机名校验失败。"
+    },
+    {
+      "param": "KAFKA_TLS_CA_FILE",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": false,
+      "default": "",
+      "example": "/run/secrets/kafka_tls_ca",
+      "format": "path",
+      "target": "data-plane config.KAFKA_TLS_CA_FILE",
+      "secret": false,
+      "description": "Kafka TLS CA 文件路径（D 拆分挂载 /run/secrets/kafka_tls_ca；K8s 可由 Secret kafka_tls_ca 注入 KAFKA_TLS_CA_PEM）。",
+      "impact": "缺失 CA 时 TLS/SASL 连接 fail-closed。"
+    },
+    {
+      "param": "KAFKA_TLS_CLIENT_CERT_FILE",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": false,
+      "default": "",
+      "example": "",
+      "format": "path",
+      "target": "data-plane config.KAFKA_TLS_CLIENT_CERT_FILE",
+      "secret": false,
+      "description": "Kafka TLS 客户端证书文件路径（可选，启用双向 TLS 时配置）。",
+      "impact": "配置不存在时启动 fail-closed。"
+    },
+    {
+      "param": "KAFKA_TLS_CLIENT_KEY_FILE",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": false,
+      "default": "",
+      "example": "",
+      "format": "path",
+      "target": "data-plane config.KAFKA_TLS_CLIENT_KEY_FILE",
+      "secret": false,
+      "description": "Kafka TLS 客户端私钥文件路径（可选，启用双向 TLS 时配置）。",
+      "impact": "配置不存在时启动 fail-closed。"
+    },
+    {
+      "param": "KAFKA_SASL_PASSWORD_FILE",
+      "stage": "configure",
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
+      "required": false,
+      "default": "",
+      "example": "/run/secrets/kafka_sasl_password",
+      "format": "path",
+      "target": "data-plane config.KAFKA_SASL_PASSWORD_FILE",
+      "secret": false,
+      "description": "Kafka SASL 口令文件路径（D 拆分挂载 /run/secrets/kafka_sasl_password；K8s 可由 Secret kafka_sasl_password 注入 KAFKA_SASL_PASSWORD）。",
+      "impact": "缺失口令时 SASL 启动/预检失败。"
     },
     {
       "param": "L3_KMS_PROVIDER",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "vault",
       "example": "vault",
@@ -904,8 +1853,17 @@
     {
       "param": "L3_KMS_KEY_ID",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "region-22222222-l3",
@@ -918,8 +1876,17 @@
     {
       "param": "L3_HMAC_TENANT_KEY_ID",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "tenant-11111111-hmac",
@@ -932,8 +1899,17 @@
     {
       "param": "L3_VAULT_ADDR",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": true,
       "default": "",
       "example": "https://vault.internal:8200",
@@ -946,8 +1922,17 @@
     {
       "param": "L3_VAULT_TRANSIT_MOUNT",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "transit",
       "example": "transit",
@@ -960,8 +1945,17 @@
     {
       "param": "L3_VAULT_KEY_PREFIX",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "tcgp-",
       "example": "tcgp-",
@@ -974,8 +1968,17 @@
     {
       "param": "LISTS_REGION_KEY_ID",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "（留空时复用 L3_KMS_KEY_ID）",
       "example": "region-22222222-l3",
@@ -988,8 +1991,17 @@
     {
       "param": "LISTS_ENABLED",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "true",
       "example": "true",
@@ -1002,8 +2014,17 @@
     {
       "param": "AUTONOMY_ENABLED",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "true",
       "example": "true",
@@ -1016,8 +2037,17 @@
     {
       "param": "DATASOURCE_ENABLED",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "true",
       "example": "true",
@@ -1030,8 +2060,17 @@
     {
       "param": "AUDIT_ARCHIVE_ENABLED",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "true",
       "example": "true",
@@ -1044,8 +2083,13 @@
     {
       "param": "AUTONOMY_SNAPSHOT_DIR",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "/var/lib/tcgp/autonomy",
       "example": "/var/lib/tcgp/autonomy",
@@ -1058,8 +2102,13 @@
     {
       "param": "AUTONOMY_ACTUAL_SNAPSHOT_PATH",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "/var/lib/tcgp/autonomy/actual.json",
       "example": "/var/lib/tcgp/autonomy/actual.json",
@@ -1072,8 +2121,13 @@
     {
       "param": "AUDIT_ARCHIVE_WORM_DIR",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "/var/lib/tcgp/audit-archive/worm",
       "example": "/var/lib/tcgp/audit-archive/worm",
@@ -1086,8 +2140,13 @@
     {
       "param": "AUDIT_ARCHIVE_STATE_DIR",
       "stage": "configure",
-      "topologies": ["D"],
-      "roles": ["all"],
+      "topologies": [
+        "D"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "/var/lib/tcgp/audit-archive/state",
       "example": "/var/lib/tcgp/audit-archive/state",
@@ -1100,8 +2159,16 @@
     {
       "param": "BEHAVIOR_BASELINE_URL",
       "stage": "configure",
-      "topologies": ["A", "B", "C", "E"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "http://tcgp-algorithm:8082",
       "example": "http://tcgp-algorithm:8082",
@@ -1114,8 +2181,15 @@
     {
       "param": "DEPLOY_ALGORITHM",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "false",
       "example": "false",
@@ -1128,8 +2202,15 @@
     {
       "param": "ALGORITHM_DIGEST",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "",
       "example": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
@@ -1142,8 +2223,15 @@
     {
       "param": "ALGORITHM_PVC_NAME",
       "stage": "deploy",
-      "topologies": ["A", "B", "C"],
-      "roles": ["all", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C"
+      ],
+      "roles": [
+        "all",
+        "region"
+      ],
       "required": false,
       "default": "",
       "example": "tcgp-algorithm-registry",
@@ -1156,8 +2244,18 @@
     {
       "param": "TLS_CA_FILE",
       "stage": "verify",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "",
       "example": "/etc/tcgp/ca.pem",
@@ -1170,8 +2268,18 @@
     {
       "param": "VERIFY_BEARER_TOKEN_FILE",
       "stage": "verify",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "",
       "example": "/etc/tcgp/verify-token",
@@ -1184,8 +2292,18 @@
     {
       "param": "VERIFY_COOKIE_FILE",
       "stage": "verify",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "",
       "example": "/etc/tcgp/verify-cookie",
@@ -1198,8 +2316,18 @@
     {
       "param": "BACKUP_DIR",
       "stage": "verify",
-      "topologies": ["A", "B", "C", "D", "E"],
-      "roles": ["all", "center", "region"],
+      "topologies": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "roles": [
+        "all",
+        "center",
+        "region"
+      ],
       "required": false,
       "default": "",
       "example": "/var/backups/tcgp",
