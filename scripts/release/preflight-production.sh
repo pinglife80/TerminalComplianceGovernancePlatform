@@ -18,6 +18,16 @@ CLUSTER_ISSUER="${CLUSTER_ISSUER:-letsencrypt-prod}"
 REQUIRE_SERVICEMONITOR="${REQUIRE_SERVICEMONITOR:-0}"
 DATA_PLANE_URL="${DATA_PLANE_URL:-https://region-gateway.example.com}"
 INTERNAL_CONTROL_PLANE_URL="${INTERNAL_CONTROL_PLANE_URL:-https://control-plane-mtls.example.com:8443}"
+PRECHECK_ROLE="${PRECHECK_ROLE:-all}"
+REQUIRE_ARGOCD_CRD="${REQUIRE_ARGOCD_CRD:-1}"
+CONTROL_PLANE_EXTRA_VALUES_FILE="${CONTROL_PLANE_EXTRA_VALUES_FILE:-}"
+DATA_PLANE_EXTRA_VALUES_FILE="${DATA_PLANE_EXTRA_VALUES_FILE:-}"
+FRONTEND_EXTRA_VALUES_FILE="${FRONTEND_EXTRA_VALUES_FILE:-}"
+
+case "${PRECHECK_ROLE}" in
+  all|center|region) ;;
+  *) echo "FAIL PRECHECK_ROLE 必须为 all|center|region：${PRECHECK_ROLE}" >&2; exit 1 ;;
+esac
 
 fail=0
 pass() { echo "PASS: $*"; }
@@ -55,11 +65,20 @@ fi
 render_role() {
   local role="$1" baseline="$2" digest="$3"
   local release="tcgp-${role}"
+  local extra_values=""
+  case "${role}" in
+    control-plane) extra_values="${CONTROL_PLANE_EXTRA_VALUES_FILE}" ;;
+    data-plane) extra_values="${DATA_PLANE_EXTRA_VALUES_FILE}" ;;
+    frontend) extra_values="${FRONTEND_EXTRA_VALUES_FILE}" ;;
+  esac
   local args=(
     --namespace "${NAMESPACE}"
     --values "${CHART}/values/${baseline}"
-    --set "image.digest=${digest}"
   )
+  if [[ -n "${extra_values}" ]]; then
+    args+=(--values "${extra_values}")
+  fi
+  args+=(--set "image.digest=${digest}")
   if [[ "${role}" == "control-plane" ]]; then
     args+=(
       --set "migrations.image.digest=${FLYWAY_DIGEST}"
@@ -102,9 +121,20 @@ render_role() {
   fi
 }
 
-render_role control-plane center-control-plane.yaml "${CONTROL_DIGEST}"
-render_role data-plane region-data-plane.yaml "${DATA_DIGEST}"
-render_role frontend center-frontend.yaml "${FRONTEND_DIGEST}"
+case "${PRECHECK_ROLE}" in
+  all)
+    render_role control-plane center-control-plane.yaml "${CONTROL_DIGEST}"
+    render_role data-plane region-data-plane.yaml "${DATA_DIGEST}"
+    render_role frontend center-frontend.yaml "${FRONTEND_DIGEST}"
+    ;;
+  center)
+    render_role control-plane center-control-plane.yaml "${CONTROL_DIGEST}"
+    render_role frontend center-frontend.yaml "${FRONTEND_DIGEST}"
+    ;;
+  region)
+    render_role data-plane region-data-plane.yaml "${DATA_DIGEST}"
+    ;;
+esac
 
 if [[ "${fail}" -ne 0 ]]; then
   echo "preflight-production: FAIL（静态检查未通过）" >&2
@@ -165,61 +195,73 @@ check_secret_keys() {
   fi
 }
 
-check_secret_keys "${NAMESPACE}" tcgp-control-plane-secrets \
-  CONTROL_PLANE_DB_URL CONTROL_PLANE_DB_USERNAME CONTROL_PLANE_DB_PASSWORD
-check_secret_keys "${NAMESPACE}" tcgp-control-plane-db-migrations \
-  FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
-check_secret_keys "${NAMESPACE}" tcgp-data-plane-secrets \
-  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER
-data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
-  -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
-if grep -qxF L3_VAULT_TOKEN <<<"${data_secret_keys}" || grep -qxF L3_VAULT_TOKEN_FILE <<<"${data_secret_keys}"; then
-  pass "数据面 Secret 包含 Vault KMS 令牌键（L3_VAULT_TOKEN 或 L3_VAULT_TOKEN_FILE）"
-else
-  bad "数据面 Secret 缺少 L3_VAULT_TOKEN 或 L3_VAULT_TOKEN_FILE（生产 Vault Transit 适配必需）"
+if [[ "${PRECHECK_ROLE}" == "all" || "${PRECHECK_ROLE}" == "center" ]]; then
+  check_secret_keys "${NAMESPACE}" tcgp-control-plane-secrets \
+    CONTROL_PLANE_DB_URL CONTROL_PLANE_DB_USERNAME CONTROL_PLANE_DB_PASSWORD
+  check_secret_keys "${NAMESPACE}" tcgp-control-plane-db-migrations \
+    FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+  check_secret_keys "${NAMESPACE}" tcgp-control-plane-internal-mtls \
+    internal_mtls_ca internal_control_plane_cert internal_control_plane_key
 fi
-if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
-  if [[ "${REQUIRE_EXTERNAL_KMS:-1}" == "1" ]]; then
-    bad "生产 profile 禁止 L3_FAKE_KMS_*；请配置 Vault Transit（L3_KMS_PROVIDER=vault）"
+if [[ "${PRECHECK_ROLE}" == "all" || "${PRECHECK_ROLE}" == "region" ]]; then
+  check_secret_keys "${NAMESPACE}" tcgp-data-plane-secrets \
+    POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER
+  data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
+    -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
+  if grep -qxF L3_VAULT_TOKEN <<<"${data_secret_keys}" || grep -qxF L3_VAULT_TOKEN_FILE <<<"${data_secret_keys}"; then
+    pass "数据面 Secret 包含 Vault KMS 令牌键（L3_VAULT_TOKEN 或 L3_VAULT_TOKEN_FILE）"
   else
-    echo "WARN: 数据面包含 L3_FAKE_KMS_*；生产禁用 fake KMS，仅可用于隔离本地验证。" >&2
+    bad "数据面 Secret 缺少 L3_VAULT_TOKEN 或 L3_VAULT_TOKEN_FILE（生产 Vault Transit 适配必需）"
+  fi
+  if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
+    if [[ "${REQUIRE_EXTERNAL_KMS:-1}" == "1" ]]; then
+      bad "生产 profile 禁止 L3_FAKE_KMS_*；请配置 Vault Transit（L3_KMS_PROVIDER=vault）"
+    else
+      echo "WARN: 数据面包含 L3_FAKE_KMS_*；生产禁用 fake KMS，仅可用于隔离本地验证。" >&2
+    fi
+  fi
+  check_secret_keys "${NAMESPACE}" tcgp-region-db-migrations \
+    FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+  check_secret_keys "${NAMESPACE}" tcgp-data-plane-internal-mtls \
+    internal_mtls_ca internal_data_plane_cert internal_data_plane_key control_plane_api_key
+fi
+
+if [[ "${PRECHECK_ROLE}" == "all" || "${PRECHECK_ROLE}" == "center" ]]; then
+  if grep -Eq 'AUTH_OIDC_ENABLED:[[:space:]]*"?true"?' "${TMP_DIR}/tcgp-control-plane.yaml"; then
+    if "${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-control-plane-secrets \
+        -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null \
+        | grep -qxF AUTH_OIDC_CLIENT_SECRET; then
+      pass "OIDC 已启用且 Secret 包含 AUTH_OIDC_CLIENT_SECRET 键"
+    else
+      bad "OIDC 已启用但缺少 Secret 键 AUTH_OIDC_CLIENT_SECRET"
+    fi
+  else
+    skip "OIDC 未启用（生产 profile 默认 fail-closed 401，真实身份接入按 M2-02 #182）"
+  fi
+
+  if "${KCTL[@]}" get ingressclass "${INGRESS_CLASS}" >/dev/null 2>&1; then
+    pass "IngressClass 存在：${INGRESS_CLASS}"
+  else
+    bad "缺少 IngressClass：${INGRESS_CLASS}（可用 INGRESS_CLASS 指定目标控制器）"
+  fi
+
+  if "${KCTL[@]}" get clusterissuer "${CLUSTER_ISSUER}" >/dev/null 2>&1; then
+    pass "cert-manager ClusterIssuer 存在：${CLUSTER_ISSUER}"
+  else
+    bad "缺少 cert-manager ClusterIssuer：${CLUSTER_ISSUER}（可用 CLUSTER_ISSUER 指定目标签发器）"
   fi
 fi
-check_secret_keys "${NAMESPACE}" tcgp-region-db-migrations \
-  FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
-check_secret_keys "${NAMESPACE}" tcgp-control-plane-internal-mtls \
-  internal_mtls_ca internal_control_plane_cert internal_control_plane_key
-check_secret_keys "${NAMESPACE}" tcgp-data-plane-internal-mtls \
-  internal_mtls_ca internal_data_plane_cert internal_data_plane_key control_plane_api_key
 
-if grep -Eq 'AUTH_OIDC_ENABLED:[[:space:]]*"?true"?' "${TMP_DIR}/tcgp-control-plane.yaml"; then
-  if "${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-control-plane-secrets \
-      -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null \
-      | grep -qxF AUTH_OIDC_CLIENT_SECRET; then
-    pass "OIDC 已启用且 Secret 包含 AUTH_OIDC_CLIENT_SECRET 键"
+if [[ "${PRECHECK_ROLE}" == "center" || "${PRECHECK_ROLE}" == "all" ]]; then
+  if [[ "${REQUIRE_ARGOCD_CRD}" == "1" ]]; then
+    if "${KCTL[@]}" get crd applications.argoproj.io >/dev/null 2>&1; then
+      pass "Argo CD Application CRD 存在"
+    else
+      bad "缺少 Argo CD CRD applications.argoproj.io"
+    fi
   else
-    bad "OIDC 已启用但缺少 Secret 键 AUTH_OIDC_CLIENT_SECRET"
+    skip "Argo CD CRD 检查（REQUIRE_ARGOCD_CRD=0，Helm 模式不强依赖）"
   fi
-else
-  skip "OIDC 未启用（生产 profile 默认 fail-closed 401，真实身份接入按 M2-02 #182）"
-fi
-
-if "${KCTL[@]}" get ingressclass "${INGRESS_CLASS}" >/dev/null 2>&1; then
-  pass "IngressClass 存在：${INGRESS_CLASS}"
-else
-  bad "缺少 IngressClass：${INGRESS_CLASS}（可用 INGRESS_CLASS 指定目标控制器）"
-fi
-
-if "${KCTL[@]}" get clusterissuer "${CLUSTER_ISSUER}" >/dev/null 2>&1; then
-  pass "cert-manager ClusterIssuer 存在：${CLUSTER_ISSUER}"
-else
-  bad "缺少 cert-manager ClusterIssuer：${CLUSTER_ISSUER}（可用 CLUSTER_ISSUER 指定目标签发器）"
-fi
-
-if "${KCTL[@]}" get crd applications.argoproj.io >/dev/null 2>&1; then
-  pass "Argo CD Application CRD 存在"
-else
-  bad "缺少 Argo CD CRD applications.argoproj.io"
 fi
 
 if [[ "${REQUIRE_SERVICEMONITOR}" == "1" ]]; then

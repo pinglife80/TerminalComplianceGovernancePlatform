@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-README-001 |
-| 版本 | V1.8 |
+| 版本 | V1.10 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-29） |
-| 发布日期 | 2026-12-29 |
+| 评审人 | 自审 + AI 复核（2026-12-30） |
+| 发布日期 | 2026-12-30 |
 | 关联文档 | docs/playbook.md；docs/runbook.md；docs/user-manual.md；docs/deployment-topologies.md；docs/design/system-design.md |
 
 ## 修订记录
@@ -25,12 +25,14 @@
 | V1.6 | 2026-12-29 | 文档全量复审同步：当前基线更新为 v0.13.1（`main@65543db`）、迁移 27/38；补充 v0.11.2–v0.13.1 发布与 #403/#404 内部 mTLS/API Key；更新 M5 结论 75/6 与原开放 Issue 关闭状态；补充 D 形态 mTLS/API Key 与 E/A/B/C 边界、死信/样本抽取/规则审批记录与双语词条数 | 开发者 | 状态同步 |
 | V1.7 | 2026-12-29 | Helm 形态 E/A/B/C 落地内部 mTLS/API Key 装配（#410）：更新部署形态说明 | 开发者 | 状态同步 |
 | V1.8 | 2026-12-29 | 重构 README 为产品/项目入口：突出系统能力、架构、5 种部署形态选型与按角色文档导航，移出开发/验收/发布流水账并保留链接（#415） | 开发者 | 文档入口 |
+| V1.9 | 2026-12-30 | 五形态部署入口收敛为 one-stop“部署即验证”：快速开始补充 `tcgp-deploy.sh --init-profile/--explain/--dry-run/--stage all` 与 `verify-deployment.sh`、访问摘要入口；同步 Runbook V4.1 | 开发者 | 文档入口 |
+| V1.10 | 2026-12-30 | 同步 Runbook V4.2：补充 D 形态 one-stop 全流程操作卡与 `--init-profile`/Secret 目录准备步骤入口 | 开发者 | 文档入口 |
 
 中心治理、区域自治、闭环处置的终端合规治理基础设施：接入网络与安全设备事件，完成终端身份归一、合规检测、风险策略与名单匹配、审批与闭环处置，并以不可篡改审计、多租户/区域隔离和区域断网自治保障数据主权。
 
 - 当前版本：Release **v0.14.0**（`main@8507c0f`，含 Maven Wrapper #413；应用代码基线以 `docs/roadmap.md` 为准）
 - 项目等级：**L3**；许可证：内部项目 `UNLICENSED`
-- 事实源：[系统设计方案](docs/design/system-design.md) V1.4、[运维管理手册](docs/runbook.md) V4.0、[用户使用手册](docs/user-manual.md) V3.0、[工程指南](docs/playbook.md) V2.4、[`规范/规范索引.md`](规范/规范索引.md)
+- 事实源：[系统设计方案](docs/design/system-design.md) V1.4、[运维管理手册](docs/runbook.md) V4.2、[用户使用手册](docs/user-manual.md) V3.0、[工程指南](docs/playbook.md) V2.4、[`规范/规范索引.md`](规范/规范索引.md)
 
 ## 1. 系统能做什么
 
@@ -86,15 +88,35 @@ flowchart LR
 
 ## 4. 快速开始
 
-### 4.1 生产 / 试点部署
+### 4.1 生产 / 试点部署（one-stop：部署即验证）
 
-按选定形态进入维护者手册，准备域名/证书、不可变镜像 digest、Secret 与生产规则后执行：
+按选定形态准备域名/证书、不可变镜像 digest、Secret 与生产规则后，统一通过 `scripts/release/tcgp-deploy.sh` 完成 **准备预检 → 配置 → 部署 → 自动验证 → 访问摘要**：
+
+```bash
+# 1) 查看参数含义与生成无密钥 profile（A/B/C 需 --role center|region；D/E 固定 all）
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region>] --explain
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region>] --init-profile /etc/tcgp/profile.env
+chmod 600 /etc/tcgp/profile.env
+
+# 2) 只读预检与命令/清单预览（不修改主机/集群）
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region>] --profile /etc/tcgp/profile.env --dry-run
+
+# 3) 一键部署即验证（E/A/B/C 可从受控 Secret 目录幂等注入 Secret/ConfigMap）
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region|all>] \
+  --profile /etc/tcgp/profile.env --stage all [--apply-secrets]
+
+# 4) 仅复核/访问摘要（只读，不修改部署）
+bash scripts/release/verify-deployment.sh --topology <A|B|C|D|E> [--role <center|region|all>] --profile /etc/tcgp/profile.env
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> --profile /etc/tcgp/profile.env --stage access
+```
 
 - 形态 D（Compose 单机）：[Runbook §4.1](docs/runbook.md#41-形态-dcompose-单机最小生产)
 - 形态 E（K3s 单节点）：[Runbook §4.2](docs/runbook.md#42-形态-ek3s-单节点最小生产)
 - 形态 A/B/C（K8s/K3s 集群 + Argo CD）：[Runbook §4.3](docs/runbook.md#43-形态-abck8sk3s-集群生产)
-- 配置模型、Secret 清单与模板示例：[Runbook §3](docs/runbook.md#3-配置模型模板与-secret)
+- 配置模型、参数事实源（`deploy/params/topology-params.json`）、Secret 清单与模板示例：[Runbook §3](docs/runbook.md#3-配置模型模板与-secret)
 - 功能开关与依赖速查：[Runbook §5](docs/runbook.md#5-功能配置手册)
+
+> 退出码：`0` 成功（自动化必检项全部 PASS，允许明确列出的 SKIP/MANUAL 待办）、`1` 部署/验证 FAIL、`2` 用法/profile/预检/配置错误。`verify-report.json` 与 `access.txt` 输出到 `.artifacts/deploy/<topology>-<role>-<timestamp>/`；自动化验证通过不等同于目标环境最终验收（备份恢复、容量/SLO、D/E 风险接受与 M6 现场验收仍需人工取证）。
 
 ### 4.2 本地开发与联调
 
