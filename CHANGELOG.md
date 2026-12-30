@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.14.0...v0.14.1) (2026-12-30)
+
+
+### 修复
+
+* **ci:** 补齐 release publish-chart 内部 mTLS 参数 ([#417](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/417)) ([#418](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/418)) ([8cb6985](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/8cb69853670627cc86c271fe0f0405ba2dffe4e0))
+* **frontend:** 修复 toast 过渡期间对比度不足 ([#420](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/420)) ([#421](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/421)) ([369d8b1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/369d8b1bc2096546581ab38869340b4d5f7c73ee))
+
 ## [0.14.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.13.1...v0.14.0) (2026-12-29)
 
 
