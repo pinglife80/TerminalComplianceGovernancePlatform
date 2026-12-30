@@ -45,6 +45,7 @@ import (
 	"github.com/tcgp/data-plane/internal/inspection"
 	"github.com/tcgp/data-plane/internal/ippool"
 	"github.com/tcgp/data-plane/internal/journey"
+	"github.com/tcgp/data-plane/internal/kafkaauth"
 	"github.com/tcgp/data-plane/internal/l3"
 	"github.com/tcgp/data-plane/internal/lifecycle"
 	"github.com/tcgp/data-plane/internal/lists"
@@ -1654,9 +1655,28 @@ type enforcementRuntime struct {
 	worker          func(context.Context) error
 }
 
+func kafkaSecuritySettings(d config.Delivery) kafkaauth.Settings {
+	return kafkaauth.Settings{
+		SecurityProtocol:  d.KafkaSecurityProtocol,
+		SASLMechanism:     d.KafkaSASLMechanism,
+		SASLUsername:      d.KafkaSASLUsername,
+		SASLPassword:      d.KafkaSASLPassword,
+		SASLPasswordFile:  d.KafkaSASLPasswordFile,
+		TLSCAFile:         d.KafkaTLSCAFile,
+		TLSCAPEM:          d.KafkaTLSCAPEM,
+		TLSClientCertFile: d.KafkaTLSClientCertFile,
+		TLSClientKeyFile:  d.KafkaTLSClientKeyFile,
+		TLSServerName:     d.KafkaTLSServerName,
+	}
+}
+
 func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.Stats, admissionAdapter enforcement.Adapter, emergencyStop enforcement.EmergencyStopGuard) (*enforcementRuntime, error) {
 	if !cfg.Enforcement.Enabled || pool == nil || cfg.Delivery.KafkaBrokers == "" || cfg.Detection.RulesPath == "" {
 		return nil, nil
+	}
+	kafkaSecurity, err := kafkaauth.Build(kafkaSecuritySettings(cfg.Delivery))
+	if err != nil {
+		return nil, fmt.Errorf("configure kafka security: %w", err)
 	}
 	if cfg.Enforcement.RequiredApprovers != 1 && cfg.Enforcement.RequiredApprovers != 2 {
 		return nil, fmt.Errorf("ENFORCEMENT_APPROVAL_REQUIRED_APPROVERS must be 1 or 2, got %d", cfg.Enforcement.RequiredApprovers)
@@ -1769,8 +1789,8 @@ func buildEnforcement(cfg config.Config, pool *pgxpool.Pool, stats *enforcement.
 		}
 	}
 	return &enforcementRuntime{
-		consumer: enforcement.NewKafkaResultConsumer(strings.Split(cfg.Delivery.KafkaBrokers, ","),
-			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, processor),
+		consumer: enforcement.NewKafkaResultConsumerWithSecurity(strings.Split(cfg.Delivery.KafkaBrokers, ","),
+			cfg.Delivery.Topic, cfg.Enforcement.ConsumerGroup, processor, kafkaSecurity),
 		commandStore:    commandStore,
 		snapshotService: snapshotService,
 		approvalHandler: enforcement.NewActionApprovalHandler(approvals),
@@ -2209,6 +2229,10 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 			return fail(fmt.Errorf("build detection engine: %w", err))
 		}
 		detectionEngine = engine
+		kafkaSecurity, kafkaErr := kafkaauth.Build(kafkaSecuritySettings(cfg.Delivery))
+		if kafkaErr != nil {
+			return fail(fmt.Errorf("configure kafka security: %w", kafkaErr))
+		}
 
 		detectionStats = detection.NewStats(cfg.Detection.P95Budget)
 		var store detection.ResultStore = detection.NewMemoryStore(
@@ -2224,7 +2248,7 @@ func buildProcessor(cfg config.Config, pool *pgxpool.Pool, l3Cipher *l3.Envelope
 			store = detection.NewRetryStore(detection.NewPostgresStore(pool,
 				detection.WithRiskWindow(cfg.Detection.RiskWindow)),
 				cfg.Delivery.StoreAttempts, cfg.Delivery.Backoff)
-			producer := detection.NewKafkaProducer(strings.Split(cfg.Delivery.KafkaBrokers, ","), cfg.Delivery.Topic)
+			producer := detection.NewKafkaProducerWithSecurity(strings.Split(cfg.Delivery.KafkaBrokers, ","), cfg.Delivery.Topic, kafkaSecurity)
 			closers = append(closers, producer.Close)
 			outboxRelay = detection.NewPostgresOutboxRelay(pool, producer,
 				cfg.Detection.TenantID, cfg.RegionID, detection.OutboxRelayOptions{

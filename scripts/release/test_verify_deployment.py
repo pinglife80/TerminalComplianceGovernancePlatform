@@ -236,7 +236,11 @@ class VerifyDeploymentTest(Base):
         meta = load_metadata()
         profile_cases = [
             ("D", "all", "D.env.example"),
+            ("D", "center", "D-CENTER.env.example"),
+            ("D", "region", "D-REGION.env.example"),
             ("E", "all", "E.env.example"),
+            ("E", "center", "E-CENTER.env.example"),
+            ("E", "region", "E-REGION.env.example"),
             ("C", "center", "K8S-CENTER.env.example"),
             ("C", "region", "K8S-REGION.env.example"),
         ]

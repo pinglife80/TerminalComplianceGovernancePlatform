@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DEP-001 |
-| 版本 | V1.6 |
+| 版本 | V1.8 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
@@ -25,6 +25,8 @@
 | V1.4 | 2026-12-29 | Helm 形态 E/A/B/C 落地内部 mTLS/API Key 装配（#410）：更新 E/A/B/C 的 `internalMtls` values、专用 Secret 键名与跨集群 `controlPlaneURL` 说明 | 开发者 | 部署资源规划 |
 | V1.5 | 2026-12-29 | 同步文档体系重构（#415）：Runbook V4.0 章节引用更新为 §4.1/§4.2/§4.3/§6.5.1/§6.6.3；适用基线同步 playbook V2.4 | 开发者 | 部署资源规划 |
 | V1.6 | 2026-12-30 | 同步 Runbook V4.1 one-stop“部署即验证”：补充五形态统一部署入口（`tcgp-deploy.sh`/`verify-deployment.sh`）、参数/profile 事实源与验收边界不变说明 | 开发者 | 部署资源规划 |
+| V1.7 | 2026-12-30 | 新增 §2.9 控制面/数据面平面分离与五形态映射：明确 D/E 同节点最小生产（ADR-0009/0010）不支持跨节点拆分，A/B/C 为中心控制面+区域数据面跨集群分离的分布式形态（ADR-0008），并链接 Runbook §4.6 部署流程 | 开发者 | 部署资源规划 |
+| V1.8 | 2026-12-30 | 按 ADR-0019 修订：D/E 保留 `--role all` 同节点最小模式并新增 `--role center/region` 跨节点拆分（D 独立 Compose 中心/区域栈、E 双单节点 K3s 上下文），A/B/C 与 D/E 拆分统一 Kafka TLS/SASL 基线；同步 §2.5/§2.6/§2.9 与 Runbook V4.4 | 开发者 | 部署资源规划 |
 
 > 口径说明：本文中的“支持 A/B/C”指同一套代码、契约与 Helm Chart `deploy/helm/tcgp` 可按三种真实部署形态部署，并给出了各形态的架构、前置要求、优劣、最小约束与推荐场景。**支持不等于已在目标环境验证**；当前仅本地单节点 K3s staging、本地 Compose 主链/恢复/2,000 终端基线有实测证据（M2-01 已在 `main@454b479` 复验 staging，M2-05 已在本地 k3d 完成备份-恢复演练）；M6 已于 2026-12-28 项目交付验收通过（[m6-acceptance.md](m6-acceptance.md)），目标环境部署、现场联调、逐环境风险接受与 Go/No-Go 作为交付移交内容由使用方按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) 执行。[ADR-0009](adr/0009-compose-single-host.md) 定义 Compose 单机受限形态 D，其生产 Compose 清单、TLS/Secret 模板、校验与备份恢复脚本已实现；[ADR-0010](adr/0010-minimal-production-modes.md) 进一步明确 **Compose D 与 K3s 单节点 E 是最小规模生产形态**，并作为单区域试点默认最小规模生产形态，允许接受单机架构冗余不足，但必须完成逐环境风险接受与目标主机验收。D 已提供生产 Compose、TLS/Secret、内部 mTLS/API Key 配置与备份恢复脚本；E 已提供 `k3s-single-node-*` 最小生产 values 及 `preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh`。
 >
@@ -230,27 +232,27 @@ flowchart LR
 - 最小约束：中心托管 K8s 跨 3 AZ + 托管高可用中间件；区域 K3s 1–3 节点、区域数据库/Kafka/Redis 与备份；HTTPS/mTLS 与 Kafka TLS、GitOps、不可变 digest、Secret 注入、NetworkPolicy、观测接入与恢复演练齐备。
 - 推荐：默认生产形态，尤其适用于中心可上云、区域在客户机房/边缘的 R1 单区域试点。
 
-### 2.5 形态 D：Compose 单机最小规模生产（ADR-0009 / ADR-0010，配置与脚本已实现，目标主机验收待验证）
+### 2.5 形态 D：Compose 最小规模生产（单机 all / 跨主机 center|region，ADR-0009/0010/0019）
 
-**定位**：仅适用于只有单台服务器、无 Kubernetes 集群的内网/边缘或小规模受限生产场景；属于最小规模生产形态，不承诺应用层高可用、跨故障域、NetworkPolicy、PDB/HPA、多区域能力，必须按 ADR-0010 完成逐环境风险接受。
+**定位**：适用于无 Kubernetes 集群的内网/边缘或小规模受限生产场景；保留 `--role all` 单机共置最小模式，并新增 `--role center|region` 控制面/数据面跨主机分布式模式（ADR-0019）。两者仍不承诺应用层高可用、跨故障域、NetworkPolicy、PDB/HPA、多区域能力，必须按 ADR-0010/ADR-0019 完成逐环境风险接受。
 
-**架构**：单台 Linux 主机上以 Docker Engine + Compose v2 运行 `control-plane`、`data-plane`、`frontend` 与可选单机 PostgreSQL 16/Kafka 3.7/Redis 7，或连接外部托管/独立主机中间件；由 Nginx/Traefik/Caddy 等反向代理终止 TLS，使用持久化卷、Secret 文件/外部 Vault 注入、独立备份存储与可选本地 Prometheus/Grafana。
+**架构**：`all` 模式在单台 Linux 主机上以 Docker Engine + Compose v2 运行 `control-plane`、`data-plane`、`frontend` 与可选单机 PostgreSQL 16/Kafka 3.7/Redis 7；`center` 模式运行 `control-plane`/`frontend`/中心迁移/门户 TLS 网关并暴露内部 mTLS 8443（TLS 透传，主机防火墙按 `CENTER_ALLOWED_REGION_CIDR` 收敛），`region` 模式运行 `data-plane`/区域迁移/区域 HTTPS 入口网关并暴露设备 Syslog TLS 6514；中心/区域各自使用独立外部 PostgreSQL 16、Kafka 3.7、Vault key、Secret 与备份路径。
 
-**要求与最小约束**：生产使用独立的 [docker-compose.prod.yml](../deploy/compose/docker-compose.prod.yml) 与 [deploy/compose/prod](../deploy/compose/prod) 配置模板，关闭 `demo`/`DEMO_MODE`/测试身份请求头，禁止 `L3_FAKE_KMS_*`（使用 Vault Transit 适配器 `L3_KMS_PROVIDER=vault`，M2-02 本地已实现，目标环境 Vault 配置与现场联调归 M6），镜像使用不可变 digest；使用 TLS、Secret 注入、健康检查、重启策略、资源限制、日志轮转、备份/恢复/升级/回滚操作手册与外部告警。已提供 `scripts/release/validate-compose-prod.sh`、`backup-compose.sh`、`restore-compose.sh`。中间件版本与数据主权遵循 ADR-0007；若中间件同机单副本，必须记录单点风险、备份和可接受 RPO/RTO。资源按目标负载实测确定，8 vCPU / 30 GiB 只是本地开发/2,000 终端基线，不构成生产容量承诺；Kafka 仅在 Compose 内部网络且客户端暂未支持 SASL/TLS，需要端到端 Kafka TLS/SASL 时选择 A/B/C 或后续适配。
+**要求与最小约束**：生产使用独立的 [docker-compose.prod.yml](../deploy/compose/docker-compose.prod.yml) 与 [deploy/compose/prod](../deploy/compose/prod) 配置模板，关闭 `demo`/`DEMO_MODE`/测试身份请求头，禁止 `L3_FAKE_KMS_*`（使用 Vault Transit 适配器 `L3_KMS_PROVIDER=vault`，M2-02 本地已实现，目标环境 Vault 配置与现场联调归 M6），镜像使用不可变 digest；使用 TLS、Secret 注入、健康检查、重启策略、资源限制、日志轮转、备份/恢复/升级/回滚操作手册与外部告警。已提供 `scripts/release/validate-compose-prod.sh`、`backup-compose.sh`、`restore-compose.sh`（均支持 `COMPOSE_ROLE=all|center|region`）与角色化 Compose 清单。中间件版本与数据主权遵循 ADR-0007；中心/区域数据库与 Kafka 独立，生产跨节点强制数据库 TLS 与 Kafka TLS/SASL（`KAFKA_SECURITY_PROTOCOL=SASL_SSL` + `kafka_tls_ca`/`kafka_sasl_password` Secret）；同机 `all` 内置 Kafka 保留内部隔离明文例外并需风险接受。资源按目标负载实测确定，8 vCPU / 30 GiB 只是本地开发/2,000 终端基线，不构成生产容量承诺。
 
 **推荐与边界**：仅用于单机受限最小规模生产场景；2026-12-23 M2 重新基线后，D 明确为单区域试点默认最小规模生产形态之一（与 K3s E 并列），在 M6 目标主机验收时按 ADR-0010 完成逐环境风险接受；需要高可用、多节点或中大规模时选择 A/B/C（K8s/K3s）。M2 仅完成 D 的生产配置、脚本与本地可验证测试；M6 已于 2026-12-28 项目交付验收通过，目标主机部署与风险接受属交付移交内容。详见 [ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)。
 
-**内部 mTLS 与机器身份（v0.13.1 #403/#404）**：控制面内部 mTLS 连接器监听 8443（与 8080 均不映射宿主机端口），数据面内部调用必须同时携带 `X-Api-Key` 与 mTLS 客户端证书；生产 Secret 清单为 `internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`（`tcgp_ak_` 前缀，默认 180 天轮换）。配置步骤、401/OFFLINE 排查与轮换见 [runbook.md](runbook.md) §4.1 与 §6.5.1、[deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。
+**内部 mTLS 与机器身份（v0.13.1 #403/#404；ADR-0019 拆分扩展）**：`all` 模式控制面内部 mTLS 监听 8443（与 8080 均不映射宿主机端口）；D 拆分中心通过 `INTERNAL_MTLS_BIND:INTERNAL_MTLS_PORT=8443` 端到端 TLS 透传暴露，数据面内部调用必须同时携带 `X-Api-Key` 与 mTLS 客户端证书；生产 Secret 清单为 `internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`（`tcgp_ak_` 前缀，默认 180 天轮换）。配置步骤、401/OFFLINE 排查与轮换见 [runbook.md](runbook.md) §4.1 与 §6.5.1、[deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。
 
-### 2.6 形态 E：K3s 单节点最小规模生产（ADR-0010，最小 values 与脚本已实现，目标主机验收待验证）
+### 2.6 形态 E：K3s 单节点最小生产（同节点 all / 跨节点 center|region，ADR-0010/0019）
 
-**定位**：单台 Linux 主机/虚拟机上的单节点 K3s（1.26+）生产形态，属于最小规模生产；适用于小规模/内网/边缘/无多节点 K8s 条件。不承诺控制面/应用高可用、跨节点故障切换或横向扩容；必须按 ADR-0010 完成逐环境风险接受。
+**定位**：单台 Linux 主机/虚拟机上的单节点 K3s（1.26+）最小生产形态；保留 `--role all` 同节点单集群模式，并新增 `--role center|region` 将控制面与数据面分别部署到独立单节点 K3s 上下文（ADR-0019）。不承诺控制面/应用高可用、跨节点故障切换或横向扩容；必须按 ADR-0010/ADR-0019 完成逐环境风险接受。
 
-**架构**：单节点 K3s 复用 `deploy/helm/tcgp` 三角色部署；PostgreSQL 16、Kafka 3.7、可选 Redis 7 可使用单副本本地持久卷或外部/独立主机中间件；提供 TLS 入口、Secret 注入、不可变 digest、显式迁移、备份恢复与监控告警。最小生产 values 覆盖层：`deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml`（单副本、关闭 HPA/PDB/拓扑打散、仅 Syslog TLS 6514、规则 ConfigMap 与 TLS Secret 挂载）。
+**架构**：复用 `deploy/helm/tcgp` 角色部署；`all` 在同节点单集群部署 control-plane/data-plane/frontend；`center` 部署 control-plane/frontend 并以 `internalMtls.hostPort: 8443` 暴露受控 TLS 透传入口（NetworkPolicy 按 `CENTER_ALLOWED_REGION_CIDR` 放行），`region` 部署 data-plane 并配置区域 Ingress HTTPS（`REGION_DATA_HOST`）与设备 Syslog TLS 6514（`DEVICE_CIDR`）；中心/区域使用独立 PostgreSQL/Kafka/Vault/Secret。提供 TLS 入口、Secret 注入、不可变 digest、显式迁移、备份恢复与监控告警。最小生产 values 覆盖层：`deploy/helm/tcgp/values/k3s-single-node-control-plane.yaml`、`k3s-single-node-data-plane.yaml`、`k3s-single-node-frontend.yaml`（单副本、关闭 HPA/PDB/拓扑打散、仅 Syslog TLS 6514、规则 ConfigMap 与 TLS Secret 挂载）。
 
-**脚本与要求**：已提供 `scripts/release/preflight-k3s-single.sh`（静态渲染与单节点只读预检）、`install-k3s-single.sh`（先预检再 Helm 部署并做健康冒烟）、`backup-k3s-single.sh`/`restore-k3s-single.sh`（临时 Pod + 迁移 Secret `FLYWAY_URL` + 独立 `tcgp-db-backup` 管理账号 Secret 备份恢复；该管理账号仅挂载临时 Pod，用于绕过 `FORCE RLS`）。M2 已在本地单节点 k3d staging 复验部署/迁移幂等/重启恢复，并完成备份-恢复演练（[staging-k3s.md](staging-k3s.md) §11、[recovery-drill.md](recovery-drill.md) §4）；外部 KMS/IdP 适配代码按 M2-02 在本地标准组件验证，现场接入与生产 profile 复核、TLS/Secret/不可变 digest、目标主机恢复演练、监控告警与目标硬件容量验证归 M6；Kafka 当前客户端不支持 SASL/TLS，只能依赖隔离网络。目标主机安装、目标环境恢复演练、容量与风险接受尚未完成，不得宣称 E 已验收。
+**脚本与要求**：已提供 `scripts/release/preflight-k3s-single.sh`（静态渲染与单节点只读预检）、`install-k3s-single.sh`（支持 `ROLE=all|center|region`，先预检再 Helm 部署角色 release 并做对应冒烟）、`backup-k3s-single.sh`/`restore-k3s-single.sh`（临时 Pod + 迁移 Secret `FLYWAY_URL` + 独立 `tcgp-db-backup` 管理账号 Secret 备份恢复；该管理账号仅挂载临时 Pod，用于绕过 `FORCE RLS`）。M2 已在本地单节点 k3d staging 复验部署/迁移幂等/重启恢复，并完成备份-恢复演练（[staging-k3s.md](staging-k3s.md) §11、[recovery-drill.md](recovery-drill.md) §4）；外部 KMS/IdP 适配代码按 M2-02 在本地标准组件验证，现场接入与生产 profile 复核、TLS/Secret/不可变 digest、目标主机恢复演练、监控告警与目标硬件容量验证归 M6；数据面 Kafka 客户端已支持 TLS/SASL（SCRAM-SHA-256/512），生产与拆分角色强制 `SASL_SSL` 与 `kafka_tls_ca`/`kafka_sasl_password` Secret。目标主机安装、目标环境恢复演练、容量与风险接受尚未完成，不得宣称 E 已验收。
 
-**内部 mTLS/API Key 装配（#410）**：控制面生产默认要求 `X-Api-Key` + mTLS 客户端证书；Helm Chart 已内置 `internalMtls` 装配，`center-control-plane.yaml` 启用控制面 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 入站），挂载 `tcgp-control-plane-internal-mtls`（`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`）；`region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls`（`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`）并渲染 `CONTROL_PLANE_TLS_*`/`CONTROL_PLANE_API_KEY_FILE` 与内部控制面 URL。形态 E 由 `k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 指向同命名空间 `https://tcgp-control-plane:8443`；A/B/C 跨集群必须在区域部署参数显式提供可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联），并在中心 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`）；详见 [runbook.md](runbook.md) §4.2 与 [values/README.md](../deploy/helm/tcgp/values/README.md)。
+**内部 mTLS/API Key 装配（#410）**：控制面生产默认要求 `X-Api-Key` + mTLS 客户端证书；Helm Chart 已内置 `internalMtls` 装配，`center-control-plane.yaml` 启用控制面 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 入站），挂载 `tcgp-control-plane-internal-mtls`（`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`）；`region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls`（`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`）并渲染 `CONTROL_PLANE_TLS_*`/`CONTROL_PLANE_API_KEY_FILE` 与内部控制面 URL。形态 E `all` 由 `k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 指向同命名空间 `https://tcgp-control-plane:8443`；E 跨节点 `region` 通过 `INTERNAL_CONTROL_PLANE_URL` 指向中心 hostPort/L4 8443；A/B/C 与 D/E 拆分必须在区域部署参数显式提供可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联），并在中心 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`）；详见 [runbook.md](runbook.md) §4.2 与 [values/README.md](../deploy/helm/tcgp/values/README.md)。
 
 **推荐**：E 为单区域试点默认最小规模生产形态之一（与 Compose D 并列），仅在单机/最小规模且接受单点后果时选择，并在 M6 完成逐环境风险接受；需要高可用或中大规模时必须迁移到 A/B/C。详见 [ADR-0010](adr/0010-minimal-production-modes.md) 与 [runbook §4.2 / §6.6.3](runbook.md)。
 
@@ -285,6 +287,22 @@ flowchart LR
 - 存储估算示例（10,000 终端、M3 合成口径 16.67 EPS、事件 1 KiB、压缩比 5:1、20% 余量）：日增原始约 1.37 GiB、压缩后约 0.27 GiB；审计热数据 180 天约 0.6 TiB、WORM 归档默认 3 年约 0.36 TiB，另需 PostgreSQL 热数据、Kafka 保留 3 天与独立备份空间，起步按 ≥1 TiB 独立存储规划。事件密度更高时按容量模型重新计算，不得沿用本示例。
 - 单机 CPU/内存多为应用与中间件共置：本地 10,000 终端短时基线中 Kafka 峰值约 2 核 / 0.6 GiB、PostgreSQL 约 1 核 / 0.3 GiB、控制面约 1 核 / 0.4 GiB；因此生产试点建议在实测基线上上浮资源并保留余量。
 - 达到容量阈值（CPU 持续 >70%、磁盘 >70%、检测 P95 接近 10s、PG 连接 >80%）或需要高可用、多区域、长时高事件密度时必须迁移至 K8s A/B/C；安全、TLS、Secret、审计、RLS、L3 脱敏、不可变 digest、备份恢复与监控告警底线不因档位而降低。
+
+### 2.9 控制面/数据面平面分离与五形态映射
+
+> A–E 是基础设施/交付形态，控制面与数据面“是否同节点”是平面分布；两者必须分开判断。控制面与数据面分离是系统设计原则，五种形态均支持将两平面分布部署运行：**D/E 保留 `--role all` 同节点最小模式**（ADR-0009/0010 兼容），并**新增 `--role center|region` 单区域跨主机/跨单节点 K3s 分布式模式**（ADR-0019）；**A/B/C 为中心控制面+区域数据面跨集群分布式形态**（ADR-0008），支持多区域。完整部署流程、网络/证书/Secret、跨平面验证与迁移替代见 [runbook.md](runbook.md) §4.6 与 §2.6。
+
+| 形态 | 控制面/数据面平面分布 | 单区域跨节点拆分（center/region） | 中间件/多区域 | 结论 |
+|---|---|---|---|---|
+| A 全托管 | 中心托管 K8s 控制面/门户 + 区域托管 K8s 数据面/算法（跨集群分离） | 支持（A/B/C one-stop center/region） | 中心/区域各自托管中间件；多区域支持 | 分布式形态之一 |
+| B 全自建/私有云 | 中心自建 K8s + 区域 K3s/K8s 分离 | 支持 | 中心/区域独立中间件；多区域支持 | 分布式自建形态 |
+| C 中心托管 + 区域 K3s（推荐） | 中心托管 K8s + 区域 K3s 分离 | 支持 | 中心托管中间件 + 区域自建/独立中间件；多区域支持 | 默认推荐分布式形态 |
+| D Compose 最小生产 | all 同主机同 Compose 项目；center/region 跨主机两个 Compose 栈 | 支持（独立 PostgreSQL/Kafka/Secret/入口/证书） | 拆分角色使用独立中间件；不支持多区域/HA | 单区域分布式最小形态；HA/多区域改选 A/B/C |
+| E K3s 单节点最小生产 | all 同节点同命名空间；center/region 两个单节点 K3s 上下文 | 支持（`hostPort:8443` 中心 mTLS + 区域 Ingress） | 外部独立 PG/Kafka；不支持多区域/HA | 单区域分布式最小形态；HA/多区域改选 A/B/C |
+
+- 跨域受控通道：中心→区域 `DATA_PLANE_URL` HTTPS 443；区域→中心内部 mTLS 8443（D 拆分 hostPort TLS 透传、E 拆分 hostPort/L4、A/B/C 私网 LB/TLS 透传，均禁止经终止 TLS 普通 Ingress）；区域→中心 Kafka 9093 TLS/SASL（生产强制 `SASL_SSL`）；禁止中心直连区域数据库/远程 Shell/跨域 L3 明文。
+- 拆分模式使用独立中心/区域 PostgreSQL（TLS）、Kafka、Vault key、Secret 与备份路径；D/E 的 `all` 同节点内置中间件与明文 Kafka 仅作为同机隔离例外并需风险接受。
+- 同集群共置（A/B/C 同集群）不属于官方生产分布式验证承诺，需单独评审；D/E 拆分仍为单区域、每平面单主机/单节点，不承诺 HA；自动化验证不等同于目标环境验收。
 
 ## 3. 开发与测试环境：本地自建资源基线
 

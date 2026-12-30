@@ -24,6 +24,7 @@ from tcgp_deploy_lib import (  # noqa: E402
     CHART_DIR,
     COMPOSE_PROD_FILE,
     DeployError,
+    compose_file_for_role,
     ROOT,
     RenderedArtifacts,
     default_role,
@@ -176,18 +177,31 @@ class Orchestrator:
     def _e_env(self, artifacts: RenderedArtifacts) -> dict[str, str]:
         v = self.values
         env = self._base_k8s_env()
+        role = self.role
         env.update(
             {
+                "ROLE": role,
                 "KUBE_CONTEXT": v.get("KUBE_CONTEXT", ""),
                 "TCGP_DOMAIN": v.get("TCGP_DOMAIN", ""),
                 "REGION_DATA_HOST": v.get("REGION_DATA_HOST", ""),
                 "DATA_PLANE_URL": v.get("DATA_PLANE_URL", ""),
+                "INTERNAL_CONTROL_PLANE_URL": v.get("INTERNAL_CONTROL_PLANE_URL", ""),
                 "REGION_ID": v.get("REGION_ID", ""),
                 "TENANT_ID": v.get("TENANT_ID", ""),
                 "DEVICE_CIDR": v.get("DEVICE_CIDR", ""),
-                "CONTROL_PLANE_EXTRA_VALUES_FILE": str(artifacts.files["all-control-plane"]),
-                "DATA_PLANE_EXTRA_VALUES_FILE": str(artifacts.files["all-data-plane"]),
-                "FRONTEND_EXTRA_VALUES_FILE": str(artifacts.files["all-frontend"]),
+                "CENTER_ALLOWED_REGION_CIDR": v.get("CENTER_ALLOWED_REGION_CIDR", ""),
+                "KAFKA_SECURITY_PROTOCOL": v.get("KAFKA_SECURITY_PROTOCOL", ""),
+                "KAFKA_SASL_MECHANISM": v.get("KAFKA_SASL_MECHANISM", ""),
+                "KAFKA_SASL_USERNAME": v.get("KAFKA_SASL_USERNAME", ""),
+                "CONTROL_PLANE_EXTRA_VALUES_FILE": str(artifacts.files[f"{role}-control-plane"])
+                if f"{role}-control-plane" in artifacts.files
+                else "",
+                "DATA_PLANE_EXTRA_VALUES_FILE": str(artifacts.files[f"{role}-data-plane"])
+                if f"{role}-data-plane" in artifacts.files
+                else "",
+                "FRONTEND_EXTRA_VALUES_FILE": str(artifacts.files[f"{role}-frontend"])
+                if f"{role}-frontend" in artifacts.files
+                else "",
             }
         )
         return env
@@ -220,7 +234,7 @@ class Orchestrator:
         temp = tempfile.TemporaryDirectory(prefix="tcgp-preflight-")
         tmp_dir = Path(temp.name)
         if self.topology == "D":
-            result: RenderedArtifacts | dict[str, Path] = render_compose_configs(self.values, tmp_dir)
+            result: RenderedArtifacts | dict[str, Path] = render_compose_configs(self.values, tmp_dir, role=self.role)
         else:
             result = render_kubernetes_configs(self.meta, self.values, self.topology, self.role, self.mode, tmp_dir)
         return temp, result
@@ -232,12 +246,13 @@ class Orchestrator:
         if not self.verify_only:
             if self.topology == "D":
                 require_secret_files = True
-                require_rules = True
+                require_rules = self.role != "center"
             elif self.topology == "E" and self.apply_secrets:
                 require_secret_files = True
-                require_rules = True
+                require_rules = self.role != "center"
             elif self.apply_secrets:
                 require_secret_files = True
+                require_rules = self.role != "center"
         self.values = validate_profile(
             self.meta,
             self.profile,
@@ -256,6 +271,8 @@ class Orchestrator:
                 assert isinstance(artifacts, dict)
                 env = {
                     "COMPOSE_ENV_FILE": str(artifacts["compose"]),
+                    "COMPOSE_FILE": str(compose_file_for_role(self.role)),
+                    "COMPOSE_ROLE": self.role,
                     "DOCKER_BIN": self.docker,
                 }
                 result = self.run(
@@ -323,28 +340,48 @@ class Orchestrator:
                 self.log(f"  {item}")
             if self.topology == "D":
                 self.log("NOTE: 形态 D 的 control-plane.env/data-plane.env 含 Secret 派生值，仅在 configure 阶段写入 render-dir（0600），dry-run 不落盘。")
+                if self.role in ("center", "region"):
+                    self.log(f"NOTE: 形态 D 跨主机拆分（role={self.role}）：请在各自主机使用对应 profile 执行；中心先部署，区域后部署（ADR-0019）。")
         finally:
             temp.cleanup()
 
     def plan_commands(self) -> list[str]:
         if self.topology == "D":
-            base = f"{self.docker} compose --env-file {self.render_dir / 'compose.env'} -f {COMPOSE_PROD_FILE}"
-            return [
-                f"bash scripts/release/validate-compose-prod.sh（COMPOSE_ENV_FILE={self.render_dir / 'compose.env'}）",
-                f"{base} up -d --wait postgres",
-                f"{base} run --rm db-init",
-                f"{base} run --rm migrate-control",
-                f"{base} run --rm migrate-region",
-                f"{base} up -d --wait control-plane data-plane frontend gateway",
-                f"python3 scripts/release/verify_deployment.py --topology D --profile {self.profile_path} --report-dir {self.report_dir} --render-dir {self.render_dir}",
-            ]
+            compose_file = compose_file_for_role(self.role)
+            base = f"{self.docker} compose --env-file {self.render_dir / 'compose.env'} -f {compose_file}"
+            if self.role == "center":
+                steps = [
+                    f"COMPOSE_ROLE=center COMPOSE_FILE={compose_file} bash scripts/release/validate-compose-prod.sh（COMPOSE_ENV_FILE={self.render_dir / 'compose.env'}）",
+                    f"{base} run --rm migrate-control",
+                    f"{base} up -d --wait control-plane frontend gateway",
+                ]
+            elif self.role == "region":
+                steps = [
+                    f"COMPOSE_ROLE=region COMPOSE_FILE={compose_file} bash scripts/release/validate-compose-prod.sh（COMPOSE_ENV_FILE={self.render_dir / 'compose.env'}）",
+                    f"{base} run --rm migrate-region",
+                    f"{base} up -d --wait data-plane gateway",
+                ]
+            else:
+                steps = [
+                    f"bash scripts/release/validate-compose-prod.sh（COMPOSE_ENV_FILE={self.render_dir / 'compose.env'}）",
+                    f"{base} up -d --wait postgres",
+                    f"{base} run --rm db-init",
+                    f"{base} run --rm migrate-control",
+                    f"{base} run --rm migrate-region",
+                    f"{base} up -d --wait control-plane data-plane frontend gateway",
+                ]
+            steps.append(
+                f"python3 scripts/release/verify_deployment.py --topology D --role {self.role} --profile {self.profile_path} --report-dir {self.report_dir} --render-dir {self.render_dir}"
+            )
+            return steps
         if self.topology == "E":
             ctx = self.values.get("KUBE_CONTEXT", "")
+            prefix = self.role
             return [
-                f"CONTROL_PLANE_EXTRA_VALUES_FILE={self.render_dir / 'all-control-plane-values.yaml'} ...",
-                f"CHECK_CLUSTER=1 KUBE_CONTEXT={ctx} bash scripts/release/preflight-k3s-single.sh",
-                f"KUBE_CONTEXT={ctx} bash scripts/release/install-k3s-single.sh（SKIP_PREFLIGHT=1）",
-                f"python3 scripts/release/verify_deployment.py --topology E --profile {self.profile_path} --report-dir {self.report_dir} --render-dir {self.render_dir}",
+                f"ROLE={self.role} CONTROL_PLANE_EXTRA_VALUES_FILE={self.render_dir / f'{prefix}-control-plane-values.yaml'} ...",
+                f"CHECK_CLUSTER=1 ROLE={self.role} KUBE_CONTEXT={ctx} bash scripts/release/preflight-k3s-single.sh",
+                f"ROLE={self.role} KUBE_CONTEXT={ctx} bash scripts/release/install-k3s-single.sh（SKIP_PREFLIGHT=1）",
+                f"python3 scripts/release/verify_deployment.py --topology E --role {self.role} --profile {self.profile_path} --report-dir {self.report_dir} --render-dir {self.render_dir}",
             ]
         roles = ["center", "region"] if self.role == "all" else [self.role]
         lines: list[str] = []
@@ -387,11 +424,17 @@ class Orchestrator:
     def configure(self) -> None:
         self.log(f"==> configure（render-dir={self.render_dir}, apply-secrets={'是' if self.apply_secrets else '否'}）")
         if self.topology == "D":
-            render_compose_configs(self.values, self.render_dir)
-            self.log(f"已渲染：{self.render_dir / 'compose.env'}, {self.render_dir / 'control-plane.env'}, {self.render_dir / 'data-plane.env'}（0600）")
+            artifacts = render_compose_configs(self.values, self.render_dir, role=self.role)
+            rendered_names = ", ".join(str(path) for path in artifacts.values())
+            self.log(f"已渲染：{rendered_names}（0600）")
             result = self.run(
                 ["bash", str(LIB_DIR / "validate-compose-prod.sh")],
-                env_extra={"COMPOSE_ENV_FILE": str(self.render_dir / "compose.env"), "DOCKER_BIN": self.docker},
+                env_extra={
+                    "COMPOSE_ENV_FILE": str(self.render_dir / "compose.env"),
+                    "COMPOSE_FILE": str(compose_file_for_role(self.role)),
+                    "COMPOSE_ROLE": self.role,
+                    "DOCKER_BIN": self.docker,
+                },
             )
             if result.returncode != 0:
                 raise DeployError(self.fail_output("形态 D 渲染配置校验失败", result))
@@ -402,7 +445,7 @@ class Orchestrator:
         self.log(f"已渲染 Helm/Application 配置到：{self.render_dir}（不含密钥）")
         if self.apply_secrets:
             if self.topology == "E":
-                self.apply_k8s_secrets("all", self.values.get("KUBE_CONTEXT", ""), "all")
+                self.apply_k8s_secrets(self.role, self.values.get("KUBE_CONTEXT", ""), self.role)
             else:
                 roles = ["center", "region"] if self.role == "all" else [self.role]
                 for current_role in roles:
@@ -468,6 +511,16 @@ class Orchestrator:
                     },
                     temp_dir,
                 )
+                if self.topology == "E" and label == "center":
+                    self._apply_secret(
+                        context,
+                        "tcgp-db-backup",
+                        {
+                            "BACKUP_PGUSER": ("literal", "postgres"),
+                            "BACKUP_PGPASSWORD": ("file", "postgres_admin_password"),
+                        },
+                        temp_dir,
+                    )
             if label in ("all", "region"):
                 self._apply_secret(
                     context,
@@ -477,6 +530,8 @@ class Orchestrator:
                         "KAFKA_BROKERS": ("literal", v["KAFKA_BROKERS"]),
                         "DETECTION_IDENTITY_PEPPER": ("file", "detection_identity_pepper"),
                         "L3_VAULT_TOKEN": ("file", "vault_token"),
+                        "KAFKA_TLS_CA_PEM": ("file", "kafka_tls_ca"),
+                        "KAFKA_SASL_PASSWORD": ("file", "kafka_sasl_password"),
                     },
                     temp_dir,
                 )
@@ -567,15 +622,26 @@ class Orchestrator:
             "--env-file",
             str(self.render_dir / "compose.env"),
             "-f",
-            str(COMPOSE_PROD_FILE),
+            str(compose_file_for_role(self.role)),
         ]
-        steps = [
-            base + ["up", "-d", "--wait", "postgres"],
-            base + ["run", "--rm", "db-init"],
-            base + ["run", "--rm", "migrate-control"],
-            base + ["run", "--rm", "migrate-region"],
-            base + ["up", "-d", "--wait", "control-plane", "data-plane", "frontend", "gateway"],
-        ]
+        if self.role == "center":
+            steps = [
+                base + ["run", "--rm", "migrate-control"],
+                base + ["up", "-d", "--wait", "control-plane", "frontend", "gateway"],
+            ]
+        elif self.role == "region":
+            steps = [
+                base + ["run", "--rm", "migrate-region"],
+                base + ["up", "-d", "--wait", "data-plane", "gateway"],
+            ]
+        else:
+            steps = [
+                base + ["up", "-d", "--wait", "postgres"],
+                base + ["run", "--rm", "db-init"],
+                base + ["run", "--rm", "migrate-control"],
+                base + ["run", "--rm", "migrate-region"],
+                base + ["up", "-d", "--wait", "control-plane", "data-plane", "frontend", "gateway"],
+            ]
         for cmd in steps:
             result = self.run(cmd, timeout=900)
             if result.returncode != 0:
@@ -898,12 +964,12 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tcgp-deploy.sh",
         description=(
             "TCGP 五形态 one-stop 部署入口：preflight → configure → deploy → verify（自动验证+访问摘要）。"
-            "退出码：0 成功；1 部署/验证 FAIL；2 用法/profile/预检/配置错误。角色：A/B/C 默认 center，D/E 固定 all。"
+            "退出码：0 成功；1 部署/验证 FAIL；2 用法/profile/预检/配置错误。角色：A/B/C 默认 center，D/E 默认 all（可显式 center|region 跨节点拆分）。"
             "生产禁止 latest、example.com、demo/测试身份头与 fake KMS。"
         ),
     )
     parser.add_argument("--topology", choices=["A", "B", "C", "D", "E"], help="部署拓扑形态")
-    parser.add_argument("--role", default="", help="角色：center|region|all（A/B/C；D/E 固定 all）")
+    parser.add_argument("--role", default="", help="角色：center|region|all（A/B/C 默认 center；D/E 默认 all，center|region 为跨节点拆分）")
     parser.add_argument("--mode", default="", help="部署模式：gitops|helm|compose（默认取拓扑默认值）")
     parser.add_argument("--profile", default="", help="无密钥 profile 文件路径")
     parser.add_argument("--stage", default="all", choices=["all", "preflight", "configure", "deploy", "verify", "access"],

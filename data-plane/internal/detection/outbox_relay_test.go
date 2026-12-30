@@ -38,6 +38,9 @@ func TestNewKafkaProducerUsesLowBatchTimeout(t *testing.T) {
 	if producer.topic != defaultOutboxTopic {
 		t.Fatalf("topic = %q, want %q", producer.topic, defaultOutboxTopic)
 	}
+	if producer.writer.Transport != nil {
+		t.Fatal("plaintext producer must leave Transport nil (typed-nil interface would panic)")
+	}
 }
 
 func TestSanitizeOutboxErrorRedactsSyntheticL3Values(t *testing.T) {

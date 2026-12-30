@@ -6,6 +6,42 @@ import (
 	"time"
 )
 
+func TestLoadKafkaSecurityConfig(t *testing.T) {
+	t.Setenv("KAFKA_SECURITY_PROTOCOL", "SASL_SSL")
+	t.Setenv("KAFKA_SASL_MECHANISM", "SCRAM-SHA-512")
+	t.Setenv("KAFKA_SASL_USERNAME", "tcgp-data-plane")
+	t.Setenv("KAFKA_SASL_PASSWORD_FILE", "/run/secrets/kafka_sasl_password")
+	t.Setenv("KAFKA_TLS_CA_FILE", "/run/secrets/kafka_tls_ca")
+	t.Setenv("KAFKA_TLS_CA_PEM", "")
+	t.Setenv("KAFKA_TLS_SERVER_NAME", "kafka.internal")
+	t.Setenv("KAFKA_TLS_CLIENT_CERT_FILE", "/run/secrets/kafka_client.crt")
+	t.Setenv("KAFKA_TLS_CLIENT_KEY_FILE", "/run/secrets/kafka_client.key")
+	cfg := Load()
+	if cfg.Delivery.KafkaSecurityProtocol != "SASL_SSL" ||
+		cfg.Delivery.KafkaSASLMechanism != "SCRAM-SHA-512" ||
+		cfg.Delivery.KafkaSASLUsername != "tcgp-data-plane" ||
+		cfg.Delivery.KafkaSASLPasswordFile != "/run/secrets/kafka_sasl_password" ||
+		cfg.Delivery.KafkaTLSCAFile != "/run/secrets/kafka_tls_ca" ||
+		cfg.Delivery.KafkaTLSServerName != "kafka.internal" ||
+		cfg.Delivery.KafkaTLSClientCertFile != "/run/secrets/kafka_client.crt" ||
+		cfg.Delivery.KafkaTLSClientKeyFile != "/run/secrets/kafka_client.key" {
+		t.Fatalf("unexpected kafka security config: %+v", cfg.Delivery)
+	}
+	for _, key := range []string{
+		"KAFKA_SECURITY_PROTOCOL", "KAFKA_SASL_MECHANISM", "KAFKA_SASL_USERNAME",
+		"KAFKA_SASL_PASSWORD_FILE", "KAFKA_TLS_CA_FILE", "KAFKA_TLS_CA_PEM",
+		"KAFKA_TLS_SERVER_NAME", "KAFKA_TLS_CLIENT_CERT_FILE", "KAFKA_TLS_CLIENT_KEY_FILE",
+	} {
+		t.Setenv(key, "")
+	}
+	defaults := Load()
+	if defaults.Delivery.KafkaSecurityProtocol != "PLAINTEXT" ||
+		defaults.Delivery.KafkaSASLMechanism != "SCRAM-SHA-256" ||
+		defaults.Delivery.KafkaSASLUsername != "" {
+		t.Fatalf("unexpected kafka security defaults: %+v", defaults.Delivery)
+	}
+}
+
 func TestLoadL3VaultConfig(t *testing.T) {
 	t.Setenv("L3_KMS_PROVIDER", "vault")
 	t.Setenv("L3_KMS_KEY_ID", "region-local-l3")

@@ -4,6 +4,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROLE="${ROLE:-all}"
 CONTROL_DIGEST="${CONTROL_DIGEST:?CONTROL_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
 DATA_DIGEST="${DATA_DIGEST:?DATA_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
 FRONTEND_DIGEST="${FRONTEND_DIGEST:?FRONTEND_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
@@ -19,14 +20,23 @@ CLUSTER_ISSUER="${CLUSTER_ISSUER:-letsencrypt-prod}"
 TCGP_DOMAIN="${TCGP_DOMAIN:-tcgp.example.com}"
 REGION_DATA_HOST="${REGION_DATA_HOST:-region-data.example.com}"
 DATA_PLANE_URL="${DATA_PLANE_URL:-https://${REGION_DATA_HOST}}"
+INTERNAL_CONTROL_PLANE_URL="${INTERNAL_CONTROL_PLANE_URL:-}"
+CENTER_ALLOWED_REGION_CIDR="${CENTER_ALLOWED_REGION_CIDR:-}"
+KAFKA_SECURITY_PROTOCOL="${KAFKA_SECURITY_PROTOCOL:-PLAINTEXT}"
+KAFKA_SASL_MECHANISM="${KAFKA_SASL_MECHANISM:-SCRAM-SHA-256}"
+KAFKA_SASL_USERNAME="${KAFKA_SASL_USERNAME:-}"
 REGION_ID="${REGION_ID:-22222222-2222-4222-8222-222222222222}"
 TENANT_ID="${TENANT_ID:-11111111-1111-4111-8111-111111111111}"
-DEVICE_CIDR="${DEVICE_CIDR:?DEVICE_CIDR 必填，例如 192.0.2.0/24（禁止 0.0.0.0/0）}"
+DEVICE_CIDR="${DEVICE_CIDR:-}"
 REQUIRE_SERVICEMONITOR="${REQUIRE_SERVICEMONITOR:-0}"
 REQUIRE_EXTERNAL_KMS="${REQUIRE_EXTERNAL_KMS:-0}"
 CONTROL_PLANE_EXTRA_VALUES_FILE="${CONTROL_PLANE_EXTRA_VALUES_FILE:-}"
 DATA_PLANE_EXTRA_VALUES_FILE="${DATA_PLANE_EXTRA_VALUES_FILE:-}"
 FRONTEND_EXTRA_VALUES_FILE="${FRONTEND_EXTRA_VALUES_FILE:-}"
+case "${ROLE}" in
+  all|center|region) ;;
+  *) echo "FAIL ROLE 必须为 all|center|region（当前：${ROLE}）" >&2; exit 1 ;;
+esac
 
 fail=0
 pass() { echo "PASS: $*"; }
@@ -45,24 +55,63 @@ validate_digest CONTROL_DIGEST "${CONTROL_DIGEST}"
 validate_digest DATA_DIGEST "${DATA_DIGEST}"
 validate_digest FRONTEND_DIGEST "${FRONTEND_DIGEST}"
 validate_digest FLYWAY_DIGEST "${FLYWAY_DIGEST}"
-[[ "${DATA_PLANE_URL}" =~ ^https:// ]] || { echo "FAIL DATA_PLANE_URL 必须使用 HTTPS：${DATA_PLANE_URL}" >&2; exit 1; }
-if [[ "${DATA_PLANE_URL}" == *".svc"* ]] || [[ "${DATA_PLANE_URL}" =~ ^https://[a-z0-9-]+(:[0-9]+)?(/|$) ]]; then
-  echo "FAIL DATA_PLANE_URL 不得使用集群内 ClusterIP Service 名称：${DATA_PLANE_URL}" >&2
-  exit 1
+validate_cidr() {
+  local name="$1" value="$2"
+  [[ "${value}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ ]] || {
+    echo "FAIL ${name} 必须是 IPv4 CIDR：${value}" >&2
+    exit 1
+  }
+  [[ "${value}" != "0.0.0.0/0" ]] || { echo "FAIL ${name} 禁止 0.0.0.0/0，必须限定网段" >&2; exit 1; }
+}
+validate_internal_url() {
+  local value="$1"
+  [[ "${value}" =~ ^https:// ]] || { echo "FAIL INTERNAL_CONTROL_PLANE_URL 必须使用 HTTPS：${value}" >&2; exit 1; }
+  if [[ "${value}" == *".svc"* ]] || [[ "${value}" =~ ^https://(control-plane|data-plane)(:[0-9]+)?(/|$) ]]; then
+    echo "FAIL INTERNAL_CONTROL_PLANE_URL 不得使用 *.svc/ClusterIP 或单机内部主机名：${value}" >&2
+    exit 1
+  fi
+  [[ "${value}" =~ ^https://[^/]+:8443(/|$) ]] || {
+    echo "FAIL INTERNAL_CONTROL_PLANE_URL 必须指向中心内部 mTLS 8443（https://<host>:8443）" >&2
+    exit 1
+  }
+}
+if [[ "${ROLE}" = "all" || "${ROLE}" = "center" ]]; then
+  [[ "${DATA_PLANE_URL}" =~ ^https:// ]] || { echo "FAIL DATA_PLANE_URL 必须使用 HTTPS：${DATA_PLANE_URL}" >&2; exit 1; }
+  if [[ "${DATA_PLANE_URL}" == *".svc"* ]] || [[ "${DATA_PLANE_URL}" =~ ^https://(data-plane|control-plane)(:[0-9]+)?(/|$) ]]; then
+    echo "FAIL DATA_PLANE_URL 不得使用集群内 ClusterIP Service 名称或单机内部主机名：${DATA_PLANE_URL}" >&2
+    exit 1
+  fi
 fi
-[[ "${REGION_ID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
-  echo "FAIL REGION_ID 必须是 UUID：${REGION_ID}" >&2
-  exit 1
-}
-[[ "${TENANT_ID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
-  echo "FAIL TENANT_ID 必须是 UUID：${TENANT_ID}" >&2
-  exit 1
-}
-[[ "${DEVICE_CIDR}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ ]] || {
-  echo "FAIL DEVICE_CIDR 必须是 IPv4 CIDR：${DEVICE_CIDR}" >&2
-  exit 1
-}
-[[ "${DEVICE_CIDR}" != "0.0.0.0/0" ]] || { echo "FAIL DEVICE_CIDR 禁止 0.0.0.0/0，必须限定设备网段" >&2; exit 1; }
+if [[ "${ROLE}" = "center" ]]; then
+  [[ -n "${CENTER_ALLOWED_REGION_CIDR}" ]] || { echo "FAIL CENTER_ALLOWED_REGION_CIDR 必填（跨节点拆分中心放行区域网段 8443/TCP）" >&2; exit 1; }
+  validate_cidr CENTER_ALLOWED_REGION_CIDR "${CENTER_ALLOWED_REGION_CIDR}"
+fi
+if [[ "${ROLE}" = "all" || "${ROLE}" = "region" ]]; then
+  [[ "${REGION_ID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+    echo "FAIL REGION_ID 必须是 UUID：${REGION_ID}" >&2
+    exit 1
+  }
+  [[ "${TENANT_ID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+    echo "FAIL TENANT_ID 必须是 UUID：${TENANT_ID}" >&2
+    exit 1
+  }
+  [[ -n "${DEVICE_CIDR}" ]] || { echo "FAIL DEVICE_CIDR 必填（例如 192.0.2.0/24，禁止 0.0.0.0/0）" >&2; exit 1; }
+  validate_cidr DEVICE_CIDR "${DEVICE_CIDR}"
+fi
+if [[ "${ROLE}" = "region" ]]; then
+  [[ -n "${INTERNAL_CONTROL_PLANE_URL}" ]] || { echo "FAIL INTERNAL_CONTROL_PLANE_URL 必填（区域→中心内部 mTLS 8443 入口）" >&2; exit 1; }
+  validate_internal_url "${INTERNAL_CONTROL_PLANE_URL}"
+  if [[ "${KAFKA_SECURITY_PROTOCOL}" != "SASL_SSL" || -z "${KAFKA_SASL_USERNAME}" ]]; then
+    echo "FAIL 形态 E 区域跨节点部署必须配置 Kafka TLS/SASL（KAFKA_SECURITY_PROTOCOL=SASL_SSL 与 KAFKA_SASL_USERNAME）" >&2
+    exit 1
+  fi
+fi
+if [[ "${ROLE}" = "all" ]]; then
+  if [[ "${KAFKA_SECURITY_PROTOCOL}" != "SASL_SSL" || -z "${KAFKA_SASL_USERNAME}" ]]; then
+    echo "FAIL 形态 E 外部 Kafka 生产必须配置 KAFKA_SECURITY_PROTOCOL=SASL_SSL 与 KAFKA_SASL_USERNAME（同机 D all 内置 Kafka 例外仅适用于 D）" >&2
+    exit 1
+  fi
+fi
 
 command -v "${HELM}" >/dev/null 2>&1 || { echo "FAIL 缺少 helm: ${HELM}" >&2; exit 1; }
 TMP_DIR="$(mktemp -d)"
@@ -85,6 +134,12 @@ build_helm_args() {
         --set "migrations.image.digest=${FLYWAY_DIGEST}"
         --set "config.DATA_PLANE_URL=${DATA_PLANE_URL}"
       )
+      if [[ "${ROLE}" = "center" ]]; then
+        HELM_ARGS+=(--set "internalMtls.hostPort=8443")
+      fi
+      if [[ -n "${CENTER_ALLOWED_REGION_CIDR}" ]]; then
+        HELM_ARGS+=(--set "networkPolicy.additionalFrom[0].ipBlock.cidr=${CENTER_ALLOWED_REGION_CIDR}")
+      fi
       ;;
     data-plane)
       HELM_ARGS+=(
@@ -106,7 +161,15 @@ build_helm_args() {
         --set "networkPolicy.additionalFrom[0].ipBlock.cidr=${DEVICE_CIDR}"
         --set "networkPolicy.additionalFrom[0].ports[0].protocol=TCP"
         --set "networkPolicy.additionalFrom[0].ports[0].port=6514"
+        --set "config.KAFKA_SECURITY_PROTOCOL=${KAFKA_SECURITY_PROTOCOL}"
+        --set "config.KAFKA_SASL_MECHANISM=${KAFKA_SASL_MECHANISM}"
       )
+      if [[ -n "${KAFKA_SASL_USERNAME}" ]]; then
+        HELM_ARGS+=(--set "config.KAFKA_SASL_USERNAME=${KAFKA_SASL_USERNAME}")
+      fi
+      if [[ -n "${INTERNAL_CONTROL_PLANE_URL}" ]]; then
+        HELM_ARGS+=(--set "internalMtls.controlPlaneURL=${INTERNAL_CONTROL_PLANE_URL}")
+      fi
       ;;
     frontend)
       HELM_ARGS+=(
@@ -164,6 +227,10 @@ render_and_check() {
       else
         bad "控制面缺少内部 mTLS 装配（8443 端口/Secret/环境变量）"
       fi
+      if [[ "${ROLE}" = "center" ]]; then
+        if grep -Fq 'hostPort: 8443' "${file}"; then pass "E 拆分中心内部 mTLS 以 hostPort 8443 透传暴露（不经终止 TLS Ingress）"; else bad "E 拆分中心缺少 internalMtls.hostPort: 8443"; fi
+        if grep -Fq "cidr: ${CENTER_ALLOWED_REGION_CIDR}" "${file}"; then pass "中心 NetworkPolicy 放行区域来源网段"; else bad "中心 NetworkPolicy 未放行 CENTER_ALLOWED_REGION_CIDR"; fi
+      fi
       ;;
     data-plane)
       if grep -Fq 'INGEST_SYSLOG_TLS_ADDR: ":6514"' "${file}"; then pass "数据面启用 Syslog TLS 6514"; else bad "数据面缺少 INGEST_SYSLOG_TLS_ADDR=:6514"; fi
@@ -175,15 +242,17 @@ render_and_check() {
       if grep -Fq 'secretName: tcgp-region-data-tls' "${file}" && grep -Fq 'secretName: tcgp-region-syslog-tls' "${file}"; then pass "数据面 TLS/规则 Secret 引用齐全"; else bad "数据面缺少 TLS Secret 引用"; fi
       if grep -Fq "cidr: ${DEVICE_CIDR}" "${file}"; then pass "数据面 NetworkPolicy 限定设备 CIDR"; else bad "数据面 NetworkPolicy 未限定 DEVICE_CIDR"; fi
       if grep -A1 'name: DEMO_MODE' "${file}" | grep -Fq '"false"'; then pass "数据面 DEMO_MODE=false"; else bad "数据面 DEMO_MODE 未关闭"; fi
+      expected_control_url="${INTERNAL_CONTROL_PLANE_URL:-https://tcgp-control-plane:8443}"
       if grep -Fq 'CONTROL_PLANE_TLS_CA_FILE: "/etc/tcgp/internal-mtls/internal_mtls_ca"' "${file}" \
         && grep -Fq 'CONTROL_PLANE_API_KEY_FILE: "/etc/tcgp/internal-mtls/control_plane_api_key"' "${file}" \
         && grep -Fq 'secretName: tcgp-data-plane-internal-mtls' "${file}" \
-        && grep -Fq 'AUTONOMY_CONTROL_PLANE_URL: "https://tcgp-control-plane:8443"' "${file}" \
-        && grep -Fq 'AUDIT_ARCHIVE_CONTROL_PLANE_URL: "https://tcgp-control-plane:8443"' "${file}"; then
+        && grep -Fq "AUTONOMY_CONTROL_PLANE_URL: \"${expected_control_url}\"" "${file}" \
+        && grep -Fq "AUDIT_ARCHIVE_CONTROL_PLANE_URL: \"${expected_control_url}\"" "${file}"; then
         pass "数据面内部 mTLS/API Key 装配（证书/API Key 挂载 + 内部控制面 URL）"
       else
-        bad "数据面缺少内部 mTLS/API Key 装配"
+        bad "数据面缺少内部 mTLS/API Key 装配或内部控制面 URL 非预期（期望 ${expected_control_url}）"
       fi
+      if grep -Fq 'KAFKA_SECURITY_PROTOCOL: "SASL_SSL"' "${file}"; then pass "数据面 Kafka TLS/SASL 配置"; else bad "数据面缺少 KAFKA_SECURITY_PROTOCOL=SASL_SSL"; fi
       ;;
     frontend)
       if grep -Fq "host: \"${TCGP_DOMAIN}\"" "${file}"; then pass "前端 Ingress host 配置"; else bad "前端 Ingress host 未配置"; fi
@@ -193,9 +262,13 @@ render_and_check() {
   esac
 }
 
-render_and_check control-plane tcgp-control-plane
-render_and_check data-plane tcgp-data-plane
-render_and_check frontend tcgp-frontend
+if [[ "${ROLE}" = "all" || "${ROLE}" = "center" ]]; then
+  render_and_check control-plane tcgp-control-plane
+  render_and_check frontend tcgp-frontend
+fi
+if [[ "${ROLE}" = "all" || "${ROLE}" = "region" ]]; then
+  render_and_check data-plane tcgp-data-plane
+fi
 
 if [[ "${fail}" -ne 0 ]]; then
   echo "preflight-k3s-single: FAIL（静态检查未通过）" >&2
@@ -215,7 +288,8 @@ if [[ -z "${KUBE_CONTEXT}" ]]; then
   exit 1
 fi
 command -v "${KUBECTL}" >/dev/null 2>&1 || { echo "FAIL 缺少 kubectl: ${KUBECTL}" >&2; exit 1; }
-if [[ "${TCGP_DOMAIN}" == *.example.com || "${REGION_DATA_HOST}" == *.example.com ]]; then
+if { [[ "${ROLE}" = "all" || "${ROLE}" = "center" ]] && [[ "${TCGP_DOMAIN}" == *.example.com ]]; } || \
+  { [[ "${ROLE}" = "all" || "${ROLE}" = "region" ]] && [[ "${REGION_DATA_HOST}" == *.example.com ]]; }; then
   bad "目标环境不能使用 example.com 占位域名：TCGP_DOMAIN=${TCGP_DOMAIN} REGION_DATA_HOST=${REGION_DATA_HOST}"
 fi
 
@@ -278,43 +352,48 @@ check_secret_keys() {
   fi
 }
 
-check_secret_keys tcgp-control-plane-secrets \
-  CONTROL_PLANE_DB_URL CONTROL_PLANE_DB_USERNAME CONTROL_PLANE_DB_PASSWORD
-check_secret_keys tcgp-control-plane-db-migrations \
-  FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
-check_secret_keys tcgp-data-plane-secrets \
-  POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER
-check_secret_keys tcgp-region-db-migrations \
-  FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+if [[ "${ROLE}" = "all" || "${ROLE}" = "center" ]]; then
+  check_secret_keys tcgp-control-plane-secrets \
+    CONTROL_PLANE_DB_URL CONTROL_PLANE_DB_USERNAME CONTROL_PLANE_DB_PASSWORD
+  check_secret_keys tcgp-control-plane-db-migrations \
+    FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+  check_secret_keys tcgp-control-plane-internal-mtls \
+    internal_mtls_ca internal_control_plane_cert internal_control_plane_key
+fi
+if [[ "${ROLE}" = "all" || "${ROLE}" = "region" ]]; then
+  check_secret_keys tcgp-data-plane-secrets \
+    POSTGRES_DSN KAFKA_BROKERS DETECTION_IDENTITY_PEPPER KAFKA_TLS_CA_PEM KAFKA_SASL_PASSWORD
+  check_secret_keys tcgp-region-db-migrations \
+    FLYWAY_URL FLYWAY_USER FLYWAY_PASSWORD
+  check_secret_keys tcgp-region-syslog-tls \
+    syslog.crt syslog.key
+  check_secret_keys tcgp-data-plane-internal-mtls \
+    internal_mtls_ca internal_data_plane_cert internal_data_plane_key control_plane_api_key
+fi
 check_secret_keys tcgp-db-backup \
   BACKUP_PGUSER BACKUP_PGPASSWORD
-check_secret_keys tcgp-region-syslog-tls \
-  syslog.crt syslog.key
-check_secret_keys tcgp-control-plane-internal-mtls \
-  internal_mtls_ca internal_control_plane_cert internal_control_plane_key
-check_secret_keys tcgp-data-plane-internal-mtls \
-  internal_mtls_ca internal_data_plane_cert internal_data_plane_key control_plane_api_key
 
-data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
-  -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
-if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
-  if [[ "${REQUIRE_EXTERNAL_KMS}" == "1" ]]; then
-    bad "生产形态 E 禁止 L3_FAKE_KMS_*；请配置 Vault Transit（L3_KMS_PROVIDER=vault）"
+if [[ "${ROLE}" = "all" || "${ROLE}" = "region" ]]; then
+  data_secret_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get secret tcgp-data-plane-secrets \
+    -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
+  if grep -Eq '^L3_FAKE_KMS_' <<<"${data_secret_keys}"; then
+    if [[ "${REQUIRE_EXTERNAL_KMS}" == "1" ]]; then
+      bad "生产形态 E 禁止 L3_FAKE_KMS_*；请配置 Vault Transit（L3_KMS_PROVIDER=vault）"
+    else
+      echo "WARN: 数据面仍包含 L3_FAKE_KMS_*；生产禁用 fake KMS，仅可用于隔离本地验证。" >&2
+    fi
+  elif grep -qxF L3_VAULT_TOKEN <<<"${data_secret_keys}" || grep -qxF L3_VAULT_TOKEN_FILE <<<"${data_secret_keys}"; then
+    pass "数据面 Secret 包含 Vault KMS 令牌键（Vault Transit 适配已实现，M2-02）"
   else
-    echo "WARN: 数据面仍包含 L3_FAKE_KMS_*；生产禁用 fake KMS，仅可用于隔离本地验证。" >&2
+    echo "WARN: 未检测到 Vault KMS 令牌键（L3_VAULT_TOKEN/L3_VAULT_TOKEN_FILE）；数据面生产启动会 fail-closed。" >&2
   fi
-elif grep -qxF L3_VAULT_TOKEN <<<"${data_secret_keys}" || grep -qxF L3_VAULT_TOKEN_FILE <<<"${data_secret_keys}"; then
-  pass "数据面 Secret 包含 Vault KMS 令牌键（Vault Transit 适配已实现，M2-02）"
-else
-  echo "WARN: 未检测到 Vault KMS 令牌键（L3_VAULT_TOKEN/L3_VAULT_TOKEN_FILE）；数据面生产启动会 fail-closed。" >&2
-fi
-
-rules_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get configmap tcgp-region-rules \
-  -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
-if grep -Eq '\.json$' <<<"${rules_keys}"; then
-  pass "生产规则 ConfigMap tcgp-region-rules 包含 *.json"
-else
-  bad "缺少 tcgp-region-rules ConfigMap 或其中没有 *.json 生产规则"
+  rules_keys="$("${KCTL[@]}" -n "${NAMESPACE}" get configmap tcgp-region-rules \
+    -o go-template='{{range $k, $_ := .data}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null || true)"
+  if grep -Eq '\.json$' <<<"${rules_keys}"; then
+    pass "生产规则 ConfigMap tcgp-region-rules 包含 *.json"
+  else
+    bad "缺少 tcgp-region-rules ConfigMap 或其中没有 *.json 生产规则"
+  fi
 fi
 
 if "${KCTL[@]}" get ingressclass "${INGRESS_CLASS}" >/dev/null 2>&1; then
@@ -337,9 +416,9 @@ else
   skip "ServiceMonitor CRD 检查（启用 serviceMonitor 后设置 REQUIRE_SERVICEMONITOR=1）"
 fi
 
-echo "WARN: 形态 E 为单节点最小生产，不提供高可用/跨故障域；必须按 ADR-0010 完成逐环境风险接受。" >&2
-echo "WARN: 当前数据面 Kafka 客户端不支持 SASL/TLS；若要求端到端 Kafka TLS/SASL，不得使用该形态。" >&2
-echo "NOTE: 本脚本不检查数据库/Kafka 连通性、TLS 实际签发、迁移幂等、备份恢复与容量，须按 runbook §4.2 在目标环境取证。" >&2
+echo "WARN: 形态 E 为单节点最小生产（role=${ROLE}），不提供高可用/跨故障域；必须按 ADR-0010/ADR-0019 完成逐环境风险接受。" >&2
+echo "NOTE: 数据面 Kafka 客户端已支持 TLS/SASL；生产与跨节点拆分强制 SASL_SSL，仍须在目标环境核对 CA/凭据与 9093 连通性。" >&2
+echo "NOTE: 本脚本不检查数据库/Kafka 连通性、TLS 实际签发、迁移幂等、备份恢复与容量，须按 runbook §4.2/§4.6 在目标环境取证。" >&2
 
 if [[ "${fail}" -ne 0 ]]; then
   echo "preflight-k3s-single: FAIL（目标集群前置检查存在缺口）" >&2

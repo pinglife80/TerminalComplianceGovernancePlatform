@@ -3,6 +3,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROLE="${ROLE:-all}"
+case "${ROLE}" in
+  all|center|region) ;;
+  *) echo "FAIL ROLE 必须为 all|center|region（当前：${ROLE}）" >&2; exit 1 ;;
+esac
 CONTROL_DIGEST="${CONTROL_DIGEST:?CONTROL_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
 DATA_DIGEST="${DATA_DIGEST:?DATA_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
 FRONTEND_DIGEST="${FRONTEND_DIGEST:?FRONTEND_DIGEST 必填，例如 sha256:<64 位小写十六进制>}"
@@ -19,9 +24,14 @@ CLUSTER_ISSUER="${CLUSTER_ISSUER:-letsencrypt-prod}"
 TCGP_DOMAIN="${TCGP_DOMAIN:-tcgp.example.com}"
 REGION_DATA_HOST="${REGION_DATA_HOST:-region-data.example.com}"
 DATA_PLANE_URL="${DATA_PLANE_URL:-https://${REGION_DATA_HOST}}"
+INTERNAL_CONTROL_PLANE_URL="${INTERNAL_CONTROL_PLANE_URL:-}"
+CENTER_ALLOWED_REGION_CIDR="${CENTER_ALLOWED_REGION_CIDR:-}"
+KAFKA_SECURITY_PROTOCOL="${KAFKA_SECURITY_PROTOCOL:-PLAINTEXT}"
+KAFKA_SASL_MECHANISM="${KAFKA_SASL_MECHANISM:-SCRAM-SHA-256}"
+KAFKA_SASL_USERNAME="${KAFKA_SASL_USERNAME:-}"
 REGION_ID="${REGION_ID:-22222222-2222-4222-8222-222222222222}"
 TENANT_ID="${TENANT_ID:-11111111-1111-4111-8111-111111111111}"
-DEVICE_CIDR="${DEVICE_CIDR:?DEVICE_CIDR 必填，例如 192.0.2.0/24（禁止 0.0.0.0/0）}"
+DEVICE_CIDR="${DEVICE_CIDR:-}"
 REQUIRE_SERVICEMONITOR="${REQUIRE_SERVICEMONITOR:-0}"
 REQUIRE_EXTERNAL_KMS="${REQUIRE_EXTERNAL_KMS:-0}"
 HELM_TIMEOUT="${HELM_TIMEOUT:-5m}"
@@ -33,8 +43,9 @@ CONTROL_PLANE_EXTRA_VALUES_FILE="${CONTROL_PLANE_EXTRA_VALUES_FILE:-}"
 DATA_PLANE_EXTRA_VALUES_FILE="${DATA_PLANE_EXTRA_VALUES_FILE:-}"
 FRONTEND_EXTRA_VALUES_FILE="${FRONTEND_EXTRA_VALUES_FILE:-}"
 
-export CONTROL_DIGEST DATA_DIGEST FRONTEND_DIGEST FLYWAY_DIGEST CHART NAMESPACE KUBE_CONTEXT \
+export ROLE CONTROL_DIGEST DATA_DIGEST FRONTEND_DIGEST FLYWAY_DIGEST CHART NAMESPACE KUBE_CONTEXT \
   INGRESS_CLASS CLUSTER_ISSUER TCGP_DOMAIN REGION_DATA_HOST DATA_PLANE_URL REGION_ID TENANT_ID \
+  INTERNAL_CONTROL_PLANE_URL CENTER_ALLOWED_REGION_CIDR KAFKA_SECURITY_PROTOCOL KAFKA_SASL_MECHANISM KAFKA_SASL_USERNAME \
   DEVICE_CIDR REQUIRE_SERVICEMONITOR REQUIRE_EXTERNAL_KMS HELM_BIN KUBECTL_BIN \
   CONTROL_PLANE_EXTRA_VALUES_FILE DATA_PLANE_EXTRA_VALUES_FILE FRONTEND_EXTRA_VALUES_FILE
 export CHECK_CLUSTER=1
@@ -85,6 +96,12 @@ build_helm_args() {
         --set "migrations.image.digest=${FLYWAY_DIGEST}"
         --set "config.DATA_PLANE_URL=${DATA_PLANE_URL}"
       )
+      if [[ "${ROLE}" = "center" ]]; then
+        HELM_ARGS+=(--set "internalMtls.hostPort=8443")
+      fi
+      if [[ -n "${CENTER_ALLOWED_REGION_CIDR}" ]]; then
+        HELM_ARGS+=(--set "networkPolicy.additionalFrom[0].ipBlock.cidr=${CENTER_ALLOWED_REGION_CIDR}")
+      fi
       ;;
     data-plane)
       HELM_ARGS+=(
@@ -106,7 +123,15 @@ build_helm_args() {
         --set "networkPolicy.additionalFrom[0].ipBlock.cidr=${DEVICE_CIDR}"
         --set "networkPolicy.additionalFrom[0].ports[0].protocol=TCP"
         --set "networkPolicy.additionalFrom[0].ports[0].port=6514"
+        --set "config.KAFKA_SECURITY_PROTOCOL=${KAFKA_SECURITY_PROTOCOL}"
+        --set "config.KAFKA_SASL_MECHANISM=${KAFKA_SASL_MECHANISM}"
       )
+      if [[ -n "${KAFKA_SASL_USERNAME}" ]]; then
+        HELM_ARGS+=(--set "config.KAFKA_SASL_USERNAME=${KAFKA_SASL_USERNAME}")
+      fi
+      if [[ -n "${INTERNAL_CONTROL_PLANE_URL}" ]]; then
+        HELM_ARGS+=(--set "internalMtls.controlPlaneURL=${INTERNAL_CONTROL_PLANE_URL}")
+      fi
       ;;
     frontend)
       HELM_ARGS+=(
@@ -137,19 +162,32 @@ render_and_deploy() {
     "${HELM_ARGS[@]}" --wait --timeout "${HELM_TIMEOUT}"
 }
 
-echo "==> 2. 渲染并部署控制面/数据面/前端"
-render_and_deploy control-plane tcgp-control-plane
-render_and_deploy data-plane tcgp-data-plane
-render_and_deploy frontend tcgp-frontend
+echo "==> 2. 渲染并部署角色 release（role=${ROLE}）"
+if [[ "${ROLE}" = "all" || "${ROLE}" = "center" ]]; then
+  render_and_deploy control-plane tcgp-control-plane
+  render_and_deploy frontend tcgp-frontend
+fi
+if [[ "${ROLE}" = "all" || "${ROLE}" = "region" ]]; then
+  render_and_deploy data-plane tcgp-data-plane
+fi
 
 echo "==> 3. 等待单节点 rollout"
-for role in control-plane data-plane frontend; do
+rollout_roles=()
+if [[ "${ROLE}" = "all" || "${ROLE}" = "center" ]]; then
+  rollout_roles+=(control-plane frontend)
+fi
+if [[ "${ROLE}" = "all" || "${ROLE}" = "region" ]]; then
+  rollout_roles+=(data-plane)
+fi
+for deployment_role in "${rollout_roles[@]}"; do
   "${KUBECTL}" "${KUBECTL_CONTEXT[@]}" -n "${NAMESPACE}" \
-    rollout status "deployment/tcgp-${role}" --timeout="${ROLLOUT_TIMEOUT}"
+    rollout status "deployment/tcgp-${deployment_role}" --timeout="${ROLLOUT_TIMEOUT}"
 done
 
 if [[ "${SKIP_SMOKE:-0}" == "1" ]]; then
   echo "SKIP: SKIP_SMOKE=1，跳过健康冒烟"
+elif [[ "${ROLE}" != "all" ]]; then
+  echo "NOTE: 跨节点拆分 role=${ROLE} 不作整机三方 smoke；请在中心/区域分别执行 verify-deployment.sh 与跨平面检查（Runbook §4.6）"
 else
   echo "==> 4. 健康冒烟（port-forward，仅验证 UP；不代表 TLS/备份/容量验收）"
   "${KUBECTL}" "${KUBECTL_CONTEXT[@]}" -n "${NAMESPACE}" port-forward svc/tcgp-control-plane "${PF_CONTROL_PORT}:8080" >/dev/null 2>&1 &
@@ -168,6 +206,6 @@ else
   fi
 fi
 
-echo "WARN: 形态 E 为单节点最小生产，不提供高可用；仍须完成 TLS 实际签发、备份恢复演练、RLS/审计/L3、容量与 ADR-0010 风险接受，方可宣称生产验收。" >&2
-echo "WARN: 数据面已支持 Vault Transit 适配器（M2-02），目标主机仍需配置 L3_KMS_PROVIDER=vault 与 Vault 连接/令牌并完成现场验证；Kafka SASL/TLS 尚未完成，未满足前不得视为生产密钥/传输闭环。" >&2
-echo "PASS: K3s 单节点最小生产 Helm 部署完成（仅部署与部署冒烟，不等于目标环境最终验收）"
+echo "WARN: 形态 E 为单节点最小生产（role=${ROLE}），不提供高可用；仍须完成 TLS 实际签发、备份恢复演练、RLS/审计/L3、容量与 ADR-0010/ADR-0019 风险接受，方可宣称生产验收。" >&2
+echo "WARN: 数据面已支持 Vault Transit 与 Kafka TLS/SASL 客户端；目标主机仍需配置/核对 L3_KMS_PROVIDER=vault、Kafka SASL_SSL 凭据/CA 与 9093 连通性并完成现场验证。" >&2
+echo "PASS: K3s 单节点最小生产 Helm 部署完成（role=${ROLE}；仅部署与部署冒烟，不等于目标环境最终验收）"

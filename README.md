@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-README-001 |
-| 版本 | V1.10 |
+| 版本 | V1.12 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
@@ -27,12 +27,14 @@
 | V1.8 | 2026-12-29 | 重构 README 为产品/项目入口：突出系统能力、架构、5 种部署形态选型与按角色文档导航，移出开发/验收/发布流水账并保留链接（#415） | 开发者 | 文档入口 |
 | V1.9 | 2026-12-30 | 五形态部署入口收敛为 one-stop“部署即验证”：快速开始补充 `tcgp-deploy.sh --init-profile/--explain/--dry-run/--stage all` 与 `verify-deployment.sh`、访问摘要入口；同步 Runbook V4.1 | 开发者 | 文档入口 |
 | V1.10 | 2026-12-30 | 同步 Runbook V4.2：补充 D 形态 one-stop 全流程操作卡与 `--init-profile`/Secret 目录准备步骤入口 | 开发者 | 文档入口 |
+| V1.11 | 2026-12-30 | 同步 Runbook V4.3：补充控制面与数据面平面分布说明（D/E 同节点最小生产不支持拆分；A/B/C 中心+区域跨集群分布式流程见 §4.6）并更新事实源版本 | 开发者 | 文档入口 |
+| V1.12 | 2026-12-30 | 按 ADR-0019 与 Runbook V4.4 更新：五形态均支持控制面/数据面分离部署，D/E 保留 `--role all` 同节点最小模式并新增 `--role center/region` 跨节点拆分；同步 Kafka TLS/SASL 安全基线与文档入口 | 开发者 | 文档入口 |
 
 中心治理、区域自治、闭环处置的终端合规治理基础设施：接入网络与安全设备事件，完成终端身份归一、合规检测、风险策略与名单匹配、审批与闭环处置，并以不可篡改审计、多租户/区域隔离和区域断网自治保障数据主权。
 
 - 当前版本：Release **v0.14.0**（`main@8507c0f`，含 Maven Wrapper #413；应用代码基线以 `docs/roadmap.md` 为准）
 - 项目等级：**L3**；许可证：内部项目 `UNLICENSED`
-- 事实源：[系统设计方案](docs/design/system-design.md) V1.4、[运维管理手册](docs/runbook.md) V4.2、[用户使用手册](docs/user-manual.md) V3.0、[工程指南](docs/playbook.md) V2.4、[`规范/规范索引.md`](规范/规范索引.md)
+- 事实源：[系统设计方案](docs/design/system-design.md) V1.4、[运维管理手册](docs/runbook.md) V4.4、[用户使用手册](docs/user-manual.md) V3.0、[工程指南](docs/playbook.md) V2.4、[`规范/规范索引.md`](规范/规范索引.md)
 
 ## 1. 系统能做什么
 
@@ -81,10 +83,10 @@ flowchart LR
 | **A 全托管** | 中心与区域均在公有云托管 K8s，希望最快上线、运维最轻、预算可承担 | 托管 K8s 1.26+、托管 PostgreSQL/Kafka/Redis、云 LB/证书、Argo CD、Secret 注入 | 高可用；中大规模 | [Runbook §4.3](docs/runbook.md#43-形态-abck8sk3s-集群生产) |
 | **B 全自建/私有云** | 数据不出机房、私有云或本地机房，具备 K8s 与中间件运维能力 | 中心 ≥3 节点跨故障域、自建 PG 主备 + WAL、Kafka 3 broker、Redis 高可用、镜像仓库/备份/监控 | 高可用；中大规模 | [Runbook §4.3](docs/runbook.md#43-形态-abck8sk3s-集群生产) |
 | **C 中心托管 + 区域 K3s（推荐）** | 中心上云、区域在客户机房/边缘；兼顾中心 HA 与区域低资源、数据不出域 | 中心托管 K8s 跨 3 AZ + 托管中间件；区域 K3s 1–3 节点 + 区域中间件；跨域 mTLS 入口与 Kafka TLS | 中心高可用；区域 1–3 节点 | [Runbook §4.3](docs/runbook.md#43-形态-abck8sk3s-集群生产) |
-| **D Compose 单机最小生产** | 单台 Linux 主机、无 K8s 的内网/边缘/小规模试点（单区域默认最小形态之一） | Docker Engine + Compose v2、固定 IP/DNS、TLS 证书、Vault Transit、独立备份存储；需逐环境风险接受 | 单机无 HA；≤10,000 终端（建议 16C/64G，待压测复核） | [Runbook §4.1](docs/runbook.md#41-形态-dcompose-单机最小生产) |
-| **E K3s 单节点最小生产** | 单台 Linux 主机/VM 上的单节点 K3s 小规模试点（与 D 并列单区域默认最小形态） | K3s 1.26+、Ingress 控制器、cert-manager、外部 PostgreSQL/Kafka、Secret/ConfigMap、固定 digest；需风险接受 | 单机无 HA；≤10,000 终端 | [Runbook §4.2](docs/runbook.md#42-形态-ek3s-单节点最小生产) |
+| **D Compose 最小生产** | 无 K8s 的内网/边缘/小规模试点；`all` 单机最小模式，`center/region` 跨主机控制面/数据面分离（ADR-0019） | Docker Engine + Compose v2、固定 IP/DNS、TLS 证书、Vault Transit、独立备份存储、独立 PG/Kafka（拆分）；需逐环境风险接受 | 单区域无 HA；≤10,000 终端（建议 16C/64G，待压测复核） | [Runbook §4.1](docs/runbook.md#41-形态-dcompose-单机最小生产) |
+| **E K3s 单节点最小生产** | 单节点 K3s 小规模试点；`all` 同节点最小模式，`center/region` 跨两个单节点 K3s 上下文分离（ADR-0019） | K3s 1.26+、Ingress 控制器、cert-manager、外部 PostgreSQL/Kafka、Secret/ConfigMap、固定 digest；需风险接受 | 单区域无 HA；≤10,000 终端 | [Runbook §4.2](docs/runbook.md#42-形态-ek3s-单节点最小生产) |
 
-> 选型原则：单区域小规模试点默认 **D 或 E**（接受单机冗余不足并完成逐环境风险接受）；需要高可用、多区域或中大规模时选择 **A/B/C（默认推荐 C）**。完整对比、资源配额与目标环境验收边界见 [Runbook §2](docs/runbook.md#2-部署形态选型与运行条件) 与 [docs/deployment-topologies.md](docs/deployment-topologies.md)。
+> 选型原则：系统设计原则是控制面与数据面分离，五形态均支持分布部署运行。单区域小规模试点可选 **D 或 E**（默认 `--role all` 同节点最小模式，接受单机冗余不足并完成逐环境风险接受）；需要控制面/数据面跨节点分离时可继续选 **D/E 的 `--role center|region`**（单区域跨主机/跨单节点 K3s，独立 PostgreSQL/Kafka/Secret/证书）；需要高可用、多区域或中大规模时选择 **A/B/C（默认推荐 C）**。生产 A/B/C 与 D/E 拆分统一强制 Kafka TLS/SASL（`SASL_SSL`）与内部 mTLS 8443；准备条件、中心→区域部署顺序、跨平面网络（443/8443/9093）与验证流程见 [Runbook §4.6 控制面与数据面分离（分布式）部署专项](docs/runbook.md#46-控制面与数据面分离分布式部署专项)。完整对比、资源配额与目标环境验收边界见 [Runbook §2](docs/runbook.md#2-部署形态选型与运行条件) 与 [docs/deployment-topologies.md](docs/deployment-topologies.md)。
 
 ## 4. 快速开始
 
@@ -93,7 +95,7 @@ flowchart LR
 按选定形态准备域名/证书、不可变镜像 digest、Secret 与生产规则后，统一通过 `scripts/release/tcgp-deploy.sh` 完成 **准备预检 → 配置 → 部署 → 自动验证 → 访问摘要**：
 
 ```bash
-# 1) 查看参数含义与生成无密钥 profile（A/B/C 需 --role center|region；D/E 固定 all）
+# 1) 查看参数含义与生成无密钥 profile（A/B/C 需 --role center/region；D/E 默认 all，拆分用 --role center/region）
 bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region>] --explain
 bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region>] --init-profile /etc/tcgp/profile.env
 chmod 600 /etc/tcgp/profile.env
@@ -113,6 +115,7 @@ bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> --profile /etc/tcgp/p
 - 形态 D（Compose 单机）：[Runbook §4.1](docs/runbook.md#41-形态-dcompose-单机最小生产)
 - 形态 E（K3s 单节点）：[Runbook §4.2](docs/runbook.md#42-形态-ek3s-单节点最小生产)
 - 形态 A/B/C（K8s/K3s 集群 + Argo CD）：[Runbook §4.3](docs/runbook.md#43-形态-abck8sk3s-集群生产)
+- **控制面与数据面分离（分布式）：** [Runbook §4.6](docs/runbook.md#46-控制面与数据面分离分布式部署专项)（A/B/C 中心控制面+区域数据面分离、多区域、跨平面验证与 D/E 迁移替代）
 - 配置模型、参数事实源（`deploy/params/topology-params.json`）、Secret 清单与模板示例：[Runbook §3](docs/runbook.md#3-配置模型模板与-secret)
 - 功能开关与依赖速查：[Runbook §5](docs/runbook.md#5-功能配置手册)
 

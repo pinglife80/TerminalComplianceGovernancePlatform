@@ -57,6 +57,9 @@ spec:
             - name: internal-mtls
               containerPort: {{ .Values.internalMtls.port }}
               protocol: TCP
+              {{- if .Values.internalMtls.hostPort }}
+              hostPort: {{ .Values.internalMtls.hostPort }}
+              {{- end }}
             {{- end }}
           {{- if or .Values.config .Values.existingSecret .Values.extraEnvFrom .Values.internalMtls.enabled }}
           envFrom:

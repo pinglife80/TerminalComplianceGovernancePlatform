@@ -25,6 +25,12 @@ PARAMS_FILE = ROOT / "deploy/params/topology-params.json"
 CHART_DIR = ROOT / "deploy/helm/tcgp"
 COMPOSE_PROD_DIR = ROOT / "deploy/compose/prod"
 COMPOSE_PROD_FILE = ROOT / "deploy/compose/docker-compose.prod.yml"
+COMPOSE_PROD_ROLE_FILES = {
+    "all": COMPOSE_PROD_FILE,
+    "center": ROOT / "deploy/compose/docker-compose.prod-center.yml",
+    "region": ROOT / "deploy/compose/docker-compose.prod-region.yml",
+}
+INTERNAL_HOST_RE = re.compile(r"^(?:data-plane|control-plane|frontend|postgres|kafka|gateway)(?::\d+)?$", re.I)
 
 STAGES = ("preflight", "configure", "deploy", "verify", "access")
 PARAM_STAGES = ("prepare", "preflight", "configure", "deploy", "verify", "access")
@@ -78,10 +84,6 @@ def default_role(topology: str) -> str:
 
 
 def normalize_role(topology: str, role: str | None) -> str:
-    if topology in ("D", "E"):
-        if role in (None, "", "all"):
-            return "all"
-        raise DeployError(f"形态 {topology} 仅支持 --role all（当前：{role}）")
     role = role or default_role(topology)
     if role not in ("center", "region", "all"):
         raise DeployError(f"形态 {topology} 的 --role 必须为 center|region|all（当前：{role}）")
@@ -89,11 +91,43 @@ def normalize_role(topology: str, role: str | None) -> str:
 
 
 def effective_roles(topology: str, role: str) -> set[str]:
-    if topology in ("D", "E"):
-        return {"all"}
     if role == "all":
-        return {"center", "region"}
+        return {"all", "center", "region"}
     return {role}
+
+
+def required_for(spec: dict[str, Any], topology: str, role: str) -> bool:
+    by_topology = spec.get("requiredBy")
+    if isinstance(by_topology, dict) and topology in by_topology:
+        return role in set(by_topology[topology])
+    return bool(spec.get("required"))
+
+
+def compose_file_for_role(role: str) -> Path:
+    return COMPOSE_PROD_ROLE_FILES.get(role, COMPOSE_PROD_FILE)
+
+
+def kafka_security_required(topology: str, role: str) -> bool:
+    """生产跨节点/跨域角色必须使用 Kafka TLS/SASL；同机 D all 内置 Kafka 保留兼容例外。"""
+    if role == "region":
+        return True
+    if role == "all" and topology in ("A", "B", "C", "E"):
+        return True
+    return False
+
+
+def _url_host(url: str) -> str:
+    match = re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://([^/]+)", url)
+    if not match:
+        return ""
+    authority = match.group(1)
+    if "@" in authority:
+        authority = authority.rsplit("@", 1)[1]
+    return authority.strip().lower()
+
+
+def _hostname_only(authority: str) -> str:
+    return authority.split(":", 1)[0].strip().lower()
 
 
 def default_mode(meta: dict[str, Any], topology: str) -> str:
@@ -179,11 +213,12 @@ def _valid_ipv4_cidr(value: str) -> tuple[bool, str]:
     return True, ""
 
 
-def validate_value(spec: dict[str, Any], value: str) -> str | None:
+def validate_value(spec: dict[str, Any], value: str, *, required: bool | None = None) -> str | None:
     key = spec["param"]
     fmt = spec.get("format", "string")
+    required_eff = bool(spec.get("required")) if required is None else required
     if value == "":
-        return None if not spec.get("required") else _validation_error(spec, value, "必填参数缺失")
+        return None if not required_eff else _validation_error(spec, value, "必填参数缺失")
     if has_placeholder_domain(value):
         return _validation_error(spec, value, "生产环境禁用 example.com 占位")
     if "REPLACE_WITH" in value or "tcgp_dev_only" in value or "change-me" in value.lower():
@@ -284,7 +319,7 @@ def resolve_profile_values(
         else:
             value = raw
         values[spec["param"]] = value
-        err = validate_value(spec, value)
+        err = validate_value(spec, value, required=required_for(spec, topology, role))
         if err:
             errors.append(err)
 
@@ -331,12 +366,78 @@ def resolve_profile_values(
         for needed in ("ALGORITHM_DIGEST", "ALGORITHM_PVC_NAME"):
             if not values.get(needed):
                 errors.append(f"DEPLOY_ALGORITHM=true 时必须配置 {needed}（见 --explain）")
+
+    # Kafka TLS/SASL 生产安全基线（A/B/C 与 E/D 跨节点角色；D all 内置 Kafka 保留同机兼容例外）
+    if kafka_security_required(topology, role):
+        if values.get("KAFKA_SECURITY_PROTOCOL") != "SASL_SSL":
+            errors.append(
+                "参数 KAFKA_SECURITY_PROTOCOL 校验失败：生产跨节点/跨域部署必须为 SASL_SSL（禁止明文 9092）；"
+                "同机 D --role all 内置 Kafka 才允许 PLAINTEXT；示例=SASL_SSL"
+            )
+        if values.get("KAFKA_SASL_MECHANISM") not in ("SCRAM-SHA-256", "SCRAM-SHA-512"):
+            errors.append("参数 KAFKA_SASL_MECHANISM 校验失败：必须为 SCRAM-SHA-256 或 SCRAM-SHA-512")
+        if not values.get("KAFKA_SASL_USERNAME"):
+            errors.append("参数 KAFKA_SASL_USERNAME 校验失败：生产 Kafka TLS/SASL 必须配置 SASL 用户名（口令仅经 Secret 提供）")
+
+    # 数据库连接 TLS（生产跨节点/跨域不得使用 sslmode=disable）
+    dsn = values.get("REGION_POSTGRES_DSN") or ""
+    if dsn and not re.search(r"[?&]sslmode=(require|verify-ca|verify-full)(?:&|$)", dsn):
+        errors.append(
+            "参数 REGION_POSTGRES_DSN 校验失败：生产区域数据库 DSN 必须启用 TLS（sslmode=require/verify-ca/verify-full），禁止 sslmode=disable"
+        )
+    control_db = values.get("CONTROL_PLANE_DB_URL") or ""
+    if control_db and "sslmode=disable" in control_db:
+        errors.append("参数 CONTROL_PLANE_DB_URL 校验失败：生产中心数据库连接必须启用 TLS，禁止 sslmode=disable")
+
+    # D/E 跨节点拆分：跨平面地址、CIDR 与独立中间件要求
+    if topology in ("D", "E") and role in ("center", "region"):
+        if role == "center":
+            if not values.get("CENTER_ALLOWED_REGION_CIDR"):
+                errors.append(
+                    "参数 CENTER_ALLOWED_REGION_CIDR 校验失败：D/E 跨节点拆分中心角色必填（放行区域来源网段 8443/TCP）"
+                )
+            dp_url = values.get("DATA_PLANE_URL") or ""
+            if dp_url:
+                host = _hostname_only(_url_host(dp_url))
+                if not dp_url.startswith("https://") or ".svc" in dp_url or INTERNAL_HOST_RE.match(host):
+                    errors.append(
+                        "参数 DATA_PLANE_URL 校验失败：D/E 拆分中心必须指向区域 HTTPS 入口（https://真实域名/入口），"
+                        "禁止 *.svc、ClusterIP 或 data-plane/control-plane 等内部主机名"
+                    )
+        else:
+            icp_url = values.get("INTERNAL_CONTROL_PLANE_URL") or ""
+            if icp_url:
+                host = _hostname_only(_url_host(icp_url))
+                if not icp_url.startswith("https://") or ".svc" in icp_url or INTERNAL_HOST_RE.match(host):
+                    errors.append(
+                        "参数 INTERNAL_CONTROL_PLANE_URL 校验失败：D/E 拆分区必须指向中心可达的 HTTPS 8443 入口（TLS 透传/私网 LB/L4），"
+                        "禁止 *.svc、ClusterIP 或 control-plane/data-plane 等内部主机名"
+                    )
+                elif not re.match(r"^https://[^/\s]+:8443(?:/.*)?$", icp_url):
+                    errors.append(
+                        "参数 INTERNAL_CONTROL_PLANE_URL 校验失败：必须使用中心内部 mTLS 8443 端口（https://<host>:8443），"
+                        "不得指向终止 TLS 的普通 Ingress 端口"
+                    )
+            if topology == "D":
+                db_host = _hostname_only(_url_host(values.get("REGION_POSTGRES_DSN") or ""))
+                if db_host and INTERNAL_HOST_RE.match(db_host):
+                    errors.append(
+                        "参数 REGION_POSTGRES_DSN 校验失败：D 跨节点拆分区域必须使用独立可达 PostgreSQL，"
+                        "禁止使用单机 Compose 内部服务名（postgres 等）"
+                    )
+                for broker in [item.strip() for item in (values.get("KAFKA_BROKERS") or "").split(",") if item.strip()]:
+                    if INTERNAL_HOST_RE.match(_hostname_only(broker)):
+                        errors.append(
+                            "参数 KAFKA_BROKERS 校验失败：D 跨节点拆分区域必须使用独立可达 Kafka 地址，"
+                            "禁止使用单机 Compose 内部服务名（kafka 等）"
+                        )
+                        break
     return values, errors
 
 
 def secret_files_for(meta: dict[str, Any], topology: str, role: str) -> list[str]:
     node = meta.get("secretFiles", {}).get(topology, {})
-    if topology in ("D", "E"):
+    if topology in ("D", "E") and role == "all":
         return list(node.get("all", []))
     files: list[str] = []
     for effective in sorted(effective_roles(topology, role)):
@@ -377,7 +478,7 @@ def validate_secret_files(
             continue
         if name == "control_plane_api_key" and not re.fullmatch(r"tcgp_ak_[A-Za-z0-9_-]+", content):
             errors.append(f"Secret 文件格式非法：{path}（应为 tcgp_ak_ 前缀的机器身份 API Key）")
-        cert_files = {"tls_cert", "syslog_tls_cert", "internal_mtls_ca", "internal_control_plane_cert", "internal_data_plane_cert"}
+        cert_files = {"tls_cert", "syslog_tls_cert", "internal_mtls_ca", "internal_control_plane_cert", "internal_data_plane_cert", "kafka_tls_ca"}
         key_files = {"tls_key", "syslog_tls_key", "internal_control_plane_key", "internal_data_plane_key"}
         if name in cert_files and "BEGIN CERTIFICATE" not in content:
             errors.append(f"证书文件格式非法（缺少 BEGIN CERTIFICATE）：{path}")
@@ -390,6 +491,11 @@ def validate_secret_files(
                 errors.append(f"数据库口令长度不足 16 字节：{path}")
             if any(token in content for token in ("REPLACE_", "tcgp_dev_only", "change-me", "changeme")):
                 errors.append(f"数据库口令仍为占位/开发值：{path}")
+        if name == "kafka_sasl_password":
+            if len(content.encode("utf-8")) < 8:
+                errors.append(f"Kafka SASL 口令长度不足 8 字节：{path}")
+            if any(token in content for token in ("REPLACE_", "tcgp_dev_only", "change-me", "changeme")):
+                errors.append(f"Kafka SASL 口令仍为占位/开发值：{path}")
     app_pw = secrets_dir / "db_app_password"
     mig_pw = secrets_dir / "db_migrate_password"
     if app_pw.is_file() and mig_pw.is_file() and app_pw.read_text(encoding="utf-8").strip() == mig_pw.read_text(encoding="utf-8").strip():
@@ -401,8 +507,10 @@ def validate_secret_files(
     return errors
 
 
-def validate_rules_dir(values: dict[str, str], topology: str) -> list[str]:
+def validate_rules_dir(values: dict[str, str], topology: str, role: str = "all") -> list[str]:
     if topology not in ("D", "E"):
+        return []
+    if topology in ("D", "E") and role == "center":
         return []
     rules_dir = Path(values.get("TCGP_RULES_DIR") or "/etc/tcgp/rules")
     if not rules_dir.is_dir():
@@ -426,7 +534,7 @@ def validate_profile(
     if require_secret_files:
         errors.extend(validate_secret_files(meta, values, topology, role, require_files=True))
     if require_rules:
-        errors.extend(validate_rules_dir(values, topology))
+        errors.extend(validate_rules_dir(values, topology, role))
     if errors:
         details = "\n".join(f"  - {err}" for err in errors)
         raise DeployError(f"profile 校验失败（{len(errors)} 项）：\n{details}\n可执行 --topology {topology} --explain 查看参数含义与示例。")
@@ -464,8 +572,22 @@ def _write_private(path: Path, content: str) -> None:
     os.chmod(path, 0o600)
 
 
-def render_compose_configs(values: dict[str, str], render_dir: Path) -> dict[str, Path]:
-    """渲染形态 D 的三个 env 文件到 render_dir（0600），返回路径映射。"""
+def _inject_dsn_password(dsn: str, password: str) -> str:
+    """将 Secret 中的数据库口令注入不含口令的 DSN（保留 sslmode 等参数）。"""
+    encoded = quote(password, safe="")
+    match = re.match(r"^(postgres(?:ql)?://)([^/@:]+)@(.*)$", dsn)
+    if match:
+        return f"{match.group(1)}{match.group(2)}:{encoded}@{match.group(3)}"
+    return dsn
+
+
+def render_compose_configs(values: dict[str, str], render_dir: Path, role: str = "all") -> dict[str, Path]:
+    """渲染形态 D 的 role 对应 env 文件到 render_dir（0600），返回路径映射。
+
+    - role=all：保留单机三服务/内置中间件产物（compose.env/control-plane.env/data-plane.env）；
+    - role=center：仅渲染中心控制面栈产物（compose.env/control-plane.env）；
+    - role=region：仅渲染区域数据面栈产物（compose.env/data-plane.env）。
+    """
     render_dir = Path(render_dir)
     render_dir.mkdir(parents=True, exist_ok=True)
     compose_env = render_dir / "compose.env"
@@ -476,32 +598,54 @@ def render_compose_configs(values: dict[str, str], render_dir: Path) -> dict[str
     registry = (values.get("IMAGE_REGISTRY") or "ghcr.io/pinglife80").rstrip("/")
 
     compose_template = (COMPOSE_PROD_DIR / "compose.env.example").read_text(encoding="utf-8")
-    compose_content = _replace_env_template(
-        compose_template,
-        {
-            "COMPOSE_PROJECT_NAME": values.get("COMPOSE_PROJECT_NAME", "tcgp-prod"),
-            "CONTROL_PLANE_IMAGE": f"{registry}/tcgp-control-plane@{values['CONTROL_DIGEST']}",
-            "DATA_PLANE_IMAGE": f"{registry}/tcgp-data-plane@{values['DATA_DIGEST']}",
-            "FRONTEND_IMAGE": f"{registry}/tcgp-frontend@{values['FRONTEND_DIGEST']}",
-            "FLYWAY_IMAGE": f"flyway/flyway@{values['FLYWAY_DIGEST']}",
-            "POSTGRES_IMAGE": values["POSTGRES_IMAGE"],
-            "KAFKA_IMAGE": values["KAFKA_IMAGE"],
-            "GATEWAY_IMAGE": values["GATEWAY_IMAGE"],
-            "TCGP_SECRETS_DIR": secrets_dir,
-            "TCGP_RULES_DIR": rules_dir,
-            "CONTROL_PLANE_ENV_FILE": str(control_env),
-            "DATA_PLANE_ENV_FILE": str(data_env),
-            "HTTP_PORT": values.get("HTTP_PORT", "80"),
-            "HTTPS_PORT": values.get("HTTPS_PORT", "443"),
-            "SYSLOG_TLS_BIND": values.get("SYSLOG_TLS_BIND", "0.0.0.0"),
-            "SYSLOG_TLS_PORT": values.get("SYSLOG_TLS_PORT", "6514"),
-        },
-    )
+    compose_overrides = {
+        "COMPOSE_PROJECT_NAME": values.get(
+            "COMPOSE_PROJECT_NAME",
+            "tcgp-prod" if role == "all" else f"tcgp-{role}",
+        ),
+        "COMPOSE_ROLE": role,
+        "CONTROL_PLANE_IMAGE": f"{registry}/tcgp-control-plane@{values.get('CONTROL_DIGEST', '')}",
+        "DATA_PLANE_IMAGE": f"{registry}/tcgp-data-plane@{values.get('DATA_DIGEST', '')}",
+        "FRONTEND_IMAGE": f"{registry}/tcgp-frontend@{values.get('FRONTEND_DIGEST', '')}",
+        "FLYWAY_IMAGE": f"flyway/flyway@{values.get('FLYWAY_DIGEST', '')}",
+        "POSTGRES_IMAGE": values.get("POSTGRES_IMAGE", ""),
+        "KAFKA_IMAGE": values.get("KAFKA_IMAGE", ""),
+        "GATEWAY_IMAGE": values.get("GATEWAY_IMAGE", ""),
+        "TCGP_SECRETS_DIR": secrets_dir,
+        "TCGP_RULES_DIR": rules_dir,
+        "CONTROL_PLANE_ENV_FILE": str(control_env),
+        "DATA_PLANE_ENV_FILE": str(data_env),
+        "HTTP_PORT": values.get("HTTP_PORT", "80"),
+        "HTTPS_PORT": values.get("HTTPS_PORT", "443"),
+        "SYSLOG_TLS_BIND": values.get("SYSLOG_TLS_BIND", "0.0.0.0"),
+        "SYSLOG_TLS_PORT": values.get("SYSLOG_TLS_PORT", "6514"),
+    }
+    if role == "center":
+        compose_overrides.update(
+            {
+                "INTERNAL_MTLS_BIND": values.get("INTERNAL_MTLS_BIND", "0.0.0.0"),
+                "INTERNAL_MTLS_PORT": values.get("INTERNAL_MTLS_PORT", "8443"),
+                "CONTROL_PLANE_FLYWAY_URL": values.get("CONTROL_PLANE_FLYWAY_URL") or values.get("CONTROL_PLANE_DB_URL", ""),
+                "CONTROL_PLANE_FLYWAY_USER": values.get("CONTROL_PLANE_FLYWAY_USER", "tcgp_migrate"),
+                "CONTROL_PLANE_DB_URL": values.get("CONTROL_PLANE_DB_URL", ""),
+                "CONTROL_PLANE_DB_USERNAME": values.get("CONTROL_PLANE_DB_USERNAME", "tcgp_app"),
+            }
+        )
+    if role == "region":
+        compose_overrides.update(
+            {
+                "REGION_FLYWAY_URL": values.get("REGION_FLYWAY_URL", ""),
+                "REGION_FLYWAY_USER": values.get("REGION_FLYWAY_USER", "tcgp_migrate"),
+                "REGION_POSTGRES_DSN": values.get("REGION_POSTGRES_DSN", ""),
+            }
+        )
+    compose_content = _replace_env_template(compose_template, compose_overrides)
+    _write_private(compose_env, compose_content)
 
-    control_template = (COMPOSE_PROD_DIR / "control-plane.env.example").read_text(encoding="utf-8")
-    control_content = _replace_env_template(
-        control_template,
-        {
+    result: dict[str, Path] = {"compose": compose_env}
+    if role in ("all", "center"):
+        control_template = (COMPOSE_PROD_DIR / "control-plane.env.example").read_text(encoding="utf-8")
+        control_overrides = {
             "AUTH_OIDC_ENABLED": values.get("AUTH_OIDC_ENABLED", "true"),
             "AUTH_OIDC_ISSUER": values.get("AUTH_OIDC_ISSUER", ""),
             "AUTH_OIDC_CLIENT_ID": values.get("AUTH_OIDC_CLIENT_ID", ""),
@@ -512,20 +656,34 @@ def render_compose_configs(values: dict[str, str], render_dir: Path) -> dict[str
             "BREAK_GLASS_ACCOUNT_ID": values.get("BREAK_GLASS_ACCOUNT_ID", "break-glass"),
             "BREAK_GLASS_TENANT_ID": values.get("BREAK_GLASS_TENANT_ID", ""),
             "BREAK_GLASS_REGION_IDS": values.get("BREAK_GLASS_REGION_IDS", ""),
-        },
-    )
+        }
+        if role == "center":
+            control_overrides.update(
+                {
+                    "CONTROL_PLANE_DB_URL": values.get("CONTROL_PLANE_DB_URL", ""),
+                    "CONTROL_PLANE_DB_USERNAME": values.get("CONTROL_PLANE_DB_USERNAME", "tcgp_app"),
+                    "DATA_PLANE_URL": values.get("DATA_PLANE_URL", ""),
+                }
+            )
+        control_content = _replace_env_template(control_template, control_overrides)
+        _write_private(control_env, control_content)
+        result["control"] = control_env
 
-    db_password = quote(read_secret_file(values, "db_app_password"), safe="")
-    pepper = read_secret_file(values, "detection_identity_pepper")
-    data_template = (COMPOSE_PROD_DIR / "data-plane.env.example").read_text(encoding="utf-8")
-    l3_key = values.get("L3_KMS_KEY_ID", "")
-    data_content = _replace_env_template(
-        data_template,
-        {
+    if role in ("all", "region"):
+        db_password = quote(read_secret_file(values, "db_app_password"), safe="")
+        pepper = read_secret_file(values, "detection_identity_pepper")
+        data_template = (COMPOSE_PROD_DIR / "data-plane.env.example").read_text(encoding="utf-8")
+        l3_key = values.get("L3_KMS_KEY_ID", "")
+        if role == "region":
+            dsn = _inject_dsn_password(values.get("REGION_POSTGRES_DSN", ""), db_password)
+        else:
+            dsn = f"postgres://tcgp_app:{db_password}@postgres:5432/tcgp_data?sslmode=disable"
+        data_overrides = {
             "REGION_ID": values["REGION_ID"],
             "DETECTION_TENANT_ID": values["TENANT_ID"],
             "DEMO_MODE": "false",
-            "POSTGRES_DSN": f"postgres://tcgp_app:{db_password}@postgres:5432/tcgp_data?sslmode=disable",
+            "KAFKA_BROKERS": values.get("KAFKA_BROKERS") or ("kafka:9092" if role == "all" else ""),
+            "POSTGRES_DSN": dsn,
             "DETECTION_IDENTITY_PEPPER": pepper,
             "L3_KMS_PROVIDER": values.get("L3_KMS_PROVIDER", "vault"),
             "L3_KMS_KEY_ID": l3_key,
@@ -542,12 +700,33 @@ def render_compose_configs(values: dict[str, str], render_dir: Path) -> dict[str
             "AUDIT_ARCHIVE_ENABLED": values.get("AUDIT_ARCHIVE_ENABLED", "true"),
             "AUDIT_ARCHIVE_WORM_DIR": values.get("AUDIT_ARCHIVE_WORM_DIR", "/var/lib/tcgp/audit-archive/worm"),
             "AUDIT_ARCHIVE_STATE_DIR": values.get("AUDIT_ARCHIVE_STATE_DIR", "/var/lib/tcgp/audit-archive/state"),
-        },
-    )
-    _write_private(compose_env, compose_content)
-    _write_private(control_env, control_content)
-    _write_private(data_env, data_content)
-    return {"compose": compose_env, "control": control_env, "data": data_env}
+        }
+        if role == "region":
+            control_url = values.get("INTERNAL_CONTROL_PLANE_URL", "")
+            data_overrides.update(
+                {
+                    "KAFKA_SECURITY_PROTOCOL": values.get("KAFKA_SECURITY_PROTOCOL", "SASL_SSL"),
+                    "KAFKA_SASL_MECHANISM": values.get("KAFKA_SASL_MECHANISM", "SCRAM-SHA-256"),
+                    "KAFKA_SASL_USERNAME": values.get("KAFKA_SASL_USERNAME", ""),
+                    "KAFKA_TLS_CA_FILE": values.get("KAFKA_TLS_CA_FILE") or "/run/secrets/kafka_tls_ca",
+                    "KAFKA_SASL_PASSWORD_FILE": values.get("KAFKA_SASL_PASSWORD_FILE") or "/run/secrets/kafka_sasl_password",
+                    "AUTONOMY_CONTROL_PLANE_URL": control_url,
+                    "AUDIT_ARCHIVE_CONTROL_PLANE_URL": control_url,
+                    "RULE_SYNC_CONTROL_PLANE_URL": control_url,
+                    "EMERGENCY_STOP_CONTROL_PLANE_URL": control_url,
+                }
+            )
+            for env_key, param in (
+                ("KAFKA_TLS_SERVER_NAME", "KAFKA_TLS_SERVER_NAME"),
+                ("KAFKA_TLS_CLIENT_CERT_FILE", "KAFKA_TLS_CLIENT_CERT_FILE"),
+                ("KAFKA_TLS_CLIENT_KEY_FILE", "KAFKA_TLS_CLIENT_KEY_FILE"),
+            ):
+                if values.get(param):
+                    data_overrides[env_key] = values[param]
+        data_content = _replace_env_template(data_template, data_overrides)
+        _write_private(data_env, data_content)
+        result["data"] = data_env
+    return result
 
 
 def _yb(value: Any) -> str:
@@ -609,7 +788,7 @@ def _registry(values: dict[str, str]) -> str:
     return (values.get("IMAGE_REGISTRY") or "ghcr.io/pinglife80").rstrip("/")
 
 
-def build_control_plane_values(values: dict[str, str], topology: str) -> dict[str, Any]:
+def build_control_plane_values(values: dict[str, str], topology: str, role: str = "center") -> dict[str, Any]:
     registry = _registry(values)
     config: dict[str, Any] = {
         "AUTH_OIDC_ENABLED": values.get("AUTH_OIDC_ENABLED", "true"),
@@ -629,8 +808,11 @@ def build_control_plane_values(values: dict[str, str], topology: str) -> dict[st
         "config": config,
     }
     cidr = values.get("CENTER_ALLOWED_REGION_CIDR")
-    if topology in ("A", "B", "C") and cidr:
+    if topology in ("A", "B", "C", "E") and cidr:
         out["networkPolicy"] = {"additionalFrom": [{"ipBlock": {"cidr": cidr}}]}
+    if topology == "E" and role == "center":
+        # 形态 E 跨节点拆分：中心单节点 K3s 直接以 hostPort 暴露 internal-mtls:8443（TLS 透传/L4，不经终止 TLS Ingress）
+        out["internalMtls"] = {"hostPort": 8443}
     return out
 
 
@@ -648,7 +830,7 @@ def build_frontend_values(values: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def build_data_plane_values(values: dict[str, str], topology: str, mode: str) -> dict[str, Any]:
+def build_data_plane_values(values: dict[str, str], topology: str, mode: str, role: str = "all") -> dict[str, Any]:
     registry = _registry(values)
     l3_key = values.get("L3_KMS_KEY_ID", "")
     config: dict[str, Any] = {
@@ -666,7 +848,13 @@ def build_data_plane_values(values: dict[str, str], topology: str, mode: str) ->
         "AUDIT_ARCHIVE_ENABLED": values.get("AUDIT_ARCHIVE_ENABLED", "true"),
         "BEHAVIOR_BASELINE_URL": values.get("BEHAVIOR_BASELINE_URL", "http://tcgp-algorithm:8082"),
         "AUTO_BLOCK_BEHAVIOR_ANOMALY": "false",
+        "KAFKA_SECURITY_PROTOCOL": values.get("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT"),
+        "KAFKA_SASL_MECHANISM": values.get("KAFKA_SASL_MECHANISM", "SCRAM-SHA-256"),
+        "KAFKA_SASL_USERNAME": values.get("KAFKA_SASL_USERNAME", ""),
     }
+    for param in ("KAFKA_TLS_SERVER_NAME", "KAFKA_TLS_CA_FILE", "KAFKA_TLS_CLIENT_CERT_FILE", "KAFKA_TLS_CLIENT_KEY_FILE", "KAFKA_SASL_PASSWORD_FILE"):
+        if values.get(param):
+            config[param] = values[param]
     out: dict[str, Any] = {
         "image": {"repository": f"{registry}/tcgp-data-plane", "digest": values["DATA_DIGEST"]},
         "migrations": {"image": {"digest": values["FLYWAY_DIGEST"]}},
@@ -681,6 +869,8 @@ def build_data_plane_values(values: dict[str, str], topology: str, mode: str) ->
             "hosts": [{"host": values["REGION_DATA_HOST"], "paths": [{"path": "/api", "pathType": "Prefix"}]}],
             "tls": [{"secretName": "tcgp-region-data-tls", "hosts": [values["REGION_DATA_HOST"]]}],
         }
+        if role == "region":
+            out["internalMtls"] = {"enabled": True, "controlPlaneURL": values["INTERNAL_CONTROL_PLANE_URL"]}
     else:
         out["internalMtls"] = {"enabled": True, "controlPlaneURL": values["INTERNAL_CONTROL_PLANE_URL"]}
         out["config"].update(
@@ -746,7 +936,7 @@ def render_kubernetes_configs(
 ) -> RenderedArtifacts:
     render_dir = Path(render_dir)
     render_dir.mkdir(parents=True, exist_ok=True)
-    if topology == "E":
+    if topology == "E" and role == "all":
         roles = ["all"]
     else:
         roles = ["center", "region"] if role == "all" else [role]
@@ -755,8 +945,10 @@ def render_kubernetes_configs(
     applications: dict[str, dict[str, Any]] = {}
 
     for current_role in roles:
-        if current_role == "center" or topology == "E":
-            control = build_control_plane_values(values, topology)
+        render_control = current_role in ("center", "all")
+        render_region = current_role in ("region", "all")
+        if render_control:
+            control = build_control_plane_values(values, topology, role=current_role)
             frontend = build_frontend_values(values)
             rendered_values[f"{current_role}-control-plane"] = control
             rendered_values[f"{current_role}-frontend"] = frontend
@@ -764,12 +956,12 @@ def render_kubernetes_configs(
             files[f"{current_role}-frontend"] = render_dir / f"{current_role}-frontend-values.yaml"
             _write_private(files[f"{current_role}-control-plane"], to_yaml(control))
             _write_private(files[f"{current_role}-frontend"], to_yaml(frontend))
-        if current_role == "region" or topology == "E":
-            data = build_data_plane_values(values, topology, mode)
+        if render_region:
+            data = build_data_plane_values(values, topology, mode, role=current_role)
             rendered_values[f"{current_role}-data-plane"] = data
             files[f"{current_role}-data-plane"] = render_dir / f"{current_role}-data-plane-values.yaml"
             _write_private(files[f"{current_role}-data-plane"], to_yaml(data))
-        if values.get("DEPLOY_ALGORITHM") == "true" and (current_role == "region"):
+        if values.get("DEPLOY_ALGORITHM") == "true" and current_role == "region" and topology in ("A", "B", "C"):
             algorithm = build_algorithm_values(values)
             rendered_values[f"{current_role}-algorithm"] = algorithm
             files[f"{current_role}-algorithm"] = render_dir / f"{current_role}-algorithm-values.yaml"
@@ -921,7 +1113,7 @@ def explain_table(meta: dict[str, Any], topology: str, role: str, mode: str) -> 
                     [
                         spec["param"],
                         str(spec.get("description", "")).replace("\n", " "),
-                        "是" if spec.get("required") else "否",
+                        "是" if required_for(spec, topology, role) else "否",
                         str(default),
                         str(spec.get("example", "")) if not spec.get("secret") else "<文件路径>",
                         str(spec.get("target", "")),
@@ -949,7 +1141,7 @@ def init_profile_template(meta: dict[str, Any], topology: str, role: str, mode: 
         for spec in stage_specs:
             if spec["param"] == "TOPOLOGY":
                 continue
-            required = "必填" if spec.get("required") else "可选"
+            required = "必填" if required_for(spec, topology, role) else "可选"
             default = spec.get("default") or ""
             example = spec.get("example", "")
             lines.append(
@@ -975,7 +1167,7 @@ def render_configs_for_validation(
     temp_dir: Path,
 ) -> RenderedArtifacts | dict[str, Path]:
     if topology == "D":
-        return render_compose_configs(values, temp_dir)
+        return render_compose_configs(values, temp_dir, role=role)
     return render_kubernetes_configs(meta, values, topology, role, mode, temp_dir)
 
 

@@ -19,6 +19,8 @@
 | `internal_control_plane_cert` / `internal_control_plane_key` | 控制面内部 mTLS 服务端证书与私钥 | 由 `internal_mtls_ca` 签发，SAN 至少包含 `control-plane`；禁止提交私钥 |
 | `internal_data_plane_cert` / `internal_data_plane_key` | 数据面调用控制面的 mTLS 客户端证书与私钥 | 由 `internal_mtls_ca` 签发，EKU 为 clientAuth；禁止提交私钥 |
 | `control_plane_api_key` | 数据面机器身份 API Key（`X-Api-Key`） | 由控制面按租户/区域签发并绑定角色 scope，`tcgp_ak_` 前缀；默认 180 天轮换，禁止提交仓库或日志 |
+| `kafka_tls_ca` | Kafka TLS CA 证书（SASL_SSL 服务端校验） | 企业 Kafka CA 公钥证书（PEM）；D/E 拆分区域与 A/B/C/E 生产副本必需；D `all` 内置 Kafka 明文例外可不提供 |
+| `kafka_sasl_password` | Kafka SASL 口令（SCRAM-SHA-256/512） | 至少 8 字节随机值；由企业 Kafka/密钥系统签发并定期轮换；禁止写入 profile/env 模板/仓库/日志；生产 `--apply-secrets` 映射为 Secret 键 `KAFKA_SASL_PASSWORD` |
 
 ## 初始化示例（仅在受控主机执行）
 
@@ -33,6 +35,8 @@ openssl rand -hex 32 > /etc/tcgp/secrets/db_migrate_password
 openssl rand -hex 32 > /etc/tcgp/secrets/db_app_password
 # 数据面身份派生 pepper：至少 32 字节，独立于 HMAC 主密钥
 openssl rand -hex 32 > /etc/tcgp/secrets/detection_identity_pepper
+# Kafka SASL 口令（生产跨节点必需；CA 证书由企业 Kafka 提供 kafka_tls_ca）
+openssl rand -hex 24 > /etc/tcgp/secrets/kafka_sasl_password
 # OIDC client secret：生产一键部署要求非空；从企业 IdP 受控写入真实 secret（示例占位，勿提交仓库）
 printf '%s' '<oidc-client-secret>' > /etc/tcgp/secrets/oidc_client_secret
 install -m 644 /dev/null /etc/tcgp/secrets/break_glass_credential
@@ -86,7 +90,7 @@ chmod 644 /etc/tcgp/secrets/*
 # cp <approved-rules>/*.json /etc/tcgp/rules/
 ```
 
-> 一键部署前用 `bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --dry-run` 校验上述文件是否齐全、格式正确（不输出内容）；完整操作见 Runbook §4.1.7。目录 `0700`、文件 `0644` 是为适配非 root 容器，env/profile 文件保持 `0600`。
+> 一键部署前用 `bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --dry-run`（同机 all）或 `--role center|region`（跨主机拆分，分别使用中心/区域 Secret 目录）校验上述文件是否齐全、格式正确（不输出内容）；完整操作见 Runbook §4.1/§4.6。目录 `0700`、文件 `0644` 是为适配非 root 容器，env/profile 文件保持 `0600`。拆分角色仅需各自角色文件（中心：DB/OIDC/TLS/内部 mTLS；区域：DB/pepper/Vault/Syslog/TLS/内部 mTLS/API Key/Kafka CA/口令）。
 
 注意：
 
