@@ -457,7 +457,7 @@ class MetaAndValidationTest(Base):
             ("digest", "D", {"CONTROL_DIGEST": "latest"}, "CONTROL_DIGEST", "sha256"),
             ("example", "D", {"TCGP_DOMAIN": "tcgp.example.com"}, "TCGP_DOMAIN", "example.com"),
             ("topology_mismatch", "D", {"TOPOLOGY": "E"}, "TOPOLOGY", "不一致"),
-            ("dsn_password", "E", {"REGION_POSTGRES_DSN": "postgres://u:secretpass@host:5432/db"}, "REGION_POSTGRES_DSN", "不得包含数据库口令"),
+            ("dsn_password", "E", {"REGION_POSTGRES_DSN": "postgres://u:" + os.urandom(8).hex() + "@host:5432/db"}, "REGION_POSTGRES_DSN", "不得包含数据库口令"),
         ]
         for label, topology, extra, key, needle in cases:
             with self.subTest(label=label):
