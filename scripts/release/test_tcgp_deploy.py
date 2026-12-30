@@ -231,9 +231,9 @@ class Base(unittest.TestCase):
         self._write_tool("curl", FAKE_CURL)
         self._write_tool("helm", FAKE_HELM)
         self._write_tool("kubectl", FAKE_KUBECTL)
-        self.secrets = self.root / "secrets"
-        self.secrets.mkdir()
-        os.chmod(self.secrets, 0o700)
+        self.aux_dir = self.root / "secrets"
+        self.aux_dir.mkdir()
+        os.chmod(self.aux_dir, 0o700)
         self.rules = self.root / "rules"
         self.rules.mkdir()
         (self.rules / "R-PROD-001.json").write_text('{"id":"R-PROD-001"}\n', encoding="utf-8")
@@ -308,23 +308,23 @@ class Base(unittest.TestCase):
         }
         self.fake_secret_values = list(values.values())
         for name, value in values.items():
-            (self.secrets / name).write_text(value, encoding="utf-8")
-        (self.secrets / "break_glass_credential").write_text("", encoding="utf-8")
+            (self.aux_dir / name).write_text(value, encoding="utf-8")
+        (self.aux_dir / "break_glass_credential").write_text("", encoding="utf-8")
         dummy_cert = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
         dummy_key = "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n"
         for name in ("syslog_tls_cert", "internal_mtls_ca", "internal_control_plane_cert", "internal_data_plane_cert"):
-            (self.secrets / name).write_text(dummy_cert, encoding="utf-8")
+            (self.aux_dir / name).write_text(dummy_cert, encoding="utf-8")
         for name in ("syslog_tls_key", "internal_control_plane_key", "internal_data_plane_key"):
-            (self.secrets / name).write_text(dummy_key, encoding="utf-8")
+            (self.aux_dir / name).write_text(dummy_key, encoding="utf-8")
         self._generate_d_tls()
 
     def _generate_d_tls(self) -> None:
         if not shutil.which("openssl"):
             for prefix in ("tls", "syslog_tls"):
-                (self.secrets / f"{prefix}_cert").write_text(
+                (self.aux_dir / f"{prefix}_cert").write_text(
                     "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n", encoding="utf-8"
                 )
-                (self.secrets / f"{prefix}_key").write_text(
+                (self.aux_dir / f"{prefix}_key").write_text(
                     "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n", encoding="utf-8"
                 )
             return
@@ -333,8 +333,8 @@ class Base(unittest.TestCase):
                 [
                     "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                     "-subj", f"/CN={cn}",
-                    "-keyout", str(self.secrets / f"{prefix}_key"),
-                    "-out", str(self.secrets / f"{prefix}_cert"),
+                    "-keyout", str(self.aux_dir / f"{prefix}_key"),
+                    "-out", str(self.aux_dir / f"{prefix}_cert"),
                 ],
                 text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False,
             )
@@ -344,7 +344,7 @@ class Base(unittest.TestCase):
             [
                 "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                 "-subj", "/CN=tcgp-internal-ca",
-                "-keyout", str(ca_key), "-out", str(self.secrets / "internal_mtls_ca"),
+                "-keyout", str(ca_key), "-out", str(self.aux_dir / "internal_mtls_ca"),
             ],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
@@ -361,22 +361,22 @@ class Base(unittest.TestCase):
             subprocess.run(
                 [
                     "openssl", "req", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN={cn}",
-                    "-keyout", str(self.secrets / f"internal_{name}_key"), "-out", str(csr),
+                    "-keyout", str(self.aux_dir / f"internal_{name}_key"), "-out", str(csr),
                 ],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
             subprocess.run(
                 [
                     "openssl", "x509", "-req", "-days", "1", "-in", str(csr),
-                    "-CA", str(self.secrets / "internal_mtls_ca"), "-CAkey", str(ca_key), "-CAcreateserial",
-                    "-extfile", str(ext_file), "-out", str(self.secrets / f"internal_{name}_cert"),
+                    "-CA", str(self.aux_dir / "internal_mtls_ca"), "-CAkey", str(ca_key), "-CAcreateserial",
+                    "-extfile", str(ext_file), "-out", str(self.aux_dir / f"internal_{name}_cert"),
                 ],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
 
     def d_profile(self, extra: dict[str, str] | None = None) -> Path:
         replacements = {
-            "TCGP_SECRETS_DIR": str(self.secrets),
+            "TCGP_SECRETS_DIR": str(self.aux_dir),
             "TCGP_RULES_DIR": str(self.rules),
         }
         if extra:
@@ -385,7 +385,7 @@ class Base(unittest.TestCase):
 
     def e_profile(self, extra: dict[str, str] | None = None) -> Path:
         replacements = {
-            "TCGP_SECRETS_DIR": str(self.secrets),
+            "TCGP_SECRETS_DIR": str(self.aux_dir),
             "TCGP_RULES_DIR": str(self.rules),
         }
         if extra:
@@ -393,13 +393,13 @@ class Base(unittest.TestCase):
         return self.make_profile("E.env", "E.env.example", replacements)
 
     def c_center_profile(self, extra: dict[str, str] | None = None) -> Path:
-        replacements = {"TCGP_SECRETS_DIR": str(self.secrets)}
+        replacements = {"TCGP_SECRETS_DIR": str(self.aux_dir)}
         if extra:
             replacements.update(extra)
         return self.make_profile("C-center.env", "K8S-CENTER.env.example", replacements)
 
     def c_region_profile(self, extra: dict[str, str] | None = None) -> Path:
-        replacements = {"TCGP_SECRETS_DIR": str(self.secrets)}
+        replacements = {"TCGP_SECRETS_DIR": str(self.aux_dir)}
         if extra:
             replacements.update(extra)
         return self.make_profile("C-region.env", "K8S-REGION.env.example", replacements)
@@ -419,7 +419,7 @@ class Base(unittest.TestCase):
                 if key not in merged:
                     order.append(key)
                 merged[key] = value
-        merged["TCGP_SECRETS_DIR"] = str(self.secrets)
+        merged["TCGP_SECRETS_DIR"] = str(self.aux_dir)
         path = self.root / "C-all.env"
         path.write_text("\n".join([f"TOPOLOGY=C"] + [f"{k}={merged[k]}" for k in order]) + "\n", encoding="utf-8")
         path.chmod(0o600)
@@ -484,7 +484,7 @@ class MetaAndValidationTest(Base):
 
     def test_missing_secret_or_unsafe_cidr_fails_before_mutation(self) -> None:
         self.write_secret_files()
-        (self.secrets / "db_app_password").unlink()
+        (self.aux_dir / "db_app_password").unlink()
         profile = self.d_profile()
         log = self.root / "docker-missing.log"
         result = self.deploy(
