@@ -67,6 +67,11 @@ table {
   color: CanvasText;
 }
 
+/* 消息提示出现/消失全过程保持不透明，避免过渡期间文本对比度瞬时低于 WCAG 2.2 AA（STD-FE-001）。 */
+.ant-message-notice[class*="ant-message-fade"] {
+  opacity: 1 !important;
+}
+
 .page-error-reason {
   color: GrayText;
 }
