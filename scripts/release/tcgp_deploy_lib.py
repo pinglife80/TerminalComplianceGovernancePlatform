@@ -43,6 +43,12 @@ DOMAIN_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.
 K8S_NAME_RE = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 COMMIT_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 JWT_LIKE = ("tcgp_ak_", "PRIVATE KEY", "BEGIN CERTIFICATE")
+PLACEHOLDER_DOMAIN_RE = re.compile(r"(?<![a-z0-9-])example\.com(?![a-z0-9-])", re.I)
+
+
+def has_placeholder_domain(value: str) -> bool:
+    """检测 example.com 占位域名（仅作为独立域名标签，不依赖 URL 子串匹配）。"""
+    return bool(PLACEHOLDER_DOMAIN_RE.search(value))
 
 
 class DeployError(Exception):
@@ -151,7 +157,7 @@ def _validation_error(spec: dict[str, Any], value: str, reason: str) -> str:
     shown = "<敏感值已隐藏>" if spec.get("secret") else (value if len(value) <= 96 else value[:96] + "…")
     default = spec.get("default") or "无"
     return (
-        f"参数 {spec['key']} 校验失败：{reason}；"
+        f"参数 {spec['param']} 校验失败：{reason}；"
         f"当前值={shown}；要求={spec.get('format', 'string')}；示例={spec.get('example', '')}；"
         f"默认={default}；落点={spec.get('target', '')}；含义={spec.get('description', '')}"
     )
@@ -178,7 +184,7 @@ def validate_value(spec: dict[str, Any], value: str) -> str | None:
     fmt = spec.get("format", "string")
     if value == "":
         return None if not spec.get("required") else _validation_error(spec, value, "必填参数缺失")
-    if "example.com" in value.lower():
+    if has_placeholder_domain(value):
         return _validation_error(spec, value, "生产环境禁用 example.com 占位")
     if "REPLACE_WITH" in value or "tcgp_dev_only" in value or "change-me" in value.lower():
         return _validation_error(spec, value, "仍为占位/开发值")
@@ -203,7 +209,7 @@ def validate_value(spec: dict[str, Any], value: str) -> str | None:
             return _validation_error(spec, value, "profile 不得包含数据库口令，请使用 Secret 文件")
         return None
     if fmt == "domain":
-        if not DOMAIN_RE.fullmatch(value) or value.endswith(".example.com") or value == "example.com":
+        if not DOMAIN_RE.fullmatch(value) or has_placeholder_domain(value):
             return _validation_error(spec, value, "必须为合法域名且不得使用 example.com 占位")
         return None
     if fmt == "image-ref":
@@ -947,15 +953,15 @@ def init_profile_template(meta: dict[str, Any], topology: str, role: str, mode: 
             default = spec.get("default") or ""
             example = spec.get("example", "")
             lines.append(
-                f"# {spec['key']} [{required}] {spec.get('description', '')} "
+                f"# {spec['param']} [{required}] {spec.get('description', '')} "
                 f"落点={spec.get('target', '')} 示例={example}"
             )
             if spec.get("secret"):
-                lines.append(f"# {spec['key']}=  # 敏感值引用文件路径，按需取消注释")
+                lines.append(f"# {spec['param']}=  # 敏感值引用文件路径，按需取消注释")
             elif spec.get("required") or not default or default.startswith("（留空"):
-                lines.append(f"{spec['key']}=")
+                lines.append(f"{spec['param']}=")
             else:
-                lines.append(f"{spec['key']}={default}")
+                lines.append(f"{spec['param']}={default}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

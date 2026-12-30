@@ -40,6 +40,7 @@ from tcgp_deploy_lib import (  # noqa: E402
     parse_profile,
     redact_text,
     validate_profile,
+    has_placeholder_domain,
     validate_secret_files,
     validate_rules_dir,
     write_json_report,
@@ -974,7 +975,7 @@ class Verifier:
         profile_values = self.values
         for key, val in profile_values.items():
             lower = val.lower()
-            if "example.com" in lower:
+            if has_placeholder_domain(val):
                 forbidden.append(f"{key} 包含 example.com 占位")
             if "l3_fake_kms" in lower or "demo_mode=true" in lower:
                 forbidden.append(f"{key} 包含禁止的生产测试配置")

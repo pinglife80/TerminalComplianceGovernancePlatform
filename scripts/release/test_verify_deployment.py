@@ -81,9 +81,8 @@ class VerifyDeploymentTest(Base):
         self.assertIn("不等同于目标环境最终验收", payload["boundary"])
         self.assertTrue((report_dir / "access.txt").is_file())
         combined = result.stdout + result.stderr + (report_dir / "verify-report.json").read_text(encoding="utf-8")
-        self.assertNotIn("a" * 40, combined)
-        self.assertNotIn("x" * 40, combined)
-        self.assertNotIn("tcgp_ak_kkkk", combined)
+        for fake_secret in self.fake_secret_values:
+            self.assertNotIn(fake_secret, combined)
 
         # 提供只读凭证后认证接口检查转为 PASS，但 token 不得泄露到输出/报告/命令参数
         token = "bearer-super-secret-token-value-123456"

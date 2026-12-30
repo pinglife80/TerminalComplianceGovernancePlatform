@@ -296,14 +296,19 @@ class Base(unittest.TestCase):
         return path
 
     def write_secret_files(self) -> None:
-        secret = "a" * 40
-        (self.secrets / "postgres_admin_password").write_text("p" * 32, encoding="utf-8")
-        (self.secrets / "db_migrate_password").write_text("m" * 32, encoding="utf-8")
-        (self.secrets / "db_app_password").write_text(secret, encoding="utf-8")
-        (self.secrets / "oidc_client_secret").write_text("oidc-secret-value-1234567890", encoding="utf-8")
-        (self.secrets / "vault_token").write_text("hvs.fake-token-value-1234567890", encoding="utf-8")
-        (self.secrets / "detection_identity_pepper").write_text("x" * 40, encoding="utf-8")
-        (self.secrets / "control_plane_api_key").write_text("tcgp_ak_" + "k" * 24, encoding="utf-8")
+        # 测试假凭证在运行时随机生成，避免在源码中硬编码敏感样例
+        values = {
+            "postgres_admin_password": os.urandom(20).hex(),
+            "db_migrate_password": os.urandom(20).hex(),
+            "db_app_password": os.urandom(20).hex(),
+            "oidc_client_secret": os.urandom(16).hex(),
+            "vault_token": "hvs." + os.urandom(12).hex(),
+            "detection_identity_pepper": os.urandom(20).hex(),
+            "control_plane_api_key": "tcgp_ak_" + os.urandom(12).hex(),
+        }
+        self.fake_secret_values = list(values.values())
+        for name, value in values.items():
+            (self.secrets / name).write_text(value, encoding="utf-8")
         (self.secrets / "break_glass_credential").write_text("", encoding="utf-8")
         dummy_cert = "-----BEGIN " + "CERTIFICATE-----\ndummy\n-----END " + "CERTIFICATE-----\n"
         dummy_key = "-----BEGIN " + "PRIVATE KEY-----\ndummy\n-----END " + "PRIVATE KEY-----\n"
@@ -545,9 +550,8 @@ class ComposeFlowTest(Base):
         self.assertIn("manual.backup_restore", access)
         # 脱敏：Secret 值不得出现在报告/日志/输出
         combined = result.stdout + result.stderr + (report1 / "deploy.log").read_text(encoding="utf-8") + json.dumps(report, ensure_ascii=False) + access
-        self.assertNotIn("a" * 40, combined)
-        self.assertNotIn("x" * 40, combined)
-        self.assertNotIn("tcgp_ak_kkkk", combined)
+        for fake_secret in self.fake_secret_values:
+            self.assertNotIn(fake_secret, combined)
         # 权限与幂等
         self.assertEqual(stat.S_IMODE((render_dir / "control-plane.env").stat().st_mode), 0o600)
         before = {name: (render_dir / name).read_text(encoding="utf-8") for name in ("compose.env", "control-plane.env", "data-plane.env")}

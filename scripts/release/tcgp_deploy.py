@@ -124,6 +124,37 @@ class Orchestrator:
         detail = (result.stderr or result.stdout or "").strip()
         return f"{prefix}（exit={result.returncode}）：{redact_text(detail)[-600:]}"
 
+    def _kubectl_apply_generated(self, context: str, create_cmd: list[str], label: str) -> None:
+        """执行 create --dry-run=client -o yaml | apply -f -；仅日志路径/固定消息，不打印 Secret YAML 输出。"""
+        env = os.environ.copy()
+        create_result = subprocess.run(
+            create_cmd,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+            env=env,
+            timeout=120,
+        )
+        if create_result.returncode != 0:
+            raise DeploymentFailure(
+                f"生成 {label} 清单失败（exit={create_result.returncode}）：{redact_text(create_result.stderr).strip()[-300:]}"
+            )
+        apply_result = subprocess.run(
+            [self.kubectl, "--context", context, "-n", self.values.get("NAMESPACE", "tcgp"), "apply", "-f", "-"],
+            input=create_result.stdout,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+            env=env,
+            timeout=120,
+        )
+        if apply_result.returncode != 0:
+            raise DeploymentFailure(
+                f"应用 {label} 失败（exit={apply_result.returncode}）：{redact_text(apply_result.stderr).strip()[-300:]}"
+            )
+
     # ---------- 环境变量映射 ----------
     def _base_k8s_env(self) -> dict[str, str]:
         v = self.values
@@ -396,16 +427,8 @@ class Orchestrator:
                 _write_private(literal_file, value)
                 cmd.append(f"--from-file={key}={literal_file}")
         cmd.extend(["--dry-run=client", "-o", "yaml"])
-        created = self.run(cmd, log_output=False)
-        if created.returncode != 0:
-            raise DeploymentFailure(self.fail_output(f"生成 Secret {name} 清单失败", created))
-        applied = self.run(
-            [self.kubectl, "--context", context, "-n", self.values.get("NAMESPACE", "tcgp"), "apply", "-f", "-"],
-            input_text=created.stdout,
-            log_output=False,
-        )
-        if applied.returncode != 0:
-            raise DeploymentFailure(self.fail_output(f"应用 Secret {name} 失败", applied))
+        self.log(f"生成/应用 Secret 清单：{self.values.get('NAMESPACE', 'tcgp')}/{name}（仅记录键名与源文件路径，不输出值）")
+        self._kubectl_apply_generated(context, cmd, f"Secret {name}")
         self.log(f"Secret 已幂等注入：{self.values.get('NAMESPACE', 'tcgp')}/{name}（未输出值）")
 
     def apply_k8s_secrets(self, role: str, context: str, label: str) -> None:
@@ -514,16 +537,8 @@ class Orchestrator:
                     for rule in rule_files:
                         cmd.append(f"--from-file={rule}")
                     cmd.extend(["--dry-run=client", "-o", "yaml"])
-                    created = self.run(cmd, log_output=False)
-                    if created.returncode != 0:
-                        raise DeploymentFailure(self.fail_output("生成规则 ConfigMap 失败", created))
-                    applied = self.run(
-                        [self.kubectl, "--context", context, "-n", self.values.get("NAMESPACE", "tcgp"), "apply", "-f", "-"],
-                        input_text=created.stdout,
-                        log_output=False,
-                    )
-                    if applied.returncode != 0:
-                        raise DeploymentFailure(self.fail_output("应用规则 ConfigMap 失败", applied))
+                    self.log(f"生成/应用规则 ConfigMap：{self.values.get('NAMESPACE', 'tcgp')}/tcgp-region-rules（{len(rule_files)} 个规则）")
+                    self._kubectl_apply_generated(context, cmd, "ConfigMap tcgp-region-rules")
                     self.log(f"ConfigMap 已幂等注入：{self.values.get('NAMESPACE', 'tcgp')}/tcgp-region-rules（{len(rule_files)} 个规则）")
                 if self.topology in ("A", "B", "C") and v.get("DEPLOY_ALGORITHM") == "true":
                     self._apply_secret(
