@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DEP-001 |
-| 版本 | V1.5 |
+| 版本 | V1.6 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-29） |
-| 发布日期 | 2026-12-29 |
+| 评审人 | 自审 + AI 复核（2026-12-30） |
+| 发布日期 | 2026-12-30 |
 | 关联文档 | [ADR-0005](adr/0005-deployment-topology.md)、[ADR-0007](adr/0007-middleware-selection.md)、[runbook.md](runbook.md)、[milestone-2-issues.md](milestone-2-issues.md)、[roadmap.md](roadmap.md) |
 | 决策记录 | [ADR-0008](adr/0008-deployment-topologies.md)（扩展 ADR-0005/0007）、[ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)（最小规模生产 D/E 与风险接受） |
 | 适用范围 | 生产/试点部署形态选型、环境搭建、资源规划与验收边界；项目内交付配置与脚本已归档，目标环境部署、现场联调、逐环境风险接受与容量 SLO 原始证据属交付移交内容 |
@@ -24,10 +24,13 @@
 | V1.3 | 2026-12-29 | 文档全量复审同步：状态口径更新为 M6 项目交付验收通过（2026-12-28）与现场移交边界；补充 D 形态内部 mTLS（8443）与 API Key Secret 清单；补充 E/A/B/C Helm 内部 mTLS/API Key 装配边界 | 开发者 | 部署资源规划 |
 | V1.4 | 2026-12-29 | Helm 形态 E/A/B/C 落地内部 mTLS/API Key 装配（#410）：更新 E/A/B/C 的 `internalMtls` values、专用 Secret 键名与跨集群 `controlPlaneURL` 说明 | 开发者 | 部署资源规划 |
 | V1.5 | 2026-12-29 | 同步文档体系重构（#415）：Runbook V4.0 章节引用更新为 §4.1/§4.2/§4.3/§6.5.1/§6.6.3；适用基线同步 playbook V2.4 | 开发者 | 部署资源规划 |
+| V1.6 | 2026-12-30 | 同步 Runbook V4.1 one-stop“部署即验证”：补充五形态统一部署入口（`tcgp-deploy.sh`/`verify-deployment.sh`）、参数/profile 事实源与验收边界不变说明 | 开发者 | 部署资源规划 |
 
 > 口径说明：本文中的“支持 A/B/C”指同一套代码、契约与 Helm Chart `deploy/helm/tcgp` 可按三种真实部署形态部署，并给出了各形态的架构、前置要求、优劣、最小约束与推荐场景。**支持不等于已在目标环境验证**；当前仅本地单节点 K3s staging、本地 Compose 主链/恢复/2,000 终端基线有实测证据（M2-01 已在 `main@454b479` 复验 staging，M2-05 已在本地 k3d 完成备份-恢复演练）；M6 已于 2026-12-28 项目交付验收通过（[m6-acceptance.md](m6-acceptance.md)），目标环境部署、现场联调、逐环境风险接受与 Go/No-Go 作为交付移交内容由使用方按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) 执行。[ADR-0009](adr/0009-compose-single-host.md) 定义 Compose 单机受限形态 D，其生产 Compose 清单、TLS/Secret 模板、校验与备份恢复脚本已实现；[ADR-0010](adr/0010-minimal-production-modes.md) 进一步明确 **Compose D 与 K3s 单节点 E 是最小规模生产形态**，并作为单区域试点默认最小规模生产形态，允许接受单机架构冗余不足，但必须完成逐环境风险接受与目标主机验收。D 已提供生产 Compose、TLS/Secret、内部 mTLS/API Key 配置与备份恢复脚本；E 已提供 `k3s-single-node-*` 最小生产 values 及 `preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh`。
 >
 > 2026-12-23 M2 重新基线：M2 不再要求目标生产环境部署、企业 IdP/KMS/APM 现场接入、HA/灾备与容量 SLO 证据；原 M2-01/03/05/07/08 的目标环境验证统一迁移至 [M6](milestone-6-issues.md) 生产就绪与单区域试点上线验证。M2 只验证本地/标准组件可复现的部署配置、脚本与生产 profile 断言；D/E 作为 M6 单区域试点默认最小规模生产形态，A/B/C 用于需要高可用或中大规模的场景。
+
+> **统一部署入口（2026-12-30，Runbook V4.1）**：五形态均使用 `scripts/release/tcgp-deploy.sh` 完成 one-stop“准备/预检 → 配置 → 部署 → 自动验证 → 访问摘要”（`--explain` 查看参数、`--init-profile` 生成无密钥 profile、`--dry-run` 只读预检、`--stage all` 部署并验证、`--verify-only` 仅复核），验证结果以 `verify-report.json`（PASS/FAIL/SKIP/MANUAL）与 `access.txt` 输出；参数事实源为 `deploy/params/topology-params.json`，示例 profile 见 `deploy/profiles/`。本文的资源基线、外部依赖准备与目标环境验收边界不变；one-stop 不自动开通集群/中间件/IdP/Vault/DNS/CA/备份存储，也不替代 M6 现场验收与 ADR-0010 风险接受。详见 [runbook.md](runbook.md) §3.7 与 §4。
 
 ## 1. 场景与默认选择
 

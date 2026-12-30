@@ -24,6 +24,9 @@ TENANT_ID="${TENANT_ID:-11111111-1111-4111-8111-111111111111}"
 DEVICE_CIDR="${DEVICE_CIDR:?DEVICE_CIDR 必填，例如 192.0.2.0/24（禁止 0.0.0.0/0）}"
 REQUIRE_SERVICEMONITOR="${REQUIRE_SERVICEMONITOR:-0}"
 REQUIRE_EXTERNAL_KMS="${REQUIRE_EXTERNAL_KMS:-0}"
+CONTROL_PLANE_EXTRA_VALUES_FILE="${CONTROL_PLANE_EXTRA_VALUES_FILE:-}"
+DATA_PLANE_EXTRA_VALUES_FILE="${DATA_PLANE_EXTRA_VALUES_FILE:-}"
+FRONTEND_EXTRA_VALUES_FILE="${FRONTEND_EXTRA_VALUES_FILE:-}"
 
 fail=0
 pass() { echo "PASS: $*"; }
@@ -73,6 +76,11 @@ build_helm_args() {
       HELM_ARGS+=(
         --values "${CHART}/values/center-control-plane.yaml"
         --values "${CHART}/values/k3s-single-node-control-plane.yaml"
+      )
+      if [[ -n "${CONTROL_PLANE_EXTRA_VALUES_FILE}" ]]; then
+        HELM_ARGS+=(--values "${CONTROL_PLANE_EXTRA_VALUES_FILE}")
+      fi
+      HELM_ARGS+=(
         --set "image.digest=${CONTROL_DIGEST}"
         --set "migrations.image.digest=${FLYWAY_DIGEST}"
         --set "config.DATA_PLANE_URL=${DATA_PLANE_URL}"
@@ -82,6 +90,11 @@ build_helm_args() {
       HELM_ARGS+=(
         --values "${CHART}/values/region-data-plane.yaml"
         --values "${CHART}/values/k3s-single-node-data-plane.yaml"
+      )
+      if [[ -n "${DATA_PLANE_EXTRA_VALUES_FILE}" ]]; then
+        HELM_ARGS+=(--values "${DATA_PLANE_EXTRA_VALUES_FILE}")
+      fi
+      HELM_ARGS+=(
         --set "image.digest=${DATA_DIGEST}"
         --set "migrations.image.digest=${FLYWAY_DIGEST}"
         --set "env.REGION_ID=${REGION_ID}"
@@ -99,6 +112,11 @@ build_helm_args() {
       HELM_ARGS+=(
         --values "${CHART}/values/center-frontend.yaml"
         --values "${CHART}/values/k3s-single-node-frontend.yaml"
+      )
+      if [[ -n "${FRONTEND_EXTRA_VALUES_FILE}" ]]; then
+        HELM_ARGS+=(--values "${FRONTEND_EXTRA_VALUES_FILE}")
+      fi
+      HELM_ARGS+=(
         --set "image.digest=${FRONTEND_DIGEST}"
         --set "ingress.className=${INGRESS_CLASS}"
         --set-string "ingress.annotations.cert-manager\\.io/cluster-issuer=${CLUSTER_ISSUER}"

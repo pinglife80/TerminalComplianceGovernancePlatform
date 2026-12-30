@@ -29,10 +29,14 @@ ROLLOUT_TIMEOUT="${ROLLOUT_TIMEOUT:-300s}"
 PF_CONTROL_PORT="${PF_CONTROL_PORT:-18080}"
 PF_DATA_PORT="${PF_DATA_PORT:-18081}"
 PF_FRONTEND_PORT="${PF_FRONTEND_PORT:-18082}"
+CONTROL_PLANE_EXTRA_VALUES_FILE="${CONTROL_PLANE_EXTRA_VALUES_FILE:-}"
+DATA_PLANE_EXTRA_VALUES_FILE="${DATA_PLANE_EXTRA_VALUES_FILE:-}"
+FRONTEND_EXTRA_VALUES_FILE="${FRONTEND_EXTRA_VALUES_FILE:-}"
 
 export CONTROL_DIGEST DATA_DIGEST FRONTEND_DIGEST FLYWAY_DIGEST CHART NAMESPACE KUBE_CONTEXT \
   INGRESS_CLASS CLUSTER_ISSUER TCGP_DOMAIN REGION_DATA_HOST DATA_PLANE_URL REGION_ID TENANT_ID \
-  DEVICE_CIDR REQUIRE_SERVICEMONITOR REQUIRE_EXTERNAL_KMS HELM_BIN KUBECTL_BIN
+  DEVICE_CIDR REQUIRE_SERVICEMONITOR REQUIRE_EXTERNAL_KMS HELM_BIN KUBECTL_BIN \
+  CONTROL_PLANE_EXTRA_VALUES_FILE DATA_PLANE_EXTRA_VALUES_FILE FRONTEND_EXTRA_VALUES_FILE
 export CHECK_CLUSTER=1
 
 for tool in "${HELM}" "${KUBECTL}"; do
@@ -41,7 +45,11 @@ done
 [ -x "${PREFLIGHT_SCRIPT}" ] || [ -f "${PREFLIGHT_SCRIPT}" ] || { echo "FAIL 缺少预检脚本：${PREFLIGHT_SCRIPT}" >&2; exit 1; }
 
 echo "==> 1. 执行 K3s 单节点最小生产预检"
-bash "${PREFLIGHT_SCRIPT}"
+if [[ "${SKIP_PREFLIGHT:-0}" == "1" ]]; then
+  echo "SKIP: SKIP_PREFLIGHT=1，跳过预检（由调用方在此前已执行同参数预检）"
+else
+  bash "${PREFLIGHT_SCRIPT}"
+fi
 
 HELM_CONTEXT=()
 KUBECTL_CONTEXT=()
@@ -68,6 +76,11 @@ build_helm_args() {
       HELM_ARGS+=(
         --values "${CHART}/values/center-control-plane.yaml"
         --values "${CHART}/values/k3s-single-node-control-plane.yaml"
+      )
+      if [[ -n "${CONTROL_PLANE_EXTRA_VALUES_FILE}" ]]; then
+        HELM_ARGS+=(--values "${CONTROL_PLANE_EXTRA_VALUES_FILE}")
+      fi
+      HELM_ARGS+=(
         --set "image.digest=${CONTROL_DIGEST}"
         --set "migrations.image.digest=${FLYWAY_DIGEST}"
         --set "config.DATA_PLANE_URL=${DATA_PLANE_URL}"
@@ -77,6 +90,11 @@ build_helm_args() {
       HELM_ARGS+=(
         --values "${CHART}/values/region-data-plane.yaml"
         --values "${CHART}/values/k3s-single-node-data-plane.yaml"
+      )
+      if [[ -n "${DATA_PLANE_EXTRA_VALUES_FILE}" ]]; then
+        HELM_ARGS+=(--values "${DATA_PLANE_EXTRA_VALUES_FILE}")
+      fi
+      HELM_ARGS+=(
         --set "image.digest=${DATA_DIGEST}"
         --set "migrations.image.digest=${FLYWAY_DIGEST}"
         --set "env.REGION_ID=${REGION_ID}"
@@ -94,6 +112,11 @@ build_helm_args() {
       HELM_ARGS+=(
         --values "${CHART}/values/center-frontend.yaml"
         --values "${CHART}/values/k3s-single-node-frontend.yaml"
+      )
+      if [[ -n "${FRONTEND_EXTRA_VALUES_FILE}" ]]; then
+        HELM_ARGS+=(--values "${FRONTEND_EXTRA_VALUES_FILE}")
+      fi
+      HELM_ARGS+=(
         --set "image.digest=${FRONTEND_DIGEST}"
         --set "ingress.className=${INGRESS_CLASS}"
         --set-string "ingress.annotations.cert-manager\\.io/cluster-issuer=${CLUSTER_ISSUER}"

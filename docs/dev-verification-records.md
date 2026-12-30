@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DVR-001 |
-| 版本 | V1.12 |
+| 版本 | V1.13 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-29） |
-| 发布日期 | 2026-12-29 |
+| 评审人 | 自审 + AI 复核（2026-12-30） |
+| 发布日期 | 2026-12-30 |
 | 关联文档 | docs/runbook.md；docs/design/system-design.md；docs/m5-traceability.md；docs/playbook.md |
 
 ## 修订记录
@@ -29,6 +29,7 @@
 | V1.10 | 2026-12-29 | 新增 §4.75 记录 Helm 形态 E/A/B/C 内部 mTLS/API Key 证书与 Secret 装配（#410）及 mvnw 入库评估结论 | 开发者 | 部署与安全 |
 | V1.11 | 2026-12-29 | 新增 §4.76 记录 control-plane Maven Wrapper 入库（#413）与 CI wrapper 缓存配置结论 | 开发者 | 构建与 CI |
 | V1.12 | 2026-12-29 | 新增 §4.77 记录 README/Runbook/用户使用手册重构（#415）、缺失页面脱敏截图补充与文档验证 | 开发者 | 文档治理 |
+| V1.13 | 2026-12-30 | 新增 §4.78 记录五形态 one-stop“部署即验证”（参数元数据/profile、`tcgp-deploy.sh`/`verify-deployment.sh`、Runbook V4.1 六段式）及自动化测试证据 | 开发者 | 部署运维 |
 
 ## 目的与范围
 
@@ -940,3 +941,13 @@ M3-06 在数据面新增 `internal/admission`，实现 802.1X/MAB/Portal 准入�
 - **CodeQL 适配**：`mvnw` 入库后 CodeQL Java `autobuild` 自动探测到 `control-plane/mvnw` 并在追踪环境下下载 Maven 发行包失败（`wget: Failed to fetch ...apache-maven-3.9.11-bin.zip`）；`.github/workflows/codeql.yml` 的 Java 语言改为 `actions/setup-java@v6`（Temurin 17 + `cache: maven`）+ 显式 `mvn -B -DskipTests package`，Go 仍使用 `autobuild`。
 - **文档同步**：`CONTRIBUTING.md` V1.3、`docs/playbook.md` V2.4（P0.0/P0.6 wrapper 说明与重新生成命令）、`docs/adr/0018-backend-stack-spring-boot-4.md` V1.1、`docs/roadmap.md` V3.30。
 - **验证命令**：`cd control-plane && ./mvnw -v`、`cd control-plane && ./mvnw -B verify`、`make verify-strict`、`python3 scripts/check_docs.py`、`git diff --check` 与 CI 全绿。
+
+### 4.78 五形态 one-stop 部署即验证（2026-12-30）
+
+> 按 Runbook V4.1 将 A/B/C/D/E 五形态部署收敛为“准备/预检 → 配置 → 部署 → 自动验证 → 访问摘要”，解决准备条件、参数解释、配置、部署、验证、访问分散且依赖人工清单的问题；不改变应用代码、契约、迁移、发布流水线与 prod 审批/digest 门禁。
+
+- **参数元数据与 profile**：新增 `deploy/params/topology-params.json`（79 项参数：含义/适用形态角色模式/必填/默认/示例/格式/落点/敏感标记/缺失影响，及拓扑/角色必需 Secret 文件清单）与 `deploy/profiles/{D,E,K8S-CENTER,K8S-REGION}.env.example`（仅非敏感配置与 Secret 引用）；`--explain` 分组输出参数表，`--init-profile` 生成 0600 模板；校验覆盖 digest/UUID/HTTPS URL/JDBC/postgres DSN（拒绝内嵌口令）/域名（禁用 `example.com`）/CIDR（禁用 `0.0.0.0/0`）/bool/port/commit SHA，强制 `AUTH_OIDC_ENABLED=true`、`L3_KMS_PROVIDER=vault` 等生产约束。
+- **统一入口 `scripts/release/tcgp-deploy.sh`（`tcgp_deploy.py`/`tcgp_deploy_lib.py`）**：支持 A/B/C/D/E 与 `preflight/configure/deploy/verify/access` 阶段、`--dry-run`、`--verify-only`、`--apply-secrets`；退出码 0/1/2。D 渲染三份 0600 env（`data-plane.env` 含 Secret 派生值不进入报告目录）并完成 postgres 等待→db-init→双迁移→应用启动；E 复用 `preflight-k3s-single.sh`/`install-k3s-single.sh`（新增 `*_EXTRA_VALUES_FILE` 与 `SKIP_PREFLIGHT` 兼容扩展）；A/B/C 默认 GitOps（渲染/应用 Argo CD Application 并等待 Synced/Healthy），`--mode helm` 按同源 values 部署；`preflight-production.sh` 增加 `PRECHECK_ROLE`、`REQUIRE_ARGOCD_CRD` 与 `*_EXTRA_VALUES_FILE` 兼容参数；`--apply-secrets` 通过临时 0700 文件与 `create --dry-run=client | apply -f -` 幂等注入 Secret/ConfigMap（D 直接使用 Secret 目录）。
+- **统一验证 `scripts/release/verify-deployment.sh`（`verify_deployment.py`）**：输出 `PASS/FAIL/SKIP/MANUAL`、`verify-report.json`（schemaVersion/时间/拓扑角色/profileHash/digest/summary/checks/manualGates/boundary）与 `access.txt`；检查覆盖部署/迁移、健康端点、入口/TLS（不可达时 SKIP+MANUAL 命令）、内部 mTLS/API Key（不输出值）、Secret 键/规则 ConfigMap、生产禁止项与功能开关、GitOps Application 状态；认证依赖接口缺凭证时 MANUAL、提供只读凭证时通过 `curl --config` 执行且 token 不进入参数/日志/报告；手工验收项（备份恢复、容量/SLO、D/E 风险接受、A/B/C Go/No-Go、M6 现场验收）明确列为待办，不伪装 PASS。
+- **文档同步**：`docs/runbook.md` V4.1（§2.4 形态准备矩阵、§3.2/§3.3/§3.7 配置模型与索引、§4 D/E/A/B/C 固定六段式、§4.5 自动检查 ID/MANUAL 映射、附录 C/D/E/F/G）、`README.md` V1.9、`docs/deployment-topologies.md` V1.6。
+- **测试与边界**：新增 `scripts/release/test_tcgp_deploy.py`（10 项：`--explain`/`--init-profile`、校验失败无变更、D dry-run/完整流程/幂等/退出码/verify-only、E apply-secrets 全流程、A/B/C GitOps role=all 与 Helm 中心模式、E verify-only）与 `scripts/release/test_verify_deployment.py`（6 项：报告 schema/脱敏与只读凭证、TLS 不可达 SKIP 与坏状态 FAIL、缺 Secret 键/迁移 Job FAIL、access-only 零命令、profile 示例格式与 Runbook 参数同步）；桩 docker/kubectl/helm/curl + 临时目录，不依赖真实生产集群或 Docker daemon；既有 `test_k3s_single.py`/`test_compose_prod.py`/`test_helm.py`/`test_release_scripts.py` 全部回归通过。验证命令：`bash -n`、`python3 -m py_compile`、上述 unittest、`python3 scripts/check_docs.py`、`python3 -m unittest scripts/test_check_docs.py`、`helm lint deploy/helm/tcgp`、`make verify-strict`（CI 等价）。**边界**：桩测试与 dry-run 不等同目标环境验收。
