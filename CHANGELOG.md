@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.14.1...v0.15.0) (2026-12-30)
+
+
+### 新功能
+
+* **deploy:** 五形态 one-stop 部署即验证与文档 ([#423](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/423)) ([d2678d3](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/d2678d3cca4420b68fb333c9d272d6271a1a9356))
+
 ## [0.14.1](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.14.0...v0.14.1) (2026-12-30)
 
 
