@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | ADR-0019 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
 | 适用基线 | 系统设计方案 V1.4 §4.1/§4.3/§4.4/§8.3/§12；ADR-0005、ADR-0007、ADR-0008、ADR-0009、ADR-0010 |
 | 归口人 | 架构组 |
@@ -19,6 +19,7 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-30 | 新增 ADR-0019：明确五形态均支持控制面/数据面分离部署，D/E 新增 center/region 跨节点模式与 Kafka TLS/SASL 安全基线 | 架构组 | 部署架构 |
+| V1.1 | 2026-12-31 | 同步 Runbook V4.6 章节引用（§2.6/§3.5/§4.2/§4.3） | 架构组 | 文档引用 |
 
 ## 背景
 
@@ -64,5 +65,5 @@
 - [ADR-0008](0008-deployment-topologies.md)
 - [ADR-0009](0009-compose-single-host.md)
 - [ADR-0010](0010-minimal-production-modes.md)
-- [runbook.md](../runbook.md) §2.6/§3.5/§4.1/§4.2/§4.6
+- [runbook.md](../runbook.md) §2.6/§3.5/§4.2/§4.3
 - [deployment-topologies.md](../deployment-topologies.md) §2.9

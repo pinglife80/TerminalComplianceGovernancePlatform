@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-M5-TRACE-001 |
-| 版本 | V1.1 |
+| 版本 | V1.2 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.3 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-29） |
-| 发布日期 | 2026-12-29 |
+| 评审人 | 自审 + AI 复核（2026-12-31） |
+| 发布日期 | 2026-12-31 |
 | 关联文档 | [m5-acceptance.md](m5-acceptance.md)、[milestone-5-issues.md](milestone-5-issues.md)、原开发态缺口 Issue #307/#319（#306 业务明细双语与 FR-POR-03 SSE 等价性已于 2026-12-25 复核并关闭，见 dev-verification-records.md §4.63、ADR-0012；#317 已通过 `/overview`、`/models` 页面补齐并关闭，见 dev-verification-records.md §4.62；#318 已完成本地 K3s staging 复验并关闭；#307/#319 已于 2026-12-29 按项目边界关闭并记录移交出处，见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5） |
 | 需求来源 | 系统设计 V1.4 §3.2 功能需求（60 条）+ §3.3 非功能需求（21 条），共 81 条，逐条覆盖 |
 | 验收范围 | 开发/测试环境可复现证据（本地 Compose、单节点 K3s staging、临时 PostgreSQL 16、协议模拟器/测试替身、自动化测试与门禁）；不含目标生产环境/外部资源验证 |
@@ -22,6 +22,7 @@
 |---|---|---|---|---|
 | V1.0 | 2026-12-26 | STD-DOC-001 元数据与修订记录规范化（不改变技术结论与基线证据） | 开发者 | 文档治理 |
 | V1.1 | 2026-12-29 | 文档全量复审：补充 2026-12-29 状态注记（结论不变、当前迁移 27/38、#307/#319 关闭）；修正历史"当前 24/38"措辞；适用基线 playbook V2.3 | 开发者 | 文档治理 |
+| V1.2 | 2026-12-31 | 修正 3 处开发态记录引用链接指向 `dev-verification-records.md`（原误指向 `runbook.md` 已迁移章节） | 开发者 | 文档链接 |
 
 > 2026-12-29 状态注记（文档全量复审）：81 条 FR/NFR 结论与 M5 验收边界不变（整改后 75 条符合 / 6 条部分符合）；后续 V25～V27 迁移与 Release v0.12.0/v0.13.0/v0.13.1、#403/#404 内部 mTLS/API Key 不改变 M5 结论；截至 2026-12-29 当前迁移 27/38；原开放 Issue #307/#319 已按项目边界关闭并记录移交出处（[m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) §1.5）。
 
@@ -123,11 +124,11 @@
 - 2026-12-26 审计缺口补齐后，G-01～G-17 内部可开发态修复项全部关闭并在对应行注明测试/代码证据；G-14 为 ADR-0014 受控偏差；强依赖外部客观条件项（多厂商设备/现网 NAC/真实 IdP/KMS/PKI/WORM/APM/目标容量性能与灾备等）继续只标“开发态代码路径/边界”，移交 M6 现场验收。
 > 2026-12-25 #306 关闭后汇总：81 条需求中 76 条符合（含开发态/ADR/目标环境 M6 边界说明）、5 条部分符合（#307、#319 等缺口/移交 Issue；#306、#317、#318 已关闭）；无悬空需求、无未关闭开发态 P0 功能缺陷。
 >
-> 2026-12-26 逐条符合性补口复核：FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01 已按原设计条款补齐代码/契约/迁移（V18/V19/V36）/页面/测试与文档口径，FR-AI-04 通过 `AUTO_BLOCK_BEHAVIOR_ANOMALY=false` 保持默认仅告警（[ADR-0013](adr/0013-m5-requirements-closure.md)、[dev-verification-records.md §4.64](runbook.md#464-m5-逐条符合性缺口补齐fr-pol-05fr-alt-03fr-det-03fr-gov-05fr-aud-01306-边缘adr-0013)）；#306 边缘 i18n 与源码 key 扫描测试已补齐；需求结论仍为 76 条符合 / 5 条部分符合（剩余缺口 #307/#319 属目标环境/外部设备）。
+> 2026-12-26 逐条符合性补口复核：FR-POL-05、FR-ALT-03、FR-DET-03、FR-GOV-05、FR-AUD-01 已按原设计条款补齐代码/契约/迁移（V18/V19/V36）/页面/测试与文档口径，FR-AI-04 通过 `AUTO_BLOCK_BEHAVIOR_ANOMALY=false` 保持默认仅告警（[ADR-0013](adr/0013-m5-requirements-closure.md)、[dev-verification-records.md §4.64](dev-verification-records.md#464-m5-逐条符合性缺口补齐fr-pol-05fr-alt-03fr-det-03fr-gov-05fr-aud-01306-边缘adr-0013)）；#306 边缘 i18n 与源码 key 扫描测试已补齐；需求结论仍为 76 条符合 / 5 条部分符合（剩余缺口 #307/#319 属目标环境/外部设备）。
 >
 > 2026-12-26 审计缺口补齐复核（`.trae/specs/audit-current-design-gaps/spec.md` G-01～G-17）：G-01 设备组数据域、G-02 规则停用、G-03 配置增量/灰度/ACK/对账、G-04 检测审计、G-05 审计结果/模糊过滤、G-06 联邦设备级脱敏下钻、G-07/G-12 VRP 装配与设备执行适配器注册表、G-08 live NAC 适配 fail-closed、G-09 算法部署/训练调度、G-10 合规标准库 36 条款/模板、G-11 TLS 1.3/mTLS 基线、G-13 门户配置版本流与通知模板/术语表、G-15 漏洞 SLA 门禁、G-16 回滚门禁、G-17 WORM 默认收紧均已在开发态补齐代码/迁移/契约/页面/测试与文档（迁移控制面 V20～V23、数据面 V37～V38，当时 23/38）；G-14 自定义角色按 [ADR-0014](adr/0014-builtin-roles-idp-mapping.md) 收敛为内置 4 角色 + IdP 组映射受控偏差，同步修订系统设计 §5.11/§6.1 口径。结论保持 76 条符合 / 5 条部分符合；剩余部分符合仅 #307 目标容量（NFR-PERF-01/02/03/05）与 #319 真实多厂商设备（FR-ENF-02），均属目标环境/外部设备强依赖并由 M6 承接（详见 `docs/milestone-6-issues.md` §8、`docs/m5-acceptance.md` §8 与 dev-verification-records.md §4.65）。
 
-- 开发态缺口/移交清单：#307（容量模型瓶颈与 100/300 EPS 探测延迟未达标 M6-05）、#319（FR-ENF-02 真实多厂商设备适配矩阵，外部设备依赖移交 M6）；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已于 2026-12-25 通过 [dev-verification-records.md §4.63](runbook.md#463-门户业务明细中英双语与-fr-por-03-sse-等价性复核306fr-por-0203nfr-i18n-01adr-0012) 与 ADR-0012 复核结论实现并关闭；#317（§5.12 态势 KPI/地理分布/设备类型分布/合规趋势/实时告警流与模型治理页面增强）已于 2026-12-25 通过 [dev-verification-records.md §4.62](runbook.md#462-门户态势总览与模型治理页面317fr-por-01fr-ai-020304系统设计-512510) 实现并关闭；#318（M3/M4 变更后本地 K3s staging 重部署复验）已于 2026-12-25 通过 `docs/staging-k3s.md` §12 归档并关闭；无未关闭的开发态 P0 功能缺陷。
+- 开发态缺口/移交清单：#307（容量模型瓶颈与 100/300 EPS 探测延迟未达标 M6-05）、#319（FR-ENF-02 真实多厂商设备适配矩阵，外部设备依赖移交 M6）；#306（门户业务明细中英双语与 FR-POR-03/ADR-0012 SSE 等价性复核）已于 2026-12-25 通过 [dev-verification-records.md §4.63](dev-verification-records.md#463-门户业务明细中英双语与-fr-por-03-sse-等价性复核306fr-por-0203nfr-i18n-01adr-0012) 与 ADR-0012 复核结论实现并关闭；#317（§5.12 态势 KPI/地理分布/设备类型分布/合规趋势/实时告警流与模型治理页面增强）已于 2026-12-25 通过 [dev-verification-records.md §4.62](dev-verification-records.md#462-门户态势总览与模型治理页面317fr-por-01fr-ai-020304系统设计-512510) 实现并关闭；#318（M3/M4 变更后本地 K3s staging 重部署复验）已于 2026-12-25 通过 `docs/staging-k3s.md` §12 归档并关闭；无未关闭的开发态 P0 功能缺陷。
 - 外部依赖/目标生产环境项（真实 3 区域、24h/72h 长稳、主备切换、真实 WORM/企业 IdP/KMS/APM/现网 NAC、目标硬件 10 万终端/50,000 EPS、正式发布门禁、等保测评/渗透）统一移交 M6，并在本矩阵各行「缺口/移交」列注明承接 M6 工作包。
 - 关键开发/测试环境证据入口：`make verify-strict`、`python3 scripts/check_docs.py`、`python3 scripts/contract_check.py --strict`、`helm lint deploy/helm/*`、`bash scripts/release/test-migrations.sh`（截至 2026-12-29 为 27/38；历史 M5 为 19/36、后续 G-01～G-17 收口为 23/38、2026-12-26 复审整改后 24/38、V25～V27 后 27/38）、本地 K3s staging `deploy-staging.sh`+`smoke-staging.sh`（#318，[staging-k3s.md](staging-k3s.md) §12）、前端当前测试与 Playwright states/axe（历史 157 tests 为 M5 基线；当前以 `make verify-strict` 重跑输出为准）、控制面历史 369 tests/80 test classes（G-17 后 387，G2-25 新增测试后以重跑为准）、数据面 `go test -race ./...`、算法当前 27 tests（历史 23 tests/85.41%）、M4-01 容量/性能与成本/可观测脚本测试；详见 [m5-acceptance.md](m5-acceptance.md) §2/§10。
 

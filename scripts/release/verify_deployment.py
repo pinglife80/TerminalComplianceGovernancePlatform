@@ -519,7 +519,7 @@ class Verifier:
                 {
                     "id": f"manual.{check_id.replace('.', '_')}",
                     "title": title,
-                    "command": f"在可达网络执行跨平面检查并保存输出（Runbook §4.6）",
+                    "command": f"在可达网络执行跨平面检查并保存输出（Runbook §4.3.1）",
                     "owner": "运维/交付",
                 }
             )
@@ -656,7 +656,7 @@ class Verifier:
                 "Kafka TLS/SASL 安全基线",
                 "FAIL",
                 "；".join(errors[:6]),
-                remediation="配置 KAFKA_SECURITY_PROTOCOL=SASL_SSL、SCRAM 机制/用户名与 kafka_tls_ca/kafka_sasl_password Secret（见 Runbook §3.3/§4.6）",
+                remediation="配置 KAFKA_SECURITY_PROTOCOL=SASL_SSL、SCRAM 机制/用户名与 kafka_tls_ca/kafka_sasl_password Secret（见 Runbook §3.3/§4.3.1）",
                 spec_ref="FR-GOV-03/NFR-SEC-01",
             )
         else:
@@ -1318,7 +1318,7 @@ class Verifier:
                     title,
                     "MANUAL",
                     "D 拆分区域角色仅部署数据面；审计链/规则差异需经中心门户入口以只读账号执行",
-                    remediation=f"在可访问中心门户的主机执行只读校验（Runbook §4.6）：{base_url}{path}",
+                    remediation=f"在可访问中心门户的主机执行只读校验（Runbook §4.3.1）：{base_url}{path}",
                     spec_ref="STD-OPS-001 §14",
                 )
                 self.manual_gates.append(

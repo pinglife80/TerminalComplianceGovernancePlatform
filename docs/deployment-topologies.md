@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-DEP-001 |
-| 版本 | V1.8 |
+| 版本 | V1.9 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-30） |
-| 发布日期 | 2026-12-30 |
+| 评审人 | 自审 + AI 复核（2026-12-31） |
+| 发布日期 | 2026-12-31 |
 | 关联文档 | [ADR-0005](adr/0005-deployment-topology.md)、[ADR-0007](adr/0007-middleware-selection.md)、[runbook.md](runbook.md)、[milestone-2-issues.md](milestone-2-issues.md)、[roadmap.md](roadmap.md) |
 | 决策记录 | [ADR-0008](adr/0008-deployment-topologies.md)（扩展 ADR-0005/0007）、[ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)（最小规模生产 D/E 与风险接受） |
 | 适用范围 | 生产/试点部署形态选型、环境搭建、资源规划与验收边界；项目内交付配置与脚本已归档，目标环境部署、现场联调、逐环境风险接受与容量 SLO 原始证据属交付移交内容 |
@@ -27,6 +27,7 @@
 | V1.6 | 2026-12-30 | 同步 Runbook V4.1 one-stop“部署即验证”：补充五形态统一部署入口（`tcgp-deploy.sh`/`verify-deployment.sh`）、参数/profile 事实源与验收边界不变说明 | 开发者 | 部署资源规划 |
 | V1.7 | 2026-12-30 | 新增 §2.9 控制面/数据面平面分离与五形态映射：明确 D/E 同节点最小生产（ADR-0009/0010）不支持跨节点拆分，A/B/C 为中心控制面+区域数据面跨集群分离的分布式形态（ADR-0008），并链接 Runbook §4.6 部署流程 | 开发者 | 部署资源规划 |
 | V1.8 | 2026-12-30 | 按 ADR-0019 修订：D/E 保留 `--role all` 同节点最小模式并新增 `--role center/region` 跨节点拆分（D 独立 Compose 中心/区域栈、E 双单节点 K3s 上下文），A/B/C 与 D/E 拆分统一 Kafka TLS/SASL 基线；同步 §2.5/§2.6/§2.9 与 Runbook V4.4 | 开发者 | 部署资源规划 |
+| V1.9 | 2026-12-31 | 同步 Runbook V4.6 部署指南重构：更新 §4.2/§4.3 集中/分布式章节引用与链接（原 §4.6 合并至 §4.3） | 开发者 | 部署资源规划 |
 
 > 口径说明：本文中的“支持 A/B/C”指同一套代码、契约与 Helm Chart `deploy/helm/tcgp` 可按三种真实部署形态部署，并给出了各形态的架构、前置要求、优劣、最小约束与推荐场景。**支持不等于已在目标环境验证**；当前仅本地单节点 K3s staging、本地 Compose 主链/恢复/2,000 终端基线有实测证据（M2-01 已在 `main@454b479` 复验 staging，M2-05 已在本地 k3d 完成备份-恢复演练）；M6 已于 2026-12-28 项目交付验收通过（[m6-acceptance.md](m6-acceptance.md)），目标环境部署、现场联调、逐环境风险接受与 Go/No-Go 作为交付移交内容由使用方按 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md) 执行。[ADR-0009](adr/0009-compose-single-host.md) 定义 Compose 单机受限形态 D，其生产 Compose 清单、TLS/Secret 模板、校验与备份恢复脚本已实现；[ADR-0010](adr/0010-minimal-production-modes.md) 进一步明确 **Compose D 与 K3s 单节点 E 是最小规模生产形态**，并作为单区域试点默认最小规模生产形态，允许接受单机架构冗余不足，但必须完成逐环境风险接受与目标主机验收。D 已提供生产 Compose、TLS/Secret、内部 mTLS/API Key 配置与备份恢复脚本；E 已提供 `k3s-single-node-*` 最小生产 values 及 `preflight-k3s-single.sh`、`install-k3s-single.sh`、`backup-k3s-single.sh`、`restore-k3s-single.sh`。
 >
@@ -242,7 +243,7 @@ flowchart LR
 
 **推荐与边界**：仅用于单机受限最小规模生产场景；2026-12-23 M2 重新基线后，D 明确为单区域试点默认最小规模生产形态之一（与 K3s E 并列），在 M6 目标主机验收时按 ADR-0010 完成逐环境风险接受；需要高可用、多节点或中大规模时选择 A/B/C（K8s/K3s）。M2 仅完成 D 的生产配置、脚本与本地可验证测试；M6 已于 2026-12-28 项目交付验收通过，目标主机部署与风险接受属交付移交内容。详见 [ADR-0009](adr/0009-compose-single-host.md)、[ADR-0010](adr/0010-minimal-production-modes.md)。
 
-**内部 mTLS 与机器身份（v0.13.1 #403/#404；ADR-0019 拆分扩展）**：`all` 模式控制面内部 mTLS 监听 8443（与 8080 均不映射宿主机端口）；D 拆分中心通过 `INTERNAL_MTLS_BIND:INTERNAL_MTLS_PORT=8443` 端到端 TLS 透传暴露，数据面内部调用必须同时携带 `X-Api-Key` 与 mTLS 客户端证书；生产 Secret 清单为 `internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`（`tcgp_ak_` 前缀，默认 180 天轮换）。配置步骤、401/OFFLINE 排查与轮换见 [runbook.md](runbook.md) §4.1 与 §6.5.1、[deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。
+**内部 mTLS 与机器身份（v0.13.1 #403/#404；ADR-0019 拆分扩展）**：`all` 模式控制面内部 mTLS 监听 8443（与 8080 均不映射宿主机端口）；D 拆分中心通过 `INTERNAL_MTLS_BIND:INTERNAL_MTLS_PORT=8443` 端到端 TLS 透传暴露，数据面内部调用必须同时携带 `X-Api-Key` 与 mTLS 客户端证书；生产 Secret 清单为 `internal_mtls_ca`、`internal_control_plane_cert`/`internal_control_plane_key`、`internal_data_plane_cert`/`internal_data_plane_key`、`control_plane_api_key`（`tcgp_ak_` 前缀，默认 180 天轮换）。配置步骤、401/OFFLINE 排查与轮换见 [runbook.md](runbook.md) §4.2.1/§4.3.2 与 §6.5.1、[deploy/compose/prod/secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。
 
 ### 2.6 形态 E：K3s 单节点最小生产（同节点 all / 跨节点 center|region，ADR-0010/0019）
 
@@ -252,7 +253,7 @@ flowchart LR
 
 **脚本与要求**：已提供 `scripts/release/preflight-k3s-single.sh`（静态渲染与单节点只读预检）、`install-k3s-single.sh`（支持 `ROLE=all|center|region`，先预检再 Helm 部署角色 release 并做对应冒烟）、`backup-k3s-single.sh`/`restore-k3s-single.sh`（临时 Pod + 迁移 Secret `FLYWAY_URL` + 独立 `tcgp-db-backup` 管理账号 Secret 备份恢复；该管理账号仅挂载临时 Pod，用于绕过 `FORCE RLS`）。M2 已在本地单节点 k3d staging 复验部署/迁移幂等/重启恢复，并完成备份-恢复演练（[staging-k3s.md](staging-k3s.md) §11、[recovery-drill.md](recovery-drill.md) §4）；外部 KMS/IdP 适配代码按 M2-02 在本地标准组件验证，现场接入与生产 profile 复核、TLS/Secret/不可变 digest、目标主机恢复演练、监控告警与目标硬件容量验证归 M6；数据面 Kafka 客户端已支持 TLS/SASL（SCRAM-SHA-256/512），生产与拆分角色强制 `SASL_SSL` 与 `kafka_tls_ca`/`kafka_sasl_password` Secret。目标主机安装、目标环境恢复演练、容量与风险接受尚未完成，不得宣称 E 已验收。
 
-**内部 mTLS/API Key 装配（#410）**：控制面生产默认要求 `X-Api-Key` + mTLS 客户端证书；Helm Chart 已内置 `internalMtls` 装配，`center-control-plane.yaml` 启用控制面 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 入站），挂载 `tcgp-control-plane-internal-mtls`（`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`）；`region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls`（`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`）并渲染 `CONTROL_PLANE_TLS_*`/`CONTROL_PLANE_API_KEY_FILE` 与内部控制面 URL。形态 E `all` 由 `k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 指向同命名空间 `https://tcgp-control-plane:8443`；E 跨节点 `region` 通过 `INTERNAL_CONTROL_PLANE_URL` 指向中心 hostPort/L4 8443；A/B/C 与 D/E 拆分必须在区域部署参数显式提供可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联），并在中心 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`）；详见 [runbook.md](runbook.md) §4.2 与 [values/README.md](../deploy/helm/tcgp/values/README.md)。
+**内部 mTLS/API Key 装配（#410）**：控制面生产默认要求 `X-Api-Key` + mTLS 客户端证书；Helm Chart 已内置 `internalMtls` 装配，`center-control-plane.yaml` 启用控制面 8443 内部连接器（容器/Service 端口 `internal-mtls`、NetworkPolicy 入站），挂载 `tcgp-control-plane-internal-mtls`（`internal_mtls_ca`、`internal_control_plane_cert`、`internal_control_plane_key`）；`region-data-plane.yaml` 挂载 `tcgp-data-plane-internal-mtls`（`internal_mtls_ca`、`internal_data_plane_cert`、`internal_data_plane_key`、`control_plane_api_key`）并渲染 `CONTROL_PLANE_TLS_*`/`CONTROL_PLANE_API_KEY_FILE` 与内部控制面 URL。形态 E `all` 由 `k3s-single-node-data-plane.yaml` 将 `internalMtls.controlPlaneURL` 指向同命名空间 `https://tcgp-control-plane:8443`；E 跨节点 `region` 通过 `INTERNAL_CONTROL_PLANE_URL` 指向中心 hostPort/L4 8443；A/B/C 与 D/E 拆分必须在区域部署参数显式提供可达的中心内部 mTLS 入口（`https://<host>:8443`，TLS 透传/私网 LB/集群互联），并在中心 `networkPolicy.additionalFrom` 放行区域来源网段 8443/TCP。未配置或不可达时内部调用返回 401（自治对账进入 `OFFLINE`）；详见 [runbook.md](runbook.md) §4.2.2/§4.3.3 与 [values/README.md](../deploy/helm/tcgp/values/README.md)。
 
 **推荐**：E 为单区域试点默认最小规模生产形态之一（与 Compose D 并列），仅在单机/最小规模且接受单点后果时选择，并在 M6 完成逐环境风险接受；需要高可用或中大规模时必须迁移到 A/B/C。详见 [ADR-0010](adr/0010-minimal-production-modes.md) 与 [runbook §4.2 / §6.6.3](runbook.md)。
 
@@ -290,7 +291,7 @@ flowchart LR
 
 ### 2.9 控制面/数据面平面分离与五形态映射
 
-> A–E 是基础设施/交付形态，控制面与数据面“是否同节点”是平面分布；两者必须分开判断。控制面与数据面分离是系统设计原则，五种形态均支持将两平面分布部署运行：**D/E 保留 `--role all` 同节点最小模式**（ADR-0009/0010 兼容），并**新增 `--role center|region` 单区域跨主机/跨单节点 K3s 分布式模式**（ADR-0019）；**A/B/C 为中心控制面+区域数据面跨集群分布式形态**（ADR-0008），支持多区域。完整部署流程、网络/证书/Secret、跨平面验证与迁移替代见 [runbook.md](runbook.md) §4.6 与 §2.6。
+> A–E 是基础设施/交付形态，控制面与数据面“是否同节点”是平面分布；两者必须分开判断。控制面与数据面分离是系统设计原则，五种形态均支持将两平面分布部署运行：**D/E 保留 `--role all` 同节点最小模式**（ADR-0009/0010 兼容），并**新增 `--role center|region` 单区域跨主机/跨单节点 K3s 分布式模式**（ADR-0019）；**A/B/C 为中心控制面+区域数据面跨集群分布式形态**（ADR-0008），支持多区域。完整部署流程、网络/证书/Secret、跨平面验证与迁移替代见 [runbook.md](runbook.md) §4.3 与 §2.6。
 
 | 形态 | 控制面/数据面平面分布 | 单区域跨节点拆分（center/region） | 中间件/多区域 | 结论 |
 |---|---|---|---|---|

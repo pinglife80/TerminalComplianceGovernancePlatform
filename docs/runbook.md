@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V4.5 |
+| 版本 | V4.6 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
@@ -35,6 +35,7 @@
 | V4.3 | 2026-12-30 | 明确控制面与数据面平面分布与五形态边界（新增 §2.6 支持矩阵、§1.3/§3.5 同节点与跨节点网络对照、§4.1–§4.3 形态边界）；新增 §4.6 控制面与数据面分离（分布式）部署专项（架构边界、准备条件、profile 拆分、中心→区域→多区域流程、跨平面验证、D/E 替代迁移与故障边界）；同步附录 F/G | 开发者 | 部署运维 |
 | V4.4 | 2026-12-30 | 按 ADR-0019 落实五形态控制面/数据面分布部署：D/E 保留 `--role all` 同节点最小模式并新增 `--role center/region` 跨主机/跨单节点 K3s 拆分；补齐数据面 Kafka TLS/SASL（SASL_SSL/SCRAM）与独立 PG/Kafka/Secret/证书/网络校验；更新 §2.6/§3.2–3.7/§4.1/§4.2/§4.3/§4.6/附录 F/G 与参数表（KAFKA_SECURITY_PROTOCOL/KAFKA_SASL_USERNAME 等） | 开发者 | 部署运维 |
 | V4.5 | 2026-12-31 | 新增本地 Compose 控制面/数据面拆分模拟与验证补充文档入口（TCGP-RB-002），覆盖证书/跨平面 mTLS、Kafka SASL_SSL/SCRAM 真实握手与内部 API Key 业务链路本地验证 | 开发者 | 运维手册 |
+| V4.6 | 2026-12-31 | 重构五形态集中/分布式部署指南：新增 §4.0 模式总览与 §4.1 通用流程；按 §4.2 集中部署（D/E）、§4.3 分布式部署（D/E/A/B/C）重排并删除重复操作卡与 §4.6；统一格式/命令/术语并同步目录、附录 F/G 与关联文档 | 开发者 | 部署运维 |
 
 ## 快速响应卡（事故首查）
 
@@ -104,13 +105,22 @@ bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> --profile /etc/tcgp/p
   - [3.5 网络端口与防火墙矩阵](#35-网络端口与防火墙矩阵)
   - [3.6 配置变更与生效方式](#36-配置变更与生效方式)
   - [3.7 一键部署配置模型（profile + Secret 引用 → 渲染）](#37-一键部署配置模型profile--secret-引用--渲染)
-- [4. 五种部署方式详细指南](#4-五种部署方式详细指南)
-  - [4.1 形态 D：Compose 单机最小生产](#41-形态-dcompose-单机最小生产)
-  - [4.2 形态 E：K3s 单节点最小生产](#42-形态-ek3s-单节点最小生产)
-  - [4.3 形态 A/B/C：K8s/K3s 集群生产](#43-形态-abck8sk3s-集群生产)
+- [4. 五形态部署指南（集中与分布式）](#4-五形态部署指南集中与分布式)
+  - [4.0 部署模式总览](#40-部署模式总览)
+  - [4.1 通用部署流程与命令模型](#41-通用部署流程与命令模型)
+  - [4.2 集中部署（同节点 all）](#42-集中部署同节点-all)
+    - [4.2.1 形态 D：Compose 单机集中部署](#421-形态-dcompose-单机集中部署)
+    - [4.2.2 形态 E：单节点 K3s 集中部署](#422-形态-e单节点-k3s-集中部署)
+  - [4.3 分布式部署（五形态 center/region）](#43-分布式部署五形态-centerregion)
+    - [4.3.1 分布式通用流程](#431-分布式通用流程)
+    - [4.3.2 形态 D：Compose 跨主机分布式部署](#432-形态-dcompose-跨主机分布式部署)
+    - [4.3.3 形态 E：双单节点 K3s 分布式部署](#433-形态-e双单节点-k3s-分布式部署)
+    - [4.3.4 形态 A：全托管 K8s 分布式部署](#434-形态-a全托管-k8s-分布式部署)
+    - [4.3.5 形态 B：全自建/私有云 K8s 分布式部署](#435-形态-b全自建私有云-k8s-分布式部署)
+    - [4.3.6 形态 C：中心托管 + 区域 K3s 分布式部署（推荐）](#436-形态-c中心托管--区域-k3s-分布式部署推荐)
+    - [4.3.7 多区域扩展、升级回滚、轮换、退出与迁移](#437-多区域扩展升级回滚轮换退出与迁移)
   - [4.4 本地开发与测试环境](#44-本地开发与测试环境)
   - [4.5 部署后统一验证清单](#45-部署后统一验证清单)
-  - [4.6 控制面与数据面分离（分布式）部署专项](#46-控制面与数据面分离分布式部署专项)
 - [5. 功能配置手册](#5-功能配置手册)
   - [5.1 认证与会话](#51-认证与会话)
   - [5.2 机器身份与内部 mTLS/API Key](#52-机器身份与内部-mtlsapi-key)
@@ -268,7 +278,7 @@ flowchart LR
 - **数据主权**：终端 L3 明细与区域密文只落区域数据库；中心不直连区域数据库；跨域只传配置/规则、脱敏摘要、聚合指标与审计锚点。区域到中心 Kafka 仅传输脱敏事件；中心到区域控制调用必须经内部 mTLS + 机器身份 API Key。
 - **平面分布与调用方式对照**：逻辑架构始终是“中心控制面 + 区域数据面”，物理上分两种模式：
   - **同节点共置（D/E `--role all` 兼容模式）**：`control-plane`、`frontend`、`data-plane` 位于同一主机/同节点 K3s/同一命名空间，内部调用走 Compose 内网 `https://control-plane:8443` 或同命名空间 Service `https://tcgp-control-plane:8443`；同机内置 Kafka 明文仅作为隔离例外并需风险接受（见 §2.6）；同时 D/E 支持 `--role center|region` 跨主机/跨节点单区域分离。
-  - **跨节点/跨集群分离（A/B/C 分布式生产）**：中心控制面/门户与区域数据面/算法部署在不同 K8s/K3s 集群或节点；中心→区域走 `DATA_PLANE_URL` HTTPS，区域→中心走可达的内部 mTLS 8443（TLS 透传/私网 LB，不得经终止 TLS 普通 Ingress），区域→中心 Kafka 走 9093 TLS/SASL；数据库禁止跨域直连（完整流程见 §4.6）。
+  - **跨节点/跨集群分离（A/B/C 分布式生产）**：中心控制面/门户与区域数据面/算法部署在不同 K8s/K3s 集群或节点；中心→区域走 `DATA_PLANE_URL` HTTPS，区域→中心走可达的内部 mTLS 8443（TLS 透传/私网 LB，不得经终止 TLS 普通 Ingress），区域→中心 Kafka 走 9093 TLS/SASL；数据库禁止跨域直连（完整流程见 §4.3.6）。
 
 ### 1.4 组件、端口与依赖矩阵
 
@@ -318,11 +328,11 @@ flowchart LR
 | HA / 规模 | 高可用；中大规模 | 高可用；中大规模 | 中心高可用；区域 1–3 节点 | 单机无 HA；≤10,000 终端试点 | 单机无 HA；≤10,000 终端试点 |
 | 运维复杂度 | 中（云运维） | 最高（K8s + 中间件 + 机房） | 中高（跨域 + 区域） | 低（单机，但需手工备份/证书） | 中（K3s + 外部中间件） |
 | 风险接受 | 按目标环境验收 | 按目标环境验收；区域单节点需正式风险接受 | 按目标环境验收；区域单节点需风险接受 | 必须按 ADR-0010 完成逐环境风险接受 | 必须按 ADR-0010 完成逐环境风险接受 |
-| 部署指南 | [§4.3](#43-形态-abck8sk3s-集群生产) | [§4.3](#43-形态-abck8sk3s-集群生产) | [§4.3](#43-形态-abck8sk3s-集群生产) | [§4.1](#41-形态-dcompose-单机最小生产) | [§4.2](#42-形态-ek3s-单节点最小生产) |
+| 部署指南 | [§4.3.4](#434-形态-a全托管-k8s-分布式部署) | [§4.3.5](#435-形态-b全自建私有云-k8s-分布式部署) | [§4.3.6](#436-形态-c中心托管--区域-k3s-分布式部署推荐) | [§4.2.1](#421-形态-dcompose-单机集中部署)/[§4.3.2](#432-形态-dcompose-跨主机分布式部署) | [§4.2.2](#422-形态-e单节点-k3s-集中部署)/[§4.3.3](#433-形态-e双单节点-k3s-分布式部署) |
 
 > 关键限制：D/E 不提供应用层高可用、跨故障域、NetworkPolicy（D）、PDB/HPA（D/E）、多区域；D/E 拆分（`--role center|region`）仍为单区域/每平面单主机或单节点。数据面 Kafka 客户端已支持 TLS/SASL（SCRAM-SHA-256/512），生产 A/B/C 与 D/E 拆分强制 `SASL_SSL`；同机 D `all` 内置 Kafka 明文例外需风险接受。
 >
-> **平面分布先读**：上表是“基础设施/部署环境形态”，不等于控制面与数据面是否同节点。五形态均支持控制面/数据面分离：D/E 默认 `--role all` 为同节点最小规模生产（ADR-0009/0010 兼容），并新增 `--role center|region` 单区域跨主机/跨单节点 K3s 分布式模式（ADR-0019）；A/B/C 按 ADR-0008 默认是中心控制面+区域数据面跨集群分离形态（支持多区域）。详见 §2.6 支持矩阵与 §4.6 分布式部署专项流程。
+> **平面分布先读**：上表是“基础设施/部署环境形态”，不等于控制面与数据面是否同节点。五形态均支持控制面/数据面分离：D/E 默认 `--role all` 为同节点最小规模生产（ADR-0009/0010 兼容），并新增 `--role center|region` 单区域跨主机/跨单节点 K3s 分布式模式（ADR-0019）；A/B/C 按 ADR-0008 默认是中心控制面+区域数据面跨集群分离形态（支持多区域）。详见 §2.6 支持矩阵与 §4.3 分布式部署。
 
 ### 2.2 选型决策树与场景映射
 
@@ -343,7 +353,7 @@ flowchart TD
 | 场景 | 默认选择 | 说明 |
 |---|---|---|
 | 单区域小规模试点上线（≤10,000 终端） | **D 或 E** | 同节点共置最小生产，接受单机单点，完成 ADR-0010 逐环境风险接受与目标主机验收；不要求同时建设多种形态 |
-| 需要控制面与数据面跨节点/跨集群分离或跨域数据主权 | **A/B/C**（默认推荐 C） | 中心控制面/门户与区域数据面/算法跨集群分离，支持单中心+多区域；部署流程与跨域网络见 §4.6 |
+| 需要控制面与数据面跨节点/跨集群分离或跨域数据主权 | **A/B/C**（默认推荐 C） | 中心控制面/门户与区域数据面/算法跨集群分离，支持单中心+多区域；部署流程与跨域网络见 §4.3 |
 | 需要高可用、多区域或中大规模 | **A/B/C**（默认推荐 C） | 中心高可用 + 区域按机房/边缘部署；跨域仅 443/8443/9093 受控通道 |
 | 数据必须留在本地机房 | **B** 或 **C**（区域本地） | 区域 L3 明细不出域；中心可按合规要求选托管或自建 |
 | 无 K8s 且预算/运维能力有限 | **D** | 单台 Linux + Docker Compose；必须接受单点风险 |
@@ -398,16 +408,16 @@ flowchart TD
 
 | 形态 | 应用平面分布（control-plane vs data-plane） | 是否支持中心/区域分离（`--role center/region`） | 中间件 | 多区域/HA | 结论/边界 |
 |---|---|---|---|---|---|
-| **D Compose 最小生产** | `all` 同主机同 Compose 项目；`center`/`region` 跨主机两个 Compose 栈（独立入口/证书/Secret） | **是**（中心含内部 mTLS 8443 透传；区域含 HTTPS 入口与 Syslog TLS 6514） | `all` 内置 PostgreSQL/Kafka 或外部中间件；拆分为独立中心/区域 PostgreSQL/Kafka（生产强制 TLS 与 Kafka SASL_SSL） | 否（单区域；HA/多区域改选 A/B/C） | 单区域最小分布式；`all` 保留兼容并需风险接受，见 §4.1/§4.6 |
-| **E K3s 单节点最小生产** | `all` 同节点同命名空间；`center`/`region` 各自独立单节点 K3s 上下文 | **是**（中心 `internalMtls.hostPort:8443`；区域 Ingress HTTPS + Syslog TLS 6514） | 外部独立 PostgreSQL/Kafka（拆分角色强制 Kafka SASL_SSL） | 否（单区域；HA/多区域改选 A/B/C） | 单区域最小分布式；`all` 保留兼容，见 §4.2/§4.6 |
-| **A 全托管** | 中心托管 K8s 控制面/门户 + 区域托管 K8s 数据面/算法（跨集群/跨节点分离） | **是**（`--role center/region/all` + 跨集群上下文/应用） | 中心/区域各自托管 PostgreSQL/Kafka/Redis | 是（中心 + N 区域） | 分布式默认形态之一；跨域 443/8443/9093，见 §4.6 |
-| **B 全自建/私有云** | 中心自建 K8s + 区域 K3s/K8s 分离 | **是** | 自建中心/区域中间件分离 | 是 | 分布式自建形态；跨域与证书/GitOps 按 §4.6 |
-| **C 中心托管 + 区域 K3s（推荐）** | 中心托管 K8s 控制面/门户 + 区域 K3s 数据面/算法（跨集群/跨节点分离） | **是** | 中心托管 + 区域自建/按区域部署 | 是 | 默认推荐分布式形态；完整流程见 §4.6 |
+| **D Compose 最小生产** | `all` 同主机同 Compose 项目；`center`/`region` 跨主机两个 Compose 栈（独立入口/证书/Secret） | **是**（中心含内部 mTLS 8443 透传；区域含 HTTPS 入口与 Syslog TLS 6514） | `all` 内置 PostgreSQL/Kafka 或外部中间件；拆分为独立中心/区域 PostgreSQL/Kafka（生产强制 TLS 与 Kafka SASL_SSL） | 否（单区域；HA/多区域改选 A/B/C） | 单区域最小分布式；`all` 保留兼容并需风险接受，见 §4.2.1/§4.3.2 |
+| **E K3s 单节点最小生产** | `all` 同节点同命名空间；`center`/`region` 各自独立单节点 K3s 上下文 | **是**（中心 `internalMtls.hostPort:8443`；区域 Ingress HTTPS + Syslog TLS 6514） | 外部独立 PostgreSQL/Kafka（拆分角色强制 Kafka SASL_SSL） | 否（单区域；HA/多区域改选 A/B/C） | 单区域最小分布式；`all` 保留兼容，见 §4.2.2/§4.3.3 |
+| **A 全托管** | 中心托管 K8s 控制面/门户 + 区域托管 K8s 数据面/算法（跨集群/跨节点分离） | **是**（`--role center/region/all` + 跨集群上下文/应用） | 中心/区域各自托管 PostgreSQL/Kafka/Redis | 是（中心 + N 区域） | 分布式默认形态之一；跨域 443/8443/9093，见 §4.3.4 |
+| **B 全自建/私有云** | 中心自建 K8s + 区域 K3s/K8s 分离 | **是** | 自建中心/区域中间件分离 | 是 | 分布式自建形态；跨域与证书/GitOps 按 §4.3.5 |
+| **C 中心托管 + 区域 K3s（推荐）** | 中心托管 K8s 控制面/门户 + 区域 K3s 数据面/算法（跨集群/跨节点分离） | **是** | 中心托管 + 区域自建/按区域部署 | 是 | 默认推荐分布式形态；完整流程见 §4.3.6 |
 
 - **同节点模式（D/E `--role all`）**：控制面、门户、数据面在同一主机/节点；可连接外部 PostgreSQL/Kafka/Vault，但应用平面仍视为同机兼容模式（中间件外置不自动等于已完成平面拆分部署）。`internalMtls.controlPlaneURL` 为同机 Compose 内网或同命名空间 Service；同机内置 Kafka 明文例外需在风险接受中说明。
 - **D/E 拆分布局（`--role center|region`）**：中心控制面/门户/中心迁移与区域数据面/区域迁移分别部署在中心与区域主机/单节点 K3s 上下文，使用独立 PostgreSQL/Kafka/Vault key/Secret/证书与备份路径；跨域只允许中心→区域 `DATA_PLANE_URL` HTTPS、区域→中心内部 mTLS 8443（TLS 透传/私网 LB/L4/hostPort，禁止终止 TLS 普通 Ingress）与区域→中心 Kafka 9093 TLS/SASL（生产强制 `KAFKA_SECURITY_PROTOCOL=SASL_SSL`）；禁止中心直连区域数据库、远程 Shell 与跨域 L3 明文。D/E 拆分仍为单区域、每平面单主机/单节点，不承诺 HA/多区域；需要 HA/多区域/中大规模按 A/B/C。
 - **A/B/C 分布式模式**：中心控制面（含门户 BFF、中心 PostgreSQL/Kafka/Redis）与区域数据面（含区域 PostgreSQL/Kafka/Redis、可选算法、区域审计/自治）分离部署；单中心可带多个区域（每区独立 `REGION_ID`/`REGION_CODE`/集群/中间件/Secret/Application）。A/B/C 默认生产约束是跨节点/跨集群分离；同集群共置仅可作为特殊测试场景，需单独评审与验证。
-- **跨节点额外边界**：L3 明细/区域密文只落区域数据库，中心不直连区域库；完整步骤与验证见 §4.6。
+- **跨节点额外边界**：L3 明细/区域密文只落区域数据库，中心不直连区域库；完整步骤与验证见 §4.3。
 
 ---
 
@@ -506,7 +516,7 @@ flowchart TD
 | PostgreSQL 5432 / Kafka 9092 | 不映射宿主机，内部网络 | 中心/区域各自独立库/Kafka；生产数据库启用 TLS（禁止 `sslmode=disable`） | **禁止中心直连区域数据库 5432**；出站按实际 CIDR 收敛 |
 | 跨平面其他端口 | 按实际 Vault/OIDC/Kafka/DB | 按实际依赖（443/8443/9093 最小集合） | NetworkPolicy/主机防火墙默认拒绝，按需白名单；NTP/DNS 必须可达 |
 
-> 同节点（D/E `all`）与跨节点（D/E `center/region`、A/B/C）的端口语义不同：同节点由 Compose 网络/同命名空间 Service 完成内部 mTLS 调用；跨节点必须由 DNS/私网 LB/TLS 透传/hostPort 保证区域能连到中心内部 mTLS 8443，并保证中心能访问区域 `DATA_PLANE_URL`，禁止用 Kubernetes `ClusterIP` 名称或单机 Compose 服务名跨节点访问。D/E 拆分生产强制数据库 TLS 与 Kafka TLS/SASL；逐项部署流程见 §4.6。
+> 同节点（D/E `all`）与跨节点（D/E `center/region`、A/B/C）的端口语义不同：同节点由 Compose 网络/同命名空间 Service 完成内部 mTLS 调用；跨节点必须由 DNS/私网 LB/TLS 透传/hostPort 保证区域能连到中心内部 mTLS 8443，并保证中心能访问区域 `DATA_PLANE_URL`，禁止用 Kubernetes `ClusterIP` 名称或单机 Compose 服务名跨节点访问。D/E 拆分生产强制数据库 TLS 与 Kafka TLS/SASL；逐项部署流程见 §4.3。
 
 ### 3.6 配置变更与生效方式
 
@@ -524,95 +534,116 @@ flowchart TD
 - **Secret 映射与注入**：`--apply-secrets` 按元数据键映射从 `TCGP_SECRETS_DIR` 读取文件，通过 `kubectl create ... --dry-run=client -o yaml | kubectl apply -f -` 幂等创建 Secret/ConfigMap；临时明文文件仅存于 0700 临时目录并在退出时清理；命令只记录路径参数，不记录 Secret 输出；未传 `--apply-secrets` 时只做键名校验/给出指引，不修改集群 Secret。
 - **报告与审计**：默认报告目录 `.artifacts/deploy/<topology>-<role>-<timestamp>/`，包含 `deploy.log`（命令与脱敏输出）、`verify-report.json`、`access.txt`、可选 `deploy-summary.txt`；`--dry-run` 写入 `dry-run-plan.txt` 与非敏感渲染预览，不修改主机/集群。
 - **可复现性**：`--stage preflight|configure|deploy|verify|access` 可单独执行（`configure`/`deploy` 前自动先执行安全预检；`verify` 不产生变更；`access` 仅输出访问摘要），`--verify-only` 跳过配置与部署。
-- **分布式 profile 拆分**：五形态均支持 `--role center|region|all`。D/E 默认 `all` 为单机/单节点同节点兼容模式；显式 `--role center`/`--role region` 为跨主机/跨单节点 K3s 拆分（推荐中心/区域各自独立 profile 与 Secret 目录/上下文：D 使用 `D-CENTER.env`/`D-REGION.env`，E 使用 `E-CENTER.env`/`E-REGION.env`）。A/B/C 使用 `--role center|region|all`，多区域每区独立 `region.env`/上下文/Application；`all.env` 仅当同一 profile 同时包含中心/区域参数与上下文时使用。角色化参数校验拒绝中心/区域参数混用、跨节点内部主机名/明文 URL、`sslmode=disable` 与生产明文 Kafka（退出码 2）。参数事实源与示例见 §4.6.4 与 `deploy/profiles/`。
+- **分布式 profile 拆分**：五形态均支持 `--role center|region|all`。D/E 默认 `all` 为单机/单节点同节点兼容模式；显式 `--role center`/`--role region` 为跨主机/跨单节点 K3s 拆分（推荐中心/区域各自独立 profile 与 Secret 目录/上下文：D 使用 `D-CENTER.env`/`D-REGION.env`，E 使用 `E-CENTER.env`/`E-REGION.env`）。A/B/C 使用 `--role center|region|all`，多区域每区独立 `region.env`/上下文/Application；`all.env` 仅当同一 profile 同时包含中心/区域参数与上下文时使用。角色化参数校验拒绝中心/区域参数混用、跨节点内部主机名/明文 URL、`sslmode=disable` 与生产明文 Kafka（退出码 2）。参数事实源与示例见 §4.3.1 与 `deploy/profiles/`。
 
 ---
 
-## 4. 五种部署方式详细指南（one-stop：部署即验证）
+## 4. 五形态部署指南（集中与分布式）
 
-> 所有生产形态（A/B/C/D/E）统一使用 `scripts/release/tcgp-deploy.sh` 完成 one-stop：
-> **准备/预检 → 配置 → 部署 → 自动验证 → 访问摘要**。退出码约定：`0` 成功（自动化必检项全部 PASS，允许存在明确列出的 SKIP/MANUAL 待办）、`1` 部署或验证存在 FAIL、`2` 用法/profile/预检/配置错误。
-> 参数说明统一以 `deploy/params/topology-params.json` 为事实源，可用 `scripts/release/tcgp-deploy.sh --topology <形态> --explain` 查看；profile 只放非敏感配置与 Secret 引用，禁止写入密钥。
-> 自动化验证通过（`verify-report.json`）不代表目标环境最终验收：备份恢复演练、容量/SLO、D/E 形态 ADR-0010/ADR-0019 逐环境风险接受与 M6 现场验收仍按 §6.6、附录 B 与目标环境执行包人工取证。
-> 既有分步脚本仍保留可用，作为排障/兜底路径；其调用方式不变。
+> **阅读顺序**：先按 §4.0 确认“形态 + 部署模式”，再阅读 §4.1 通用流程；集中部署只看 §4.2，分布式部署只看 §4.3。各场景只保留一套权威流程，手工兜底命令统一见 §4.1.4。
+>
+> **统一入口**：生产形态（A/B/C/D/E）统一使用 `scripts/release/tcgp-deploy.sh` 完成 one-stop：`preflight → configure → deploy → verify（含访问摘要）`。参数事实源为 `deploy/params/topology-params.json`，profile 只放非敏感配置与 Secret 引用；禁止写入口令、token、私钥或 API Key。自动化验证通过不代表目标环境最终验收，备份恢复、容量/SLO、D/E 逐环境风险接受与 M6 现场验收仍按 §2.5、§4.5、附录 B 人工取证。
 
-### 4.1 形态 D：Compose 最小生产（all 单机 / center|region 跨主机）
+### 4.0 部署模式总览
 
-**适用场景**：无 Kubernetes 集群的内网/边缘/小规模试点（≤10,000 终端）。`--role all` 为单机共置最小生产兼容模式；`--role center|region` 将控制面与数据面拆分到中心/区域两台主机（独立 PostgreSQL/Kafka/Secret/入口/证书）。**不承诺**高可用、跨故障域、NetworkPolicy、PDB/HPA、多区域或最小规模之外的容量；必须按 [ADR-0010](adr/0010-minimal-production-modes.md)/[ADR-0019](adr/0019-distributed-plane-split-all-topologies.md) 完成逐环境风险接受。
+#### 4.0.1 五形态支持矩阵
 
-**部署单元与平面分布**：D 有两种官方模式：① `--role all`（默认，保留 ADR-0009/0010 兼容）：`control-plane`、`frontend`、`data-plane` 同主机同 Compose 项目，内置 PostgreSQL/Kafka 或连接外部中间件，内部调用固定同机地址；② `--role center|region`（ADR-0019）：中心主机运行 `docker-compose.prod-center.yml`（`migrate-control`/`control-plane`/`frontend`/门户 TLS `gateway`，发布内部 mTLS 8443 端到端 TLS 透传入口），区域主机运行 `docker-compose.prod-region.yml`（`migrate-region`/`data-plane`/区域 HTTPS 入口 `gateway`，发布设备 Syslog TLS 6514）；两平面使用独立外部 PostgreSQL/Kafka/Vault key/Secret/证书与备份路径。跨节点只允许中心→区域 `DATA_PLANE_URL` HTTPS、区域→中心 `INTERNAL_CONTROL_PLANE_URL` HTTPS 8443（TLS 透传/私网 LB/L4/hostPort，禁止终止 TLS 普通 Ingress）与区域→中心 Kafka 9093 TLS/SASL（生产强制 `SASL_SSL`）；禁止中心直连区域数据库/远程 Shell/跨域 L3 明文。D 拆分仍为单区域无 HA，多区域/HA 按 A/B/C 评估与迁移（§4.6.6）。
+| 形态 | 集中部署（同节点 `--role all`） | 分布式部署（`--role center\|region`） | 典型场景与边界 | 决策记录 |
+|---|---|---|---|---|
+| **D Compose** | **支持**：单主机同 Compose 项目；入口 §4.2.1 | **支持**：中心/区域两台主机独立 Compose 栈；入口 §4.3.2 | 无 K8s 的内网/边缘/小规模试点（≤10,000 终端）；无 HA、无多区域；单机内置 Kafka 明文仅 `all` 例外且需风险接受 | ADR-0009/0010/0019 |
+| **E K3s 单节点** | **支持**：单节点 K3s 同命名空间；入口 §4.2.2 | **支持**：中心/区域两个单节点 K3s 上下文；入口 §4.3.3 | 单节点 K3s 小规模试点（≤10,000 终端）；无 HA、无多区域；外部 PostgreSQL/Kafka | ADR-0010/0019 |
+| **A 全托管 K8s** | **不支持**（仅特殊测试场景，需单独评审） | **支持（生产默认）**：中心/区域跨托管 K8s 集群；入口 §4.3.4 | 中心与区域均托管 K8s；支持 HA、多区域、中大规模 | ADR-0008 |
+| **B 全自建/私有云** | **不支持**（仅特殊测试场景，需单独评审） | **支持（生产默认）**：中心/区域跨自建 K8s/K3s 集群；入口 §4.3.5 | 数据不出机房/私有云；自建高可用中间件与 K8s；支持多区域 | ADR-0008 |
+| **C 中心托管 + 区域 K3s（推荐）** | **不支持**（仅特殊测试场景，需单独评审） | **支持（推荐分布式）**：中心托管 K8s + 区域 K3s 1–3 节点；入口 §4.3.6 | 中心高可用、区域数据不出域；支持多区域；区域单节点需风险接受 | ADR-0008/0019 |
 
-#### 4.1.1 准备条件与自检
+**边界结论**：
 
-| 条件 | 要求 | 自检方式 | 类型 |
+- **集中部署仅 D/E 提供**（`--role all`），控制面、门户、数据面同主机/同节点；中间件外置不改变“同节点部署”性质。
+- **分布式部署五形态均支持**：D/E 为单区域、每平面单主机/单节点（无 HA）；A/B/C 为中心控制面 + 区域数据面跨集群（支持单区域与多区域）。A/B/C 同集群共置不属于官方生产分布式承诺。
+- 需要 HA、多区域、跨故障域或中大规模时，D/E 应改选或迁移至 C（推荐）/A/B，见 §4.3.7 与 §4.3.1。
+
+#### 4.0.2 模式选择与术语
+
+**选择步骤**：
+
+1. 按 §2.2 与 §4.0.1 确定形态（A/B/C/D/E）。
+2. 确定模式：D/E 单机/单节点试点选**集中部署**（§4.2）；需要控制面/数据面分离、区域数据主权或跨节点部署选**分布式部署**（§4.3）；A/B/C 直接进入 §4.3。
+3. 阅读 §4.1 通用流程与约定，再按 §4.2/§4.3 对应形态执行。
+
+| 术语 | 统一含义 |
+|---|---|
+| 集中部署（同节点 `all`） | 中心控制面、门户与区域数据面部署在同一主机（D Compose）或同一单节点 K3s 命名空间（E）；内部调用使用本地 Compose 网络或集群内 Service |
+| 分布式部署（`center/region`） | 中心控制面/门户与区域数据面跨主机/跨节点/跨集群分离；跨域只允许受控 HTTPS 443、内部 mTLS 8443（TLS 透传/L4/hostPort）与 Kafka TLS/SASL 9093 |
+| 中心角色（`--role center`） | 部署控制面/门户、中心 PostgreSQL 与中心内部 mTLS 入口；不直接访问区域数据库或区域 L3 明文 |
+| 区域角色（`--role region`） | 部署数据面/区域入口/设备 Syslog TLS，使用区域独立 PostgreSQL/Kafka/Vault key；通过内部 mTLS + API Key 调用中心 |
+| one-stop | `scripts/release/tcgp-deploy.sh` 的 `preflight → configure → deploy → verify + access` 统一流程 |
+
+### 4.1 通用部署流程与命令模型
+
+#### 4.1.1 六阶段与退出码
+
+| 阶段 | 执行内容 | 命令/入口 | 产物与门禁 |
 |---|---|---|---|
-| 主机与工具 | 单台 Linux 主机；Docker Engine + Compose v2；`python3`；固定 IP/内部 DNS/NTP | `docker version`、`docker compose version`、`python3 --version` | 人工 |
-| 目录与权限 | Secret 目录 `0700`、文件 `0644`（非 root 容器可读）；规则目录至少一个已审批 `*.json`；env/profile 文件 `0600` | `stat -c '%a' /etc/tcgp/secrets /etc/tcgp/secrets/*`；`ls /etc/tcgp/rules/*.json` | 自动预检+人工 |
-| 镜像 digest | `CONTROL_DIGEST`/`DATA_DIGEST`/`FRONTEND_DIGEST`/`FLYWAY_DIGEST` 来自 `release-digests.txt`；内置 PostgreSQL/Kafka/网关镜像固定 digest；禁止 `latest` | `tcgp-deploy.sh --topology D --profile ... --dry-run` | 自动 |
-| 域名与证书 | 真实生产域名（禁用 `example.com` 占位）；`tls_cert`/`tls_key` 匹配且未过期；Syslog TLS 证书有效 | `validate-compose-prod.sh`（预检阶段自动执行）与 `openssl x509 -noout -dates` | 自动+人工 |
-| OIDC | 企业 OIDC issuer/client/audience/redirect 已登记，`oidc_client_secret` 非空；`AUTH_OIDC_ENABLED=true`、Cookie Secure | profile 校验（`--explain AUTH_OIDC_*`） | 自动+外部确认 |
-| Vault Transit | `L3_KMS_PROVIDER=vault`、区域/租户 key 已创建、`vault_token` 有效 | 预检校验格式；Vault 连通性/权限需现场确认 | 自动格式+人工 |
-| 内部 mTLS/API Key | `internal_mtls_ca` 签发控制面/数据面证书；`control_plane_api_key` 为 `tcgp_ak_` 前缀 | 预检校验文件；API Key 由控制面签发后注入 | 自动+人工 |
-| 拆分跨域条件（仅 center/region） | 中心/区域独立 PostgreSQL/Kafka、独立 Secret 目录、中心内部 mTLS 8443 可达（防火墙仅放行 `CENTER_ALLOWED_REGION_CIDR`）、区域 `DATA_PLANE_URL` HTTPS 与 Syslog TLS 6514、区域 `INTERNAL_CONTROL_PLANE_URL` 指向中心 8443；Kafka 必须 `SASL_SSL` + `kafka_tls_ca`/`kafka_sasl_password`；数据库 `sslmode=require/verify-full` | `tcgp-deploy.sh --role center/region --dry-run` 自动校验；连通性/防火墙现场确认 | 自动+人工 |
-| 备份与风险接受 | 独立加密备份存储；完成 ADR-0010/ADR-0019 逐环境风险接受与签字 | 人工确认并留存记录 | 人工 |
+| 1. 准备/预检 | 准备主机/集群、Secret、规则、网络/证书；执行静态与目标只读预检 | `tcgp-deploy.sh ... --dry-run`；E/A/B/C 可先执行 `preflight-production.sh`/`preflight-k3s-single.sh` | 退出码 2 表示用法/profile/预检/配置错误；失败不产生变更 |
+| 2. 配置 | 生成角色化 env/values/Application（不含密钥）；可选幂等注入 Secret | `--stage configure [--apply-secrets]` | 渲染目录 `--render-dir`；D：`compose.env`/`control-plane.env`/`data-plane.env`（0600）；E/A/B/C：角色 values/Application（0600） |
+| 3. 部署 | 迁移后启动/升级角色化工作负载，等待健康/rollout | `--stage deploy` 或 `--stage all` | 迁移成功、服务/rollout Ready；失败立即停止 |
+| 4. 验证 | 执行统一验证并生成报告 | `--stage verify` 或 `verify-deployment.sh` | `verify-report.json`、`access.txt`、`deploy.log`；`PASS/FAIL/SKIP/MANUAL` |
+| 5. 访问 | 输出门户/区域/内部入口与人工待办 | `--stage access` | 仅输出访问摘要，不修改部署 |
+| 全流程 | 以上阶段一次执行 | `--stage all`；只读复核 `--verify-only` | 退出码 `0` 成功、`1` 部署/验证 FAIL、`2` 用法/profile/预检错误 |
 
-Secret 文件清单与生成示例见 §3.3 与 [secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)；自动检查项：`security.secret_files`。
+> 状态语义：`PASS` 表示自动检查通过；`FAIL` 必须修复（退出码 1）；`SKIP`（环境不可达/迁移 Hook 已清理）与 `MANUAL`（认证受限/现场验收项）均不等同于 PASS，必须按报告 remediation 或人工命令补证。
 
-#### 4.1.2 参数说明与配置
-
-- 参数事实源：`deploy/params/topology-params.json`；示例 profile：`deploy/profiles/D.env.example`；完整说明：`bash scripts/release/tcgp-deploy.sh --topology D --explain`。
-- 生成模板：`bash scripts/release/tcgp-deploy.sh --topology D --init-profile /etc/tcgp/profile.env`（0600、不覆盖已有文件除非 `--force`）。
-
-| 参数 | 含义 | 必填 | 默认 | 示例 | 落点 |
-|---|---|---|---|---|---|
-| `CONTROL_DIGEST` / `DATA_DIGEST` / `FRONTEND_DIGEST` / `FLYWAY_DIGEST` | 四个发布镜像的不可变 digest（禁止 latest/tag） | 是 | - | `sha256:<64 位小写十六进制>` | `compose.env` 各 `*_IMAGE` 变量 |
-| `IMAGE_REGISTRY` | 自制镜像仓库前缀 | 否 | `ghcr.io/pinglife80` | `ghcr.io/pinglife80` | 拼接 control-plane/data-plane/frontend 镜像 |
-| `POSTGRES_IMAGE` / `KAFKA_IMAGE` / `GATEWAY_IMAGE` | 形态 D 内置 PostgreSQL 16、Kafka 3.7、TLS 网关镜像（均需固定 digest） | 是 | - | `postgres:16-alpine@sha256:...` | `compose.env` |
-| `TCGP_SECRETS_DIR` / `TCGP_RULES_DIR` | Secret 目录（0700/文件 0644）与已审批规则目录 | 否 | `/etc/tcgp/secrets` / `/etc/tcgp/rules` | `/etc/tcgp/secrets` | 渲染的 `compose.env` 与 D 容器挂载 |
-| `REGION_ID` / `TENANT_ID` | 区域 UUID 与租户 UUID（必须与数据范围匹配） | 是 | - | `22222222-2222-4222-8222-222222222222` | `data-plane.env` |
-| `TCGP_DOMAIN` / `HTTP_PORT` / `HTTPS_PORT` / `SYSLOG_TLS_PORT` | 门户域名、网关 HTTP/HTTPS 与 Syslog TLS 端口（HTTP 仅 301 跳转 HTTPS） | `TCGP_DOMAIN` 是 | 端口 `80/443/6514` | `tcgp.internal` | `compose.env` / 访问摘要 |
-| `AUTH_OIDC_ENABLED` / `AUTH_OIDC_ISSUER` / `AUTH_OIDC_CLIENT_ID` / `AUTH_OIDC_AUDIENCE` / `AUTH_OIDC_REDIRECT_URI` / `AUTH_OIDC_COOKIE_SECURE` | 企业 OIDC 登录（生产必须启用且 Cookie Secure）；issuer/回调禁止 `example.com` | 是（除开关默认 true） | 开关 true / cookie true | `https://idp.internal/realms/tcgp` | `control-plane.env` |
-| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | Vault Transit 外部密钥与 HMAC 盐租户主密钥名称；禁止 fake KMS | 前 4 项是 | `vault` / `transit` / `tcgp-` | `https://vault.internal:8200` | `data-plane.env` |
-| `LISTS_ENABLED` / `AUTONOMY_ENABLED` / `DATASOURCE_ENABLED` / `AUDIT_ARCHIVE_ENABLED` | 名单/自治/数据源/审计归档功能开关（关闭时对应门户接口 404） | 否 | true | `true` | `data-plane.env` |
-| `BREAK_GLASS_*` | 断网应急账号（默认关闭；启用需 OIDC、租户/区域限制与 PBKDF2 校验器 Secret） | 否 | 关闭 | `false` | `control-plane.env` |
-| `--role center/region`（拆分角色） | 中心/区域分别使用独立 profile：`D-CENTER.env.example`/`D-REGION.env.example`；`all` 保持单机模式 | 拆分时显式指定 | `all` | `center` / `region` | `COMPOSE_ROLE`/compose 清单/报告目录 |
-| `DATA_PLANE_URL` / `CENTER_ALLOWED_REGION_CIDR`（中心） | 中心→区域 HTTPS 入口（禁止 `*.svc`/ClusterIP/`data-plane` 内部名）；中心放行区域来源网段 8443/TCP（拆分必填，禁止 `0.0.0.0/0`） | 拆分中心是 | - | `https://region-data.internal`、`10.20.0.0/24` | `control-plane.env`/主机防火墙 |
-| `INTERNAL_CONTROL_PLANE_URL` / `REGION_DATA_HOST` / `DEVICE_CIDR`（区域） | 区域→中心内部 mTLS 8443 入口（必须 `https://<host>:8443`，TLS 透传/L4）；区域 HTTPS 入口域名；设备网段（禁止 `0.0.0.0/0`） | 拆分区域是 | - | `https://control-plane-mtls.internal:8443`、`region-data.internal`、`192.0.2.0/24` | `data-plane.env`/区域网关/Syslog NetworkPolicy |
-| `CONTROL_PLANE_DB_URL` / `CONTROL_PLANE_FLYWAY_*`（中心）、`REGION_POSTGRES_DSN` / `REGION_FLYWAY_*`（区域） | 独立中心/区域 PostgreSQL 连接串（TLS 必填，禁止 `sslmode=disable`；DSN 不含口令，口令由 `db_app_password`/`db_migrate_password` Secret 注入） | 拆分对应角色是 | 迁移用户 `tcgp_migrate` | `jdbc:postgresql://...?...sslmode=require` / `postgres://tcgp_app@...?...sslmode=require` | `control-plane.env`/`data-plane.env`/Compose 迁移 |
-| `KAFKA_BROKERS` / `KAFKA_SECURITY_PROTOCOL` / `KAFKA_SASL_MECHANISM` / `KAFKA_SASL_USERNAME` | 区域数据面 Kafka 地址与安全配置；拆分生产强制 `KAFKA_SECURITY_PROTOCOL=SASL_SSL`、`SCRAM-SHA-256/512` 与用户名；CA/口令由 `kafka_tls_ca`/`kafka_sasl_password` Secret 注入 | 拆分区域是 | 机制 `SCRAM-SHA-256` | `kafka-center.internal:9093`、`SASL_SSL`、`tcgp-data-plane` | `data-plane.env`（K8s 为 `config.KAFKA_*` + Secret 键 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD`） |
-| `INTERNAL_MTLS_BIND` / `INTERNAL_MTLS_PORT`（拆分中心） | 中心 Compose 发布内部 mTLS 8443 的宿主机绑定地址/端口（端到端 TLS 透传，不经终止 TLS Ingress） | 否 | `0.0.0.0` / `8443` | `0.0.0.0` / `8443` | `compose.env` → 中心 `control-plane` 端口映射 |
-
-#### 4.1.3 一键部署
+#### 4.1.2 统一命令模板
 
 ```bash
-# 1) 生成并填写 profile（只含非敏感配置与 Secret 引用）
-bash scripts/release/tcgp-deploy.sh --topology D --init-profile /etc/tcgp/profile.env
-chmod 600 /etc/tcgp/profile.env
-# 按 4.1.1/4.1.2 准备 /etc/tcgp/secrets 与 /etc/tcgp/rules
+# 查看参数说明 / 生成无密钥 profile（0600，不覆盖已有文件除非 --force）
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region|all>] --explain
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region|all>] \
+  --init-profile /etc/tcgp/<role>.env
 
-# 2) 只读预检与命令计划（不启动容器、不改主机）
-bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --dry-run
+# 只读预检/清单预览（不修改主机或集群）
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region|all>] \
+  --profile /etc/tcgp/<role>.env --dry-run
 
-# 3) 一键部署即验证（自动执行 preflight → configure → deploy → verify + 访问摘要）
-bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --stage all
+# 一键部署并自动验证（E/A/B/C 可加 --apply-secrets 注入集群 Secret）
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region|all>] \
+  --profile /etc/tcgp/<role>.env --stage all [--apply-secrets]
+
+# 只读复核/访问摘要（不部署、不迁移）
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region|all>] \
+  --profile /etc/tcgp/<role>.env --verify-only --stage verify --render-dir /etc/tcgp
+bash scripts/release/tcgp-deploy.sh --topology <A|B|C|D|E> [--role <center|region|all>] \
+  --profile /etc/tcgp/<role>.env --stage access
+
+# 独立验证入口（等价于 verify 阶段）
+bash scripts/release/verify-deployment.sh --topology <A|B|C|D|E> [--role <center|region|all>] \
+  --profile /etc/tcgp/<role>.env [--render-dir /etc/tcgp] [--mode gitops|helm]
 ```
 
-执行内容：`preflight` 使用临时目录渲染并调用 `validate-compose-prod.sh`（传入 `COMPOSE_ROLE`/角色 Compose 文件）；`configure` 将角色对应 env 写入 `--render-dir`（`all`：`compose.env`/`control-plane.env`/`data-plane.env`；`center`：`compose.env`/`control-plane.env`；`region`：`compose.env`/`data-plane.env`，0600）并校验；`deploy` 在 `all` 启动 PostgreSQL/db-init/双迁移/应用，在 `center` 执行 `migrate-control` 后启动 `control-plane/frontend/gateway`，在 `region` 执行 `migrate-region` 后启动 `data-plane/gateway`；`verify` 自动验证并生成报告与访问摘要。分阶段可执行 `--stage preflight|configure|deploy|verify|access` 或 `--verify-only`；重复执行幂等。
+- 所有命令在仓库根目录执行；`--render-dir` D 默认 `/etc/tcgp`，A/B/C/E 默认在 `--report-dir` 下。
+- 报告目录默认 `.artifacts/deploy/<topology>-<role>-<timestamp>/`，包含 `verify-report.json`、`access.txt`、`deploy.log`（`--dry-run` 另含 `dry-run-plan.txt` 与 `dry-run-rendered/`）；报告、stdout/stderr 禁止输出任何 Secret 值。
+- 既有 `validate-compose-prod.sh`、`preflight-k3s-single.sh`、`preflight-production.sh`、`install-k3s-single.sh`、`rollout-region.sh`、`backup-*.sh`/`restore-*.sh` 保留不变，仅作排障兜底或由 one-stop 内部调用。
+- 独立运行 `verify-deployment.sh` 复核既有部署时，`--profile` 与 `--render-dir` 应指向与部署时相同的文件/渲染目录（D 默认 `/etc/tcgp`；E/A/B/C 默认位于本次部署报告目录的 `rendered/`）；否则依赖渲染产物的检查可能按配置兜底或标记 `MANUAL`，需现场补证。
 
-**D 跨主机拆分（center/region）**：在中心主机与区域主机分别准备各自 Secret 目录与 profile 后执行（中心先、区域后）：
+#### 4.1.3 通用前置条件与安全基线
 
-```bash
-# 中心主机
-bash scripts/release/tcgp-deploy.sh --topology D --role center --profile /etc/tcgp/center.env --dry-run
-bash scripts/release/tcgp-deploy.sh --topology D --role center --profile /etc/tcgp/center.env --stage all
-# 区域主机（独立 profile/Secret/规则，INTERNAL_CONTROL_PLANE_URL 指向中心 8443）
-bash scripts/release/tcgp-deploy.sh --topology D --role region --profile /etc/tcgp/region.env --dry-run
-bash scripts/release/tcgp-deploy.sh --topology D --role region --profile /etc/tcgp/region.env --stage all
-```
+| 类别 | 通用要求 | 自检/依据 |
+|---|---|---|
+| 制品与镜像 | 四个平台镜像（control-plane/data-plane/frontend/algorithm）与 Flyway/PostgreSQL/Kafka/网关镜像固定 `@sha256:` digest，禁止 `latest`；生产禁止 `example.com` 占位 | 预检自动校验；见 §2.4、§3.2 |
+| 域名/TLS | 真实生产域名；入口仅 HTTPS（HTTP 301）；`tls_cert`/`tls_key` 匹配且未过期；设备仅 Syslog TLS 6514，禁止明文 5514 | 预检/验证 `tls.*`；见 §3.3、§3.5 |
+| OIDC 与机器身份 | 生产启用企业 OIDC（`AUTH_OIDC_ENABLED=true`、`AUTH_OIDC_COOKIE_SECURE=true`）并关闭测试身份头；内部 mTLS CA/服务端证书/客户端证书与 `control_plane_api_key`（`tcgp_ak_` 前缀，绑定租户/区域/角色，默认 180 天） | 预检文件/格式；现场确认 IdP/API Key 有效 |
+| 中间件与 KMS | PostgreSQL 16 中心/区域独立库与账号（`tcgp_migrate`/`tcgp_app`）；Kafka 3.7；`L3_KMS_PROVIDER=vault`、Vault Transit 区域/租户 key、`vault_token`；生产强制数据库 TLS（禁止 `sslmode=disable`） | 配置预检 + 现场连通性/高可用确认 |
+| Kafka 安全 | 生产 A/B/C 与 D/E `center/region` 区域强制 `KAFKA_SECURITY_PROTOCOL=SASL_SSL`、`KAFKA_SASL_MECHANISM=SCRAM-SHA-256/512`、`KAFKA_SASL_USERNAME` 与 `kafka_tls_ca`/`kafka_sasl_password`（K8s Secret 键 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD`）；禁止跨域明文 9092 | 预检/验证 `security.kafka_tls_sasl` |
+| Secret/profile | profile 权限 `0600`、仅非敏感配置与 Secret 引用；Secret 目录 `0700`、容器挂载文件 `0644`（非 root 容器可读）；禁止把 Secret 写入仓库、报告或日志；中心/区域独立目录与凭据 | 预检 `security.secret_files`、`security.secrets.<role>.*` |
+| 规则/功能开关 | 至少一个已审批生产规则 `*.json`（禁止 staging/演示规则）；`LISTS_ENABLED`/`AUTONOMY_ENABLED`/`DATASOURCE_ENABLED`/`AUDIT_ARCHIVE_ENABLED` 启用 | 预检 `security.rules`/`config.feature_switches` |
+| 网络/NTP | NTP/DNS 可达且一致；跨节点仅放行最小端口（中心入口 443、区域 HTTPS 443、内部 mTLS 8443 TLS 透传、Kafka 9093 TLS、Syslog 6514、必要中间件），禁止中心直连区域数据库 5432 | 现场网络/防火墙确认；见 §3.5 |
+| 备份与验收 | 独立加密备份存储；D/E 完成 ADR-0010/ADR-0019 逐环境风险接受；A/B/C 完成 Go/No-Go 与目标环境验收 | 人工记录；验证报告 `manual.*` 补证 |
 
-中心预检拒绝 `DATA_PLANE_URL` 使用 `http://`/`*.svc`/ClusterIP/`data-plane` 内部名、缺 `CENTER_ALLOWED_REGION_CIDR`；区域预检拒绝 `INTERNAL_CONTROL_PLANE_URL` 非 HTTPS/非 8443/内部主机名、`REGION_POSTGRES_DSN` 使用 `postgres` 内部名或 `sslmode=disable`、`KAFKA_BROKERS` 使用 `kafka` 内部名或 `KAFKA_SECURITY_PROTOCOL` 非 `SASL_SSL`；中心/区域 profile 参数混用返回退出码 2 且不产生变更。
+#### 4.1.4 手工兜底命令（仅 one-stop 不可用或排障时）
 
-手工分步兜底（与 one-stop 等价，脚本不可用/排障时使用）：
+> 以下命令与 one-stop 等价但分步执行；正常部署优先使用 §4.1.2 统一入口。所有命令在仓库根目录执行，变量按目标环境替换。
+
+**D 集中（Compose `all`）**：
 
 ```bash
 COMPOSE_ENV_FILE=/etc/tcgp/compose.env bash scripts/release/validate-compose-prod.sh
@@ -623,380 +654,854 @@ docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose
 docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml up -d --wait control-plane data-plane frontend gateway
 ```
 
-#### 4.1.4 自动验证
-
-`verify` 阶段自动执行并输出 `verify-report.json`（默认 `.artifacts/deploy/<topology>-<role>-<timestamp>/`）：状态语义 `PASS`（检查通过）、`FAIL`（必须修复，退出码 1）、`SKIP`（环境不可达或 Hook 已清理，不计为 PASS）、`MANUAL`（认证受限或现场验收项，不计为 PASS）。
-
-| 检查 ID | 内容 |
-|---|---|
-| `deploy.compose.services` / `deploy.migrations` | 按角色检查期望服务 running（`all`: 六服务；`center`: control-plane/frontend/gateway；`region`: data-plane/gateway）；`all` 检查双库 Flyway 历史，拆分角色外部 PostgreSQL 迁移标记 `SKIP`+`manual.migrations.*` 补证 |
-| `health.gateway` / `health.control-plane` / `health.data-plane` / `health.data-plane.metrics` / `health.frontend` | 网关 `/healthz`、容器内控制面/数据面/门户健康与指标 |
-| `tls.https` / `tls.http_redirect` | HTTPS 健康检查与证书链（使用 `tls_cert`/`TLS_CA_FILE`）；HTTP 根路径 301/308 |
-| `security.secret_files` / `security.internal_mtls` | 按角色校验 Secret/证书文件齐全、内部 mTLS 启用/HTTPS 内部 URL、API Key 格式（不输出值）；中心/区域独立目录 |
-| `security.kafka_tls_sasl` | 拆分 region 角色校验 `KAFKA_SECURITY_PROTOCOL=SASL_SSL`/机制/用户名与 `kafka_tls_ca`/`kafka_sasl_password`；`all`/`center` 明确不适用/无 Kafka |
-| `network.cross_plane.center_to_region` / `network.cross_plane.region_to_center` | 拆分角色跨平面 HTTPS/8443 mTLS 可达性；执行主机不可达标记 `SKIP`+`MANUAL` 命令 |
-| `tls.region-data-plane`（region） | 区域数据面 HTTPS 入口与证书链（`REGION_DATA_HOST`、`tls_cert`） |
-| `config.production_constraints` / `config.feature_switches` / `security.rules` | 无 demo/测试头/fake KMS/latest/example.com；功能开关；规则目录 |
-| `verify.audit` / `verify.rules_diff` / `ops.backup.path` | 未提供只读凭证/备份路径时标记 `MANUAL` 并给出命令（不绕过认证） |
-| `manual.backup_restore` / `manual.capacity_slo` / `manual.risk_acceptance` / `manual.target_acceptance` | 现场验收待办，不计入自动化通过 |
-
-报告与 stdout/stderr 禁止出现口令、token、私钥或 API Key 值；发现任何 FAIL 时命令退出码为 1，不得进入后续阶段。也可独立执行：
-
-```bash
-bash scripts/release/verify-deployment.sh --topology D --profile /etc/tcgp/profile.env --render-dir /etc/tcgp
-```
-
-#### 4.1.5 访问
-
-- 门户：`https://<TCGP_DOMAIN>/`（企业 OIDC 登录；首次使用需管理员配置租户/区域与角色）。
-- 健康检查：`http://127.0.0.1:<HTTP_PORT>/healthz`、`https://<TCGP_DOMAIN>/api/v1/health`；内部服务不映射宿主机，可用 `docker compose ... exec -T frontend wget -qO- http://control-plane:8080/api/v1/health`（或 `data-plane:8081`）。
-- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（默认 6514，仅 TLS）；内部 mTLS：`https://control-plane:8443`（仅 Compose 内部网络）。
-- 拆分模式：中心门户 `https://<TCGP_DOMAIN>/`，中心内部 mTLS `https://<中心可达地址>:8443`（仅放行 `CENTER_ALLOWED_REGION_CIDR`），中心→区域 `DATA_PLANE_URL`；区域数据面入口 `https://<REGION_DATA_HOST>/api/v1/health`，Syslog TLS `<REGION_DATA_HOST>:<SYSLOG_TLS_PORT>`，区域→中心 `INTERNAL_CONTROL_PLANE_URL`。
-- 单独输出访问摘要：`bash scripts/release/tcgp-deploy.sh --topology D [--role center|region] --profile /etc/tcgp/profile.env --stage access`。
-
-#### 4.1.6 升级、回滚与故障边界
-
-- 升级：更新 profile 中 digest → `--dry-run` → `--stage all`（内部重渲染并校验，只向前迁移）。
-- 回滚：将 digest 回退到上一已验证版本，重新 `--stage configure` 后 `docker compose ... up -d --remove-orphans`；数据库恢复按 §6.6.2 使用备份，禁止破坏性 down。
-- 备份恢复：`backup-compose.sh`/`restore-compose.sh` 支持 `COMPOSE_ROLE=all|center|region` 与对应 `COMPOSE_FILE`/`COMPOSE_ENV_FILE`（`all` 备份双库、`center` 仅 `tcgp_control`、`region` 仅 `tcgp_data`；拆分角色使用固定 digest 的 PostgreSQL 工具容器连接外部独立库，不跨平面访问），见 §6.6.2；备份不包含 Secret/TLS 私钥；恢复演练为 `MANUAL`。
-- 常见问题：证书/Secret 权限 `Permission denied`（检查目录 0700/文件 0644）；Vault 不可用导致启动 fail-closed（检查 `L3_VAULT_ADDR`/token/网络）；数据面接口 404（检查功能开关与 profile `LISTS_*` 等）；内部调用 401/OFFLINE（检查 `control_plane_api_key`、内部证书与 `https://control-plane:8443`，修复后重启或门户“立即对账”）。
-
-#### 4.1.7 D 形态 one-stop 全流程操作卡（init-profile → Secret 目录 → dry-run → 部署 → verify-only → access）
-
-> 适用：D 形态首次部署、变更前复核或只读巡检。以下命令在仓库根目录执行；仅做只读复核时可跳过第 3 步实际部署，直接执行第 4 步 `--verify-only`。自动化验证通过不等同于目标环境最终验收（见 §4.5 与 §2.5）。
-
-**1) 用 `--init-profile` 生成生产 profile 模板**
-
-```bash
-bash scripts/release/tcgp-deploy.sh --topology D --init-profile /etc/tcgp/profile.env
-chmod 600 /etc/tcgp/profile.env
-# 查看每个参数的含义/必填/默认/示例/落点
-bash scripts/release/tcgp-deploy.sh --topology D --explain
-```
-
-- 模板文件权限 `0600`、不覆盖已有文件（确需重生成请显式 `--force`）；模板中必填项为空、可选默认项已给默认值，按注释填写即可。
-- profile 只允许填写非敏感配置与 Secret 路径引用；**禁止**写入数据库口令、OIDC secret、Vault token、私钥、API Key（发现占位/口令片段会在预检阶段以退出码 2 失败）。
-- 必填参数清单与含义见 §4.1.2 与 `deploy/params/topology-params.json`；示例参考 `deploy/profiles/D.env.example`。
-
-**2) 准备 Secret 目录与生产规则**
-
-```bash
-install -d -m 700 /etc/tcgp/secrets /etc/tcgp/rules
-install -d -m 750 /etc/tcgp
-
-# 数据库口令（hex 便于安全拼接 POSTGRES_DSN；迁移口令与应用口令必须不同且 >=16 字节）
-openssl rand -hex 32 > /etc/tcgp/secrets/postgres_admin_password
-openssl rand -hex 32 > /etc/tcgp/secrets/db_migrate_password
-openssl rand -hex 32 > /etc/tcgp/secrets/db_app_password
-# 身份派生 pepper（>=32 字节，独立于 HMAC 主密钥；one-stop 渲染 data-plane.env 时读取）
-openssl rand -hex 32 > /etc/tcgp/secrets/detection_identity_pepper
-# OIDC client secret：生产一键部署要求 AUTH_OIDC_ENABLED=true 且该文件非空
-# printf '%s' '<企业OIDC client secret>' > /etc/tcgp/secrets/oidc_client_secret
-install -m 644 /dev/null /etc/tcgp/secrets/break_glass_credential   # 未启用 break-glass 时为空的占位文件
-
-# 以下文件由企业 CA/KMS/Vault/控制面按受控流程准备（完整示例见 secrets.example/README.md）：
-#   tls_cert / tls_key、syslog_tls_cert / syslog_tls_key、vault_token
-#   internal_mtls_ca、internal_control_plane_cert/key、internal_data_plane_cert/key
-#   control_plane_api_key（tcgp_ak_ 前缀，由控制面 POST /api/v1/auth/api-keys 签发）
-chmod 644 /etc/tcgp/secrets/*
-
-# 已审批生产规则（至少一个 *.json，禁止 staging/演示规则）
-cp <approved-rules>/*.json /etc/tcgp/rules/
-```
-
-| 检查项 | 要求 | 校验方式 |
-|---|---|---|
-| 目录/文件权限 | `/etc/tcgp/secrets` 为 `0700`、其中 Secret 文件 `0644`（非 root 容器可读）；profile/env 文件 `0600` | `stat -c '%a %n' /etc/tcgp/secrets /etc/tcgp/secrets/* /etc/tcgp/profile.env` |
-| 必需 Secret 文件 | `postgres_admin_password`、`db_migrate_password`、`db_app_password`、`oidc_client_secret`、`tls_cert/key`、`syslog_tls_cert/key`、`vault_token`、`detection_identity_pepper`、`internal_mtls_ca`、`internal_control_plane_cert/key`、`internal_data_plane_cert/key`、`control_plane_api_key`（清单事实源 `deploy/params/topology-params.json`） | 下一步 `--dry-run` 的 `security.secret_files`/`validate-compose-prod.sh` 校验 |
-| 格式约束 | 数据库口令 >=16 字节且不相等；pepper >=32 字节；`control_plane_api_key` 为 `tcgp_ak_` 前缀；证书/私钥可解析、匹配且未过期；规则含 `*.json` | 下一步 `--dry-run`；证书可用 `openssl x509 -noout -dates` 人工复核 |
-| OIDC/Vault | OIDC issuer/回调为 HTTPS 且非 `example.com`；`L3_KMS_PROVIDER=vault`、`L3_VAULT_ADDR` HTTPS、token 可用 | profile 预检 + 现场连通性确认 |
-
-**3) 只读预检与命令计划（不修改主机/容器）**
-
-```bash
-bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --dry-run
-```
-
-- 预期退出码 `0`；产物在报告目录（默认 `.artifacts/deploy/d-all-<timestamp>/`）：`deploy.log`、`dry-run-plan.txt`、`dry-run-rendered/compose.env`（不落盘含 Secret 派生值的 `control-plane.env`/`data-plane.env`）。
-- 若需真正部署并自动验证：`bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --stage all`（内部依次执行 preflight → configure 渲染三份 0600 env → PostgreSQL 等待/db-init/双迁移 → 应用启动 → 自动验证 → 访问摘要；退出码 `0/1/2` 含义见 §4）。
-
-**4) 只读复核与访问摘要**
-
-```bash
-# 仅验证现有部署（不渲染、不启动容器、不执行迁移；不改部署）
-bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env \
-  --verify-only --stage verify --render-dir /etc/tcgp
-# 或独立执行统一验证脚本
-bash scripts/release/verify-deployment.sh --topology D --profile /etc/tcgp/profile.env --render-dir /etc/tcgp
-# 仅输出访问入口与人工待办
-bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --stage access
-```
-
-- 预期产物：`verify-report.json`（schemaVersion、profileHash、digest、summary、checks、manualGates、boundary）、`access.txt`、`deploy.log`；终端汇总 `PASS/FAIL/SKIP/MANUAL`，仅 `FAIL` 使退出码为 `1`。
-- 认证依赖项（`verify.audit` 审计验链、`verify.rules_diff` 规则差异）在未提供只读凭证时为 `MANUAL`；可将只读令牌/会话写入 `0600` 文件并在 profile 设置 `VERIFY_BEARER_TOKEN_FILE`/`VERIFY_COOKIE_FILE` 后重跑，脚本通过 `curl --config` 读取且不输出凭证。
-- 本地 D 实机只读复核样例（2026-12-30，非目标环境验收）：`--dry-run` 退出码 0；`--verify-only` 汇总 `PASS=14 FAIL=0 SKIP=0 MANUAL=7`，`MANUAL` 为备份/恢复、无只读凭证的审计与规则差异、容量/SLO、D/E 风险接受与 M6 现场验收。
-
-**5) 判读、证据归档与常见失败处理**
-
-| 现象 | 判读/处置 |
-|---|---|
-| 退出码 2 | profile/预检/配置错误（未产生主机或容器变更）；按错误信息中的参数含义/示例修复 `profile.env` 或 Secret 目录后重跑 `--dry-run` |
-| `security.secret_files` FAIL | 缺少/为空/格式错误的 Secret 文件（常见：未准备 `detection_identity_pepper`、`oidc_client_secret` 为空、口令过短或迁移口令与应用口令相同、规则目录为空） |
-| `tls.https` FAIL | 域名与证书 SAN 不匹配、证书未由本地信任的 CA 签发或网关未启动；确认 `TCGP_DOMAIN`、`tls_cert/tls_key` 与 443 端口 |
-| `deploy.compose.services`/`health.*` FAIL | 容器未运行/不健康或迁移失败：`docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml logs --tail=200 <service>` |
-| `config.production_constraints` FAIL | 渲染/运行配置仍含 demo、测试身份头、fake KMS、`latest` 或占位值；禁止绕过校验 |
-| 产物与归档 | 保留报告目录（`verify-report.json`、`access.txt`、`deploy.log`、`dry-run-plan.txt`）作为部署/复核证据；`MANUAL` 项按 §4.5 与 `manualGates` 命令在目标环境补证，不能用自动化结果替代验收 |
-
-#### 4.1.8 D 跨主机拆分（--role center|region）操作卡
-
-> 适用：中心控制面与区域数据面不在同一主机的单区域最小分布式部署（ADR-0019）。D 拆分使用外部/独立 PostgreSQL 与 Kafka；不改变 `--role all` 原有单机流程。
-
-1. **准备（分别执行）**：中心主机准备中心 Secret 目录（`db_app_password`、`db_migrate_password`、`oidc_client_secret`、`tls_cert/key`、`internal_mtls_ca`、`internal_control_plane_cert/key`）与 `D-CENTER.env`（`DATA_PLANE_URL`、`CENTER_ALLOWED_REGION_CIDR`、`CONTROL_PLANE_DB_URL`、OIDC 等）；区域主机准备区域 Secret 目录（`db_app_password`、`db_migrate_password`、`tls_cert/key`（`REGION_DATA_HOST` 证书）、`syslog_tls_cert/key`、`vault_token`、`detection_identity_pepper`、`internal_mtls_ca`、`internal_data_plane_cert/key`、`control_plane_api_key`、`kafka_tls_ca`、`kafka_sasl_password`）与 `D-REGION.env`（`REGION_DATA_HOST`、`INTERNAL_CONTROL_PLANE_URL`、`REGION_ID`/`TENANT_ID`、`DEVICE_CIDR`、`REGION_POSTGRES_DSN`、`KAFKA_BROKERS`/`KAFKA_SECURITY_PROTOCOL=SASL_SSL`/`KAFKA_SASL_MECHANISM`/`KAFKA_SASL_USERNAME`、`L3_*` 等）。两主机密码、证书、Vault key/API Key 不得共用。中心内部 8443 入口必须是端到端 TLS 透传（D 为 `INTERNAL_MTLS_BIND:INTERNAL_MTLS_PORT=8443` 宿主机映射 + 防火墙仅放行区域网段），禁止经终止 TLS 普通 Ingress。
-2. **中心先部署并验证**：执行 `--topology D --role center --profile /etc/tcgp/center.env --dry-run` → `--stage all`；确认 `migrate-control` 成功、`control-plane/frontend/gateway` running、内部 mTLS 8443 可从区域主机进行 TLS 握手；保留 `verify-report.json`/`access.txt`/`deploy.log`。
-3. **区域后部署并验证**：执行 `--topology D --role region --profile /etc/tcgp/region.env --dry-run` → `--stage all`；确认 `migrate-region` 成功、`data-plane/gateway` running、区域 HTTPS `/api/v1/health` 200、Syslog TLS 6514 可达、跨平面 `network.cross_plane.*` 检查 PASS（执行主机不可达时按 `SKIP`+`MANUAL` 命令在对应主机补证）。
-4. **验证与访问**：`verify-deployment.sh --topology D --role center|region --profile ... --render-dir ...`；拆分 region 的 `security.kafka_tls_sasl` 必须 PASS；中心/区域分别输出访问摘要。备份按 `COMPOSE_ROLE=center|region` + 对应 `COMPOSE_FILE` 执行，恢复演练为 `MANUAL`。
-5. **故障边界**：区域断开时中心只读/其他业务不受影响（单区域无其他区域）；审计/规则差异需经中心门户只读账号复核；`DATA_PLANE_URL` 不得填 ClusterIP/内部名；Kafka/数据库 TLS 失败按 `verify-report.json` remediation 排查，禁止关闭校验或回退明文。
-
-### 4.2 形态 E：K3s 单节点最小生产（all 同节点 / center|region 跨节点）
-
-**适用场景**：单节点 K3s 1.26+ 小规模试点（≤10,000 终端）。`--role all` 为同节点单集群最小生产兼容模式；`--role center|region` 将控制面与数据面分别部署到两个独立单节点 K3s 上下文（中心 hostPort 8443 TLS 透传 + 区域 Ingress HTTPS/Syslog TLS 6514，独立 PostgreSQL/Kafka/Secret）。**不提供**高可用、跨故障域、自动故障切换、PDB/HPA 横向扩容或多区域；必须按 [ADR-0010](adr/0010-minimal-production-modes.md)/[ADR-0019](adr/0019-distributed-plane-split-all-topologies.md) 完成逐环境风险接受。
-
-**部署单元与平面分布**：E 有两种官方模式：① `--role all`（默认，保留 ADR-0010 兼容）：单节点 K3s 同命名空间部署 control-plane/frontend/data-plane，内部调用固定 `https://tcgp-control-plane:8443`；② `--role center|region`（ADR-0019）：中心角色在中心单节点 K3s 上下文部署 `tcgp-control-plane`/`tcgp-frontend`，通过 `internalMtls.hostPort: 8443`（或私网 L4/TLS 透传）暴露内部 mTLS 8443，NetworkPolicy 按 `CENTER_ALLOWED_REGION_CIDR` 放行；区域角色在区域单节点 K3s 上下文部署 `tcgp-data-plane`，配置 `REGION_DATA_HOST` Ingress HTTPS、设备 Syslog TLS 6514 与 `DEVICE_CIDR`，通过 `INTERNAL_CONTROL_PLANE_URL` 调用中心 8443 并配置 Kafka TLS/SASL（`KAFKA_SECURITY_PROTOCOL=SASL_SSL` + `kafka_tls_ca`/`kafka_sasl_password` Secret）。两平面使用独立 PostgreSQL/Kafka/Vault/Secret/上下文；禁止用终止 TLS 普通 Ingress 转发内部 mTLS。E 拆分仍为单区域/每平面单节点无 HA，多区域/HA 按 A/B/C 评估与迁移（§4.6.6）。
-
-#### 4.2.1 准备条件与自检
-
-| 条件 | 要求 | 自检方式 | 类型 |
-|---|---|---|---|
-| 集群与工具 | 单节点 K3s 1.26+（恰好 1 节点）、`kubectl`/`helm`/`python3`；Ingress 控制器（默认 `ingress-nginx` 或指定 `INGRESS_CLASS`）与 cert-manager | `tcgp-deploy.sh --dry-run` 静态预检；部署前只读集群预检自动检查节点数/版本/IngressClass/ClusterIssuer | 自动+人工 |
-| 命名空间与入口 | 目标 namespace（默认 `tcgp`）已存在（不自动创建）；真实域名、DNS 与证书签发器 | 目标集群预检（`preflight-k3s-single.sh`） | 自动 |
-| 外部中间件 | PostgreSQL 16（控制面/区域分库分账号）、Kafka 3.7、可选 Redis 7；应用角色非 owner/非 BYPASSRLS | 连通性与账号需人工确认；预检校验配置结构 | 人工+自动 |
-| 镜像 digest | 四个镜像 digest 来自 `release-digests.txt`，固定 digest、无 `latest` | 静态渲染预检自动校验 | 自动 |
-| Secret/ConfigMap | `tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`、`tcgp-data-plane-secrets`、`tcgp-region-db-migrations`、`tcgp-db-backup`、`tcgp-region-syslog-tls`、`tcgp-control-plane-internal-mtls`、`tcgp-data-plane-internal-mtls`、规则 ConfigMap `tcgp-region-rules` | 可由 `--apply-secrets` 从受控 Secret/规则目录幂等创建，或预置 External Secrets；预检查键名不读值 | 自动 |
-| 域与网络 | `DEVICE_CIDR` 限定设备网段（禁止 `0.0.0.0/0`）；内部 mTLS 同命名空间 `https://tcgp-control-plane:8443` | profile 校验 + 目标集群只读预检 | 自动 |
-| 拆分跨域条件（仅 center/region） | 两个单节点 K3s 上下文；中心 `CENTER_ALLOWED_REGION_CIDR` + 内部 mTLS 8443（hostPort/L4 透传）；区域 `INTERNAL_CONTROL_PLANE_URL=https://<中心>:8443`、`REGION_DATA_HOST`、`DEVICE_CIDR`；独立 PostgreSQL/Kafka 且生产强制 Kafka `SASL_SSL` + `kafka_tls_ca`/`kafka_sasl_password`、数据库 `sslmode=require/verify-full` | `tcgp-deploy.sh --role center/region --dry-run`（预检/安装脚本支持 `ROLE=center/region`）| 自动+人工 |
-| 备份与风险接受 | 独立加密备份存储、备份账号 Secret；完成 ADR-0010/ADR-0019 风险接受 | 人工确认并留存记录 | 人工 |
-
-#### 4.2.2 参数说明与配置
-
-- 参数事实源：`deploy/params/topology-params.json`；示例 profile：`deploy/profiles/E.env.example`；完整说明：`--topology E --explain`。
-- 生成模板：`bash scripts/release/tcgp-deploy.sh --topology E --init-profile /etc/tcgp/profile.env`。
-
-| 参数 | 含义 | 必填 | 默认 | 示例 | 落点 |
-|---|---|---|---|---|---|
-| `KUBE_CONTEXT` / `NAMESPACE` | 单节点 K3s kubeconfig 上下文与命名空间（需预先存在） | `KUBE_CONTEXT` 是 | namespace `tcgp` | `k3s-prod` / `tcgp` | `kubectl/helm --kube-context/--namespace` |
-| `INGRESS_CLASS` / `CLUSTER_ISSUER` | Ingress 控制器 class 与 cert-manager 签发器 | 否 | `nginx` / `letsencrypt-prod` | `nginx` | Helm Ingress 参数 |
-| `CONTROL_DIGEST` / `DATA_DIGEST` / `FRONTEND_DIGEST` / `FLYWAY_DIGEST` | 四个发布镜像不可变 digest | 是 | - | `sha256:<64hex>` | Helm `image.digest` / `migrations.image.digest` |
-| `REGION_ID` / `TENANT_ID` / `TCGP_DOMAIN` / `REGION_DATA_HOST` / `DATA_PLANE_URL` / `DEVICE_CIDR` | 区域/租户 UUID、门户与区域数据面域名、HTTPS 区域入口、设备网段 CIDR | 是 | - | `https://region-data.internal`、`192.0.2.0/24` | 控制面/数据面 values 与 NetworkPolicy |
-| `CONTROL_PLANE_DB_URL` / `CONTROL_PLANE_DB_USERNAME` / `CONTROL_PLANE_FLYWAY_URL` / `CONTROL_PLANE_FLYWAY_USER` | 中心 PostgreSQL JDBC 连接串、应用与迁移角色 | `CONTROL_PLANE_DB_URL` 是 | `tcgp_app` / `tcgp_migrate` | `jdbc:postgresql://pg.internal:5432/tcgp_control?sslmode=require` | Secret `tcgp-control-plane-secrets` / `tcgp-control-plane-db-migrations` |
-| `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `REGION_FLYWAY_USER` / `KAFKA_BROKERS` | 区域 PostgreSQL DSN（口令仅在 Secret）、区域迁移连接串、Kafka broker 地址 | 是 | 迁移用户 `tcgp_migrate` | `postgres://tcgp_app@pg-region.internal:5432/tcgp_data?sslmode=require` | Secret `tcgp-data-plane-secrets` / `tcgp-region-db-migrations` |
-| `AUTH_OIDC_ENABLED` / `AUTH_OIDC_ISSUER` / `AUTH_OIDC_CLIENT_ID` / `AUTH_OIDC_AUDIENCE` / `AUTH_OIDC_REDIRECT_URI` / `AUTH_OIDC_COOKIE_SECURE` | 企业 OIDC（生产必须启用） | 是（除开关默认 true） | 开关/cookie true | `https://idp.internal/realms/tcgp` | 控制面 `config.AUTH_OIDC_*` |
-| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | Vault Transit L3 密钥与 HMAC 租户主密钥标识 | 前 4 项是 | `vault` / `transit` / `tcgp-` | `https://vault.internal:8200` | 数据面 `config.L3_*` |
-| `LISTS_ENABLED` / `AUTONOMY_ENABLED` / `DATASOURCE_ENABLED` / `AUDIT_ARCHIVE_ENABLED` / `BEHAVIOR_BASELINE_URL` | 功能开关与行为基线服务地址（算法未部署时超时降级） | 否 | true / `http://tcgp-algorithm:8082` | `true` | 数据面 `config.*` |
-| `TCGP_SECRETS_DIR` / `TCGP_RULES_DIR` | `--apply-secrets` 读取的受控 Secret 目录与规则目录 | 否 | `/etc/tcgp/secrets` / `/etc/tcgp/rules` | `/etc/tcgp/secrets` | Secret/ConfigMap 注入源 |
-| `--role center`：`DATA_PLANE_URL`、`CENTER_ALLOWED_REGION_CIDR` | 中心→区域 HTTPS 入口；中心放行区域网段 8443/TCP（拆分中心必填，禁止 `0.0.0.0/0`）；中心以 `internalMtls.hostPort:8443` 暴露 | 拆分中心是 | - | `https://region-data.internal`、`10.20.0.0/24` | 中心 values/NetworkPolicy/容器 hostPort |
-| `--role region`：`INTERNAL_CONTROL_PLANE_URL`、`REGION_DATA_HOST`、`DEVICE_CIDR`、`SYSLOG_TLS_PORT` | 区域→中心内部 mTLS 8443 入口（必须 `https://<host>:8443`，TLS 透传/L4）；区域 Ingress 域名；设备网段（禁止 `0.0.0.0/0`） | 拆分区是 | `6514` | `https://control-plane-mtls.internal:8443`、`region-data.internal`、`192.0.2.0/24` | 区域 values/Ingress/NetworkPolicy |
-| `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `KAFKA_BROKERS` / `KAFKA_SECURITY_PROTOCOL` / `KAFKA_SASL_MECHANISM` / `KAFKA_SASL_USERNAME` | 独立区域数据库（TLS，禁止 `sslmode=disable`）与 Kafka；生产及拆分强制 `SASL_SSL`、SCRAM-SHA-256/512、用户名；CA/口令由 `kafka_tls_ca`/`kafka_sasl_password` Secret 注入 | 拆分/生产区域是 | 机制 `SCRAM-SHA-256` | `kafka-center.internal:9093`、`SASL_SSL`、`tcgp-data-plane` | 区域 values config + Secret 键 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD` |
-
-#### 4.2.3 一键部署
-
-```bash
-bash scripts/release/tcgp-deploy.sh --topology E --init-profile /etc/tcgp/profile.env
-chmod 600 /etc/tcgp/profile.env
-# 准备 /etc/tcgp/secrets 下 Secret 文件与 /etc/tcgp/rules/*.json
-bash scripts/release/tcgp-deploy.sh --topology E --profile /etc/tcgp/profile.env --dry-run
-# 默认由 Secret 文件幂等创建 K8s Secret/ConfigMap（可省略 --apply-secrets 使用集群既有 Secret）
-bash scripts/release/tcgp-deploy.sh --topology E --profile /etc/tcgp/profile.env --stage all --apply-secrets
-```
-
-流程：`preflight` 执行静态渲染与单节点最小生产约束检查（`ROLE=center|region` 时校验角色专属参数/Secret/跨平面入口与 Kafka TLS/SASL）；`configure` 生成角色对应 values（`all`: 三份，`center`: control-plane/frontend，`region`: data-plane；不含密钥）并在 `--apply-secrets` 时按角色幂等创建 Secret/ConfigMap（E center 创建中心/迁移/内部 mTLS/`tcgp-db-backup`；E region 创建数据面（含 Kafka 键）/迁移/内部 mTLS/Syslog/`tcgp-db-backup`/规则 ConfigMap）；`deploy` 先执行 `CHECK_CLUSTER=1 ROLE=...` 只读集群预检（失败在变更前以退出码 2 中止），再调用 `install-k3s-single.sh` 仅部署该角色 release；`verify` 按角色上下文自动验证并输出访问摘要。
-
-**E 跨节点拆分（center/region）**：在中心/区域各自节点使用对应 profile 与 kubeconfig 上下文执行（中心先、区域后）：
-
-```bash
-# 中心节点/上下文（E-CENTER.env.example）
-bash scripts/release/tcgp-deploy.sh --topology E --role center --profile /etc/tcgp/center.env --dry-run
-bash scripts/release/tcgp-deploy.sh --topology E --role center --profile /etc/tcgp/center.env --stage all --apply-secrets
-# 区域节点/上下文（E-REGION.env.example，INTERNAL_CONTROL_PLANE_URL 指向中心 hostPort/L4 8443）
-bash scripts/release/tcgp-deploy.sh --topology E --role region --profile /etc/tcgp/region.env --dry-run
-bash scripts/release/tcgp-deploy.sh --topology E --role region --profile /etc/tcgp/region.env --stage all --apply-secrets
-```
-
-也可手工兜底：`ROLE=center`/`ROLE=region` 配合 `KUBE_CONTEXT`、`CONTROL_PLANE_EXTRA_VALUES_FILE` 或 `DATA_PLANE_EXTRA_VALUES_FILE` 调用 `preflight-k3s-single.sh` 与 `install-k3s-single.sh`；`INTERNAL_CONTROL_PLANE_URL` 与 `KAFKA_*` 环境变量会传给角色 Helm 参数。
-
-手工分步兜底：
+**E 集中/分布式（K3s 单节点）**：
 
 ```bash
 CHECK_CLUSTER=0 bash scripts/release/preflight-k3s-single.sh
-CHECK_CLUSTER=1 KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
-  CONTROL_DIGEST=... DATA_DIGEST=... FRONTEND_DIGEST=... FLYWAY_DIGEST=... DEVICE_CIDR=192.0.2.0/24 \
+CHECK_CLUSTER=1 ROLE=<all|center|region> KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp \
+  INGRESS_CLASS=nginx CLUSTER_ISSUER=letsencrypt-prod \
+  CONTROL_DIGEST=<sha256:...> DATA_DIGEST=<sha256:...> FRONTEND_DIGEST=<sha256:...> FLYWAY_DIGEST=<sha256:...> \
   TCGP_DOMAIN=tcgp.internal REGION_DATA_HOST=region-data.internal DATA_PLANE_URL=https://region-data.internal \
-  REGION_ID=... TENANT_ID=... bash scripts/release/preflight-k3s-single.sh
-KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp bash scripts/release/install-k3s-single.sh
+  DEVICE_CIDR=<cidr> REGION_ID=<uuid> TENANT_ID=<uuid> bash scripts/release/preflight-k3s-single.sh
+KUBE_CONTEXT=<k3s-context> NAMESPACE=tcgp ROLE=<all|center|region> bash scripts/release/install-k3s-single.sh
 ```
 
-#### 4.2.4 自动验证
-
-| 检查 ID | 内容 |
-|---|---|
-| `deploy.rollout.all.*` / `deploy.image.all.*` | control-plane/frontend/data-plane rollout Ready；部署镜像为 `@sha256:`（不读取 Secret） |
-| `deploy.migrations.all.*` | `tcgp-control-plane-migrate` 与 `tcgp-data-plane-migrate` 成功；Hook 已按 TTL 清理时标记 `SKIP` 并生成人工确认项 |
-| `health.all.*` | 经 API Server Service proxy 检查控制面/门户/数据面健康与指标 |
-| `tls.https` / `tls.http_redirect` / `tls.region-data-plane` | 门户 HTTPS、HTTP 301 与区域数据面 HTTPS 入口；执行主机不可达时标记 `SKIP`+`MANUAL` 命令，不伪装 PASS |
-| `security.secrets.<role>.*` / `security.internal_mtls` / `security.internal_mtls.route`（region）/ `security.api_key` / `security.kafka_tls_sasl` / `security.rules` | 按角色校验 Secret 键（region 含 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD`）、internal-mtls:8443 Service、区域 `INTERNAL_CONTROL_PLANE_URL` 路由、API Key 前缀、Kafka `SASL_SSL` 配置、规则 ConfigMap `*.json` |
-| `config.production_constraints` / `config.feature_switches` | 无 demo/测试头/fake KMS/latest/example.com；功能开关启用 |
-| `verify.audit` / `verify.rules_diff` / `ops.backup.path` | 无只读凭证/备份路径时 `MANUAL` 并给出命令 |
-| `manual.backup_restore` / `manual.capacity_slo` / `manual.risk_acceptance` / `manual.target_acceptance` | 现场验收待办 |
-
-独立验证：`bash scripts/release/verify-deployment.sh --topology E --profile /etc/tcgp/profile.env`。目标验收仍需：TLS 实际签发/续期、权限/RLS/审计/L3 反例、重复迁移幂等、重启恢复、备份恢复演练、目标硬件容量与 ADR-0010 风险接受。
-
-#### 4.2.5 访问
-
-- 门户：`https://<TCGP_DOMAIN>/`（OIDC 登录）；区域数据面入口：`https://<REGION_DATA_HOST>/api/v1/health`。
-- 集群内诊断（不入站暴露）：`kubectl --context <ctx> -n tcgp port-forward svc/tcgp-control-plane 18080:8080`、`... svc/tcgp-data-plane 18081:8081`、`... svc/tcgp-frontend 18082:8080`；然后访问本地端口 `/api/v1/health`、`/api/v1/metrics`。
-- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（仅 TLS，NetworkPolicy 按 `DEVICE_CIDR` 放行）；内部 mTLS：`https://tcgp-control-plane:8443`（同命名空间 Service）。
-- 拆分模式：中心门户 `https://<TCGP_DOMAIN>/`、中心内部 mTLS `https://<中心节点地址>:8443`（hostPort，仅放行 `CENTER_ALLOWED_REGION_CIDR`）；区域数据面入口 `https://<REGION_DATA_HOST>/api/v1/health`、Syslog TLS `<REGION_DATA_HOST>:<SYSLOG_TLS_PORT>`、区域→中心 `INTERNAL_CONTROL_PLANE_URL`。
-- 单独访问摘要：`bash scripts/release/tcgp-deploy.sh --topology E [--role center|region] --profile /etc/tcgp/profile.env --stage access`。
-
-#### 4.2.6 升级、回滚与故障边界
-
-- 升级：更新 profile digest → `--dry-run` → `--stage all`（仅向前迁移，PreSync/Helm Hook 迁移 Job 失败阻断发布）。
-- 回滚：`helm rollback` 或回退 profile digest 后重新 `--stage all`；数据库必要时按 §6.6 恢复。
-- 常见问题：预检失败（Secret 键/IngressClass/ClusterIssuer/节点数/域名占位；拆分时 `CENTER_ALLOWED_REGION_CIDR`/`INTERNAL_CONTROL_PLANE_URL`/Kafka `SASL_SSL` 缺失）；Pod 启动失败（Vault 不可达 fail-closed、Secret 权限、Kafka CA/凭据缺失 fail-closed、迁移失败）；内部调用 401/OFFLINE（`controlPlaneURL`/证书 SAN/EKU/API Key/NetworkPolicy 8443）；外部 TLS 未就绪/跨节点网络不可达时报告为 `SKIP`+`MANUAL`，需按命令在目标网络复验。E 拆分仍为单区域单节点每平面，不承诺 HA。
-
-#### 4.2.7 E 跨节点拆分（--role center|region）操作卡
-
-1. **准备**：中心节点与区域节点各准备单节点 K3s（1.26+）、IngressClass/ClusterIssuer、独立 PostgreSQL/Kafka、独立 Secret 目录与各自 context；中心 profile `E-CENTER.env`（`KUBE_CONTEXT`、`TCGP_DOMAIN`、`DATA_PLANE_URL`、`CENTER_ALLOWED_REGION_CIDR`、中心 DB/OIDC）；区域 profile `E-REGION.env`（`KUBE_CONTEXT`、`REGION_DATA_HOST`、`INTERNAL_CONTROL_PLANE_URL=https://<中心>:8443`、`DEVICE_CIDR`、`REGION_ID`/`TENANT_ID`、区域 DB、`KAFKA_BROKERS`/`KAFKA_SECURITY_PROTOCOL=SASL_SSL`/`KAFKA_SASL_MECHANISM`/`KAFKA_SASL_USERNAME`、`L3_*`）。
-2. **中心先部署**：`--topology E --role center --profile /etc/tcgp/center.env --stage all --apply-secrets`；确认 `tcgp-control-plane`/`tcgp-frontend` Ready、`internal-mtls:8443` Service 与节点 hostPort 8443 可从区域节点 TLS 握手（TLS 透传，禁止终止 TLS 普通 Ingress），NetworkPolicy 仅放行 `CENTER_ALLOWED_REGION_CIDR`。
-3. **区域后部署**：`--topology E --role region --profile /etc/tcgp/region.env --stage all --apply-secrets`；确认 `tcgp-data-plane` Ready、区域 Ingress HTTPS `/api/v1/health` 200、Syslog TLS 6514 按 `DEVICE_CIDR` 放行、`tcgp-region-rules` ConfigMap 与区域 Secret 键齐全（含 Kafka CA/口令）。
-4. **验证**：分别执行 `verify-deployment.sh --topology E --role center|region ...`，确认 `security.kafka_tls_sasl`（region）、`security.internal_mtls.route`（region）、`tls.region-data-plane`（region）与跨平面/手动项判读；保存报告。`all` 模式命令与报告保持兼容。
-5. **边界**：E 拆分只支持单区域单节点/平面，无 HA/多区域；升级时中心先/区域后，数据库仅向前兼容；需要 HA/多区域改用 A/B/C。
-
-### 4.3 形态 A/B/C：K8s/K3s 集群生产
-
-**适用场景**：需要高可用、多区域或中大规模的生产/试点环境。A 全托管、B 全自建/私有云、C 中心托管 + 区域 K3s（默认推荐）。三种形态共用 `deploy/helm/tcgp` Chart 与镜像，差异在基础设施、values/Secret、GitOps 目标与网络/证书实现；one-stop 不自动开通集群、托管/自建中间件、OIDC/Vault、DNS/TLS 或 Argo CD Project，只做前置校验、部署与验证。完整架构与最小约束见 [deployment-topologies.md](deployment-topologies.md) §2.2–§2.7。
-
-**部署单元与平面分布**：A/B/C 默认是**分布式生产形态**——中心集群部署 `control-plane`/`frontend` 与中心 PostgreSQL/Kafka/Redis，区域集群部署 `data-plane`/`algorithm`（可选）与区域 PostgreSQL/Kafka/Redis，控制面与数据面跨集群/跨节点分离是官方支持语义，支持单中心+单区域与多区域；生产区域/跨域必须启用数据库 TLS 与 Kafka TLS/SASL（`KAFKA_SECURITY_PROTOCOL=SASL_SSL`、`KAFKA_SASL_USERNAME`、`kafka_tls_ca`/`kafka_sasl_password` Secret）；验证/预检拒绝明文 Kafka 与 `sslmode=disable`（失败返回退出码 2 且不产生变更）（中心+N 区域）。同集群共置仅作为特殊测试场景，需单独评审验证，不属于官方生产分布式承诺。跨节点准备条件、网络/证书/Secret、中心→区域部署顺序、跨平面验证、多区域扩展与回滚见 **§4.6**；本节六段式参数与命令与 §4.6 配合使用。
-
-**A/B/C 差异配置要点**
-
-| 维度 | A 全托管 | B 全自建/私有云 | C 混合（推荐） |
-|---|---|---|---|
-| 中心/区域 K8s | 托管 K8s 多 AZ | 自建 K8s ≥3 节点跨故障域；区域 K3s 1–3 节点 | 中心托管 K8s 跨 3 AZ；区域 K3s 1–3 节点 |
-| PostgreSQL/Kafka/Redis | 托管主备/3 broker/HA | 自建主备+WAL/3 broker/HA | 中心托管；区域按区域部署 |
-| Ingress/TLS | 云 LB/Ingress + 托管证书 | ingress-nginx + cert-manager/内部 CA | 中心托管入口 + 区域入口/证书 |
-| Secret | External Secrets + 云 KMS | External Secrets/Sealed Secrets + Vault | 企业 Secret 系统 + Vault |
-| 镜像/GitOps | 云 registry + Argo CD | 本地/企业 registry + Argo CD | 托管/企业 registry + Argo CD |
-| 跨域链路 | 云私网/对等连接 | 专线/防火墙白名单 | 中心托管入口 + 区域专线/私网 |
-| 备份/监控 | 云备份 + 托管监控 | 自建备份存储 + Prometheus/Grafana | 中心托管备份 + 区域备份/监控 |
-
-#### 4.3.1 准备条件与自检
-
-| 条件 | 中心角色 | 区域角色 | 自检方式 |
-|---|---|---|---|
-| kubeconfig 上下文 | `CENTER_KUBE_CONTEXT`（提交 GitOps Application/部署中心）与 Argo CD 控制面上下文（`ARGO_KUBE_CONTEXT`，默认同中心） | `REGION_KUBE_CONTEXT`（部署/验证区域）与 Argo CD 注册的区域 API Server `REGION_CLUSTER_API_SERVER` | `kubectl config get-contexts`；`--dry-run` 与部署前只读预检 |
-| 命名空间/入口 | `NAMESPACE` 已存在；IngressClass、ClusterIssuer、Argo CD CRD `applications.argoproj.io` 与 `tcgp` AppProject 已就绪 | `NAMESPACE` 已存在；区域 NetworkPolicy 放行 `DEVICE_CIDR` 6514 与出站中间件/内部控制面 | `preflight-production.sh` 目标集群只读预检 |
-| 中间件 | 中心 PostgreSQL 16（主备/托管高可用）+ 控制面迁移账号；Kafka 3.7（3 broker）与 Redis 7 HA 按形态 | 区域 PostgreSQL 16/Kafka 3.7（按区域，独立账号/库）；生产启用 TLS/隔离网络 | 配置预检 + 现场连通性确认 |
-| 镜像/GitOps 制品 | 四个 digest 来自 `release-digests.txt`；GitOps 模式需不可变 `RELEASE_COMMIT_SHA`、Argo CD `tcgp` Project 与仓库访问 | 同左；区域每个区域独立 Application 命名 `tcgp-region-<REGION_CODE>` | 静态渲染预检自动校验 digest/提交 SHA/占位符 |
-| Secret | `tcgp-control-plane-secrets`（DB、`AUTH_OIDC_CLIENT_SECRET`）、`tcgp-control-plane-db-migrations`、`tcgp-control-plane-internal-mtls` | `tcgp-data-plane-secrets`（DSN/Kafka/pepper/`L3_VAULT_TOKEN`）、`tcgp-region-db-migrations`、`tcgp-data-plane-internal-mtls`、`tcgp-region-syslog-tls` | `--apply-secrets` 从受控目录注入或 External Secrets；预检/验证检查键名 |
-| 跨域 mTLS | NetworkPolicy 放行区域来源网段到中心 internal-mtls 8443（`CENTER_ALLOWED_REGION_CIDR`）；Ingress/LB 不终止内部 mTLS | `INTERNAL_CONTROL_PLANE_URL` 必须为可达 HTTPS 8443（TLS 透传/私网 LB，不得经终止 TLS 普通 Ingress） | 配置预检 + 验证 `deploy.rollout`/`security.internal_mtls` |
-| 域名/证书/OIDC/Vault | 真实 `TCGP_DOMAIN`、`DATA_PLANE_URL`（HTTPS 区域入口）、企业 OIDC、Vault Transit | 区域 Syslog TLS 证书、Vault Transit 区域/租户 key、区域 DSN/Kafka | 预检校验格式与禁用项；外部可用性现场确认 |
-| 验收/风险 | A/B/C 目标环境 Go/No-Go 与 M6 目标环境验收 | 区域单节点（C/B 1–3 节点）需正式风险接受 | 人工记录 |
-
-#### 4.3.2 参数说明与配置
-
-- 参数事实源：`deploy/params/topology-params.json`；示例 profile：`deploy/profiles/K8S-CENTER.env.example`、`deploy/profiles/K8S-REGION.env.example`（按实际修改 `TOPOLOGY=A|B|C`）；完整说明：`--topology C --role center|region --explain`。
-- 生成模板：`bash scripts/release/tcgp-deploy.sh --topology C --role center --init-profile /etc/tcgp/center.env`（区域同理 `--role region`）。
-
-| 参数 | 适用角色 | 含义 | 必填 | 默认 | 示例/落点 |
-|---|---|---|---|---|---|
-| `RELEASE_COMMIT_SHA` / `REPO_URL` | 中心/区域（GitOps） | 不可变 Release 提交 SHA（禁止分支/可变 tag）与 Git 仓库地址 | 是（SHA） | 仓库 URL | `0123...`；Application `targetRevision` |
-| `CENTER_KUBE_CONTEXT` / `REGION_KUBE_CONTEXT` / `ARGO_KUBE_CONTEXT` | 中心/区域/Argo | 中心、区域与 Argo CD 控制面 kubeconfig 上下文（后者可选，默认中心） | 前两者是 | 无 | `center-prod` / `region-prod` |
-| `CENTER_CLUSTER_API_SERVER` / `REGION_CLUSTER_API_SERVER` / `REGION_CODE` | 中心/区域 | Argo CD Application 目标集群 server 与区域短代码（Application 名 `tcgp-region-<code>`） | 区域两项是 | 中心 `https://kubernetes.default.svc` | `https://region-api.internal:6443` / `cn-east-1` |
-| `CONTROL_DIGEST` / `DATA_DIGEST` / `FRONTEND_DIGEST` / `FLYWAY_DIGEST` / `IMAGE_REGISTRY` | 中心/区域 | 镜像 digest（无 latest）与仓库前缀 | digest 是 | `ghcr.io/pinglife80` | Helm `image.digest` / `migrations.image.digest` |
-| `TCGP_DOMAIN` / `DATA_PLANE_URL` / `INTERNAL_CONTROL_PLANE_URL` | 中心/区域 | 门户域名、中心访问区域 HTTPS 入口、区域访问中心内部 mTLS 8443 | 是 | 无 | `https://region-data.internal` / `https://control-plane-mtls.internal:8443` |
-| `NAMESPACE` / `ARGOCD_NAMESPACE` / `INGRESS_CLASS` / `CLUSTER_ISSUER` | 中心/区域 | 平台/Argo CD 命名空间与 Ingress/证书参数 | 否 | `tcgp` / `argocd` / `nginx` / `letsencrypt-prod` | Helm/Application 参数 |
-| `CONTROL_PLANE_DB_URL` / `CONTROL_PLANE_DB_USERNAME` / `CONTROL_PLANE_FLYWAY_URL` / `CONTROL_PLANE_FLYWAY_USER` | 中心 | 控制面 JDBC/应用/迁移账号 | URL 是 | 应用 `tcgp_app` / 迁移 `tcgp_migrate` | Secret `tcgp-control-plane-*` |
-| `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `REGION_FLYWAY_USER` / `KAFKA_BROKERS` | 区域 | 区域 PostgreSQL DSN/迁移连接串与 Kafka broker | 前三项是 | 迁移用户 `tcgp_migrate` | Secret `tcgp-data-plane-secrets` / `tcgp-region-db-migrations` |
-| `AUTH_OIDC_ENABLED` / `AUTH_OIDC_ISSUER` / `AUTH_OIDC_CLIENT_ID` / `AUTH_OIDC_AUDIENCE` / `AUTH_OIDC_REDIRECT_URI` / `AUTH_OIDC_COOKIE_SECURE` | 中心 | 企业 OIDC（生产必须启用；禁止测试身份头） | 是（开关默认 true） | 开关/cookie true | 控制面 `config.AUTH_OIDC_*` |
-| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | 区域 | Vault Transit 区域 L3 密钥与 HMAC 租户主密钥标识 | 前 4 项是 | `vault` / `transit` / `tcgp-` | 数据面 `config.L3_*` |
-| `DEVICE_CIDR` / `SYSLOG_TLS_PORT` / `REGION_ID` / `TENANT_ID` | 区域 | 设备网段 CIDR（禁止 0.0.0.0/0）、Syslog TLS 端口与租户/区域 UUID | CIDR/REGION_ID/TENANT_ID 是 | 端口 6514 | 数据面 values 与 NetworkPolicy |
-| `CENTER_ALLOWED_REGION_CIDR` | 中心 | 中心 NetworkPolicy 放行区域来源网段访问 8443/TCP（可选） | 否 | 空 | `networkPolicy.additionalFrom` |
-| `LISTS_ENABLED` / `AUTONOMY_ENABLED` / `DATASOURCE_ENABLED` / `AUDIT_ARCHIVE_ENABLED` / `BEHAVIOR_BASELINE_URL` | 区域 | 功能开关与行为基线服务地址 | 否 | true | 数据面 `config.*` |
-| `DEPLOY_ALGORITHM` / `ALGORITHM_DIGEST` / `ALGORITHM_PVC_NAME` | 区域 | 是否同时部署区域算法服务、算法镜像 digest 与模型注册表 PVC（开启时后两项必填，且需 `behavior_signing_key` Secret 文件） | 否（开启时 dependent 必填） | false | Helm release/Application source |
-| `TCGP_SECRETS_DIR` / `TLS_CA_FILE` / `VERIFY_BEARER_TOKEN_FILE` / `VERIFY_COOKIE_FILE` / `BACKUP_DIR` | 中心/区域 | `--apply-secrets` 源目录与只读验证/备份可选引用（不进入日志/报告） | 否 | `/etc/tcgp/secrets` | 配置/验证输入 |
-
-#### 4.3.3 一键部署
-
-```bash
-# 1) 生成并填写中心/区域 profile（只含非敏感配置与 Secret 引用）
-bash scripts/release/tcgp-deploy.sh --topology C --role center --init-profile /etc/tcgp/center.env
-bash scripts/release/tcgp-deploy.sh --topology C --role region --init-profile /etc/tcgp/region.env
-chmod 600 /etc/tcgp/center.env /etc/tcgp/region.env
-
-# 2) 只读预检与命令/清单预览（不提交 Application、不修改集群）
-bash scripts/release/tcgp-deploy.sh --topology C --role center --profile /etc/tcgp/center.env --dry-run
-bash scripts/release/tcgp-deploy.sh --topology C --role region --profile /etc/tcgp/region.env --dry-run
-
-# 3) 一键部署即验证（A/B/C 默认 GitOps；显式 --mode helm 可用 Helm 同源参数部署）
-bash scripts/release/tcgp-deploy.sh --topology C --role center --profile /etc/tcgp/center.env --stage all --apply-secrets
-bash scripts/release/tcgp-deploy.sh --topology C --role region --profile /etc/tcgp/region.env --stage all --apply-secrets
-# 若 profile 同时包含中心与区域参数与上下文：
-bash scripts/release/tcgp-deploy.sh --topology C --role all --profile /etc/tcgp/all.env --stage all --apply-secrets
-```
-
-执行内容：`preflight` 按角色静态渲染并校验生产约束；`configure` 渲染 Helm values 覆盖与（GitOps 模式）Argo CD Application 清单（`helm.values` 内联非敏感覆盖、`prune=false`/`selfHeal=true`、固定提交 SHA 与 digest），并在 `--apply-secrets` 时按角色上下文幂等注入 Secret；`deploy` 先执行目标集群只读预检（失败在变更前退出码 2），GitOps 模式校验 Argo CD CRD 后 `kubectl apply` Application 并等待 `Synced/Healthy`，Helm 模式按生产 values 部署/升级并 `--wait`；`verify` 自动验证并输出访问摘要。
-
-手工分步兜底：
+**A/B/C 分布式（K8s 集群）**：
 
 ```bash
 CHECK_CLUSTER=0 bash scripts/release/preflight-production.sh
 KUBE_CONTEXT=<中心上下文> CHECK_CLUSTER=1 PRECHECK_ROLE=center bash scripts/release/preflight-production.sh
 helm template tcgp-control-plane deploy/helm/tcgp --values deploy/helm/tcgp/values/center-control-plane.yaml \
-  --set image.digest=$CONTROL_DIGEST --set migrations.image.digest=$FLYWAY_DIGEST --set config.DATA_PLANE_URL=$DATA_PLANE_URL >/dev/null
-helm template tcgp-data-plane deploy/helm/tcgp --values deploy/helm/tcgp/values/region-data-plane.yaml \
-  --set image.digest=$DATA_DIGEST --set migrations.image.digest=$FLYWAY_DIGEST \
-  --set internalMtls.controlPlaneURL=$INTERNAL_CONTROL_PLANE_URL >/dev/null
+  --set image.digest=$CONTROL_DIGEST --set migrations.image.digest=$FLYWAY_DIGEST \
+  --set config.DATA_PLANE_URL=$DATA_PLANE_URL >/dev/null
 KUBE_CONTEXT=<区域上下文> REGION_ID=<区域UUID> DATA_DIGEST=$DATA_DIGEST FLYWAY_DIGEST=$FLYWAY_DIGEST \
   INTERNAL_CONTROL_PLANE_URL=$INTERNAL_CONTROL_PLANE_URL bash scripts/release/rollout-region.sh
 ```
 
-GitOps 如需手工提交：使用 `deploy/argocd/application-center.yaml` 或复制 `deploy/argocd/application-region-template.yaml` 替换全部占位符（`__RELEASE_COMMIT_SHA__`、`__REGION_CODE__`、`__REGION_CLUSTER_API_SERVER__`、`__REGION_ID__`、`__DATA_PLANE_DIGEST__`、`__FLYWAY_DIGEST__`、`__INTERNAL_CONTROL_PLANE_URL__` 等）；`rollout-canary-template.yaml` 仅作为目标环境灰度演练输入，不替代 prod 审批/digest 门禁。
+GitOps 手工提交使用 `deploy/argocd/application-center.yaml` 与 `deploy/argocd/application-region-template.yaml`（替换全部占位符，固定 `RELEASE_COMMIT_SHA` 与 digest）；`rollout-canary-template.yaml` 仅作目标环境灰度演练输入。
 
-#### 4.3.4 自动验证
+### 4.2 集中部署（同节点 all）
+
+> 仅 D/E 提供官方集中部署（`--role all`）；A/B/C 不提供集中生产模式（见 §4.0.1）。D/E 集中部署均为单机/单节点，无 HA、无多区域，必须按 ADR-0010 完成逐环境风险接受。
+
+#### 4.2.1 形态 D：Compose 单机集中部署
+
+**适用与边界**
+
+- 适用：无 Kubernetes 集群的内网/边缘/小规模试点（≤10,000 终端）；Docker Engine + Compose v2 单台 Linux 主机；`control-plane`/`frontend`/`data-plane` 与内置 PostgreSQL/Kafka/网关同机同 Compose 项目。
+- 边界：不承诺高可用、跨故障域、NetworkPolicy、PDB/HPA、多区域或超出最小规模的容量；同机内置 Kafka 明文仅限隔离网络并在 ADR-0010 风险接受中说明；需要控制面/数据面分离时使用 §4.3.2，需要 HA/多区域改选 A/B/C。
+
+**拓扑与端口**
+
+| 组件/入口 | 部署位置 | 端口/暴露 | 说明 |
+|---|---|---|---|
+| 门户网关 `gateway` | 单机 Compose | 宿主机 `80/443`（HTTP 301→HTTPS） | 唯一 Web 入口，TLS 终止于此 |
+| `control-plane` / `frontend` / `data-plane` | 单机 Compose | 内部 `8080`/`8080`/`8081`，不映射宿主机 | 内部 mTLS `https://control-plane:8443`（Compose 网络内） |
+| PostgreSQL 16 / Kafka 3.7 | 单机 Compose（或外部中间件） | 内部 `5432`/`9092`，不映射宿主机 | `all` 内置 Kafka 明文为同机兼容例外；需风险接受 |
+| 设备接入 | `data-plane` | 宿主机 Syslog TLS `6514`（仅 TLS） | 禁止明文 Syslog 5514 |
+| 持久化/备份 | 宿主机目录/独立备份存储 | 自治快照、WORM 归档、备份路径 UID 65532 可写 | 备份不包含 Secret/私钥 |
+
+**准备条件与自检**
+
+| 条件 | 要求 | 自检方式 | 类型 |
+|---|---|---|---|
+| 主机与工具 | 单台 Linux；Docker Engine + Compose v2；`python3`；固定 IP/内部 DNS/NTP | `docker version`、`docker compose version`、`python3 --version` | 人工 |
+| 目录与权限 | Secret 目录 `0700`、文件 `0644`（非 root 容器可读）；规则目录至少一个已审批 `*.json`；profile/env `0600` | `stat -c '%a' /etc/tcgp/secrets /etc/tcgp/secrets/*`；`ls /etc/tcgp/rules/*.json` | 自动预检+人工 |
+| 制品/域名/证书 | 四个平台镜像与 PostgreSQL/Kafka/网关镜像固定 digest；真实域名证书与 Syslog TLS 证书匹配且未过期；无 `latest`/`example.com` | `--dry-run` 自动预检 `validate-compose-prod.sh`；`openssl x509 -noout -dates` | 自动+人工 |
+| 身份与密钥 | 企业 OIDC（`oidc_client_secret` 非空）；Vault Transit + `vault_token`；`internal_mtls_ca` 与内部 mTLS 证书/私钥；`control_plane_api_key` 为 `tcgp_ak_` 前缀 | 预检校验文件/格式；OIDC/Vault 连通性与 API Key 绑定现场确认 | 自动+人工 |
+| 备份与风险接受 | 独立加密备份存储；完成 ADR-0010 逐环境风险接受与签字 | 人工确认并留存记录 | 人工 |
+
+Secret 文件清单与生成示例见 §3.3 与 [secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。准备 Secret 与规则目录示例：
+
+```bash
+install -d -m 700 /etc/tcgp/secrets /etc/tcgp/rules
+install -d -m 750 /etc/tcgp
+openssl rand -hex 32 > /etc/tcgp/secrets/postgres_admin_password
+openssl rand -hex 32 > /etc/tcgp/secrets/db_migrate_password
+openssl rand -hex 32 > /etc/tcgp/secrets/db_app_password
+openssl rand -hex 32 > /etc/tcgp/secrets/detection_identity_pepper
+# 以下按受控流程准备：oidc_client_secret（非空）、tls_cert/tls_key、syslog_tls_cert/syslog_tls_key、
+# vault_token、internal_mtls_ca、internal_control_plane_cert/key、internal_data_plane_cert/key、control_plane_api_key
+install -m 644 /dev/null /etc/tcgp/secrets/break_glass_credential  # 未启用 break-glass 时为空占位文件
+chmod 644 /etc/tcgp/secrets/*
+cp <approved-rules>/*.json /etc/tcgp/rules/
+```
+
+**参数与 profile**
+
+- 参数事实源：`deploy/params/topology-params.json`；示例 profile：`deploy/profiles/D.env.example`；完整说明：`bash scripts/release/tcgp-deploy.sh --topology D --explain`。
+- 生成模板：
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology D --init-profile /etc/tcgp/profile.env
+chmod 600 /etc/tcgp/profile.env
+```
+
+| 参数 | 含义 | 必填 | 默认/示例 | 落点 |
+|---|---|---|---|---|
+| `CONTROL_DIGEST` / `DATA_DIGEST` / `FRONTEND_DIGEST` / `FLYWAY_DIGEST` | 四个平台镜像不可变 digest（禁止 latest/tag） | 是 | `sha256:<64 位小写十六进制>` | `compose.env` |
+| `IMAGE_REGISTRY` | 自制镜像仓库前缀 | 否 | `ghcr.io/pinglife80` | 拼接镜像名 |
+| `POSTGRES_IMAGE` / `KAFKA_IMAGE` / `GATEWAY_IMAGE` | 内置 PostgreSQL 16、Kafka 3.7、网关镜像（均需 digest） | 是 | `<image>@sha256:<64hex>` | `compose.env` |
+| `TCGP_SECRETS_DIR` / `TCGP_RULES_DIR` | Secret 目录与已审批规则目录 | 否 | `/etc/tcgp/secrets`、`/etc/tcgp/rules` | `compose.env`/容器挂载 |
+| `REGION_ID` / `TENANT_ID` | 区域与租户 UUID | 是 | `22222222-2222-4222-8222-222222222222` 等 | `data-plane.env` |
+| `TCGP_DOMAIN` / `HTTP_PORT` / `HTTPS_PORT` / `SYSLOG_TLS_PORT` | 门户域名与端口 | `TCGP_DOMAIN` 是 | `80`/`443`/`6514` | `compose.env`/访问摘要 |
+| `AUTH_OIDC_ENABLED` / `AUTH_OIDC_ISSUER` / `AUTH_OIDC_CLIENT_ID` / `AUTH_OIDC_AUDIENCE` / `AUTH_OIDC_REDIRECT_URI` / `AUTH_OIDC_COOKIE_SECURE` | 企业 OIDC 登录（生产必须启用且 Cookie Secure） | 除开关/cookie 默认 true 外是 | `https://idp.internal/realms/tcgp` 等 | `control-plane.env` |
+| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | Vault Transit 密钥与 HMAC 主密钥标识（禁止 fake KMS） | 前四项是 | `vault`、`transit`、`tcgp-` | `data-plane.env` |
+| `LISTS_ENABLED` / `AUTONOMY_ENABLED` / `DATASOURCE_ENABLED` / `AUDIT_ARCHIVE_ENABLED` | 数据面功能开关 | 否 | `true` | `data-plane.env` |
+| `BREAK_GLASS_*` | 应急账号（默认关闭；启用需 OIDC、租户/区域与 PBKDF2 校验器 Secret） | 否 | 关闭 | `control-plane.env` |
+
+**部署命令**
+
+```bash
+# 1) 只读预检与命令计划（不启动容器、不改主机；退出码 2 为 profile/预检/配置错误）
+bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --dry-run
+
+# 2) 一键部署并自动验证（preflight → configure → deploy → verify + access）
+bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --stage all
+```
+
+- `--stage all` 内部依次执行：临时渲染并校验 → 写入 `compose.env`/`control-plane.env`/`data-plane.env`（0600）→ 启动 PostgreSQL、`db-init`、`migrate-control`、`migrate-region` → 启动 `control-plane/data-plane/frontend/gateway` → 自动验证并输出访问摘要。分阶段可执行 `--stage preflight|configure|deploy|verify|access`，重复执行幂等。
+
+**自动验证**
+
+```bash
+bash scripts/release/verify-deployment.sh --topology D --profile /etc/tcgp/profile.env --render-dir /etc/tcgp
+```
 
 | 检查 ID | 内容 |
 |---|---|
-| `deploy.rollout.<role>.<component>` / `deploy.image.<role>.<component>` | 中心 control-plane/frontend、区域 data-plane rollout Ready；镜像固定 `@sha256:` |
-| `deploy.migrations.<role>.*` | 控制面/区域迁移 Job 成功；Hook 已清理时 `SKIP`+人工确认 |
-| `health.<role>.*` | 通过 API Server Service proxy 检查控制面/门户/数据面健康与指标（不依赖外部 DNS） |
-| `tls.https` / `tls.http_redirect` | 门户 HTTPS 与 HTTP 301；执行主机不可达时 `SKIP`+`MANUAL` 命令 |
-| `security.secrets.<role>.*` / `security.internal_mtls` / `security.api_key` | 各角色 Secret 键、控制面 internal-mtls:8443 Service、API Key 格式（不输出值） |
-| `deploy.argocd.<app>` | GitOps 模式 Application `Synced/Healthy`（中心 `tcgp-center`、区域 `tcgp-region-<code>`） |
+| `deploy.compose.services` / `deploy.migrations` | 期望服务 running；`tcgp_control`/`tcgp_data` 双库 Flyway 迁移成功 |
+| `health.gateway` / `health.control-plane` / `health.data-plane` / `health.data-plane.metrics` / `health.frontend` | 网关 `/healthz`、容器内控制面/数据面/门户健康与指标 |
+| `tls.https` / `tls.http_redirect` | HTTPS 健康与证书链；HTTP 根路径 301/308 |
+| `security.secret_files` / `security.internal_mtls` | Secret/证书齐全、内部 mTLS 启用、API Key 格式（不输出值） |
+| `config.production_constraints` / `config.feature_switches` / `security.rules` | 无 demo/测试头/fake KMS/latest/example.com；功能开关与规则目录 |
+| `verify.audit` / `verify.rules_diff` / `ops.backup.path` | 无只读凭证/备份路径时 `MANUAL` 并给出命令 |
+| `manual.backup_restore` / `manual.capacity_slo` / `manual.risk_acceptance` / `manual.target_acceptance` | 现场验收待办，不计入自动化通过 |
+
+**访问**
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology D --profile /etc/tcgp/profile.env --stage access
+```
+
+- 门户：`https://<TCGP_DOMAIN>/`（企业 OIDC 登录）；健康：`http://127.0.0.1:<HTTP_PORT>/healthz`、`https://<TCGP_DOMAIN>/api/v1/health`。
+- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（默认 6514，仅 TLS）。
+- 内部诊断：`docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml exec -T frontend wget -qO- http://control-plane:8080/api/v1/health`；数据面同理 `http://data-plane:8081/api/v1/health`。内部服务不映射宿主机。
+
+**升级/回滚与故障边界**
+
+- 升级：更新 profile digest → `--dry-run` → `--stage all`（内部重渲染校验，数据库仅向前迁移）。
+- 回滚：digest 回退到上一已验证版本 → `--stage configure` → `docker compose ... up -d --remove-orphans`；数据库按 §6.6.2 使用备份恢复，禁止破坏性 down。
+- 备份恢复：`backup-compose.sh`/`restore-compose.sh`（`COMPOSE_ROLE=all` 备份双库），恢复演练为 `MANUAL`；备份不包含 Secret/TLS 私钥。
+- 常见问题：
+
+| 现象 | 判读/处置 |
+|---|---|
+| 退出码 2 | profile/预检/配置错误（未产生变更）；按参数说明修复 profile 或 Secret 后重跑 `--dry-run` |
+| `security.secret_files` FAIL | 缺/空/格式错误：常见为 `detection_identity_pepper`、OIDC secret 为空、口令过短、迁移口令与应用口令相同、规则为空 |
+| `tls.https` FAIL | 域名与证书 SAN 不匹配、CA 不受信或网关未启动；核对 `TCGP_DOMAIN`、`tls_cert/tls_key`、443 端口 |
+| 服务不健康/迁移失败 | `docker compose --env-file /etc/tcgp/compose.env -f deploy/compose/docker-compose.prod.yml logs --tail=200 <service>` |
+| 内部调用 401/自治 OFFLINE | 核对 `control_plane_api_key`、内部证书与 `https://control-plane:8443`，修复后重启/触发对账 |
+| 数据面接口 404 | 检查功能开关与 profile `LISTS_*`/`AUTONOMY_*`/`DATASOURCE_*`/`AUDIT_ARCHIVE_*` |
+
+#### 4.2.2 形态 E：单节点 K3s 集中部署
+
+**适用与边界**
+
+- 适用：单节点 K3s 1.26+ 小规模试点（≤10,000 终端）；同命名空间部署 `control-plane`/`frontend`/`data-plane`，外部 PostgreSQL 16/Kafka 3.7（可选 Redis 7）。
+- 边界：无高可用、跨故障域、自动切换、PDB/HPA 或多区域；必须完成 ADR-0010 逐环境风险接受；需要控制面/数据面分离使用 §4.3.3，HA/多区域改选 A/B/C。
+
+**拓扑与端口**
+
+| 组件/入口 | 部署位置 | 端口/暴露 | 说明 |
+|---|---|---|---|
+| Ingress/门户 | 单节点 K3s 命名空间（默认 `tcgp`） | Ingress 443（HTTP 301） | 真实域名 + cert-manager/企业 CA |
+| `control-plane` / `frontend` / `data-plane` | 单节点 K3s | 集群内 Service 8080/8080/8081，不对外暴露 | 内部 mTLS 固定同命名空间 `https://tcgp-control-plane:8443` |
+| PostgreSQL 16 / Kafka 3.7 / 可选 Redis | 外部中间件（每库独立账号） | 按目标网络可达 | 应用角色非 owner/非 BYPASSRLS；生产数据库启用 TLS |
+| 设备接入 | `data-plane` Service | Syslog TLS 6514（NetworkPolicy 按 `DEVICE_CIDR`） | 仅 TLS，禁止明文 5514；禁止 `0.0.0.0/0` |
+
+**准备条件与自检**
+
+| 条件 | 要求 | 自检方式 | 类型 |
+|---|---|---|---|
+| 集群与工具 | 单节点 K3s 1.26+（恰好 1 节点）；`kubectl`/`helm`/`python3`；IngressClass、ClusterIssuer、目标 namespace（默认 `tcgp`，不自动创建） | `--dry-run` 静态预检；部署前 `preflight-k3s-single.sh` 只读预检 | 自动+人工 |
+| 外部中间件 | PostgreSQL 16 中心/区域分库分账号、Kafka 3.7、可选 Redis 7；TLS 可达 | 配置结构自动校验；连通性/账号权限现场确认 | 自动+人工 |
+| 制品/域名/证书 | 四个镜像固定 digest；真实域名与 DNS/证书签发器 | 预检自动校验 digest/占位；现场确认签发 | 自动+人工 |
+| Secret/ConfigMap | `tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`、`tcgp-data-plane-secrets`、`tcgp-region-db-migrations`、`tcgp-db-backup`、`tcgp-region-syslog-tls`、`tcgp-control-plane-internal-mtls`、`tcgp-data-plane-internal-mtls`、规则 ConfigMap `tcgp-region-rules` | `--apply-secrets` 从受控目录幂等创建，或使用 External Secrets；预检查键名不读值 | 自动+人工 |
+| 身份与密钥 | OIDC、Vault Transit、内部 mTLS CA/证书、`control_plane_api_key`、Syslog TLS 证书 | 预检格式；OIDC/Vault/API Key 绑定现场确认 | 自动+人工 |
+| 备份与风险接受 | 独立加密备份存储、备份账号 Secret；完成 ADR-0010 风险接受 | 人工确认并留存记录 | 人工 |
+
+**参数与 profile**
+
+- 参数事实源：`deploy/params/topology-params.json`；示例 profile：`deploy/profiles/E.env.example`；完整说明：`bash scripts/release/tcgp-deploy.sh --topology E --explain`。
+- 生成模板：
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology E --init-profile /etc/tcgp/profile.env
+chmod 600 /etc/tcgp/profile.env
+```
+
+| 参数 | 含义 | 必填 | 默认/示例 | 落点 |
+|---|---|---|---|---|
+| `KUBE_CONTEXT` / `NAMESPACE` | 单节点 K3s kubeconfig 上下文与命名空间 | `KUBE_CONTEXT` 是 | `k3s-prod`、`tcgp` | `kubectl/helm` |
+| `INGRESS_CLASS` / `CLUSTER_ISSUER` | Ingress 控制器 class 与 cert-manager 签发器 | 否 | `nginx`、`letsencrypt-prod` | Helm Ingress 参数 |
+| `CONTROL_DIGEST` / `DATA_DIGEST` / `FRONTEND_DIGEST` / `FLYWAY_DIGEST` | 四个镜像不可变 digest | 是 | `sha256:<64hex>` | Helm `image.digest`/`migrations.image.digest` |
+| `REGION_ID` / `TENANT_ID` / `TCGP_DOMAIN` / `REGION_DATA_HOST` / `DATA_PLANE_URL` / `DEVICE_CIDR` | 区域/租户 UUID、门户与区域域名、HTTPS 区域入口、设备网段（禁止 `0.0.0.0/0`） | 是 | `https://region-data.internal` 等 | values/NetworkPolicy |
+| `CONTROL_PLANE_DB_URL` / `CONTROL_PLANE_DB_USERNAME` / `CONTROL_PLANE_FLYWAY_URL` / `CONTROL_PLANE_FLYWAY_USER` | 中心 PostgreSQL JDBC 连接串与迁移/应用角色 | URL 是 | 角色 `tcgp_app`/`tcgp_migrate` | Secret `tcgp-control-plane-*` |
+| `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `REGION_FLYWAY_USER` / `KAFKA_BROKERS` | 区域 PostgreSQL DSN（口令仅 Secret）、区域迁移连接串、Kafka 地址 | 是 | `postgres://tcgp_app@...?sslmode=require` | Secret `tcgp-data-plane-secrets`/`tcgp-region-db-migrations` |
+| `AUTH_OIDC_*` | 企业 OIDC（生产必须启用） | 除开关/cookie 默认 true 外是 | `https://idp.internal/realms/tcgp` | 控制面 `config.AUTH_OIDC_*` |
+| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | Vault Transit 与 HMAC 租户主密钥 | 前四项是 | `vault`/`transit`/`tcgp-` | 数据面 `config.L3_*` |
+| `TCGP_SECRETS_DIR` / `TCGP_RULES_DIR` | `--apply-secrets` 源目录与规则目录 | 否 | `/etc/tcgp/secrets`、`/etc/tcgp/rules` | Secret/ConfigMap 注入源 |
+
+**部署命令**
+
+```bash
+# 1) 只读预检与渲染预览
+bash scripts/release/tcgp-deploy.sh --topology E --profile /etc/tcgp/profile.env --dry-run
+
+# 2) 一键部署并注入 Secret/ConfigMap（如使用集群既有 Secret 可省略 --apply-secrets）
+bash scripts/release/tcgp-deploy.sh --topology E --profile /etc/tcgp/profile.env --stage all --apply-secrets
+```
+
+- `--stage all` 内部：`preflight` 校验单节点最小生产约束与 digest/域名/Secret；`configure` 生成三份角色 values（不含密钥）并按需幂等创建 Secret/ConfigMap；`deploy` 执行 `CHECK_CLUSTER=1` 只读预检后调用 `install-k3s-single.sh`；`verify` 输出报告与访问摘要。集群预检失败在变更前以退出码 2 中止。
+
+**自动验证**
+
+```bash
+bash scripts/release/verify-deployment.sh --topology E --profile /etc/tcgp/profile.env
+```
+
+| 检查 ID | 内容 |
+|---|---|
+| `deploy.rollout.all.*` / `deploy.image.all.*` | control-plane/frontend/data-plane rollout Ready；镜像固定 `@sha256:` |
+| `deploy.migrations.all.*` | 控制面/区域迁移 Job 成功；Hook 已清理时 `SKIP`+人工确认 |
+| `health.all.*` | 经 API Server Service proxy 检查控制面/门户/数据面健康与指标 |
+| `tls.https` / `tls.http_redirect` / `tls.region-data-plane` | 门户 HTTPS、HTTP 301 与区域数据面 HTTPS 入口；不可达时 `SKIP`+`MANUAL` |
+| `security.secrets.<role>.*` / `security.internal_mtls` / `security.api_key` / `security.rules` | 各角色 Secret 键、内部 mTLS、API Key 前缀与规则 ConfigMap |
 | `config.production_constraints` / `config.feature_switches` | 无 demo/测试头/fake KMS/latest/example.com；功能开关启用 |
 | `verify.audit` / `verify.rules_diff` / `ops.backup.path` | 无只读凭证/备份路径时 `MANUAL` 并给出命令 |
-| `manual.backup_restore` / `manual.capacity_slo` / `manual.gono-go` / `manual.target_acceptance` | 现场验收待办 |
+| `manual.backup_restore` / `manual.capacity_slo` / `manual.risk_acceptance` / `manual.target_acceptance` | 现场验收待办 |
 
-独立验证：`bash scripts/release/verify-deployment.sh --topology C --role all --profile /etc/tcgp/all.env --mode gitops`。
+**访问**
 
-#### 4.3.5 访问
+```bash
+bash scripts/release/tcgp-deploy.sh --topology E --profile /etc/tcgp/profile.env --stage access
+```
 
-- 门户：`https://<TCGP_DOMAIN>/`（OIDC 登录）；Argo CD Application 位于 `ARGOCD_NAMESPACE`（默认 `argocd`），名称 `tcgp-center` 与 `tcgp-region-<REGION_CODE>`。
-- 诊断（集群内，不对外暴露）：`kubectl --context <上下文> -n <NAMESPACE> port-forward svc/tcgp-control-plane 18080:8080`（中心）/ `svc/tcgp-data-plane 18081:8081`（区域）/ `svc/tcgp-frontend 18082:8080`；然后访问本地 `/api/v1/health`、`/api/v1/metrics`。
-- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（仅 TLS，区域 NetworkPolicy 按 `DEVICE_CIDR` 放行）；内部 mTLS：`<INTERNAL_CONTROL_PLANE_URL>`（仅区域数据面内部调用，不得经终止 TLS 的普通 Ingress）。
-- 单独访问摘要：`bash scripts/release/tcgp-deploy.sh --topology C --role center --profile /etc/tcgp/center.env --stage access`。
+- 门户：`https://<TCGP_DOMAIN>/`（OIDC 登录）；区域数据面：`https://<REGION_DATA_HOST>/api/v1/health`。
+- 集群内诊断（不对外暴露）：
 
-#### 4.3.6 升级、回滚、灰度与故障边界
+```bash
+kubectl --context <ctx> -n <NAMESPACE> port-forward svc/tcgp-control-plane 18080:8080
+kubectl --context <ctx> -n <NAMESPACE> port-forward svc/tcgp-data-plane 18081:8081
+kubectl --context <ctx> -n <NAMESPACE> port-forward svc/tcgp-frontend 18082:8080
+```
 
-- 升级：先通过 release 产出不可变 digest → 更新 profile（GitOps 同时更新 `RELEASE_COMMIT_SHA`）→ `--dry-run` → `--stage all` 或按角色分阶段；观察错误率、P95、处置成功率与对账差异。
-- 回滚：Argo CD 回退 Git 清单/Helm revision 到上一不可变 digest；禁止集群内手工改资源；数据库迁移仅向前兼容，必要时按 §6.6 备份恢复。
-- 灰度：区域按 5% → 25% → 100% 通过 `rollout-region.sh`/Argo CD 分批；`rollout-canary-template.yaml` 仅演练输入。
-- 常见问题：预检失败（缺/非法 digest、占位域名、Secret 键缺失、NetworkPolicy egress 为空、`controlPlaneURL` 非 HTTPS/不可达、Argo CD CRD/Project 缺失）；内部调用 401/自治 OFFLINE（检查组 `internalMtls` Secret 键、证书 SAN/EKU、API Key 绑定与中心 NetworkPolicy 放行）；门户 502/504（检查 frontend `CONTROL_PLANE_URL`、控制面健康与 Ingress/OIDC）；迁移 Job 失败（检查 `FLYWAY_URL`/账号权限/版本，不手改 `flyway_schema_history`）；数据面功能 404（检查功能开关与依赖）。
+- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（默认 6514，仅 TLS，按 `DEVICE_CIDR` 放行）；内部 mTLS：`https://tcgp-control-plane:8443`（同命名空间 Service）。
+
+**升级/回滚与故障边界**
+
+- 升级：更新 profile digest → `--dry-run` → `--stage all --apply-secrets`（仅向前迁移，迁移 Job 失败阻断发布）。
+- 回滚：`helm rollback` 或回退 profile digest 后重新 `--stage all`；数据库必要时按 §6.6 恢复，禁止手改 `flyway_schema_history`。
+- 常见问题：预检失败（Secret 键/IngressClass/ClusterIssuer/节点数/域名占位）；Pod 启动失败（Vault 不可达 fail-closed、Secret 权限、Kafka CA/凭据缺失 fail-closed、迁移失败）；内部调用 401/OFFLINE（`controlPlaneURL`/证书 SAN/EKU/API Key/NetworkPolicy 8443）；外部 TLS 未就绪时报告 `SKIP`+`MANUAL`，需按 remediation 在目标网络复验。
+
+### 4.3 分布式部署（五形态 center/region）
+
+> **统一原则**：系统设计原则是控制面与数据面分离。分布式部署中，中心控制面/门户与区域数据面分别运行在独立主机/集群/上下文，使用独立 PostgreSQL/Kafka/Vault key/Secret/证书/备份路径；跨域只允许区域→中心内部 mTLS 8443（TLS 透传/L4/hostPort，禁止终止 TLS 普通 Ingress）、中心→区域 `DATA_PLANE_URL` HTTPS 443、区域→中心 Kafka TLS/SASL 9093；禁止中心直连区域数据库 5432、远程 Shell 与跨域 L3 明文。D/E 拆分仍为单区域/每平面单主机或单节点无 HA；A/B/C 为中心/区域跨集群形态并支持多区域。
+
+#### 4.3.1 分布式通用流程
+
+**架构与数据主权边界**
+
+| 平面/区域 | 组件与存储 | 部署位置 | 关键约束 |
+|---|---|---|---|
+| 中心控制面平面 | `control-plane`（治理 API/BFF/审计/规则/策略/配置）、`frontend`（门户静态+BFF 代理）、中心 PostgreSQL 16、中心 Kafka 3.7、可选 Redis 7 | 中心主机/中心 K8s 集群 | 只处理全局治理与脱敏/聚合数据；不直连区域数据库；不持有区域 L3 明文 |
+| 区域数据面平面 | `data-plane`（采集/标准化/检测/处置/自治/区域审计/告警）、可选 `algorithm`、区域 PostgreSQL 16、区域 Kafka 3.7、可选 Redis 7 | 区域主机/区域 K3s/K8s 集群 | L3 明细与区域密文只落区域数据库；断网时按本地缓存自治；恢复后与中心对账 |
+| 身份与机器通道 | 企业 OIDC IdP、内部 mTLS CA/证书、机器身份 API Key（`tcgp_ak_`）、Vault Transit 区域/租户 key | 中心内部 mTLS 连接器 + 区域客户端证书/API Key | 区域调用中心必须 mTLS + `X-Api-Key`；生产关闭测试身份头/fake KMS；KMS 不可用 fail-closed |
+| 跨域数据通道 | 区域→中心 Kafka TLS 9093（脱敏事件/审计锚点）；中心→区域 `DATA_PLANE_URL` HTTPS 443；区域→中心内部 mTLS 8443 | 跨主机/跨集群私网/专线/LB/TLS 透传 | 禁止中心→区域数据库 5432 直连、远程 Shell、跨域 L3 明文；NetworkPolicy/防火墙按端口与 CIDR 最小化 |
+| 数据主权/审计归属 | L3 明细、区域 DEK、区域审计热数据/WORM 归档在区域；中心只收脱敏摘要、聚合指标、审计锚点/根哈希；HMAC 盐由 KMS 按租户主密钥+`region_id` 派生 | 区域存储与区域 KMS/Vault 密钥域 | 区域退出须废止区域 KEK 并删除中心侧对应 HMAC 映射；不得直接删除中心证据链 |
+
+**跨域网络与端口**
+
+| 方向/端口 | 要求 | 检查/禁止项 |
+|---|---|---|
+| 用户→中心入口 443/80 | 中心网关/Ingress/云 LB 暴露 443（HTTP 301→HTTPS） | 唯一门户入口；禁止明文业务入口 |
+| 中心→区域 `DATA_PLANE_URL` 443/TCP | 中心访问区域 HTTPS 入口（D 区域网关/E 区域 Ingress/A/B/C 区域入口） | 禁止 `*.svc`/ClusterIP/单机 Compose 服务名 `data-plane` |
+| 区域→中心内部 mTLS 8443/TCP | D 中心 `INTERNAL_MTLS_BIND:INTERNAL_MTLS_PORT=8443` 宿主机映射；E 中心 `internalMtls.hostPort:8443`/私网 L4；A/B/C 私网 LB/TLS 透传 | 必须端到端 TLS 透传，禁止终止 TLS 普通 Ingress；中心防火墙/NetworkPolicy 按 `CENTER_ALLOWED_REGION_CIDR` 放行区域网段 8443/TCP |
+| 区域→中心 Kafka 9093/TLS | 区域数据面到中心/目标 Kafka 的 `SASL_SSL`/`SCRAM-SHA-256/512` | 强制 `KAFKA_SECURITY_PROTOCOL=SASL_SSL` + CA/口令 Secret；禁止跨域明文 9092；不得传 L3 明文 |
+| 设备→区域 Syslog TLS 6514/TCP | 区域入口/主机按 `DEVICE_CIDR` 放行（禁止 `0.0.0.0/0`） | 仅 TLS；禁止明文 5514 |
+| 控制面 8080 / 数据面 8081 / DB 5432 | 仅内部网络/ClusterIP/目标私网可达 | 不对外暴露；**禁止中心直连区域数据库 5432** |
+| DNS/NTP/时间 | 中心/区域 DNS 解析一致、NTP 同步、证书 SAN 使用稳定 DNS/私网 LB 而非临时 Pod IP | 证书/时钟问题会导致 mTLS/TLS/SASL 失败 |
+
+**证书、机器身份与 Secret 清单**
+
+| Secret/文件 | 用途 | 适用角色 | 要求 |
+|---|---|---|---|
+| `tls_cert`/`tls_key` | 门户/区域 HTTPS 入口证书 | 中心、区域 | 证书 SAN 与域名匹配、未过期；目录 `0700`、文件 `0644`（D/E 非 root 容器可读；K8s 由 Secret 挂载） |
+| `syslog_tls_cert`/`syslog_tls_key` | 区域 Syslog TLS 6514 服务端证书 | 区域 | 设备信任 CA 签发 |
+| `internal_mtls_ca` | 内部 mTLS CA | 中心、区域 | 用于签发控制面服务端证书与数据面客户端证书 |
+| `internal_control_plane_cert`/`internal_control_plane_key` | 中心内部 mTLS 服务端证书 | 中心 | SAN 含内部入口 DNS，EKU `serverAuth` |
+| `internal_data_plane_cert`/`internal_data_plane_key` | 区域数据面 mTLS 客户端证书 | 区域 | EKU `clientAuth`，CN/SAN 为区域数据面标识 |
+| `control_plane_api_key` | 机器身份 API Key（`X-Api-Key`） | 区域 | `tcgp_ak_` 前缀，绑定租户/区域/角色，默认 180 天轮换；由控制面 `POST /api/v1/auth/api-keys` 签发 |
+| 中心 DB/OIDC/迁移 Secret | `tcgp-control-plane-secrets`（`CONTROL_PLANE_DB_URL`/`CONTROL_PLANE_DB_USERNAME`/`CONTROL_PLANE_DB_PASSWORD`、`AUTH_OIDC_CLIENT_SECRET`）与 `tcgp-control-plane-db-migrations`/D 中心对应文件 | 中心 | 口令分离且 >=16 字节；禁止明文入库/日志；中心与区域独立 Secret 目录 |
+| 区域 DB/Kafka/Vault/内部 mTLS Secret | `tcgp-data-plane-secrets`（DSN、Kafka、pepper、`L3_VAULT_TOKEN`、`KAFKA_TLS_CA_PEM`、`KAFKA_SASL_PASSWORD` 等）、`tcgp-region-db-migrations`、`tcgp-data-plane-internal-mtls`、`tcgp-region-syslog-tls`；D 区域对应文件 | 区域 | `DETECTION_IDENTITY_PEPPER` >=32 字节且独立于 HMAC 主密钥；生产禁止 fake KMS；Kafka CA/口令仅 Secret |
+
+完整 Secret/模板索引见 §3.2、§3.3、§3.7 与 [secrets.example/README.md](../deploy/compose/prod/secrets.example/README.md)。
+
+**profile 拆分与参数**
+
+> 下表以 A/B/C 分布式通用参数为主；D/E 使用独立 `D-CENTER/D-REGION`、`E-CENTER/E-REGION` profile 与参数，详见 §4.3.2 与 §4.3.3。
+
+| 参数 | 中心 profile | 区域 profile（每区独立） | 说明 |
+|---|---|---|---|
+| `TOPOLOGY` / `IMAGE_REGISTRY` / `CONTROL_DIGEST` / `DATA_DIGEST` / `FRONTEND_DIGEST` / `FLYWAY_DIGEST` | 需要 | 需要 | 形态与四个不可变 digest；`--topology A\|B\|C` 可统一覆盖示例 TOPOLOGY |
+| `RELEASE_COMMIT_SHA` / `REPO_URL` | 需要（GitOps） | 需要（GitOps） | 不可变提交 SHA；禁止分支/可变 tag |
+| `CENTER_KUBE_CONTEXT` / `REGION_KUBE_CONTEXT` / `ARGO_KUBE_CONTEXT` | `CENTER_KUBE_CONTEXT` 必填；`ARGO_KUBE_CONTEXT` 可选（默认中心） | `REGION_KUBE_CONTEXT` 必填 | 多区域每区独立上下文，不可混用 |
+| `CENTER_CLUSTER_API_SERVER` / `REGION_CLUSTER_API_SERVER` / `REGION_CODE` | 默认 `https://kubernetes.default.svc` | 后两项必填 | 区域 Application 名 `tcgp-region-<REGION_CODE>` |
+| `TCGP_DOMAIN` / `DATA_PLANE_URL` / `INTERNAL_CONTROL_PLANE_URL` | `TCGP_DOMAIN`、`DATA_PLANE_URL`（HTTPS 区域入口）必填 | `TCGP_DOMAIN`、`INTERNAL_CONTROL_PLANE_URL=https://<host>:8443` 必填 | 两个方向独立可达；禁止 `*.svc`/ClusterIP/内部名 |
+| `CENTER_ALLOWED_REGION_CIDR` | D/E 拆分必填；A/B/C 可选（中心放行 8443/TCP） | 不适用 | 按实际区域网段收敛，禁止 `0.0.0.0/0` |
+| `KAFKA_SECURITY_PROTOCOL` / `KAFKA_SASL_MECHANISM` / `KAFKA_SASL_USERNAME` | 中心不适用 | 生产/拆分区域必填 `SASL_SSL`/`SCRAM-SHA-256\|512`/用户名 | CA/口令仅 Secret（K8s 键 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD`；D 文件 `kafka_tls_ca`/`kafka_sasl_password`） |
+| `CONTROL_PLANE_DB_URL` / `CONTROL_PLANE_FLYWAY_*` | 中心必填（URL） | 不适用 | 中心库/角色独立；迁移 `tcgp_migrate`、应用 `tcgp_app` |
+| `REGION_ID` / `TENANT_ID` / `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `KAFKA_BROKERS` | 不适用 | 区域必填 | 每区独立 `REGION_ID`/库/Kafka；DSN 不含口令，`sslmode=require/verify-full` 禁止 `disable` |
+| `AUTH_OIDC_*` | 必填（生产启用 OIDC） | 不适用 | 关闭测试身份头；回调域名与中心入口一致 |
+| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | 不适用 | 必填 | Vault Transit 区域 L3 密钥与租户 HMAC 主密钥；禁止 fake KMS |
+| `DEVICE_CIDR` / `SYSLOG_TLS_PORT` / `NAMESPACE` / `ARGOCD_NAMESPACE` / `INGRESS_CLASS` / `CLUSTER_ISSUER` | 后四项可选 | `DEVICE_CIDR` 必填 | `DEVICE_CIDR` 禁止 `0.0.0.0/0` |
+| `TCGP_SECRETS_DIR` / `VERIFY_BEARER_TOKEN_FILE` / `VERIFY_COOKIE_FILE` / `TLS_CA_FILE` / `BACKUP_DIR` | 可选 | 可选 | `--apply-secrets` 源目录与只读验证引用；不进入报告/日志 |
+
+- **profile 生成与查看**：中心/区域分别使用独立 profile：`deploy/profiles/` 中 `K8S-CENTER.env.example`/`K8S-REGION.env.example`（A/B/C）或 `D-CENTER/D-REGION`、`E-CENTER/E-REGION`（D/E）；多区域每区独立 `region-<REGION_CODE>.env`。用 `--topology <形态> --role center|region --init-profile <路径>` 生成模板，用 `--explain` 查看全部参数（事实源 `deploy/params/topology-params.json`）。
+- **多区域独立项**：每区独立 `REGION_CODE`、`REGION_ID`、`REGION_KUBE_CONTEXT`、`REGION_CLUSTER_API_SERVER`、区域 PostgreSQL/Kafka/Vault key/Syslog TLS/API Key（绑定对应租户/区域）与 Application 名 `tcgp-region-<REGION_CODE>`；区域 profile 不得覆盖中心共享参数。
+- **预检与顺序**：中心先部署并保留报告，再部署区域；`--dry-run` 分别对中心/区域执行（错误角色/混用参数在预检阶段退出码 2 且不产生变更）。`--apply-secrets` 必须按中心/区域上下文分别执行（或使用 External Secrets/预创建 Secret），禁止用同一默认口令覆盖多集群不同 Secret。
+
+**标准部署顺序与跨平面验证**
+
+1. **准备跨域网络/证书/Secret**：配置中心内部 mTLS 8443 透传与 `CENTER_ALLOWED_REGION_CIDR`；配置区域 `DATA_PLANE_URL` 区域 HTTPS 入口与 `INTERNAL_CONTROL_PLANE_URL` 中心 8443；准备区域 Kafka TLS/SASL 与两端独立 Secret/规则；核对 NTP/DNS/证书 SAN/EKU。
+2. **部署中心**：执行中心 `--dry-run` → `--stage all [--apply-secrets]`，确认中心迁移成功、控制面/门户 Ready、内部 mTLS 8443 可 TLS 握手。此时区域尚未部署：D 中心 `network.cross_plane.center_to_region` 可能为 `SKIP/MANUAL`（连接不可达），A/B/C/E 的跨平面可达性在区域部署后由目标网络验证补证；若出现 `FAIL` 先按 remediation 修复配置，区域上线后必须复跑至通过。
+3. **部署区域**：执行区域 `--dry-run` → `--stage all [--apply-secrets]`，确认区域迁移成功、数据面/区域入口 Ready、Syslog TLS 6514 可达、Kafka TLS/SASL 配置通过。
+4. **跨平面验证与归档**：按下表执行并保存 `verify-report.json`/`access.txt`/`deploy.log`。
+
+| 验证面 | 检查内容/命令 | 预期与异常处理 |
+|---|---|---|
+| 中心→区域 | 在中心/受控网络执行 `curl -fsS https://<region-data-host>/api/v1/health`（或按中心 `DATA_PLANE_URL`/CA 路径） | 200/UP；失败查 `DATA_PLANE_URL` HTTPS、DNS/Ingress/TLS、中心出口与区域 data-plane 健康；禁止 `*.svc`/ClusterIP |
+| 区域→中心内部 mTLS | 区域侧用挂载的 CA/客户端证书 + `X-Api-Key`（经 Secret/临时文件读取，不写命令行明文/日志）访问 `INTERNAL_CONTROL_PLANE_URL` 只读健康/对账接口 | TLS 握手与 API 认证成功；401/OFFLINE 依次查 URL、TLS 透传 LB、证书 SAN/EKU/有效期、API Key 绑定/有效期、`CENTER_ALLOWED_REGION_CIDR` 与 8443 防火墙 |
+| 区域→中心 Kafka | 区域侧验证 Kafka 9093 TLS/SASL（`SASL_SSL` + CA/凭据 Secret）及 Outbox/消费积压指标 | 无积压/错误率正常；`security.kafka_tls_sasl` 必须 PASS；禁止回退明文 9092 |
+| 平台对账与审计 | 门户 `/autonomy` 状态、只读 `rules:diff`、审计链/根哈希锚定上报（按 §4.5 提供只读凭证或人工命令） | 区域 `ONLINE`、规则一致、锚定连续；区域断网时 `OFFLINE/OUT_OF_SYNC` 属自治设计，恢复后对账确认 |
+| 自动化报告 | `bash scripts/release/verify-deployment.sh --topology <形态> --role <center\|region\|all> --profile <profile> [--mode <gitops\|helm\|compose>] [--render-dir <渲染目录>]`（或分别对中心/区域 profile 执行） | `FAIL=0`；中心→区域/区域→中心自动化检查仅 D 拆分提供 `network.cross_plane.*`，E/A/B/C 由 `tls.region-data-plane`/`security.internal_mtls.route` + 目标网络人工验证补证；`SKIP/MANUAL` 按 remediation/manualGates 保存报告 |
+
+#### 4.3.2 形态 D：Compose 跨主机分布式部署
+
+**适用与边界**
+
+- 适用：无 K8s 的单区域小规模分布式试点；中心主机运行 `docker-compose.prod-center.yml`（`migrate-control`/`control-plane`/`frontend`/门户 TLS `gateway`，发布内部 mTLS 8443 宿主机映射），区域主机运行 `docker-compose.prod-region.yml`（`migrate-region`/`data-plane`/区域 HTTPS `gateway`，发布 Syslog TLS 6514）。
+- 边界：中心/区域必须使用独立外部 PostgreSQL 与 Kafka、独立 Vault key/Secret/证书/备份路径；D 拆分仍为单区域、每平面单主机、无 HA；需要 HA/多区域改选 A/B/C（§4.3.7）；`--role all` 集中模式仍见 §4.2.1。
+
+**拓扑与端口**
+
+| 平面/组件 | 部署主机 | 端口/暴露 | 关键约束 |
+|---|---|---|---|
+| 中心 `control-plane`/`frontend`/`gateway` | 中心主机 Compose | 门户 `80/443`；内部 mTLS `INTERNAL_MTLS_BIND:INTERNAL_MTLS_PORT`（建议 `0.0.0.0:8443`，防火墙仅放行 `CENTER_ALLOWED_REGION_CIDR`） | 不映射控制面 8080；内部 mTLS 必须端到端 TLS 透传 |
+| 区域 `data-plane`/`gateway` | 区域主机 Compose | 区域 HTTPS 入口 `443`（`REGION_DATA_HOST` 证书）；Syslog TLS `6514`（仅 TLS） | `INTERNAL_CONTROL_PLANE_URL` 指向中心 8443；区域网关不暴露 8081 |
+| 中心/区域 PostgreSQL 16、Kafka 3.7 | 各自独立主机/中间件 | 私网可达；数据库启用 TLS，Kafka 仅 9093 TLS/SASL | 中心/区域库账号、口令、Kafka 凭据独立；禁止中心直连区域 5432 |
+| 跨域链路 | 中心↔区域 | 中心→区域 `DATA_PLANE_URL` HTTPS 443；区域→中心 mTLS 8443；区域→中心 Kafka 9093 SASL_SSL | 只允许上述受控通道；禁止 `*.svc`/`data-plane`/`kafka` 单机内部名与明文 9092 |
+
+**准备条件与自检**
+
+| 条件 | 中心主机 | 区域主机 | 自检方式 |
+|---|---|---|---|
+| 主机/工具 | Linux + Docker Compose v2 + `python3`；固定 IP/DNS/NTP | 同左 | `docker version`/`docker compose version`/`python3 --version` |
+| 独立中间件 | 中心 PostgreSQL 16（`tcgp_control`）、中心 Kafka（如区域需跨域 Kafka） | 区域 PostgreSQL 16（`tcgp_data`）、区域 Kafka 9093 SASL_SSL | 预检结构；连通性/高可用/权限现场确认 |
+| Secret 目录 | `db_app_password`、`db_migrate_password`、`oidc_client_secret`、`tls_cert/key`、`internal_mtls_ca`、`internal_control_plane_cert/key`（目录 0700/文件 0644） | `db_app_password`、`db_migrate_password`、`tls_cert/key`（`REGION_DATA_HOST` 证书）、`syslog_tls_cert/key`、`vault_token`、`detection_identity_pepper`、`internal_mtls_ca`、`internal_data_plane_cert/key`、`control_plane_api_key`、`kafka_tls_ca`、`kafka_sasl_password` | `--dry-run` 的 `security.secret_files`/`validate-compose-prod.sh`；禁止中心/区域共用目录或凭据 |
+| 身份与密钥 | 企业 OIDC；`control_plane_api_key` 已通过中心库签发（区域文件与之匹配） | Vault Transit 区域/租户 key；API Key 绑定租户/区域/角色且未过期未吊销；内部客户端证书 EKU=`clientAuth` | 预检格式 + 现场确认 OIDC/Vault/API Key |
+| 域名/证书/网络 | 中心域名/内部入口 SAN 正确；`CENTER_ALLOWED_REGION_CIDR` 仅放行区域源网段 8443 | `REGION_DATA_HOST` 证书 SAN 正确；`DEVICE_CIDR` 禁止 `0.0.0.0/0`；`INTERNAL_CONTROL_PLANE_URL` 为 HTTPS 8443 | 预检 + 目标网络 `curl`/TLS 握手 |
+| 备份/风险接受 | 中心独立加密备份；ADR-0010/ADR-0019 风险接受 | 区域独立加密备份；区域风险接受 | 人工记录 |
+
+**参数与 profile**
+
+- D 拆分使用独立 profile 示例 `deploy/profiles/D-CENTER.env.example`、`deploy/profiles/D-REGION.env.example`；完整参数以 `--topology D --role center|region --explain` 与 `deploy/params/topology-params.json` 为准。生成模板：
+
+```bash
+# 中心主机
+bash scripts/release/tcgp-deploy.sh --topology D --role center --init-profile /etc/tcgp/center.env
+chmod 600 /etc/tcgp/center.env
+# 区域主机
+bash scripts/release/tcgp-deploy.sh --topology D --role region --init-profile /etc/tcgp/region.env
+chmod 600 /etc/tcgp/region.env
+```
+
+| 参数 | 适用角色 | 含义/要求 | 示例/落点 |
+|---|---|---|---|
+| `TCGP_DOMAIN` / `HTTP_PORT` / `HTTPS_PORT` | 中心 | 门户域名与网关端口 | `tcgp.internal`、`80/443` → `compose.env` |
+| `DATA_PLANE_URL` | 中心 | 中心→区域 HTTPS 入口；禁止 `http://`/`*.svc`/ClusterIP/`data-plane` | `https://region-data.internal` → `control-plane.env` |
+| `CENTER_ALLOWED_REGION_CIDR` | 中心 | 放行区域来源网段访问中心 8443/TCP；禁止 `0.0.0.0/0` | `10.20.0.0/24` → 防火墙/NetworkPolicy |
+| `INTERNAL_MTLS_BIND` / `INTERNAL_MTLS_PORT` | 中心 | 中心内部 mTLS 宿主绑定地址/端口（TLS 透传） | `0.0.0.0`、`8443` → `compose.env` |
+| `CONTROL_PLANE_DB_URL` / `CONTROL_PLANE_FLYWAY_URL` / `CONTROL_PLANE_DB_USERNAME` / `CONTROL_PLANE_FLYWAY_USER` | 中心 | 中心外部 PostgreSQL 连接串（TLS 必填，禁止 `sslmode=disable`；口令由 `db_*_password` Secret 注入） | `jdbc:postgresql://<中心库>:5432/tcgp_control?sslmode=require` → `control-plane.env`/迁移 |
+| `AUTH_OIDC_*` / `L3_*` | 中心/区域 | 中心 OIDC；区域 Vault Transit 与 HMAC 密钥标识 | 见 §4.1.3；`control-plane.env`/`data-plane.env` |
+| `REGION_ID` / `TENANT_ID` / `REGION_DATA_HOST` | 区域 | 区域/租户 UUID；区域 HTTPS 入口域名 | `region-data.internal` → `data-plane.env`/网关 |
+| `INTERNAL_CONTROL_PLANE_URL` | 区域 | 区域→中心内部 mTLS 入口；必须 HTTPS + 8443 | `https://control-plane-mtls.internal:8443` → `data-plane.env` |
+| `DEVICE_CIDR` / `SYSLOG_TLS_BIND` / `SYSLOG_TLS_PORT` | 区域 | 设备网段、Syslog TLS 绑定与端口（仅 TLS） | `192.0.2.0/24`、`0.0.0.0`、`6514` → 区域网关/防火墙 |
+| `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `REGION_FLYWAY_USER` | 区域 | 区域外部 PostgreSQL（TLS，禁止 `postgres` 内部名/`sslmode=disable`） | `postgres://tcgp_app@<区域库>:5432/tcgp_data?sslmode=require` → `data-plane.env`/迁移 |
+| `KAFKA_BROKERS` / `KAFKA_SECURITY_PROTOCOL` / `KAFKA_SASL_MECHANISM` / `KAFKA_SASL_USERNAME` | 区域 | 区域 Kafka 地址与安全配置；拆分强制 `SASL_SSL` + SCRAM + 用户名 | `kafka-center.internal:9093`、`SASL_SSL`、`SCRAM-SHA-256`、`tcgp-data-plane` → `data-plane.env` |
+| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | 区域 | Vault Transit 外部密钥与租户 HMAC 主密钥；禁止 fake KMS | 见 §4.1.3 → `data-plane.env` |
+| `LISTS_ENABLED` / `AUTONOMY_ENABLED` / `DATASOURCE_ENABLED` / `AUDIT_ARCHIVE_ENABLED` | 区域 | 门户功能开关（关闭时对应接口 404） | `true` → `data-plane.env` |
+
+**部署命令**
+
+```bash
+# 1) 中心主机：只读预检 → 中心部署验证（先中心）
+bash scripts/release/tcgp-deploy.sh --topology D --role center \
+  --profile /etc/tcgp/center.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology D --role center \
+  --profile /etc/tcgp/center.env --stage all
+
+# 2) 区域主机：只读预检 → 区域部署验证（后区域；独立 profile/Secret/规则）
+bash scripts/release/tcgp-deploy.sh --topology D --role region \
+  --profile /etc/tcgp/region.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology D --role region \
+  --profile /etc/tcgp/region.env --stage all
+```
+
+- 预检门禁：中心拒绝 `DATA_PLANE_URL` 非 HTTPS/含 `*.svc`/ClusterIP/`data-plane`、缺 `CENTER_ALLOWED_REGION_CIDR`；区域拒绝 `INTERNAL_CONTROL_PLANE_URL` 非 HTTPS/非 8443/内部主机名、`REGION_POSTGRES_DSN` 使用 `postgres`/`sslmode=disable`、`KAFKA_SECURITY_PROTOCOL` 非 `SASL_SSL` 或缺用户名；中心/区域参数混用在预检阶段退出码 2 且不产生变更。
+- 预期：中心 `migrate-control` 成功、`control-plane/frontend/gateway` running、内部 mTLS 8443 可从区域主机 TLS 握手；区域 `migrate-region` 成功、`data-plane/gateway` running、区域 HTTPS `/api/v1/health` 200、Syslog TLS 6514 可达；保留两端 `verify-report.json`/`access.txt`/`deploy.log`。
+
+**自动验证**
+
+```bash
+bash scripts/release/verify-deployment.sh --topology D --role center \
+  --profile /etc/tcgp/center.env --render-dir /etc/tcgp
+bash scripts/release/verify-deployment.sh --topology D --role region \
+  --profile /etc/tcgp/region.env --render-dir /etc/tcgp
+```
+
+| 检查 ID | 内容 |
+|---|---|
+| `deploy.compose.services` / `deploy.migrations` | 按角色检查期望服务（center：control-plane/frontend/gateway；region：data-plane/gateway）；外部 PostgreSQL 迁移标记 `SKIP`+`manual.migrations.*` 补证 |
+| `health.gateway` / `health.control-plane` / `health.data-plane` / `health.data-plane.metrics` / `health.frontend` | 角色对应健康与指标检查 |
+| `tls.https` / `tls.http_redirect` / `tls.region-data-plane` | 中心 HTTPS/跳转；区域入口证书与 HTTPS |
+| `security.secret_files` / `security.internal_mtls` / `security.api_key` / `security.kafka_tls_sasl` | 角色 Secret/证书、内部 mTLS 启用/HTTPS 内部 URL、API Key 前缀；region 必须通过 `SASL_SSL`/CA/口令配置 |
+| `network.cross_plane.center_to_region` / `network.cross_plane.region_to_center` | 中心→区域 HTTPS 与区域→中心 8443 mTLS 可达性；执行主机不可达时 `SKIP`+`MANUAL` 命令 |
+| `config.production_constraints` / `config.feature_switches` / `security.rules` | 无 demo/测试头/fake KMS/latest/example.com；功能开关；区域规则目录 |
+| `verify.audit` / `verify.rules_diff` / `ops.backup.path` / `manual.*` | 认证/备份/容量/风险接受/现场验收待办 |
+
+> 区域尚未部署时，中心侧 `network.cross_plane.center_to_region` 可能为 `SKIP/MANUAL`；区域上线后须复跑中心/区域验证并确认 `network.cross_plane.*` 通过。
+
+**访问**
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology D --role center --profile /etc/tcgp/center.env --stage access
+bash scripts/release/tcgp-deploy.sh --topology D --role region --profile /etc/tcgp/region.env --stage access
+```
+
+- 中心门户：`https://<TCGP_DOMAIN>/`；中心内部 mTLS：`https://<中心可达地址>:8443`（仅区域网段 `CENTER_ALLOWED_REGION_CIDR` 可达）。
+- 区域数据面入口：`https://<REGION_DATA_HOST>/api/v1/health`；Syslog TLS：`<REGION_DATA_HOST>:<SYSLOG_TLS_PORT>`（默认 6514，仅 TLS）；区域→中心：`INTERNAL_CONTROL_PLANE_URL`。
+- 备份恢复：`COMPOSE_ROLE=center|region` 与对应 `COMPOSE_FILE`/`COMPOSE_ENV_FILE` 调用 `backup-compose.sh`/`restore-compose.sh`（center 仅 `tcgp_control`、region 仅 `tcgp_data`；不跨平面访问、不备份 Secret/私钥）；恢复演练为 `MANUAL`，见 §6.6.2。
+
+**升级/回滚与故障边界**
+
+- 升级：中心先、区域后更新 profile digest → `--dry-run` → `--stage all`；数据库仅向前兼容。
+- 回滚：各角色 digest 回退并重新 `--stage configure` → `docker compose ... up -d --remove-orphans`；数据库按 §6.6.2 恢复，禁止破坏性 down。
+- 常见故障：`401/OFFLINE`（API Key/内部证书/内部 URL）；`DATA_PLANE_URL` 失败（DNS/HTTPS/防火墙/`*.svc`）；Kafka 认证/积压（`SASL_SSL`/CA/口令/9093/ACL）；预检退出码 2（参数混用/非 HTTPS/缺 CIDR/`sslmode=disable`/Kafka 非 SASL_SSL）；证书/Secret 混用/权限；DNS/NTP 不一致。排查顺序与 §4.3.7 一致，禁止关闭校验或回退明文。
+
+#### 4.3.3 形态 E：双单节点 K3s 分布式部署
+
+**适用与边界**
+
+- 适用：两个独立单节点 K3s 1.26+ 上下文；中心上下文部署 `tcgp-control-plane`/`tcgp-frontend` 并以 `internalMtls.hostPort: 8443`（或私网 L4/TLS 透传）暴露内部 mTLS；区域上下文部署 `tcgp-data-plane`，配置区域 Ingress HTTPS（`REGION_DATA_HOST`）、Syslog TLS 6514 与 `DEVICE_CIDR`。
+- 边界：中心/区域使用独立 PostgreSQL/Kafka/Vault/Secret/上下文；E 拆分仍为单区域/每平面单节点无 HA；禁止用终止 TLS 普通 Ingress 转发内部 mTLS；HA/多区域按 A/B/C（§4.3.7）。
+
+**拓扑与端口**
+
+| 平面/组件 | 部署上下文 | 端口/暴露 | 关键约束 |
+|---|---|---|---|
+| 中心 `tcgp-control-plane`/`tcgp-frontend` | 中心单节点 K3s 上下文（`CENTER_KUBE_CONTEXT`）；中心命名空间 | 门户 Ingress 443；内部 mTLS 8443 通过 `internalMtls.hostPort`（TLS 透传）暴露 | Service `internal-mtls` 8443；NetworkPolicy 仅放行 `CENTER_ALLOWED_REGION_CIDR` |
+| 区域 `tcgp-data-plane`（可选 `algorithm`） | 区域单节点 K3s 上下文（`REGION_KUBE_CONTEXT`） | 区域 Ingress HTTPS 443；Syslog TLS 6514 按 `DEVICE_CIDR` 放行；集群内 8081 不对外 | 区域独立 PostgreSQL/Kafka；Kafka 强制 SASL_SSL |
+| 跨域链路 | 中心↔区域主机 | 区域→中心 `INTERNAL_CONTROL_PLANE_URL=https://<中心>:8443`；中心→区域 `DATA_PLANE_URL=https://<region-data-host>` | 禁止终止 TLS 普通 Ingress、`*.svc`/ClusterIP、明文 9092/9094 |
+
+**准备条件与自检**
+
+| 条件 | 中心节点/上下文 | 区域节点/上下文 | 自检方式 |
+|---|---|---|---|
+| 集群 | 单节点 K3s 1.26+；IngressClass/ClusterIssuer；目标 namespace（默认 `tcgp`） | 同左；区域 Ingress 与 NetworkPolicy | `kubectl config get-contexts`；`--dry-run`/`preflight-k3s-single.sh` |
+| 外部中间件 | 中心 PostgreSQL 16（`tcgp_control`）、中心 Kafka/可选 Redis | 区域 PostgreSQL 16（`tcgp_data`）、区域 Kafka 3.7（或跨域中心 Kafka） | 配置预检 + 现场连通性/权限/备份确认 |
+| Secret/ConfigMap | `tcgp-control-plane-secrets`、`tcgp-control-plane-db-migrations`、`tcgp-control-plane-internal-mtls`、`tcgp-db-backup` | `tcgp-data-plane-secrets`（含 Kafka CA/口令）、`tcgp-region-db-migrations`、`tcgp-data-plane-internal-mtls`、`tcgp-region-syslog-tls`、`tcgp-db-backup`、规则 ConfigMap `tcgp-region-rules` | `--apply-secrets` 或 External Secrets；预检查键名不读值 |
+| 身份/证书/API Key | OIDC、内部 mTLS 服务端证书（SAN 含中心内部入口）、`control_plane_api_key` 中心侧登记 | 区域内部 mTLS 客户端证书（EKU clientAuth）、`control_plane_api_key` 匹配中心库、Vault Transit、Syslog TLS 证书 | 预检格式 + 现场确认绑定/有效期 |
+| 域名/网络/备份 | `TCGP_DOMAIN`、`DATA_PLANE_URL`、`CENTER_ALLOWED_REGION_CIDR`、NTP/备份 | `REGION_DATA_HOST`、`INTERNAL_CONTROL_PLANE_URL`、`DEVICE_CIDR`、NTP/备份 | 预检 + 目标网络 TLS/mTLS 握手；ADR-0010/0019 风险接受 |
+
+**参数与 profile**
+
+- 示例 profile：`deploy/profiles/E-CENTER.env.example`、`deploy/profiles/E-REGION.env.example`；完整参数以 `--topology E --role center|region --explain` 与 `deploy/params/topology-params.json` 为准。生成模板：
+
+```bash
+# 中心节点/上下文
+bash scripts/release/tcgp-deploy.sh --topology E --role center --init-profile /etc/tcgp/center.env
+chmod 600 /etc/tcgp/center.env
+# 区域节点/上下文
+bash scripts/release/tcgp-deploy.sh --topology E --role region --init-profile /etc/tcgp/region.env
+chmod 600 /etc/tcgp/region.env
+```
+
+参数差异（公共参数见 §4.2.2/§4.1.3）：
+
+| 参数 | 适用角色 | 含义/要求 | 示例/落点 |
+|---|---|---|---|
+| `KUBE_CONTEXT` / `NAMESPACE` | 中心/区域 | 各自单节点 K3s 上下文与命名空间（多区域区域各自独立） | `center-k3s`/`region-k3s`、`tcgp` → `kubectl/helm` |
+| `TCGP_DOMAIN` / `DATA_PLANE_URL` / `CENTER_ALLOWED_REGION_CIDR` | 中心 | 门户域名、区域 HTTPS 入口、放行区域来源 8443 的 CIDR | `https://region-data.internal`、`10.20.0.0/24` → 中心 values/NetworkPolicy |
+| `REGION_DATA_HOST` / `INTERNAL_CONTROL_PLANE_URL` / `DEVICE_CIDR` | 区域 | 区域 Ingress 域名、中心内部 mTLS 8443 地址、设备网段 | `region-data.internal`、`https://<中心>:8443`、`192.0.2.0/24` → 区域 values、`internalMtls.controlPlaneURL`、NetworkPolicy |
+| `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `KAFKA_BROKERS` / `KAFKA_SECURITY_PROTOCOL` / `KAFKA_SASL_MECHANISM` / `KAFKA_SASL_USERNAME` | 区域 | 区域库/Kafka；生产强制 `SASL_SSL`/SCRAM 与用户名 | `tcgp-data-plane`、`SCRAM-SHA-256` → 区域 values + Secret `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD` |
+| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | 区域 | Vault Transit 区域/租户密钥（禁止 fake KMS） | 见 §4.1.3 → 区域 values |
+| `DEPLOY_ALGORITHM` / `ALGORITHM_DIGEST` / `ALGORITHM_PVC_NAME` | 区域 | 可选算法服务及签名密钥 `behavior_signing_key`（开启时后两项必填） | 默认 `false` → Helm/Application |
+
+**部署命令**
+
+```bash
+# 1) 中心节点/上下文：只读预检 → 中心部署验证（先中心）
+bash scripts/release/tcgp-deploy.sh --topology E --role center \
+  --profile /etc/tcgp/center.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology E --role center \
+  --profile /etc/tcgp/center.env --stage all --apply-secrets
+
+# 2) 区域节点/上下文：只读预检 → 区域部署验证（后区域）
+bash scripts/release/tcgp-deploy.sh --topology E --role region \
+  --profile /etc/tcgp/region.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology E --role region \
+  --profile /etc/tcgp/region.env --stage all --apply-secrets
+```
+
+- 预期：中心 `tcgp-control-plane`/`tcgp-frontend` Ready、`internal-mtls:8443` Service 与节点 hostPort 8443 可从区域节点 TLS 握手（TLS 透传，禁止终止 TLS 普通 Ingress），NetworkPolicy 仅放行 `CENTER_ALLOWED_REGION_CIDR`；区域 `tcgp-data-plane` Ready、区域 Ingress HTTPS `/api/v1/health` 200、Syslog TLS 6514 按 `DEVICE_CIDR` 放行、`tcgp-region-rules` ConfigMap 与区域 Secret 键齐全（含 Kafka CA/口令）。
+
+**自动验证**
+
+```bash
+# 复核既有部署时追加 --render-dir，路径按部署阶段渲染目录替换（示例为 /etc/tcgp）
+bash scripts/release/verify-deployment.sh --topology E --role center \
+  --profile /etc/tcgp/center.env --render-dir /etc/tcgp
+bash scripts/release/verify-deployment.sh --topology E --role region \
+  --profile /etc/tcgp/region.env --render-dir /etc/tcgp
+```
+
+| 检查 ID | 内容 |
+|---|---|
+| `deploy.rollout.<role>.*` / `deploy.image.<role>.*` / `deploy.migrations.<role>.*` | 中心控制面/门户、区域数据面 Ready；迁移成功；镜像固定 `@sha256:` |
+| `health.<role>.*` / `tls.https` / `tls.http_redirect` / `tls.region-data-plane` | 经 API Server Service proxy 健康；中心 HTTPS/跳转；区域入口 HTTPS |
+| `security.secrets.<role>.*` / `security.internal_mtls` / `security.internal_mtls.route`（region）/ `security.api_key` / `security.kafka_tls_sasl` / `security.rules` | 角色 Secret 键、内部 mTLS 与路由、API Key 前缀、区域 Kafka `SASL_SSL` 配置、规则 ConfigMap |
+| 跨平面可达性（人工/目标网络） | E/A/B/C 不提供 D 专属 `network.cross_plane.*` 自动化检查；由 `tls.region-data-plane`、`security.internal_mtls.route` 与目标网络执行 §4.3.1 跨平面验证表补证（`MANUAL`），结果记入报告/验收证据 |
+| `config.production_constraints` / `config.feature_switches` / `verify.audit` / `verify.rules_diff` / `ops.backup.path` / `manual.*` | 生产约束/功能开关；无凭证为 `MANUAL`；现场验收待办 |
+
+**访问**
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology E --role center --profile /etc/tcgp/center.env --stage access
+bash scripts/release/tcgp-deploy.sh --topology E --role region --profile /etc/tcgp/region.env --stage access
+```
+
+- 中心门户：`https://<TCGP_DOMAIN>/`；中心内部 mTLS：`https://<中心节点地址>:8443`（hostPort，仅放行 `CENTER_ALLOWED_REGION_CIDR`）。
+- 区域数据面：`https://<REGION_DATA_HOST>/api/v1/health`；Syslog TLS：`<REGION_DATA_HOST>:<SYSLOG_TLS_PORT>`（默认 6514）；区域→中心：`INTERNAL_CONTROL_PLANE_URL`。
+- 备份恢复：按角色上下文使用 `backup-k3s-single.sh`/`restore-k3s-single.sh`（不跨平面；恢复演练 `MANUAL`），见 §6.6.3。
+
+**升级/回滚与故障边界**
+
+- 升级：中心先、区域后更新 profile digest → `--dry-run` → `--stage all --apply-secrets`（仅向前迁移；迁移 Job 失败阻断发布）。
+- 回滚：按角色 `helm rollback` 或回退 digest 后重新部署；数据库必要时按 §6.6 恢复。
+- 常见问题：中心 `internalMtls.hostPort` 未放行/被防火墙拦截（区域 401/OFFLINE）；区域 `INTERNAL_CONTROL_PLANE_URL` 非 HTTPS/非 8443 或使用 `*.svc`；Kafka CA/口令 Secret 缺失（fail-closed）；证书 SAN/EKU 错误；`CENTER_ALLOWED_REGION_CIDR`/`DEVICE_CIDR` 非法；外部 TLS 未就绪按 `SKIP`+`MANUAL` 补证。E 拆分仍为单区域单节点每平面，不承诺 HA。
+
+#### 4.3.4 形态 A：全托管 K8s 分布式部署
+
+**适用与边界**
+
+- 适用：中心与区域均部署在公有云托管 K8s（1.26+，跨可用区）；托管 PostgreSQL 16 主备、Kafka 3.7（3 broker）、Redis 7 HA、云 LB/Ingress 与托管证书、云/企业镜像仓库与 Argo CD、External Secrets + 云 KMS。
+- 边界：生产默认分布式；支持中心 HA 与单中心+多区域/中大规模；同集群共置不属于官方生产分布式承诺；目标环境仍需 Go/No-Go、备份恢复、容量/SLO 与 M6 现场验收。
+
+**拓扑与端口**
+
+| 平面 | 部署内容 | 关键入口/通道 |
+|---|---|---|
+| 中心集群 | `tcgp-center` Application：control-plane（3 副本/HPA/PDB）、frontend（2 副本/HPA/PDB）、控制面迁移 Job、中心 PostgreSQL/Kafka/Redis（托管） | 门户 HTTPS 443；中心 internal-mtls Service 8443 经私网 LB/TLS 透传暴露给区域 |
+| 区域集群（每区独立） | `tcgp-region-<REGION_CODE>`：data-plane（2 副本/HPA/PDB）、可选 algorithm、区域迁移 Job、区域 PostgreSQL/Kafka/Redis | 区域入口 HTTPS 443；Syslog TLS 6514（按 `DEVICE_CIDR` NetworkPolicy）；区域→中心内部 mTLS 8443；区域→中心 Kafka 9093 SASL_SSL |
+
+**准备条件与自检**
+
+| 条件 | A 形态差异要求 | 自检方式 |
+|---|---|---|
+| 中心/区域 K8s | 两套托管 K8s 1.26+（中心跨 AZ）；`CENTER_KUBE_CONTEXT`/`REGION_KUBE_CONTEXT`/`ARGO_KUBE_CONTEXT`；Argo CD CRD 与 `tcgp` AppProject；namespace 预先存在；IngressClass/ClusterIssuer | `kubectl config get-contexts`；`--dry-run`；`preflight-production.sh` 目标只读预检 |
+| 云中间件与网络 | 托管 PostgreSQL 16（中心/区域独立库/账号）、Kafka 3.7（3 broker/RF=3/min ISR=2，TLS/SASL）、Redis 7 HA、云 LB/私网连接、DNS/证书、NTP | 配置预检 + 目标云控制台/网络连通性确认 |
+| 制品与 GitOps | 四个 digest 来自 `release-digests.txt`；`RELEASE_COMMIT_SHA`/`REPO_URL`；云 registry 与 Argo CD 访问；Argo CD 已注册区域集群 API Server | 预检自动校验 digest/占位/提交 SHA |
+| Secret/身份 | 中心/区域独立 Secret（可由 `--apply-secrets` 或 External Secrets/云 KMS 注入；L3 KMS 仍为 Vault Transit）；OIDC、内部 mTLS、`control_plane_api_key`、Vault Transit 区域 key | 预检验键名/格式（不读值）；现场确认 Secret 管理/IdP/Vault |
+| 跨域/验收 | 中心 LB 仅放行区域网段 8443/TCP（`CENTER_ALLOWED_REGION_CIDR`）；区域 `INTERNAL_CONTROL_PLANE_URL` HTTPS 8443；`DATA_PLANE_URL` HTTPS 区域入口；完成 Go/No-Go/M6 验收 | 预检 + 目标网络验证；人工归档 |
+
+**参数与 profile**
+
+- 示例 profile：`deploy/profiles/K8S-CENTER.env.example` 与 `K8S-REGION.env.example`（复制后设置 `TOPOLOGY=A`）；完整参数以 `--topology A --role center|region|all --explain` 为准。
+- 生成模板：
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology A --role center --init-profile /etc/tcgp/center.env
+bash scripts/release/tcgp-deploy.sh --topology A --role region --init-profile /etc/tcgp/region.env
+chmod 600 /etc/tcgp/center.env /etc/tcgp/region.env
+```
+
+公共参数见 §4.3.1；A 形态重点：`CENTER_CLUSTER_API_SERVER`（托管中心集群 API）、`REGION_CLUSTER_API_SERVER`（托管区域集群 API）、`ARGO_KUBE_CONTEXT`、云 LB/Ingress 与托管中间件连接串、External Secrets/`--apply-secrets` 源目录、`CENTER_ALLOWED_REGION_CIDR`、`DEVICE_CIDR`。
+
+**部署命令**
+
+```bash
+# 中心（先中心）：只读预检 → GitOps（默认）部署 + Secret 注入 + 自动验证
+bash scripts/release/tcgp-deploy.sh --topology A --role center \
+  --profile /etc/tcgp/center.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology A --role center \
+  --profile /etc/tcgp/center.env --stage all --apply-secrets
+
+# 区域（后区域，每区独立 profile）
+bash scripts/release/tcgp-deploy.sh --topology A --role region \
+  --profile /etc/tcgp/region-<REGION_CODE>.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology A --role region \
+  --profile /etc/tcgp/region-<REGION_CODE>.env --stage all --apply-secrets
+```
+
+- 默认 GitOps：生成并应用 `tcgp-center`/`tcgp-region-<REGION_CODE>` Application（`prune=false`/`selfHeal=true`，固定提交 SHA 与 digest），等待 `Synced/Healthy`；显式 `--mode helm` 可使用 Helm 同源参数部署。`--role all` 仅在 profile 同时包含中心/区域参数与双上下文时使用。
+
+**自动验证**
+
+```bash
+bash scripts/release/verify-deployment.sh --topology A --role all \
+  --profile /etc/tcgp/all.env --mode gitops
+```
+
+- 也可分别执行 `--role center --profile /etc/tcgp/center.env` 与 `--role region --profile /etc/tcgp/region-<REGION_CODE>.env`（`--mode` 按实际 GitOps/Helm 指定）。
+
+| 检查 ID | 内容 |
+|---|---|
+| `deploy.rollout.<role>.*` / `deploy.image.<role>.*` / `deploy.migrations.<role>.*` | 中心 control-plane/frontend、区域 data-plane rollout Ready；镜像固定 `@sha256:`；迁移 Job 成功 |
+| `deploy.argocd.<app>` | `tcgp-center`、`tcgp-region-<REGION_CODE>` Synced/Healthy |
+| `health.<role>.*` / `tls.https` / `tls.http_redirect` / `tls.region-data-plane` | API Server Service proxy 健康、门户 HTTPS/301、区域入口 HTTPS（不可达 `SKIP`+`MANUAL`） |
+| `security.secrets.<role>.*` / `security.internal_mtls` / `security.internal_mtls.route`（region）/ `security.api_key` / `security.kafka_tls_sasl` | 各角色 Secret 键、控制面 internal-mtls Service、区域内部控制面 URL 路由、API Key、区域 Kafka `SASL_SSL` 配置 |
+| `config.production_constraints` / `config.feature_switches` / `verify.audit` / `verify.rules_diff` / `ops.backup.path` / `manual.*` | 生产约束/开关；无凭证或现场项 `MANUAL`；目标验收待办 |
+
+**访问**
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology A --role center --profile /etc/tcgp/center.env --stage access
+bash scripts/release/tcgp-deploy.sh --topology A --role region --profile /etc/tcgp/region-<REGION_CODE>.env --stage access
+```
+
+- 门户：`https://<TCGP_DOMAIN>/`（OIDC）；Argo CD：`ARGOCD_NAMESPACE`（默认 `argocd`）中 `tcgp-center` 与 `tcgp-region-<REGION_CODE>`。
+- 诊断（集群内，不对外暴露）：`kubectl --context <上下文> -n <NAMESPACE> port-forward svc/tcgp-control-plane 18080:8080`（中心）/ `svc/tcgp-data-plane 18081:8081`（区域）/ `svc/tcgp-frontend 18082:8080`。
+- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（仅 TLS，区域 NetworkPolicy 按 `DEVICE_CIDR`）；内部 mTLS：`INTERNAL_CONTROL_PLANE_URL`（仅区域内部调用，禁止终止 TLS 普通 Ingress）。
+
+**升级/回滚与故障边界**
+
+- 升级：更新 `RELEASE_COMMIT_SHA`/digest → `--dry-run` → 中心先、区域按 5%→25%→100% 分批（`rollout-region.sh`/Argo CD）；观察错误率、P95、处置成功率与对账差异。
+- 回滚：Argo CD 回退 Git 清单/Helm revision 到上一不可变 digest；禁止集群内手工改资源；数据库迁移仅向前兼容，必要时按 §6.6 恢复。
+- 常见问题：预检失败（缺/非法 digest、占位域名、Secret 键缺失、NetworkPolicy egress 为空、`controlPlaneURL` 非 HTTPS/不可达、Argo CD CRD/Project 缺失）；内部调用 401/OFFLINE（`internalMtls` Secret、证书 SAN/EKU、API Key 绑定、中心 NetworkPolicy 8443）；门户 502/504（frontend `CONTROL_PLANE_URL`、控制面健康、Ingress/OIDC）；迁移失败（`FLYWAY_URL`/账号权限/版本，不手改 `flyway_schema_history`）。
+
+#### 4.3.5 形态 B：全自建/私有云 K8s 分布式部署
+
+**适用与边界**
+
+- 适用：数据不出机房/私有云；中心自建 K8s 1.26+（≥3 节点跨故障域）、自建 PostgreSQL 16 主备 + WAL、Kafka 3.7 3 broker/RF=3、Redis 3 主 3 从/Sentinel；区域自建 K3s/K8s 1–3 节点及区域中间件；自建/企业 registry、cert-manager/内部 CA、Argo CD、External Secrets/Sealed Secrets + Vault、监控/备份存储。
+- 边界：生产默认分布式，支持 HA 与多区域；自建中间件/网络/证书/备份需自行验收；同集群共置不属于官方生产分布式承诺。
+
+**拓扑与端口**
+
+| 平面 | 部署内容 | 关键入口/通道 |
+|---|---|---|
+| 中心集群（≥3 节点） | `tcgp-center`：control-plane/frontend、迁移 Job、中心 PostgreSQL 主备 + WAL、Kafka 3 broker/RF=3、Redis Sentinel；Ingress + cert-manager/内部 CA | 门户 HTTPS 443；内部 mTLS 8443 经私网 LB/TLS 透传/集群互联到 `internal-mtls` Service（禁止终止 TLS 普通 Ingress） |
+| 区域集群（1–3 节点，每区独立） | `tcgp-region-<REGION_CODE>`：data-plane、可选 algorithm、迁移 Job、区域 PostgreSQL/Kafka/可选 Redis | 区域入口 HTTPS 443；Syslog TLS 6514；区域→中心内部 mTLS 8443；区域→中心 Kafka 9093 SASL_SSL |
+
+**准备条件与自检**
+
+| 条件 | B 形态差异要求 | 自检方式 |
+|---|---|---|
+| 中心/区域 K8s | 中心自建 K8s ≥3 节点跨故障域；区域 K3s/K8s 1–3 节点；IngressClass、ClusterIssuer/内部 CA、namespace、Argo CD Project；`CENTER/REGION/ARGO_KUBE_CONTEXT` | `kubectl config get-contexts`；`--dry-run`；`preflight-production.sh` 只读预检 |
+| 自建中间件 | 中心/区域独立 PostgreSQL 16 主备+WAL、Kafka 3 broker/RF=3/min ISR=2、Redis HA/Sentinel；数据库 TLS、Kafka `SASL_SSL`；备份/WAL 归档 | 配置预检 + 现场主备/切换/备份/权限确认 |
+| 证书/Secret/GitOps | cert-manager/内部 CA 签发入口与内部 mTLS 证书；Sealed Secrets/External Secrets + Vault 注入；固定 digest 与 `RELEASE_COMMIT_SHA`；私有 registry 访问 | 预检校验 digest/占位/Secret 键；现场确认 CA/Sealed/Argo CD 权限 |
+| 跨域网络 | 中心与区域专线/防火墙白名单：443/8443/9093 最小集合；`CENTER_ALLOWED_REGION_CIDR` 收敛；DNS/NTP/备份监控可达 | 预检 + 目标网络验证；Go/No-Go 归档 |
+
+**参数与 profile**
+
+- 示例 profile：`deploy/profiles/K8S-CENTER.env.example` 与 `K8S-REGION.env.example`（复制后设置 `TOPOLOGY=B`）；完整参数以 `--topology B --role center|region|all --explain` 为准。
+- 生成模板：
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology B --role center --init-profile /etc/tcgp/center.env
+bash scripts/release/tcgp-deploy.sh --topology B --role region --init-profile /etc/tcgp/region.env
+chmod 600 /etc/tcgp/center.env /etc/tcgp/region.env
+```
+
+B 形态重点参数：自建中心/区域 PostgreSQL/Kafka/Redis 连接串（TLS 必填、禁止 `sslmode=disable`）、`CENTER_CLUSTER_API_SERVER`/`REGION_CLUSTER_API_SERVER`/`REGION_KUBE_CONTEXT`、`RELEASE_COMMIT_SHA`/`REPO_URL`/私有 registry、`CENTER_ALLOWED_REGION_CIDR`、`DEVICE_CIDR`、Sealed/External Secrets 引用与备份 `BACKUP_DIR`。公共参数见 §4.3.1。
+
+**部署命令**
+
+```bash
+# 中心（先中心）
+bash scripts/release/tcgp-deploy.sh --topology B --role center \
+  --profile /etc/tcgp/center.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology B --role center \
+  --profile /etc/tcgp/center.env --stage all --apply-secrets
+
+# 区域（后区域，每区独立）
+bash scripts/release/tcgp-deploy.sh --topology B --role region \
+  --profile /etc/tcgp/region-<REGION_CODE>.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology B --role region \
+  --profile /etc/tcgp/region-<REGION_CODE>.env --stage all --apply-secrets
+```
+
+- 默认 GitOps（Argo CD Application `tcgp-center`/`tcgp-region-<CODE>`）；显式 `--mode helm` 使用 Helm 同源参数；自建中间件/备份/证书需部署前完成；`--apply-secrets` 按角色上下文注入，也可使用 Sealed/External Secrets。
+
+**自动验证**
+
+```bash
+bash scripts/release/verify-deployment.sh --topology B --role all \
+  --profile /etc/tcgp/all.env --mode gitops
+```
+
+- 也可分别执行 `--role center --profile /etc/tcgp/center.env` 与 `--role region --profile /etc/tcgp/region-<REGION_CODE>.env`（`--mode` 按实际 GitOps/Helm 指定）。
+
+检查项与 A 形态一致：`deploy.rollout.*`/`deploy.image.*`/`deploy.migrations.*`、`deploy.argocd.*`、`health.*`、`tls.*`、`security.secrets.*`/`security.internal_mtls`/`security.internal_mtls.route`（region）/`security.api_key`/`security.kafka_tls_sasl`、`config.*`、`verify.audit`/`verify.rules_diff`/`ops.backup.path` 与 `manual.*`（自建 PG 主备/WAL、Kafka 3 broker、Redis Sentinel、跨平面可达性与备份恢复需人工补证）。
+
+**访问**
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology B --role center --profile /etc/tcgp/center.env --stage access
+bash scripts/release/tcgp-deploy.sh --topology B --role region --profile /etc/tcgp/region-<REGION_CODE>.env --stage access
+```
+
+- 门户：`https://<TCGP_DOMAIN>/`（OIDC）；Argo CD：`tcgp-center`、`tcgp-region-<REGION_CODE>`。
+- 诊断：`kubectl --context <中心/区域上下文> -n <NAMESPACE> port-forward svc/tcgp-control-plane 18080:8080` / `svc/tcgp-data-plane 18081:8081` / `svc/tcgp-frontend 18082:8080`。
+- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（仅 TLS，区域 NetworkPolicy 按 `DEVICE_CIDR`）；内部 mTLS：`INTERNAL_CONTROL_PLANE_URL`。
+
+**升级/回滚与故障边界**
+
+- 升级：更新 digest 与 `RELEASE_COMMIT_SHA` → `--dry-run` → 中心先、区域按 5%→25%→100% 分批；自建中间件升级按各自备份/主备切换流程执行。
+- 回滚：Argo CD/Helm 回退到上一不可变 digest；数据库按 §6.6 恢复；禁止手改集群资源或 `flyway_schema_history`。
+- 常见问题：自建 PG/Redis/Kafka 主备或 TLS 不可用、SASL 凭据错误（check `security.kafka_tls_sasl`）；WAL 归档/备份不完整（`ops.backup.path`/`manual.backup_restore`）；内部 401/OFFLINE 同 A 形态；Argo CD/私有 registry 拉取失败；NTP/DNS 异常。目标环境需完成容量/SLO/主备切换/备份恢复与 M6 验收。
+
+#### 4.3.6 形态 C：中心托管 + 区域 K3s 分布式部署（推荐）
+
+**适用与边界**
+
+- 适用：推荐的单区域试点及多区域分布式形态；中心托管 K8s（跨 3 AZ）+ 托管 PostgreSQL 16 主备/Kafka 3 broker/Redis 7 HA + 托管入口/证书/备份；区域 K3s 1.26+ 1–3 节点 + 区域 PostgreSQL/Kafka/可选 Redis；跨域私网/专线；支持中心 HA 与多区域，区域数据不出域。
+- 边界：区域单节点需完成正式风险接受；同集群共置不属于官方生产分布式承诺；目标环境仍需 Go/No-Go/M6 现场验收。
+
+**拓扑与端口**
+
+| 平面 | 部署内容 | 关键入口/通道 |
+|---|---|---|
+| 中心集群（托管 K8s） | `tcgp-center`：control-plane/frontend、迁移 Job、托管 PostgreSQL/Kafka/Redis；云 LB/Ingress + 托管证书；Argo CD | 门户 HTTPS 443；中心 internal-mtls Service 8443 经私网 L4/LB TLS 透传暴露给区域（禁止终止 TLS 普通 Ingress） |
+| 区域集群（K3s 1–3 节点，每区独立） | `tcgp-region-<REGION_CODE>`：data-plane、可选 algorithm、迁移 Job、区域 PostgreSQL/Kafka/可选 Redis；Ingress + cert-manager/内部 CA | 区域入口 HTTPS 443；Syslog TLS 6514（按 `DEVICE_CIDR`）；区域→中心内部 mTLS 8443；区域→中心 Kafka 9093 SASL_SSL |
+
+**准备条件与自检**
+
+| 条件 | 中心（托管） | 区域（K3s） | 自检方式 |
+|---|---|---|---|
+| 集群/上下文 | 托管 K8s 1.26+ 跨 3 AZ；`CENTER_KUBE_CONTEXT`、`ARGO_KUBE_CONTEXT`；namespace、IngressClass、ClusterIssuer、Argo CD `tcgp` Project | K3s 1.26+ 1–3 节点；`REGION_KUBE_CONTEXT`、`REGION_CLUSTER_API_SERVER`（已注册 Argo CD）；namespace、IngressClass、ClusterIssuer、NetworkPolicy | `kubectl config get-contexts`；`--dry-run`；`preflight-production.sh` |
+| 中间件 | 托管 PostgreSQL 16 主备、Kafka 3.7 3 broker/RF=3、Redis 7 HA；中心库/账号独立 | 区域 PostgreSQL 16、Kafka 3.7（按区域独立库/账号）、可选 Redis；生产启用 TLS 与 Kafka `SASL_SSL` | 配置预检 + 现场连通性/备份/权限确认 |
+| Secret/身份 | `tcgp-control-plane-secrets`、中心迁移、内部控制面 mTLS；OIDC；`control_plane_api_key` 中心侧登记 | `tcgp-data-plane-secrets`（DSN/Kafka/pepper/`L3_VAULT_TOKEN`/Kafka CA/口令）、区域迁移、内部数据面 mTLS、Syslog TLS；Vault Transit；API Key 匹配 | `--apply-secrets`/External Secrets；预检键名与格式 |
+| 跨域网络/验收 | `TCGP_DOMAIN`、`DATA_PLANE_URL`、`CENTER_ALLOWED_REGION_CIDR`；区域网段仅放行 8443/TCP；中心出口可达区域 443 | `REGION_DATA_HOST`、`INTERNAL_CONTROL_PLANE_URL=https://<中心>:8443`、`DEVICE_CIDR`；区域出口可达中心 8443/9093；区域备份/监控 | 预检 + 目标网络 TLS/mTLS/Kafka 验证；区域单节点风险接受与 M6 验收 |
+
+**参数与 profile**
+
+- 示例 profile：`deploy/profiles/K8S-CENTER.env.example` 与 `K8S-REGION.env.example`（复制后设置 `TOPOLOGY=C`）；多区域每区独立 `region-<REGION_CODE>.env`；完整参数以 `--topology C --role center|region|all --explain` 为准。
+- 生成模板：
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology C --role center --init-profile /etc/tcgp/center.env
+bash scripts/release/tcgp-deploy.sh --topology C --role region --init-profile /etc/tcgp/region-<REGION_CODE>.env
+chmod 600 /etc/tcgp/center.env /etc/tcgp/region-<REGION_CODE>.env
+```
+
+C 形态重点参数：`CENTER_CLUSTER_API_SERVER`（默认 `https://kubernetes.default.svc`）、`REGION_CLUSTER_API_SERVER`/`REGION_CODE`/`REGION_KUBE_CONTEXT`（每区独立）、`RELEASE_COMMIT_SHA`/`REPO_URL`、托管中间件连接串（TLS）、`CENTER_ALLOWED_REGION_CIDR`、`DEVICE_CIDR`、`DATA_PLANE_URL`/`INTERNAL_CONTROL_PLANE_URL`、`KAFKA_SECURITY_PROTOCOL=SASL_SSL`/`KAFKA_SASL_USERNAME`；公共参数见 §4.3.1。
+
+**部署命令**
+
+```bash
+# 中心（先中心）
+bash scripts/release/tcgp-deploy.sh --topology C --role center \
+  --profile /etc/tcgp/center.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology C --role center \
+  --profile /etc/tcgp/center.env --stage all --apply-secrets
+
+# 区域（后区域，每区独立 profile/上下文）
+bash scripts/release/tcgp-deploy.sh --topology C --role region \
+  --profile /etc/tcgp/region-<REGION_CODE>.env --dry-run
+bash scripts/release/tcgp-deploy.sh --topology C --role region \
+  --profile /etc/tcgp/region-<REGION_CODE>.env --stage all --apply-secrets
+# 若 all profile 同时包含中心+区域参数与双上下文：
+# bash scripts/release/tcgp-deploy.sh --topology C --role all --profile /etc/tcgp/all.env --stage all --apply-secrets
+```
+
+- 默认 GitOps：中心 `tcgp-center` Application；区域 Application 由 `ARGO_KUBE_CONTEXT` 提交、目标为 `REGION_CLUSTER_API_SERVER`、名称 `tcgp-region-<REGION_CODE>`，等待 `Synced/Healthy`；显式 `--mode helm` 可用 Helm 同源参数；区域部署后按 §4.3.1 跨平面表逐项验证，`verify-report.json` 无 FAIL。
+
+**自动验证**
+
+```bash
+bash scripts/release/verify-deployment.sh --topology C --role all \
+  --profile /etc/tcgp/all.env --mode gitops
+# 或分别对 /etc/tcgp/center.env 与 /etc/tcgp/region-<REGION_CODE>.env 执行
+```
+
+检查项与 A 形态一致：`deploy.rollout.*`/`deploy.image.*`/`deploy.migrations.*`、`deploy.argocd.tcgp-center`/`deploy.argocd.tcgp-region-<REGION_CODE>`、`health.*`、`tls.*`、`security.secrets.*`/`security.internal_mtls`/`security.internal_mtls.route`/`security.api_key`/`security.kafka_tls_sasl`、`config.*`、`verify.audit`/`verify.rules_diff`/`ops.backup.path` 与 `manual.*`；C 形态跨平面可达性由目标网络按 §4.3.1 表人工补证（无 D 专属 `network.cross_plane.*` 自动检查）；`SKIP/MANUAL` 按 remediation 与 `manualGates` 补证。
+
+**访问**
+
+```bash
+bash scripts/release/tcgp-deploy.sh --topology C --role center --profile /etc/tcgp/center.env --stage access
+bash scripts/release/tcgp-deploy.sh --topology C --role region --profile /etc/tcgp/region-<REGION_CODE>.env --stage access
+```
+
+- 门户：`https://<TCGP_DOMAIN>/`（OIDC）；Argo CD：`tcgp-center`、`tcgp-region-<REGION_CODE>`（`ARGOCD_NAMESPACE` 默认 `argocd`）。
+- 诊断：`kubectl --context <上下文> -n <NAMESPACE> port-forward svc/tcgp-control-plane 18080:8080`（中心）/ `svc/tcgp-data-plane 18081:8081`（区域）/ `svc/tcgp-frontend 18082:8080`。
+- 设备接入：`<TCGP_DOMAIN>:<SYSLOG_TLS_PORT>`（仅 TLS，区域 NetworkPolicy 按 `DEVICE_CIDR`）；内部 mTLS：`INTERNAL_CONTROL_PLANE_URL`（仅区域内部调用，禁止终止 TLS 普通 Ingress）。
+
+**升级/回滚与故障边界**
+
+- 升级：中心先升级并验证兼容；区域按单区/5%→25%→100% 灰度（`rollout-region.sh`/Argo CD）；禁止跳过多区验证直接全量；数据库仅向前兼容。
+- 回滚：Argo CD/Helm 回退到上一不可变 digest；中心/区域同版本回退；数据库必要时按 §6.6 恢复；禁止集群内手工改资源。
+- 常见问题：跨域 8443/9093 被防火墙/NetworkPolicy 拦截；区域 `INTERNAL_CONTROL_PLANE_URL` 非 HTTPS/非 8443 或经终止 TLS Ingress；Kafka `SASL_SSL`/CA/口令错误；API Key 未绑定/过期、证书 SAN/EKU 错误导致 401/OFFLINE；`DATA_PLANE_URL` 使用 ClusterIP/`*.svc`；Argo CD Project/区域集群注册错误；区域单节点故障按风险接受与备份恢复处理。
+
+#### 4.3.7 多区域扩展、升级回滚、轮换、退出与迁移
+
+**新增区域**：
+
+1. 复制区域 profile 为 `region-<NEW_CODE>.env`，替换 `REGION_CODE`、`REGION_ID`、`REGION_KUBE_CONTEXT`、`REGION_CLUSTER_API_SERVER`、区域 PostgreSQL/Kafka/Vault key/Syslog TLS/`control_plane_api_key` 等独立项。
+2. 准备区域集群/中间件/Secret/规则，执行区域 `--dry-run` 与 `--stage all --apply-secrets`；不需要重启中心。
+3. 按 §4.3.1 跨平面验证表逐区验证并保存报告；确认 `/autonomy` ONLINE、`rules:diff` 一致、审计锚点连续。
+
+**升级/灰度/回滚**：
+
+- 中心控制面先升级并验证兼容；区域按单区/5%→25%→100% 扩大（`rollout-region.sh`/Argo CD 分批）；禁止跳过多区验证直接全量。
+- 回滚按中心/区域同版本回退到上一不可变 digest；数据库迁移仅向前兼容，必要时按 §6.6 备份恢复。
+
+**区域退出与轮换**：
+
+- 区域退出：先摘流/停止该区域采集与处置，完成审计与数据备份/归档，按密钥规范废止区域 KEK 并删除中心侧 HMAC 映射，删除区域 Application/资源并保留退出记录；不得直接删除中心证据链。
+- 证书/API Key 轮换：中心内部 mTLS 服务端证书、区域客户端证书、`control_plane_api_key`（默认 180 天）与 Kafka TLS 证书按 §6.5 轮换；轮换后滚动重启并重新执行 §4.3.1 跨平面验证，旧证书保留回滚窗口。
+
+**D/E 迁移到 A/B/C（HA/多区域/规模升级）**：
+
+1. 备份 D/E 控制面库与区域库（`backup-compose.sh`/`backup-k3s-single.sh` 或等价，按 `COMPOSE_ROLE`）、规则、Secret/证书清单、审计/归档；验证备份可恢复（§6.6）。
+2. 按目标 A/B/C 形态准备中心/区域集群、独立 PostgreSQL/Kafka/Redis（保留原 `REGION_ID`/租户映射、Vault key/HMAC 盐与密钥域设计，避免改变身份派生/审计链语义）、OIDC/Vault、内部 mTLS CA/证书/API Key 与跨域网络；Kafka 使用 TLS/SASL 与对应 Secret。
+3. 先在中心部署控制面/门户并导入/恢复中心数据（保留审计链连续性与规则/策略版本）；再将区域业务数据恢复至区域集群库，部署区域数据面并验证 `REGION_ID`/租户/RLS/审计链。
+4. 切换 DNS/入口/设备 Syslog TLS 采集与 `DATA_PLANE_URL`/`INTERNAL_CONTROL_PLANE_URL` 指向新环境，执行 §4.3.1 全量验证；观察期内保留旧环境只读/回退能力；确认无误后按变更流程下线旧环境并保留证据。
+5. 任何无法保持审计链连续、密钥域/身份派生一致或无法回退的切换必须停止并重新设计；不得直接跨库复制 L3 明文或改变 HMAC key 域导致历史索引/审计不可复算。
+
+**分布式常见故障与验收边界**：
+
+| 现象 | 优先检查 |
+|---|---|
+| 区域内部调用 401 / 自治 `OFFLINE` | `INTERNAL_CONTROL_PLANE_URL` 是否为可达 HTTPS 8443（TLS 透传/L4/hostPort，非终止 TLS Ingress）；内部 CA/客户端证书 SAN/EKU/有效期；`control_plane_api_key` 前缀/绑定租户/区域/角色/有效期；`CENTER_ALLOWED_REGION_CIDR` 与 8443 防火墙/NetworkPolicy；修复后重启或触发立即对账 |
+| 中心访问区域 `DATA_PLANE_URL` 失败 | 必须 HTTPS 区域入口，禁止 `*.svc`/ClusterIP；区域入口/证书/DNS/NetworkPolicy/中心出口防火墙；区域 `tcgp-data-plane` 健康 |
+| 区域到中心 Kafka 失败/积压 | `KAFKA_SECURITY_PROTOCOL=SASL_SSL`、SCRAM 机制、用户名与 `kafka_tls_ca`/`kafka_sasl_password`（K8s 键 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD`）、9093 监听/ACL/防火墙；禁止回退 9092 明文；查看 `/api/v1/metrics` Outbox/消费积压 |
+| D/E 拆分预检退出码 2 | `DATA_PLANE_URL`/`INTERNAL_CONTROL_PLANE_URL` 非 HTTPS 或含 `*.svc`/内部名/端口非 8443；缺 `CENTER_ALLOWED_REGION_CIDR`/`DEVICE_CIDR`；`REGION_POSTGRES_DSN` 使用 `postgres`/`sslmode=disable`；Kafka 非 `SASL_SSL`/缺用户名；中心/区域 profile 参数混用；按报错修复后重跑 `--dry-run` |
+| 多区域 Application/部署错配 | 每区 `REGION_CLUSTER_API_SERVER`、`REGION_KUBE_CONTEXT`、`REGION_CODE`、`REGION_ID`、`REGION_POSTGRES_DSN`、`KAFKA_BROKERS` 与 Application 名称对应；Argo CD `tcgp` Project 是否授权目标集群；中心/区域 profile 是否混用 |
+| 证书/Secret 混用或权限失败 | 中心/区域 Secret 名称与键分别核对（§3.3）；目录 `0700`、文件/挂载权限；不同环境/区域禁止共用同一 `db_migrate_password`；证书与私钥匹配 |
+| 时钟/DNS 异常 | 中心/区域 NTP 与 DNS 一致；内部入口使用稳定 DNS/私网 LB 而非临时 Pod IP；跨域 TLS 校验 SAN |
+| 验证报告 `SKIP/MANUAL` | `SKIP`（执行主机不可达/迁移 Hook 已清理）与 `MANUAL`（无只读凭证/备份恢复/容量/SLO/风险接受/Go/No-Go/M6 验收）不等于 PASS，按 `verify-report.json` remediation 与 §4.5 补证 |
+
+> **验收边界**：§4.3 的自动化命令/检查验证分布式链路配置与运行时可用性，不等同于目标环境最终验收；HA/灾备切换、容量/SLO、WORM/审计证据、企业 IdP/Vault 现场联调、D/E 风险接受与 M6 现场验收仍按对应文档/执行包人工取证。D/E 拆分（ADR-0019）仅支持单区域、每平面单主机/单节点，不宣称 HA/多区域/跨故障域能力。
 
 ### 4.4 本地开发与测试环境
 
 > 本节仅用于开发、联调、E2E 与本地演练，不代表生产验收；完整历史验证记录见 [dev-verification-records.md](dev-verification-records.md)、[staging-k3s.md](staging-k3s.md)、[recovery-drill.md](recovery-drill.md)。
 
-**本地 Compose 开发环境**
+#### 4.4.1 本地 Compose 开发环境
 
 ```bash
 cp .env.example .env
@@ -1010,37 +1515,15 @@ make smoke
 - 本地登录使用内置 Keycloak 测试 IdP（realm `tcgp`、client `tcgp-portal`），演示账号 `operator/admin/auditor/viewer`（口令见 README/本地环境说明）；禁止用于生产。
 - 非 `localhost` 访问：在 `deploy/compose/.env` 或命令行注入 `DEV_PUBLIC_HOST=<宿主机 IP/域名>`。
 - 可观测栈（可选）：`docker compose -f deploy/compose/docker-compose.dev.yml --profile observability up -d`（Prometheus 19090、Alertmanager 19093、Grafana 13000）。
-- 清理：`docker compose -f deploy/compose/docker-compose.dev.yml down -v --remove-orphans`；E2E 残留栈 `tcgp-mainline-e2e` 按 §4.4 末尾命令清理。
+- 清理：`docker compose -f deploy/compose/docker-compose.dev.yml down -v --remove-orphans`。
 
-**本地单节点 K3s staging 访问**
-
-- 适用：本机 k3d 创建的 `tcgp-staging` 命名空间；集群禁用 traefik 且未安装 ingress-nginx/cert-manager，Chart 渲染的 Ingress 不能通过域名访问，使用 `kubectl port-forward`：
-
-```bash
-kubectl -n tcgp-staging get pods,svc
-kubectl -n tcgp-staging port-forward svc/tcgp-frontend 18082:8080
-kubectl -n tcgp-staging port-forward svc/tcgp-control-plane 18080:8080
-kubectl -n tcgp-staging port-forward svc/tcgp-data-plane 18081:8081
-```
-
-- 浏览器访问 `http://127.0.0.1:18082`；命令行验证 `curl -sS http://127.0.0.1:18080/api/v1/health`、`http://127.0.0.1:18082/api/v1/health`；本地基础设施（PostgreSQL/Kafka StatefulSet、pull-fixture 等）来自 `.artifacts/staging/k8s/`，不在 Chart/仓库中，完整清单见 [staging-k3s.md](staging-k3s.md)。
-- 本地多区域开发拓扑：`scripts/release/m3-local-multi-region.sh` 生成中心 + 3 区域清单到 `.artifacts/m3-local-multi-region/`（`APPLY=1 KUBE_CONTEXT=<context>` 应用）；仅本地/专用测试。
-- 本地验证脚本（开发态）：`recovery-drill.sh`、`disaster-recovery-drill.sh`、`perf-baseline.sh`、`perf-m3-baseline.sh`、`chaos-m3-drill.sh`、`observability-drill.sh`、`test-migrations.sh`、`m3-local-multi-region.sh`；脚本用途与产物见附录 C 与对应验证文档。
-- 本地 Compose E2E 残留清理：
-
-```bash
-docker compose -p tcgp-mainline-e2e \
-  -f deploy/compose/docker-compose.dev.yml \
-  -f tests/e2e/docker-compose.mainline.yml down -v --remove-orphans
-```
-
-#### 4.4.1 本地多区域开发拓扑（M3-01 开发态）
+#### 4.4.2 本地多区域开发拓扑（M3-01 开发态）
 
 - 用途：在单集群内以独立命名空间模拟“中心控制面 + 3 区域数据面”（仅本地/专用测试），不依赖真实多区域网络。
 - 渲染与验证：`scripts/release/m3-local-multi-region.sh` 生成中心与区域清单到 `.artifacts/m3-local-multi-region/`；`python3 -m unittest scripts/release/test_m3_multi_region.py` 校验路由/隔离/重复渲染；`APPLY=1 KUBE_CONTEXT=<context>` 可应用到本地 K3s/Kind。
 - 边界：本地多区域拓扑不替代目标多区域网络、审计跨域完整性与容量验收（归 M6）。
 
-#### 4.4.2 本地验证与演练命令
+#### 4.4.3 本地验证与演练命令
 
 ```bash
 bash scripts/release/recovery-drill.sh
@@ -1049,7 +1532,7 @@ bash scripts/release/recovery-drill.sh
 - 演练验证空库/重复迁移、真实 Syslog/HTTP Pull 主链、设备拒绝与回读补偿、控制面/数据面重启恢复、命令跨进程恢复、DLQ 跨重启幂等重放、审计篡改/删尾/整链检测与告警、待补写审计落链；产物在 `.artifacts/recovery/`。
 - 仅覆盖单区域 Compose 真实主链（模拟适配器与本地 fake KMS），不替代目标环境灾备验收；历史结果与边界见 [recovery-drill.md](recovery-drill.md)。
 
-#### 4.4.3 灾备演练与 RPO/RTO（开发态）
+#### 4.4.4 灾备演练与 RPO/RTO（开发态）
 
 ```bash
 bash scripts/release/disaster-recovery-drill.sh
@@ -1058,7 +1541,7 @@ bash scripts/release/disaster-recovery-drill.sh
 - 演练内容：控制面进程重启 RTO、PostgreSQL 停止/恢复、控制面与区域逻辑备份-恢复、Kafka 与 Redis 故障恢复；产物 `.artifacts/dr-drill/`。
 - 边界：单机 Compose + 合成数据结果不证明目标环境 `RTO ≤ 30min / RPO ≤ 5min` 达标；目标环境主备切换与灾备演练归 M6-06，步骤见 [disaster-recovery.md](disaster-recovery.md) 与 §6.6.1–§6.6.3。
 
-#### 4.4.4 性能基线（本地）
+#### 4.4.5 性能基线（本地）
 
 ```bash
 bash scripts/release/perf-baseline.sh
@@ -1067,7 +1550,7 @@ bash scripts/release/perf-baseline.sh
 - 2,000 终端真实主链基线：默认 90 秒窗口，采样检测/处置时延、Outbox 积压、错误率与资源；结果在 `.artifacts/perf/`。
 - 仅作本地回归基线，不替代 `NFR-PERF-03` 50,000 EPS、24 小时稳态或目标环境容量验收；历史数据见 [perf-baseline.md](perf-baseline.md)。
 
-#### 4.4.5 合成负载与混沌演练（开发态）
+#### 4.4.6 合成负载与混沌演练（开发态）
 
 ```bash
 bash scripts/release/perf-m3-baseline.sh   # 10,000 终端稳态 + 3 倍突发短基线，产物 .artifacts/perf-m3/
@@ -1075,8 +1558,9 @@ bash scripts/release/chaos-m3-drill.sh     # 断网/中心不可达、Kafka、Po
 ```
 
 - 两者用于脚本与回归验证；合成负载不替代 24 小时/目标环境容量验收，PostgreSQL 故障注入为停止/恢复替身而非目标环境主备切换；目标环境执行包见 [m3-target-env-execution-pack.md](m3-target-env-execution-pack.md)、[perf-m3-baseline.md](perf-m3-baseline.md) 与 M6。
+- 其他开发态脚本（`observability-drill.sh`、`test-migrations.sh`）用途与产物见附录 C。
 
-#### 4.4.6 本地单节点 K3s staging 访问方式
+#### 4.4.7 本地单节点 K3s staging 访问方式
 
 适用环境：本机 k3d 创建的 `tcgp-staging` 命名空间（本地单节点 K3s，版本/digest/验证证据与边界见 [staging-k3s.md](staging-k3s.md)）。该集群禁用 traefik 且未安装 ingress-nginx/cert-manager，Chart 渲染的 `Ingress`（`staging.tcgp.example.com`）没有可用控制器、地址与证书，**不能通过域名访问**；当前本机通过 `kubectl port-forward` 访问三个 Service，外部访问需另行安装 Ingress 控制器、配置 DNS 与 TLS。
 
@@ -1095,7 +1579,7 @@ bash scripts/release/chaos-m3-drill.sh     # 断网/中心不可达、Kafka、Po
    kubectl -n tcgp-staging port-forward svc/tcgp-data-plane 18081:8081
    ```
 
-3. 浏览器访问 `http://127.0.0.1:18082`：前端由 Nginx 托管静态资源并把 `/api` 代理到同命名空间控制面。M3-11 起门户优先调用 `/api/v1/auth/session`：启用 OIDC 时进入登录/会话流程（未登录显示 OIDC 登录页，401/503/依赖失败有明确提示，租户/区域/角色只取自服务端会话，不展示测试身份选择器）；生产构建即使未启用 OIDC 也不会降级为测试身份头，需配置 `AUTH_OIDC_*` 后使用。仅在本地 DEV（`pnpm dev`）开发构建中保留测试身份选择器与开发桩请求头。
+3. 浏览器访问 `http://127.0.0.1:18082`：前端由 Nginx 托管静态资源并把 `/api` 代理到同命名空间控制面。M3-11 起门户优先调用 `/api/v1/auth/session`：启用 OIDC 时进入登录/会话流程；生产构建即使未启用 OIDC 也不会降级为测试身份头，需配置 `AUTH_OIDC_*` 后使用。仅在本地 DEV（`pnpm dev`）开发构建中保留测试身份选择器与开发桩请求头。
 4. 命令行验证控制面、前端代理与 BFF：
 
    ```bash
@@ -1141,165 +1625,9 @@ docker compose -p tcgp-mainline-e2e \
 | 审计验链/规则差异/自治状态 | `verify.audit` / `verify.rules_diff`（未提供凭证为 `MANUAL`）/ `manual` | 只读账号登录门户或提供 `VERIFY_BEARER_TOKEN_FILE`/`VERIFY_COOKIE_FILE` 后重跑；自治状态在门户 `/autonomy` 观察 `ONLINE` |
 | 备份路径与恢复演练 | `ops.backup.path` / `manual.backup_restore` | 配置 `BACKUP_DIR` 并在目标环境完成一次备份-恢复演练与校验和核对（§6.6） |
 | 容量/SLO | `manual.capacity_slo` | 按 `docs/capacity-model-m4.md`、`docs/metrics.md` 与目标环境执行包取证 |
-| 分布式跨平面连通（五形态拆分/A/B/C） | `security.internal_mtls` / `security.internal_mtls.route` / `security.kafka_tls_sasl` / `network.cross_plane.*` / `health.*` / `deploy.argocd.*` + MANUAL 网络验证 | 中心→区域 `DATA_PLANE_URL` HTTPS、区域→中心 `INTERNAL_CONTROL_PLANE_URL` 8443 内部 mTLS（D hostPort/E hostPort 或 L4/私网 LB，禁止终止 TLS Ingress）、区域→中心 Kafka 9093 TLS/SASL（`SASL_SSL`）、`/autonomy` `ONLINE`、`rules:diff` 一致、审计锚点上报；详见 §4.6.5 |
+| 分布式跨平面连通（五形态拆分/A/B/C） | `security.internal_mtls` / `security.internal_mtls.route` / `security.kafka_tls_sasl` / `network.cross_plane.*` / `health.*` / `deploy.argocd.*` + MANUAL 网络验证 | 中心→区域 `DATA_PLANE_URL` HTTPS、区域→中心 `INTERNAL_CONTROL_PLANE_URL` 8443 内部 mTLS（D hostPort/E hostPort 或 L4/私网 LB，禁止终止 TLS Ingress）、区域→中心 Kafka 9093 TLS/SASL（`SASL_SSL`）、`/autonomy` `ONLINE`、`rules:diff` 一致、审计锚点上报；详见 §4.3.1 |
 | D/E 风险接受或 A/B/C Go/No-Go | `manual.risk_acceptance` / `manual.gono-go` | D/E（含 center/region 拆分）按 ADR-0010/ADR-0019 完成逐环境风险接受；A/B/C 按 Runbook 附录 B.1 签署 |
 | 目标环境现场验收 | `manual.target_acceptance` | 按 `docs/m6-acceptance.md`、`docs/m3-target-env-execution-pack.md` 完成企业 IdP/KMS/APM、WORM、灾备与现场联调 |
-
----
-
-### 4.6 控制面与数据面分离（分布式）部署专项
-
-> 本节回答“五形态下控制面与数据面不在同一节点/主机时如何部署”。**结论**：系统设计原则是控制面与数据面分离，五形态均支持分布部署运行（ADR-0019）。D/E 保留 `--role all` 同节点最小兼容模式，并新增 `--role center|region` 单区域跨主机/跨单节点 K3s 拆分（D 独立 Compose 中心/区域栈；E 中心/区域各自单节点 K3s 上下文）；A/B/C 为中心/区域跨集群分布式形态，支持单中心+单区域与多区域。所有拆分/A/B/C 生产强制内部 mTLS 8443、HTTPS `DATA_PLANE_URL`、Kafka TLS/SASL（`SASL_SSL`）与数据库 TLS；D/E 拆分仍为单区域/每平面单主机或单节点无 HA，HA/多区域/中大规模按 A/B/C。
-
-> **本地模拟补充文档**：单台开发/测试机上用 Docker Compose 模拟 D 形态中心/区域拆分、证书与跨平面验证、Kafka `SASL_SSL`/`SCRAM-SHA-256` 真实握手与内部 API Key 业务链路的可复用操作卡，见 [runbook-local-compose-split-simulation.md](runbook-local-compose-split-simulation.md)（TCGP-RB-002）。
-
-#### 4.6.1 架构边界与平面清单
-
-| 平面/区域 | 组件与存储 | 部署位置 | 关键约束 |
-|---|---|---|---|
-| 中心控制面平面 | `control-plane`（治理 API/BFF/审计/规则/策略/配置）、`frontend`（门户静态+BFF 代理）、中心 PostgreSQL 16、中心 Kafka 3.7、可选 Redis 7 | 中心 K8s 集群（A 托管 / B 自建 / C 托管） | 只处理全局治理与脱敏/聚合数据；不直连区域数据库；不持有区域 L3 明文 |
-| 区域数据面平面 | `data-plane`（采集/标准化/检测/处置/自治/区域审计/告警）、可选 `algorithm`、区域 PostgreSQL 16、区域 Kafka 3.7、可选 Redis 7 | 区域 K3s/K8s 集群（B/C 1–3 节点；A 托管） | L3 明细与区域密文只落区域数据库；断网时按本地缓存自治；恢复后与中心对账 |
-| 身份与机器通道 | 企业 OIDC IdP（中心登录）、内部 mTLS CA/证书、机器身份 API Key（`tcgp_ak_`）、Vault Transit 区域/租户 key | 中心控制面 8443 内部连接器 + 区域数据面客户端证书/API Key | 区域调用中心内部接口必须 mTLS + `X-Api-Key`；生产关闭测试身份头/fake KMS；KMS 不可用 fail-closed |
-| 跨域数据通道 | 区域→中心 Kafka TLS 9093（脱敏事件/审计锚点）；中心→区域 `DATA_PLANE_URL` HTTPS 443；区域→中心内部 mTLS 8443 | 跨集群/跨域网络（专线/私网 LB/TLS 透传） | 禁止中心→区域数据库 5432 直连、远程 Shell、跨域 L3 明文；端口最小化并用 NetworkPolicy/防火墙收敛 |
-| 数据主权/审计归属 | L3 明细、区域 DEK、区域审计热数据/WORM 归档在区域；中心只收脱敏摘要、聚合指标、审计锚点/根哈希；HMAC 盐由 KMS 按租户主密钥+`region_id` 派生 | 区域存储与区域 KMS/Vault 密钥域 | 区域退出须废止区域 KEK 并删除中心侧对应 HMAC 映射；跨域仅传输允许的数据类 |
-
-- **同节点共置（D/E `all`） vs 分离（D/E `center|region`、A/B/C）**：同节点下内部地址是 Compose 网络名/同命名空间 Service；分离后必须替换为跨节点可达的 DNS/私网 LB/TLS 透传/hostPort 地址（D 中心 `INTERNAL_MTLS_BIND:INTERNAL_MTLS_PORT=8443`；E 中心 `internalMtls.hostPort:8443`），不能继续使用 `*.svc`/ClusterIP/单机服务名。
-- **中间件独立是必要条件而非充分条件**：D/E 拆分必须同时将中心/区域控制与采集工作负载分别运行在中心/区域主机或单节点 K3s 上下文，且中心/区域 PostgreSQL、Kafka、Vault key、Secret、证书与备份路径相互隔离；仅把 D/E 中间件外置而应用仍同节点不构成平面拆分。D/E 拆分生产强制 Kafka `SASL_SSL` 与数据库 TLS。
-- **图形参考**：[deployment-topologies.md](deployment-topologies.md) §2.2–§2.4 的 A/B/C 架构图（中心与区域两个独立集群）与 §2.9 五形态平面分离映射。
-
-#### 4.6.2 分布式拓扑变体与五形态映射
-
-| 变体 | 控制面部署 | 数据面部署 | 适用形态 | 说明 |
-|---|---|---|---|---|
-| 单中心 + 单区域 | 中心 K8s（托管/自建） | 区域 K3s/K8s（1–3 节点） | A/B/C（C 推荐） | 单区域试点默认分布式形态；跨域仅 443/8443/9093 |
-| 单中心 + 单区域（D/E 拆分） | D 中心 Compose 栈 / E 中心单节点 K3s（hostPort 8443） | D 区域 Compose 栈 / E 区域单节点 K3s（区域 Ingress HTTPS + Syslog TLS 6514） | D/E（ADR-0019） | 独立 profile `*-CENTER.env`/`*-REGION.env`、独立 PG/Kafka/Vault/Secret/上下文；单区域无 HA |
-| 单中心 + 多区域 | 中心 K8s（3 副本/HPA/跨 AZ） | 每个区域独立 K3s/K8s、独立区域库/Kafka/Vault key/Secret/Application | A/B/C（C 推荐） | 每区独立 `REGION_CODE`/`REGION_ID`/`REGION_CLUSTER_API_SERVER`/`REGION_KUBE_CONTEXT`；中心不因新增区域重启 |
-| 中心/区域 HA | 中心跨 AZ/多节点、PostgreSQL 主备、Kafka 3 broker/RF=3、Redis HA | 区域 1–3 节点（单节点须风险接受），区域库/Kafka/备份独立 | A/B/C | HA 证据、故障切换与容量/SLO 属目标环境验收；D/E（含 center/region 拆分）不提供跨节点 HA/多节点冗余 |
-| 同节点最小生产（兼容） | 与数据面同主机/同节点 | 与中心同主机/同节点 | D/E `--role all`（ADR-0009/0010/0019） | 保留既有 all 兼容模式；同机 D 内置 Kafka 明文例外需风险接受；需要拆分用 `--role center/region`，HA/多区域改选 C/A/B |
-| 同集群共置（非官方分布式） | 中心与区域置于同一 K8s 集群/命名空间 | 同左 | 仅特殊测试场景 | 不属于官方生产分布式部署承诺；需单独评审网络/隔离/升级/故障域与数据主权 |
-
-**D/E 用户要求控制面与数据面分开**：单区域最小分布式可直接使用 D/E `--role center|region`（§4.1.8/§4.2.7）；若需要高可用、多区域或中大规模，改选：
-
-- 中心托管 + 区域在客户机房/边缘 → **C**（默认推荐）；
-- 中心与区域均允许上公有云 → **A**；
-- 全部本地机房/私有云 → **B**。
-
-选型与切换时需重新评估容量、中间件、跨域网络/防火墙、证书/域名、Secret/KMS/API Key、备份与验收边界（见 §4.6.6）。
-
-#### 4.6.3 分布式部署准备条件（中心/区域分列）
-
-| 条件 | 中心（控制面平面） | 区域（数据面平面） | 自检/证据 |
-|---|---|---|---|
-| 集群与上下文 | 中心 K8s 1.26+；`CENTER_KUBE_CONTEXT`；Argo CD 控制面上下文（`ARGO_KUBE_CONTEXT`，默认同中心）与 `tcgp` AppProject | 区域 K3s/K8s 1.26+；`REGION_KUBE_CONTEXT`；Argo CD 已注册区域集群的 server 地址 `REGION_CLUSTER_API_SERVER` | `kubectl config get-contexts`；`preflight-production.sh` 目标集群只读预检 |
-| 命名空间与入口 | `NAMESPACE` 存在；IngressClass、ClusterIssuer、Argo CD CRD；真实 `TCGP_DOMAIN` DNS/TLS | `NAMESPACE` 存在；区域入口（如启用 `REGION_DATA_HOST`/HTTPS）、设备接入 NetworkPolicy 放行 `DEVICE_CIDR` 6514 | 预检 + `curl` HTTPS/301 验证（不可达时 `SKIP`+现场命令） |
-| 中间件 | 中心 PostgreSQL 16（主备/托管 HA）、Kafka 3.7（3 broker/RF=3/min ISR=2）、Redis 7 HA（按形态）；`CONTROL_PLANE_DB_URL`、`CONTROL_PLANE_FLYWAY_URL`、`AUTH_OIDC_*` | 区域 PostgreSQL 16（独立库/账号）、Kafka 3.7（区域）、可选 Redis；`REGION_POSTGRES_DSN`、`REGION_FLYWAY_URL`、`KAFKA_BROKERS` | 配置预检 + 目标环境连通性/权限/备份确认；中心与区域账号/库必须隔离 |
-| 身份/密钥 | 企业 OIDC IdP（issuer/client/audience/redirect/secret）；内部 mTLS CA/服务端证书；`AUTH_OIDC_CLIENT_SECRET`；中心内部入口证书 | Vault Transit 地址、区域 L3 key、租户 HMAC key、`vault_token`；区域客户端证书/私钥；`control_plane_api_key`（`tcgp_ak_` 前缀，绑定租户/区域/角色，默认 180 天轮换） | 预检校验文件/格式；现场验证 OIDC/Vault 可用、API Key 未过期未吊销；禁止明文入库/日志 |
-| 跨域链路 | 中心内部 mTLS 入口（A/B/C 私网 LB/TLS 透传、E 中心 `internalMtls.hostPort:8443`、D 中心宿主机映射，**均不得经终止 TLS 的普通 Ingress**）；中心 NetworkPolicy/主机防火墙按 `CENTER_ALLOWED_REGION_CIDR` 放行区域来源网段 8443/TCP；中心入口放行区域对 `DATA_PLANE_URL` 的访问 | 区域 `INTERNAL_CONTROL_PLANE_URL` 指向中心内部 mTLS 入口（必须 `https://<host>:8443`）；区域→中心 Kafka 9093 **强制 TLS/SASL（`KAFKA_SECURITY_PROTOCOL=SASL_SSL` + `kafka_tls_ca`/`kafka_sasl_password`）**；区域 `DATA_PLANE_URL` 可被中心访问（HTTPS 区域入口，不用 `*.svc`/内部名） | 从区域侧验证 8443 TLS 握手/客户端证书、从中心侧验证区域 HTTPS、从区域侧验证 9093；NetworkPolicy/防火墙双向白名单；NTP 时钟同步；数据库 TLS 禁止 `sslmode=disable` |
-| 备份/观测/验收 | 中心备份、监控、发布门禁与 Go/No-Go；中心 `DATA_PLANE_URL` 指向区域暴露入口 | 区域备份、监控、容量、区域单节点风险接受；区域审计链/WORM 路径与独立备份 | 人工完成变更单、备份恢复演练、容量/SLO 与目标环境验收；自动化验证不能替代现场证据 |
-
-#### 4.6.4 参数与 profile 拆分（center.env / region.env / all.env）
-
-- 建议中心与区域分别使用独立无密钥 profile：`/etc/tcgp/center.env`、`/etc/tcgp/region.env`（A/B/C 多区域每区独立 `region-<REGION_CODE>.env`）；D/E 使用 `D-CENTER.env`/`D-REGION.env`、`E-CENTER.env`/`E-REGION.env` 示例与各自 Secret 目录；`--role all` 仅当同一 profile 同时包含中心与区域参数及上下文时使用（D/E 默认 all 为同节点兼容模式）。中心/区域不得共用不同口令或不同中间件的 Secret 目录。
-- 生成与查看：`tcgp-deploy.sh --topology C --role center --init-profile /etc/tcgp/center.env`、`--role region --init-profile /etc/tcgp/region-<REGION_CODE>.env`；`--topology C --role center|region|all --explain` 查看适用参数（事实源 `deploy/params/topology-params.json`；示例 `deploy/profiles/K8S-CENTER.env.example`、`K8S-REGION.env.example`）。
-
-| 参数 | 中心 profile | 区域 profile（每区独立） | 说明 |
-|---|---|---|---|
-| `TOPOLOGY` / `IMAGE_REGISTRY` / `CONTROL_DIGEST` / `DATA_DIGEST` / `FRONTEND_DIGEST` / `FLYWAY_DIGEST` | 需要 | 需要 | 形态与四个不可变镜像 digest（禁止 latest）；`--topology C` 可统一覆盖示例中的 TOPOLOGY |
-| `RELEASE_COMMIT_SHA` / `REPO_URL` | 需要（GitOps） | 需要（GitOps） | 不可变 Release 提交 SHA（禁止分支/可变 tag）；Application `targetRevision` |
-| `CENTER_KUBE_CONTEXT` / `REGION_KUBE_CONTEXT` / `ARGO_KUBE_CONTEXT` | `CENTER_KUBE_CONTEXT` 必填；`ARGO_KUBE_CONTEXT` 可选（默认中心） | `REGION_KUBE_CONTEXT` 必填 | 中心/区域/Argo CD 上下文；多区域各自上下文不可混用 |
-| `CENTER_CLUSTER_API_SERVER` / `REGION_CLUSTER_API_SERVER` / `REGION_CODE` | `CENTER_CLUSTER_API_SERVER` 默认 `https://kubernetes.default.svc` | `REGION_CLUSTER_API_SERVER`、`REGION_CODE` 必填 | 区域 Application 命名 `tcgp-region-<REGION_CODE>`；多区域每区不同 `REGION_CODE`/server |
-| `TCGP_DOMAIN` / `DATA_PLANE_URL` / `INTERNAL_CONTROL_PLANE_URL` | `TCGP_DOMAIN`、`DATA_PLANE_URL`（HTTPS 区域入口）必填 | `TCGP_DOMAIN`、`INTERNAL_CONTROL_PLANE_URL`（HTTPS 中心内部 mTLS 8443）必填 | 中心→区域与区域→中心两个方向地址必须分别可达，且不得为 `*.svc`/ClusterIP |
-| `CENTER_ALLOWED_REGION_CIDR` | D/E 拆分中心必填；A/B/C 可选：中心 NetworkPolicy/主机防火墙放行区域来源网段 8443/TCP | 不适用 | 生产应按实际区域网段收敛，禁止 `0.0.0.0/0` |
-| `KAFKA_SECURITY_PROTOCOL` / `KAFKA_SASL_MECHANISM` / `KAFKA_SASL_USERNAME` | 中心不适用（不直接使用 Kafka） | 生产/拆分区域必填 `SASL_SSL`、`SCRAM-SHA-256/512`、SASL 用户名；CA/口令仅 Secret（A/B/C/E 键 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD`；D 拆分挂载 `kafka_tls_ca`/`kafka_sasl_password`） | 同机 D all 内置 Kafka 明文例外需风险接受 |
-| `CONTROL_PLANE_DB_URL` / `CONTROL_PLANE_DB_USERNAME` / `CONTROL_PLANE_FLYWAY_URL` / `CONTROL_PLANE_FLYWAY_USER` | 必填（URL） | 不适用 | 中心库与区域库分离；迁移/应用角色分离（`tcgp_migrate`/`tcgp_app`） |
-| `REGION_ID` / `TENANT_ID` / `REGION_POSTGRES_DSN` / `REGION_FLYWAY_URL` / `REGION_FLYWAY_USER` / `KAFKA_BROKERS` | 不适用 | 必填（`REGION_ID`/`REGION_POSTGRES_DSN`/`REGION_FLYWAY_URL`/`KAFKA_BROKERS`） | 每区独立 `REGION_ID` 与库/Kafka；`REGION_POSTGRES_DSN` 不含口令，口令仅 Secret |
-| `AUTH_OIDC_ENABLED` / `AUTH_OIDC_ISSUER` / `AUTH_OIDC_CLIENT_ID` / `AUTH_OIDC_AUDIENCE` / `AUTH_OIDC_REDIRECT_URI` / `AUTH_OIDC_COOKIE_SECURE` | 必填（生产必须启用 OIDC） | 不适用 | 中心门户登录；禁用测试身份头；回调域名与中心入口一致 |
-| `L3_KMS_PROVIDER` / `L3_KMS_KEY_ID` / `L3_HMAC_TENANT_KEY_ID` / `L3_VAULT_ADDR` / `L3_VAULT_TRANSIT_MOUNT` / `L3_VAULT_KEY_PREFIX` | 不适用 | 必填 | Vault Transit 区域 L3 密钥与租户 HMAC 主密钥；禁止 fake KMS |
-| `DEVICE_CIDR` / `SYSLOG_TLS_PORT` / `NAMESPACE` / `ARGOCD_NAMESPACE` / `INGRESS_CLASS` / `CLUSTER_ISSUER` | `NAMESPACE`/`ARGOCD_NAMESPACE`/`INGRESS_CLASS`/`CLUSTER_ISSUER` 可选 | `DEVICE_CIDR` 必填；其余可选 | `DEVICE_CIDR` 禁止 `0.0.0.0/0`；区域设备接入网络策略 |
-| `TCGP_SECRETS_DIR` / `VERIFY_BEARER_TOKEN_FILE` / `VERIFY_COOKIE_FILE` / `TLS_CA_FILE` / `BACKUP_DIR` | 可选 | 可选 | `--apply-secrets` 源目录与只读验证引用；密钥不进入 profile/报告/日志 |
-
-- **多区域独立项**：每区独立 `REGION_CODE`、`REGION_ID`、`REGION_KUBE_CONTEXT`、`REGION_CLUSTER_API_SERVER`、区域 PostgreSQL/Kafka/Vault key/`syslog_tls`/`control_plane_api_key`（绑定对应租户/区域）与 Argo CD Application 名称 `tcgp-region-<REGION_CODE>`；中心共享参数由中心 profile 管理，区域 profile 不得覆盖中心参数。
-- **Secret 源隔离**：中心与区域若数据库口令/证书/API Key 不同，应使用独立 Secret 目录并分别执行 `--apply-secrets`（或使用外置 Secret 系统/预创建 Kubernetes Secret）；不要用同一默认 `db_migrate_password` 覆盖多集群不同口令。
-- **预检与顺序**：`--dry-run` 可分别对中心/区域 profile 执行只读预检与清单渲染；中心 profile 与区域 profile 的 `--explain` 只在各自角色下校验参数，未知/错误角色参数会在预检阶段失败（退出码 2，不产生变更）。
-
-#### 4.6.5 端到端分布式部署流程（中心 → 区域 → 多区域）
-
-> 以下以 C 为例；A/B 将中心/区域集群替换为托管/自建 K8s，并按目标环境调整 Registry/Secret/证书/跨域网络/Argo CD 注册。D/E 单区域拆分流程与命令见 §4.1.8（D `--role center` 中心主机、`--role region` 区域主机）与 §4.2.7（E 中心/区域各自 kubeconfig 上下文），跨平面准备/验证与故障边界与本节一致。所有命令在仓库根目录执行；`--apply-secrets` 会按上下文分别写入中心/区域 Secret，执行前确认当前上下文与受控 Secret 目录。
-
-**S1. 准备跨域网络、证书与 Secret（按 §4.6.3）**
-
-- 在中心 DNS/私网 LB 配置中心内部 mTLS 入口（TLS 透传/私网 LB/集群互联直达 `internal-mtls` Service 8443），确认**不经过终止 TLS 的普通 Ingress**；在中心 NetworkPolicy 放行区域来源网段 8443/TCP（`CENTER_ALLOWED_REGION_CIDR`）。
-- 在区域配置可访问中心内部入口的 `INTERNAL_CONTROL_PLANE_URL=https://<host>:8443`，并保证中心可访问区域入口 `DATA_PLANE_URL=https://<region-data-host>`；配置区域→中心 Kafka TLS/SASL 9093（按目标环境客户端/网络隔离要求）。
-- 按 §3.3/§4.1.7 准备中心/区域 Secret 与规则：中心 `tcgp-control-plane-secrets`（DB/`AUTH_OIDC_CLIENT_SECRET`）、中心迁移、中心内部 mTLS；区域数据面 Secret（DSN/Kafka/pepper/Vault token）、区域迁移、区域内部 mTLS/API Key、Syslog TLS；确认 NTP/时钟同步、DNS 解析与证书 SAN/EKU 正确（客户端证书 EKU=clientAuth，中心服务端 SAN 包含内部入口主机名）。
-
-**S2. 部署中心控制面/门户（先中心、后区域）**
-
-```bash
-bash scripts/release/tcgp-deploy.sh --topology C --role center \
-  --profile /etc/tcgp/center.env --dry-run
-bash scripts/release/tcgp-deploy.sh --topology C --role center \
-  --profile /etc/tcgp/center.env --stage all --apply-secrets
-# 或使用 GitOps 模式（默认）：生成并应用 application-center.yaml，等待 tcgp-center Synced/Healthy；Helm 回退显式加 --mode helm
-```
-
-预期：中心迁移 Job 成功、`tcgp-control-plane`/`tcgp-frontend` rollout Ready、中心 `internal-mtls` Service 8443 存在；保留 `verify-report.json`、`access.txt` 与 deploy.log。此时中心 `DATA_PLANE_URL` 可先指向计划中的区域入口，区域未部署前跨域验证会失败/跳过，属预期。
-
-**S3. 部署区域数据面（每个区域独立 profile/上下文）**
-
-```bash
-bash scripts/release/tcgp-deploy.sh --topology C --role region \
-  --profile /etc/tcgp/region-<REGION_CODE>.env --dry-run
-bash scripts/release/tcgp-deploy.sh --topology C --role region \
-  --profile /etc/tcgp/region-<REGION_CODE>.env --stage all --apply-secrets
-# 若单个 all.env 已包含中心+区域参数和双上下文，也可：
-# bash scripts/release/tcgp-deploy.sh --topology C --role all --profile /etc/tcgp/all.env --stage all --apply-secrets
-```
-
-执行内容：区域迁移 Job（独立区域库）、`tcgp-data-plane`（及可选 `algorithm`）rollout、区域 Syslog TLS/NetworkPolicy/内部 mTLS 装配；GitOps 模式下区域 Application 由 `ARGO_KUBE_CONTEXT` 提交、目标为 `REGION_CLUSTER_API_SERVER`（Argo CD 已注册的区域集群），等待 `tcgp-region-<REGION_CODE>` `Synced/Healthy`。确认区域 `verify-report.json` 无 FAIL；若使用 `--role all`，验证报告会同时输出 center/region 结果。
-
-**S4. 跨平面验证与证据归档**
-
-| 验证面 | 检查内容/命令 | 预期与异常处理 |
-|---|---|---|
-| 中心→区域 | 在中心/受控网络执行 `curl -fsS https://<region-data-host>/api/v1/health`（或按中心 `DATA_PLANE_URL` 路径与 CA 校验） | 200/UP；失败检查 `DATA_PLANE_URL` 是否 HTTPS、DNS/Ingress/TLS、中心出口防火墙、对端 `tcgp-data-plane` 状态；`DATA_PLANE_URL` 禁止 `*.svc`/ClusterIP |
-| 区域→中心内部 mTLS | 由区域侧使用挂载的客户端证书/CA + `X-Api-Key`（凭据经 Secret/临时文件读取，不写命令行明文与日志）访问 `INTERNAL_CONTROL_PLANE_URL` 的只读健康/对账接口 | TLS 握手与 API 认证成功；401/OFFLINE 时依次检查 `INTERNAL_CONTROL_PLANE_URL`、TLS 透传 LB、证书 SAN/EKU/有效期、`control_plane_api_key` 绑定与有效期、中心 `CENTER_ALLOWED_REGION_CIDR` 与 NetworkPolicy 8443 |
-| 区域→中心 Kafka | 区域侧验证中心/目标 Kafka 9093 TLS/SASL 连通（`SASL_SSL` + CA/凭据 Secret）及 Outbox/消费积压指标 | 无积压/错误率正常；预检/验证检查 `security.kafka_tls_sasl`；禁止回退 9092 明文暴露；客户端已支持 TLS/SASL，生产不得以隔离网络替代 |
-| 平台对账与审计 | 门户 `/autonomy` 状态、只读 `rules:diff`、审计链/根哈希锚定上报（可按 §4.5 提供只读凭证或人工命令） | 区域状态回到 `ONLINE`、规则一致、锚定连续；区域断网期间 `OFFLINE/OUT_OF_SYNC` 为自治设计行为，恢复后对账确认 |
-| 自动化报告 | `bash scripts/release/verify-deployment.sh --topology C --role all --profile /etc/tcgp/all.env --mode gitops`（或分别对 center/region profile 执行） | `FAIL=0`；`SKIP/MANUAL`（如外部 TLS 从执行主机不可达、审计接口无只读凭证、备份演练）必须按 remediation 与 `manualGates` 补证；保存报告目录 |
-
-**S5. 多区域扩展、升级、轮换与区域退出**
-
-- **新增区域**：复制 `region-<REGION_CODE>.env` 为 `region-<NEW_CODE>.env`，替换 `REGION_CODE`、`REGION_ID`、`REGION_KUBE_CONTEXT`、`REGION_CLUSTER_API_SERVER`、区域 DB/Kafka/Vault key/Syslog TLS/API Key 等独立项；先准备区域集群/中间件/Secret，执行 `--dry-run` 与 `--stage all --apply-secrets`；不需要重启中心，新增后按 S4 逐区验证。
-- **灰度与升级顺序**：中心控制面先升级并验证兼容；区域按单区/5%→25%→100% 扩大（`rollout-region.sh` 或 Argo CD 分批）；禁止跳过多区验证直接全量。回滚按中心/区域同版本回退，数据库仅向前兼容，必要时按 §6.6 备份恢复。
-- **区域退出**：先摘流/停止该区域采集与处置，完成审计与数据备份/归档，按密钥规范废止区域 KEK 与删除中心侧 HMAC 映射，删除区域 Application/资源并保留退出记录；不得直接删除中心证据链。
-- **证书/API Key 轮换**：中心内部 mTLS 服务端证书、区域客户端证书、`control_plane_api_key`（默认 180 天）与 Kafka TLS 证书需按 §6.5 轮换；轮换后滚动重启，重新执行 S4 验证；旧证书回滚窗口内保留可用性。
-- **故障隔离**：单区域断网/故障不影响中心与其他区域；区域恢复后核对对账差异与冲突人工确认；中心不可用时区域按本地缓存自治，不得删除区域本地规则/名单缓存。
-
-#### 4.6.6 D/E 拆分模式与升级/迁移路径
-
-- **D/E 控制面/数据面分离**：使用 ADR-0019 的 `--role center|region` 官方拆分模式（D 两侧 Compose 栈、E 两个单节点 K3s 上下文），不是通过自改 Compose 指向远端 data-plane 或双主机拼装 K3s 来冒充；拆分模式同样经过预检、部署、验证与角色化备份恢复，中心/区域独立 PostgreSQL/Kafka/Vault/Secret/证书，跨域强制 mTLS 8443、HTTPS `DATA_PLANE_URL`、Kafka TLS/SASL 与数据库 TLS。
-- **保留 `--role all` 兼容**：既有单机/单节点部署可继续使用原命令与 profile（D 内置 PostgreSQL/Kafka 或外部中间件，E 外部 PostgreSQL/Kafka）；同机内置 Kafka 明文仅限隔离网络并在逐环境风险接受中说明，不影响安全/TLS/审计/RLS/L3/备份底线。
-- **迁移到 A/B/C（HA/多区域/规模升级）**：D/E 拆分仅支持单区域、每平面单主机/单节点，无 HA；当需要高可用、多区域、跨故障域或中大规模时按 ADR-0008 迁移到 C（推荐）/A/B：
-  1. 备份 D/E 控制面库与区域库（`backup-compose.sh`/`backup-k3s-single.sh` 或等价，按角色使用 `COMPOSE_ROLE`）、规则、Secret/证书清单、审计/归档；验证备份可恢复（§6.6）。
-  2. 按目标 A/B/C 形态准备中心/区域集群、独立 PostgreSQL/Kafka/Redis（保留原 `REGION_ID`/租户映射、Vault key/HMAC 盐与密钥域设计，避免改变身份派生/审计链语义）、OIDC/Vault、内部 mTLS CA/证书/API Key 与跨域网络；Kafka 使用 TLS/SASL 与对应 Secret。
-  3. 先在中心部署控制面/门户并导入/恢复中心数据（保留审计链连续性与规则/策略版本）；再将区域业务数据恢复至区域集群库，部署区域数据面并验证 `REGION_ID`/租户/RLS/审计链。
-  4. 切换 DNS/入口/设备 Syslog TLS 采集与 `DATA_PLANE_URL`/`INTERNAL_CONTROL_PLANE_URL` 指向新环境，执行 §4.6.5 S4 全量验证；观察期内保留旧环境只读/回退能力；确认无误后按变更流程下线旧环境并保留证据。
-  5. 任何无法保持审计链连续、密钥域/身份派生一致或无法回退的切换必须停止并重新设计；不得直接跨库复制 L3 明文或改变 HMAC key 域导致历史索引/审计不可复算。
-
-#### 4.6.7 常见故障与验收边界
-
-| 现象 | 优先检查 |
-|---|---|
-| 区域内部调用 401 / 自治 `OFFLINE` | 区域 `INTERNAL_CONTROL_PLANE_URL` 是否为可达 HTTPS 8443（TLS 透传/私网 LB，非终止 TLS 普通 Ingress）；内部 mTLS CA/客户端证书 SAN/EKU/有效期；`control_plane_api_key` `tcgp_ak_` 前缀、绑定租户/区域/角色、未过期未吊销；中心 `CENTER_ALLOWED_REGION_CIDR` 与 NetworkPolicy 8443/TCP；修复后重启/点击“立即对账” |
-| 中心访问区域 `DATA_PLANE_URL` 失败 | `DATA_PLANE_URL` 必须为 HTTPS 区域入口，禁止 `*.svc`/ClusterIP；区域 Ingress/TLS/DNS/NetworkPolicy 是否放行中心来源；区域 `tcgp-data-plane` 健康与区域防火墙 |
-| 区域到中心 Kafka 失败/积压 | 9093 TLS/SASL 配置（`KAFKA_SECURITY_PROTOCOL=SASL_SSL`、SCRAM 机制、`KAFKA_SASL_USERNAME`）、`kafka_tls_ca`/`kafka_sasl_password` Secret（K8s 键 `KAFKA_TLS_CA_PEM`/`KAFKA_SASL_PASSWORD`）、中心 Kafka 监听/ACL、区域网络/防火墙；确认未回退明文 9092 暴露；查看 `/api/v1/metrics` Outbox/消费积压 |
-| D/E 拆分预检退出码 2 | `DATA_PLANE_URL`/`INTERNAL_CONTROL_PLANE_URL` 非 HTTPS 含 `*.svc`/内部主机名或端口非 8443；缺 `CENTER_ALLOWED_REGION_CIDR`/`DEVICE_CIDR`；`REGION_POSTGRES_DSN` `sslmode=disable` 或使用 `postgres`；`KAFKA_SECURITY_PROTOCOL` 非 `SASL_SSL`/缺 SASL 用户名；中心/区域 profile 参数混用；按报错修复后重跑 `--dry-run` |
-| 多区域 Application/部署错配 | 每区 `REGION_CLUSTER_API_SERVER`、`REGION_KUBE_CONTEXT`、`REGION_CODE`、`REGION_ID`、`REGION_POSTGRES_DSN`、`KAFKA_BROKERS`、Application 名称是否对应；Argo CD `tcgp` Project 是否授权目标集群；中心/区域 profile 是否混用 |
-| 证书/Secret 混用或权限失败 | 中心/区域 Secret 名称与键分别核对（§3.3）；目录 `0700`、Secret 文件权限/挂载；不同环境/区域不得共用同一 `db_migrate_password` 覆盖多集群不同口令；证书与私钥匹配 |
-| 时钟/DNS 异常 | 中心/区域 NTP 与 DNS 解析一致；内部入口使用稳定 DNS/私网 LB 而非临时 Pod IP；跨域 TLS 校验主机名与 SAN |
-| 验证报告 `SKIP/MANUAL` | `SKIP`（执行主机不可达/迁移 Hook 已清理）与 `MANUAL`（无只读凭证/备份恢复/容量/SLO/风险接受/Go/No-Go/M6 现场验收）不等于 PASS，按 `verify-report.json` remediation 与 §4.5 补证 |
-
-> **验收边界**：§4.6 的自动化命令/检查验证分布式链路配置与运行时可用性，**不等同于**目标环境最终验收；HA/灾备切换、目标环境容量/SLO、WORM/审计证据、企业 IdP/Vault 现场联调、D/E 风险接受与 M6 现场验收仍按对应文档/执行包人工取证。D/E 拆分（ADR-0019）仅支持单区域、每平面单主机/单节点，不宣称 HA/多区域/跨故障域能力；D/E 仍按其 ADR-0010/ADR-0019 边界验收。
 
 ---
 
@@ -3134,14 +3462,14 @@ migrations:
 | §1.5–§1.6 配置安全基线/权限约定 | §1.5、§1.6、§3 | 安全基线与配置模型 |
 | §2 健康检查与可观测性 | §6.1–§6.4 | 健康/指标/巡检/失败速查 |
 | §3.1 生产域名与证书 | §2.4、§7.1.1 | 通用前置条件与发布约定 |
-| §3.2 选定部署形态（A/B/C） | §4.3 | 含预检/检查清单 |
-| §3.2.1 本地多区域 | §4.4.1 | 开发态 |
+| §3.2 选定部署形态（A/B/C） | §4.3.4–§4.3.6 | 含预检/检查清单 |
+| §3.2.1 本地多区域 | §4.4.2 | 开发态 |
 | §3.3 发布前迁移验证 | §7.2.1 | 发布前检查 |
 | §3.4 staging 核心旅程 | §7.2.2 | 发布前检查 |
-| §3.5–§3.6.1 本地演练/性能/混沌 | §4.4.2–§4.4.5 | 开发态演练命令 |
-| §3.7 本地 K3s staging | §4.4.6 | 开发态访问 |
-| §3.8 形态 D | §4.1 | 部署指南 |
-| §3.9 形态 E | §4.2 | 部署指南 |
+| §3.5–§3.6.1 本地演练/性能/混沌 | §4.4.3–§4.4.6 | 开发态演练命令 |
+| §3.7 本地 K3s staging | §4.4.7 | 开发态访问 |
+| §3.8 形态 D | §4.2.1/§4.3.2 | 部署指南 |
+| §3.9 形态 E | §4.2.2/§4.3.3 | 部署指南 |
 | §4 回滚 | §7.4（§4.1–§4.8 → §7.4.2–§7.4.8） | 回滚矩阵与操作 |
 | §4.4 急停/只读/摘流 | §7.5 | 应急操作 |
 | §5.1/§5.1.1 告警处置/分级 | §8.1.1、§8.1.2 | 告警与静默 |
@@ -3173,6 +3501,7 @@ migrations:
 | V4.0 §3.4 通用必填配置 | V4.1 §3.4 + §3.7 一键部署配置模型（profile/Secret 引用/渲染） | 参数事实源 `deploy/params/topology-params.json` |
 | 五形态部署说明（仅基础设施形态） | V4.3 §2.6 平面分布模型 + §4.6 分布式部署专项 | 明确 D/E 同节点最小生产不支持跨节点拆分；A/B/C 中心控制面+区域数据面分离、支持多区域与跨平面验证/迁移替代 |
 | V4.3 D/E 仅同节点边界 | V4.4 五形态均支持分布部署（ADR-0019） | D/E 保留 `--role all` 同节点最小兼容并新增 `--role center/region` 跨主机/跨单节点 K3s 拆分；A/B/C 与 D/E 拆分统一 Kafka TLS/SASL 与数据库 TLS；§4.1.8/§4.2.7 操作卡与 §4.6 通用流程 |
+| V4.4/V4.5 §4.1–§4.6 分散部署指南（含 §4.1.7/§4.1.8/§4.2.7 操作卡与 §4.6 专项） | V4.6 §4.0 模式总览、§4.1 通用流程、§4.2 集中部署（D/E）、§4.3 分布式部署（D/E/A/B/C）；§4.4/§4.5 保留 | 按“先选模式、再看形态”重组；§4.6 取消并合并至 §4.3.1/§4.3.7，重复操作卡合并到对应形态唯一流程 |
 
 
 ## 附录 G 文档评审、培训与演练记录
@@ -3187,3 +3516,4 @@ migrations:
 | 2026-12-30 | 文档自审 + AI 复核 | 开发者（维护者/运维视角） | Runbook V4.2 新增 §4.1.7 D 形态 one-stop 全流程操作卡；执行 `--init-profile` 生成模板并核对 Secret 目录准备步骤、`--dry-run`/`--verify-only` 本机 D 实例实跑验证 | 通过（`--dry-run` 退出 0；`--verify-only` 汇总 PASS=14/FAIL=0/SKIP=0/MANUAL=7；`python3 scripts/check_docs.py`、`test_check_docs.py`、`test_verify_deployment.py` 文档参数同步通过） | 本机复核不代表目标环境验收；Secret 目录清单与 `secrets.example/README.md` 同步 |
 | 2026-12-30 | 文档自审 + AI 复核 | 开发者（架构/维护者/运维视角） | Runbook V4.3 平面分布模型与分布式部署专项：§2.6 五形态平面分布矩阵、§1.3/§3.5 同节点 vs 跨节点网络、§4.1–§4.3 边界、§4.6 中心/区域/多区域部署流程、验证、迁移替代与故障边界；同步 deployment-topologies/README | 通过（`python3 scripts/check_docs.py`、`python3 -m unittest scripts/test_check_docs.py`、`python3 -m unittest scripts/release/test_verify_deployment.py`、`git diff --check`；按 STD-DOC-001 §8 留记录） | 不改变 D/E 单节点 ADR-0010 边界与脚本/Chart 语义；目标环境验收仍按 M6 |
 | 2026-12-30 | 文档自审 + AI 复核 | 开发者（架构/维护者/运维/安全视角） | Runbook V4.4 按 ADR-0019 落实五形态分布部署：D/E `--role center/region` 跨主机/跨单节点 K3s、独立 PG/Kafka/Secret/证书、Kafka TLS/SASL（SASL_SSL/SCRAM）与数据库 TLS 预检/验证/备份；§2.6/§3.2–3.7/§4.1/§4.2/§4.3/§4.6 与附录 F/G 同步 | 通过（文档门禁、部署/验证/Compose/K3s/Go Kafka 测试与 `git diff --check`、`make verify-strict` 结果见提交证据；按 STD-DOC-001 §8 留记录） | 不改变业务语义；D/E 拆分仍为单区域/无 HA；目标环境验收与风险接受按 M6 |
+| 2026-12-31 | 文档自审 + AI 复核 | 开发者（维护者/运维/下游消费者视角） | Runbook V4.6 五形态集中/分布式部署指南重构：§4.0 模式矩阵、§4.1 通用流程、§4.2 集中部署（D/E）、§4.3 分布式部署（D/E/A/B/C）；删除重复 §4.6 与操作卡，统一格式/命令/术语，同步 TOC/附录 F/关联文档引用 | 通过（`python3 scripts/check_docs.py`、`python3 -m unittest scripts/test_check_docs.py`、内部链接/旧章节映射检查与 `git diff --check`；按 STD-DOC-001 §8 留记录） | 不改变部署能力/参数/安全基线；目标环境验收归 M6 |
