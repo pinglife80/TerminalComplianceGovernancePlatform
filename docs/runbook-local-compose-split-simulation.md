@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-002 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
@@ -17,17 +17,18 @@
 | 版本 | 日期 | 修订内容 | 修订人 | 影响范围 |
 |---|---|---|---|---|
 | V1.0 | 2026-12-31 | 首次发布：固化本地 Docker Compose 模拟 D 形态控制面/数据面拆分部署、证书/跨平面验证、Kafka SASL_SSL/SCRAM-SHA-256 真实握手、内部 API Key 业务链路与清理流程 | 开发者 | 运维手册补充 |
+| V1.1 | 2026-12-31 | 同步 Runbook V4.6 章节重构：更新 §4.1.7/§4.1.8/§4.2.7/§4.6 引用到 §4.1.3/§4.2.1/§4.3.1–§4.3.3 | 开发者 | 运维手册补充 |
 
 ## 1. 目的与范围
 
 - **目的**：提供一份可复用、可重复执行的操作手册，在单台开发/测试主机上用 Docker Compose 模拟 D 形态 `--role center|region` 拆分部署，并完成跨平面可达性、证书、Kafka TLS/SASL 与区域→中心内部业务链路验证。
 - **适用范围**：本地开发/验证环境；操作对象为仓库中的 [docker-compose.prod-center.yml](../deploy/compose/docker-compose.prod-center.yml)、[docker-compose.prod-region.yml](../deploy/compose/docker-compose.prod-region.yml) 与 `scripts/release/tcgp-deploy.sh` 渲染产物。
 - **不适用范围**：本手册不替代目标环境多主机部署、HA/灾备、容量/SLO、企业 IdP/KMS 现场联调、D/E 逐环境风险接受与 M6 现场验收；本手册中的临时 override、端口替代与直接数据库注册 API Key 仅用于本地模拟，不得复制到生产环境。
-- **安全边界**：所有证书、私钥、口令与 API Key 只写入本机临时目录（建议 `/tmp` 或受控本地目录；秘密目录 `0700`，容器挂载的 Secret 文件按 Runbook §4.1.7 使用 `0644` 以适配非 root 容器，CA 私钥/环境文件使用 `0600`），禁止提交仓库、写入文档、日志或命令行参数。
+- **安全边界**：所有证书、私钥、口令与 API Key 只写入本机临时目录（建议 `/tmp` 或受控本地目录；秘密目录 `0700`，容器挂载的 Secret 文件按 Runbook §4.1.3/§4.2.1 使用 `0644` 以适配非 root 容器，CA 私钥/环境文件使用 `0600`），禁止提交仓库、写入文档、日志或命令行参数。
 
 ## 2. 规范性引用
 
-- [系统运维管理手册（Runbook）](runbook.md) §3.3、§4.1、§4.6、§6.5
+- [系统运维管理手册（Runbook）](runbook.md) §3.3、§4.1、§4.3.1、§6.5
 - [部署形态与环境资源基线](deployment-topologies.md) §2.6、§2.9
 - [ADR-0019：五形态支持控制面/数据面分离部署](adr/0019-distributed-plane-split-all-topologies.md)
 - [工程指南](playbook.md) §7、§11、§14
@@ -217,7 +218,7 @@ openssl rand -hex 24 > "$SIM/region-secrets/kafka_sasl_password"
 printf 'tcgp_ak_%s' "$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')" \
   > "$SIM/region-secrets/control_plane_api_key"
 chmod 644 "$SIM/center-secrets/"* "$SIM/region-secrets/"*
-# 目录保持 0700；容器挂载的 Secret 文件使用 0644 以适配非 root 容器（Runbook §4.1.7）
+# 目录保持 0700；容器挂载的 Secret 文件使用 0644 以适配非 root 容器（Runbook §4.1.3/§4.2.1）
 chmod 600 "$SIM/certs/"*.key "$SIM/D-CENTER.env" "$SIM/D-REGION.env" 2>/dev/null || true
 ```
 
@@ -363,7 +364,7 @@ bash scripts/release/validate-compose-prod.sh
 
 > 门禁差异：`validate-compose-prod.sh` 要求所有 `image:` 使用不可变 `@sha256:` digest，生产/受控环境必须全部 pin digest 并通过；本地模拟若为省事使用本地缓存 tag（如 `127.0.0.1:5000/tcgp/...:tag`），该脚本会在镜像 digest 项报 `FAIL`，这是预期门禁差异，**不得据此声称生产静态校验通过**。如需本地也全绿，请将每个镜像通过 `docker image inspect --format '{{index .RepoDigests 0}}'` 获取的 `@sha256:` digest 写回 `compose.env` 后复跑。
 
-3. profile 关键项（详见 `deploy/compose/prod/*.env.example` 与 Runbook §4.1.8/§4.2.7）：
+3. profile 关键项（详见 `deploy/compose/prod/*.env.example` 与 Runbook §4.3.2/§4.3.3）：
 
 | 平面 | 关键项示例 |
 |---|---|

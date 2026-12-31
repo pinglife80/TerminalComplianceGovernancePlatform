@@ -418,7 +418,7 @@ fi
 
 echo "WARN: 形态 E 为单节点最小生产（role=${ROLE}），不提供高可用/跨故障域；必须按 ADR-0010/ADR-0019 完成逐环境风险接受。" >&2
 echo "NOTE: 数据面 Kafka 客户端已支持 TLS/SASL；生产与跨节点拆分强制 SASL_SSL，仍须在目标环境核对 CA/凭据与 9093 连通性。" >&2
-echo "NOTE: 本脚本不检查数据库/Kafka 连通性、TLS 实际签发、迁移幂等、备份恢复与容量，须按 runbook §4.2/§4.6 在目标环境取证。" >&2
+echo "NOTE: 本脚本不检查数据库/Kafka 连通性、TLS 实际签发、迁移幂等、备份恢复与容量，须按 runbook §4.2/§4.3 在目标环境取证。" >&2
 
 if [[ "${fail}" -ne 0 ]]; then
   echo "preflight-k3s-single: FAIL（目标集群前置检查存在缺口）" >&2

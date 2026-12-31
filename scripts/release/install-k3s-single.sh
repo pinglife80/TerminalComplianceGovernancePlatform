@@ -187,7 +187,7 @@ done
 if [[ "${SKIP_SMOKE:-0}" == "1" ]]; then
   echo "SKIP: SKIP_SMOKE=1，跳过健康冒烟"
 elif [[ "${ROLE}" != "all" ]]; then
-  echo "NOTE: 跨节点拆分 role=${ROLE} 不作整机三方 smoke；请在中心/区域分别执行 verify-deployment.sh 与跨平面检查（Runbook §4.6）"
+  echo "NOTE: 跨节点拆分 role=${ROLE} 不作整机三方 smoke；请在中心/区域分别执行 verify-deployment.sh 与跨平面检查（Runbook §4.3）"
 else
   echo "==> 4. 健康冒烟（port-forward，仅验证 UP；不代表 TLS/备份/容量验收）"
   "${KUBECTL}" "${KUBECTL_CONTEXT[@]}" -n "${NAMESPACE}" port-forward svc/tcgp-control-plane "${PF_CONTROL_PORT}:8080" >/dev/null 2>&1 &
