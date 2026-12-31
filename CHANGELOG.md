@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.15.0...v0.16.0) (2026-12-31)
+
+
+### 新功能
+
+* **deploy:** support plane split for all topologies ([#426](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/issues/426)) ([b435035](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/commit/b4350359d2aa45ab1bd5e455c5da1b912739f766))
+
 ## [0.15.0](https://github.com/pinglife80/TerminalComplianceGovernancePlatform/compare/v0.14.1...v0.15.0) (2026-12-30)
 
 
