@@ -3,14 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-RB-001 |
-| 版本 | V4.4 |
+| 版本 | V4.5 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-30） |
-| 发布日期 | 2026-12-30 |
-| 关联文档 | docs/user-manual.md；docs/deployment-topologies.md；docs/disaster-recovery.md；docs/metrics.md；docs/recovery-drill.md；docs/design/system-design.md；docs/dev-verification-records.md；规范/项目部署运维最佳实践规范.md |
+| 评审人 | 自审 + AI 复核（2026-12-31） |
+| 发布日期 | 2026-12-31 |
+| 关联文档 | docs/user-manual.md；docs/deployment-topologies.md；docs/disaster-recovery.md；docs/metrics.md；docs/recovery-drill.md；docs/design/system-design.md；docs/dev-verification-records.md；docs/runbook-local-compose-split-simulation.md；规范/项目部署运维最佳实践规范.md |
 
 ## 修订记录
 
@@ -34,6 +34,7 @@
 | V4.2 | 2026-12-30 | 新增 §4.1.7 D 形态 one-stop 全流程操作卡：`--init-profile` 生成生产 profile、Secret/规则目录准备清单与权限校验、`--dry-run`/`--stage all`/`--verify-only`/`--stage access` 命令与判读、报告证据与失败处理；同步 `secrets.example/README.md` 的 `detection_identity_pepper` 与 OIDC secret 非空要求 | 开发者 | 运维手册 |
 | V4.3 | 2026-12-30 | 明确控制面与数据面平面分布与五形态边界（新增 §2.6 支持矩阵、§1.3/§3.5 同节点与跨节点网络对照、§4.1–§4.3 形态边界）；新增 §4.6 控制面与数据面分离（分布式）部署专项（架构边界、准备条件、profile 拆分、中心→区域→多区域流程、跨平面验证、D/E 替代迁移与故障边界）；同步附录 F/G | 开发者 | 部署运维 |
 | V4.4 | 2026-12-30 | 按 ADR-0019 落实五形态控制面/数据面分布部署：D/E 保留 `--role all` 同节点最小模式并新增 `--role center/region` 跨主机/跨单节点 K3s 拆分；补齐数据面 Kafka TLS/SASL（SASL_SSL/SCRAM）与独立 PG/Kafka/Secret/证书/网络校验；更新 §2.6/§3.2–3.7/§4.1/§4.2/§4.3/§4.6/附录 F/G 与参数表（KAFKA_SECURITY_PROTOCOL/KAFKA_SASL_USERNAME 等） | 开发者 | 部署运维 |
+| V4.5 | 2026-12-31 | 新增本地 Compose 控制面/数据面拆分模拟与验证补充文档入口（TCGP-RB-002），覆盖证书/跨平面 mTLS、Kafka SASL_SSL/SCRAM 真实握手与内部 API Key 业务链路本地验证 | 开发者 | 运维手册 |
 
 ## 快速响应卡（事故首查）
 
@@ -1149,6 +1150,8 @@ docker compose -p tcgp-mainline-e2e \
 ### 4.6 控制面与数据面分离（分布式）部署专项
 
 > 本节回答“五形态下控制面与数据面不在同一节点/主机时如何部署”。**结论**：系统设计原则是控制面与数据面分离，五形态均支持分布部署运行（ADR-0019）。D/E 保留 `--role all` 同节点最小兼容模式，并新增 `--role center|region` 单区域跨主机/跨单节点 K3s 拆分（D 独立 Compose 中心/区域栈；E 中心/区域各自单节点 K3s 上下文）；A/B/C 为中心/区域跨集群分布式形态，支持单中心+单区域与多区域。所有拆分/A/B/C 生产强制内部 mTLS 8443、HTTPS `DATA_PLANE_URL`、Kafka TLS/SASL（`SASL_SSL`）与数据库 TLS；D/E 拆分仍为单区域/每平面单主机或单节点无 HA，HA/多区域/中大规模按 A/B/C。
+
+> **本地模拟补充文档**：单台开发/测试机上用 Docker Compose 模拟 D 形态中心/区域拆分、证书与跨平面验证、Kafka `SASL_SSL`/`SCRAM-SHA-256` 真实握手与内部 API Key 业务链路的可复用操作卡，见 [runbook-local-compose-split-simulation.md](runbook-local-compose-split-simulation.md)（TCGP-RB-002）。
 
 #### 4.6.1 架构边界与平面清单
 

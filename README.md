@@ -3,13 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | TCGP-README-001 |
-| 版本 | V1.12 |
+| 版本 | V1.13 |
 | 状态 | 已发布 |
 | 适用基线 | 《终端合规治理平台系统设计方案》V1.4；docs/playbook.md V2.4 |
 | 归口人 | 开发者 |
 | 作者 | 开发者 |
-| 评审人 | 自审 + AI 复核（2026-12-30） |
-| 发布日期 | 2026-12-30 |
+| 评审人 | 自审 + AI 复核（2026-12-31） |
+| 发布日期 | 2026-12-31 |
 | 关联文档 | docs/playbook.md；docs/runbook.md；docs/user-manual.md；docs/deployment-topologies.md；docs/design/system-design.md |
 
 ## 修订记录
@@ -29,12 +29,13 @@
 | V1.10 | 2026-12-30 | 同步 Runbook V4.2：补充 D 形态 one-stop 全流程操作卡与 `--init-profile`/Secret 目录准备步骤入口 | 开发者 | 文档入口 |
 | V1.11 | 2026-12-30 | 同步 Runbook V4.3：补充控制面与数据面平面分布说明（D/E 同节点最小生产不支持拆分；A/B/C 中心+区域跨集群分布式流程见 §4.6）并更新事实源版本 | 开发者 | 文档入口 |
 | V1.12 | 2026-12-30 | 按 ADR-0019 与 Runbook V4.4 更新：五形态均支持控制面/数据面分离部署，D/E 保留 `--role all` 同节点最小模式并新增 `--role center/region` 跨节点拆分；同步 Kafka TLS/SASL 安全基线与文档入口 | 开发者 | 文档入口 |
+| V1.13 | 2026-12-31 | 同步 Runbook V4.5：新增本地 Compose 拆分模拟与验证补充文档（TCGP-RB-002）入口 | 开发者 | 文档入口 |
 
 中心治理、区域自治、闭环处置的终端合规治理基础设施：接入网络与安全设备事件，完成终端身份归一、合规检测、风险策略与名单匹配、审批与闭环处置，并以不可篡改审计、多租户/区域隔离和区域断网自治保障数据主权。
 
 - 当前版本：Release **v0.14.0**（`main@8507c0f`，含 Maven Wrapper #413；应用代码基线以 `docs/roadmap.md` 为准）
 - 项目等级：**L3**；许可证：内部项目 `UNLICENSED`
-- 事实源：[系统设计方案](docs/design/system-design.md) V1.4、[运维管理手册](docs/runbook.md) V4.4、[用户使用手册](docs/user-manual.md) V3.0、[工程指南](docs/playbook.md) V2.4、[`规范/规范索引.md`](规范/规范索引.md)
+- 事实源：[系统设计方案](docs/design/system-design.md) V1.4、[运维管理手册](docs/runbook.md) V4.5、[用户使用手册](docs/user-manual.md) V3.0、[工程指南](docs/playbook.md) V2.4、[`规范/规范索引.md`](规范/规范索引.md)
 
 ## 1. 系统能做什么
 
@@ -146,7 +147,7 @@ Keycloak 管理控制台（仅本地）：`http://localhost:18083/admin`（`loca
 
 | 读者 | 首选文档 | 其他入口 |
 |---|---|---|
-| 维护者 / 运维 / 值班 / 发布负责人 | [系统运维管理手册（Runbook）](docs/runbook.md)：系统能力、5 种部署形态、配置模板、功能配置、健康检查、发布回滚、备份恢复、告警与应急 | [部署形态与资源基线](docs/deployment-topologies.md)、[运维演练记录](docs/recovery-drill.md)、[本地 K3s staging](docs/staging-k3s.md) |
+| 维护者 / 运维 / 值班 / 发布负责人 | [系统运维管理手册（Runbook）](docs/runbook.md)：系统能力、5 种部署形态、配置模板、功能配置、健康检查、发布回滚、备份恢复、告警与应急 | [部署形态与资源基线](docs/deployment-topologies.md)、[本地 Compose 拆分模拟补充](docs/runbook-local-compose-split-simulation.md)、[运维演练记录](docs/recovery-drill.md)、[本地 K3s staging](docs/staging-k3s.md) |
 | 最终用户 / 业务支持 / 平台管理员 | [系统用户使用手册](docs/user-manual.md)：按角色与任务场景操作门户 18 个页面 | [Runbook 应急操作](docs/runbook.md#75-应急操作)（仅运维） |
 | 开发者 / 贡献者 | [开发约定](CONTRIBUTING.md)、[工程指南（playbook）](docs/playbook.md)、[系统设计方案](docs/design/system-design.md)、[ADR 目录](docs/adr/) | [任务执行契约](AGENTS.md)、[规范索引](规范/规范索引.md) |
 | 发布与验收追溯 | [路线图](docs/roadmap.md)、[开发态功能与验证记录](docs/dev-verification-records.md)、[M6 交付验收报告](docs/m6-acceptance.md) | [M5 符合性验收](docs/m5-acceptance.md)、[M4](docs/m4-acceptance.md)/[M3](docs/m3-acceptance.md)/[M2](docs/m2-acceptance.md)/[M1](docs/final-acceptance.md) 验收报告 |
