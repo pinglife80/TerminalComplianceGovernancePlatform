@@ -366,7 +366,7 @@ jobs:
       - name: Dump compose logs on failure
         if: failure()
         run: docker compose -f deploy/compose/docker-compose.dev.yml -f tests/e2e/docker-compose.mainline.yml logs --tail=200 || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: m1-e2e-evidence
@@ -395,7 +395,7 @@ jobs:
         run: bash tests/e2e/oidc-login.sh
       - name: Upload OIDC E2E evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: oidc-login-e2e-evidence
           path: |
