@@ -303,7 +303,7 @@ jobs:
             -v "$PWD/data-plane/tests:/tests:ro" \
             -e PGPASSWORD=tcgp_app_dev_only postgres:16 \
             psql -h 127.0.0.1 -U tcgp_app -d tcgp_region -f /tests/verify_rls.sql
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: data-plane/go.mod
       - name: Test PostgreSQL result and Outbox persistence as migration role
