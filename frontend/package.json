@@ -20,8 +20,8 @@
     "test:e2e:matrix": "playwright test --config=../tests/web/playwright.matrix.config.ts"
   },
   "dependencies": {
-    "@tanstack/react-query": "5.108.9",
-    "antd": "6.7.4",
+    "@tanstack/react-query": "5.109.0",
+    "antd": "6.7.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.8"
@@ -36,8 +36,8 @@
     "@types/jest-axe": "3.5.9",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@typescript-eslint/eslint-plugin": "8.77.0",
-    "@typescript-eslint/parser": "8.77.0",
+    "@typescript-eslint/eslint-plugin": "8.79.0",
+    "@typescript-eslint/parser": "8.79.0",
     "@vitejs/plugin-react": "6.4.0",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
@@ -45,7 +45,7 @@
     "jsdom": "31.3.0",
     "openapi-typescript": "7.13.0",
     "typescript": "5.9.3",
-    "vite": "8.4.5",
+    "vite": "8.4.6",
     "vitest": "5.1.2",
     "vitest-axe": "0.1.0"
   }
